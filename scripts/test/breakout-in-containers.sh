@@ -122,13 +122,13 @@ echo "central server: $(seen dn) octets, central UPF: $central"
 echo "near server: $(seen local) octets, local UPF: $near"
 [ "$central" = "$(seen dn)" ] && [ "$near" = "$(seen local)" ] || fail "a UPF did not count what the server saw"
 [ "$central" -gt 8000000 ] && [ "$near" -gt 8000000 ] || fail "too little traffic"
-for _ in $(seq 50); do # the CHF writes one record for the Release, with the sum of its rating groups
-    read -r charged rows < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0), COUNT(*) FROM chf_cdr.cdr
+for _ in $(seq 50); do # one final record for each rating group (ADR-0949)
+    read -r charged < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0) FROM chf_cdr.cdr
         WHERE subscriber_identifier = 'imsi-999700000000001' AND recorded_at >= '$started' AND operation = 'Release'")
-    [ "$rows" -gt 0 ] && break
+    [ "$charged" = "$((central + near))" ] && break
     sleep 0.2
 done
-echo "Release charging record: $charged octets"
+echo "Release charging records: $charged octets"
 [ "$charged" = $((central + near)) ] || fail "charged is not what both UPFs counted"
 
 wait_session() { # seconds: one more than `sessions`

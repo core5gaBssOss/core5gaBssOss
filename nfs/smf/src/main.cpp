@@ -150,6 +150,7 @@
 #include "ambr.hpp"
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
+#include "chf_requests.hpp"
 #include "congestion.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
@@ -176,11 +177,14 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
+#include "policy_during_setup.hpp"
 #include "qos_mon_producer.hpp"
 #include "relay_rules.hpp"
 #include "roaming_charging.hpp"
 #include "session_subscription.hpp"
+#include "slice_places.hpp"
 #include "sm_context_store.hpp"
+#include "turns.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
 #include "uplink_classifier.hpp"
@@ -1121,6 +1125,7 @@ using FinalUsage = smf::UsageFigure;
 
 // The one of main(), for the N40 requests below.
 smf::ChargingSessions* g_charging_sessions = nullptr;
+smf::ChfRequests* g_chf_requests = nullptr;    // ADR-0963
 smf::roaming::HomeChfs* g_home_chfs = nullptr; // N47, ADR-0919
 
 // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
@@ -1920,7 +1925,7 @@ send_to_chf(sbi_core::http2::Client& client,
             const std::string& chf_base,
             const std::string& network,
             const std::string& path,
-            const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& charging_data,
+            const json& charging_data,
             const std::string& idempotency_key,
             bool* never_sent = nullptr) {
     constexpr int kAsksAgain = 15;
@@ -1931,7 +1936,7 @@ send_to_chf(sbi_core::http2::Client& client,
     request.headers.emplace("content-type", "application/json");
     request.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
                             "idempotency-key=" + idempotency_key);
-    request.body = json(charging_data).dump();
+    request.body = charging_data.dump();
 
     std::function<Answer()> send;
     if (network.empty()) {
@@ -1968,6 +1973,33 @@ send_to_chf(sbi_core::http2::Client& client,
         }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+}
+
+// ADR-0963: a Create or a Release, which is sent again later when the CHF does not answer.
+tl::expected<sbi_core::http2::ClientResponse, std::string>
+send_to_chf_until_answered(sbi_core::http2::Client& client,
+                           sbi_core::OAuth2Client& oauth,
+                           const std::string& chf_base,
+                           const smf::ChfRequests::Request& request,
+                           const std::string& idempotency_key) {
+    g_chf_requests->begin(idempotency_key, request);
+    bool never_sent = false;
+    auto response = send_to_chf(client,
+                                oauth,
+                                chf_base,
+                                request.network,
+                                request.path,
+                                request.body,
+                                idempotency_key,
+                                &never_sent);
+    // A Create that no CHF can have got opened no session.
+    if (response.has_value() ? smf::ChfRequests::decided(response->status)
+                             : never_sent && request.path.empty()) {
+        g_chf_requests->answered(idempotency_key);
+    } else {
+        g_chf_requests->not_answered(idempotency_key);
+    }
+    return response;
 }
 
 std::string charging_request_key(const std::string& smf_instance_id,
@@ -2030,8 +2062,11 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         chf_req.multipleUnitUsage->push_back(extra);
     }
 
-    auto chf_resp = send_to_chf(
-        chf_client, chf_oauth, chf_base, network, "", chf_req, sbi_core::generate_uuid_v4());
+    auto chf_resp = send_to_chf_until_answered(chf_client,
+                                               chf_oauth,
+                                               chf_base,
+                                               {.network = network, .path = "", .body = chf_req},
+                                               sbi_core::generate_uuid_v4());
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Create, pduSessionId "
                      "{}: {}",
@@ -2188,13 +2223,11 @@ bool perform_n40_charging_data_release(
     }
 
     const auto where = smf::roaming::charging_ref(charging_data_ref);
-    auto chf_resp = send_to_chf(
+    auto chf_resp = send_to_chf_until_answered(
         chf_client,
         chf_oauth,
         chf_base,
-        where.network,
-        "/" + where.at_chf + "/release",
-        chf_req,
+        {.network = where.network, .path = "/" + where.at_chf + "/release", .body = chf_req},
         charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Release, "
@@ -3025,74 +3058,32 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
     return true;
 }
 
-// ADR-0277: report an established/released PDU session to NSACF (Nnsacf_NSAC NumOfPDUsUpdate).
-//
-// Keyed per (SUPI, pduSessionId) on NSACF's side, which is why both are sent: one UE may hold
-// several sessions on the same slice, and NSAC counts sessions, not UEs, on this service.
-void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
-                                 sbi_core::OAuth2Client& nsacf_oauth,
-                                 const std::string& nsacf_base_url,
-                                 const std::string& supi,
-                                 std::int64_t pdu_session_id,
-                                 const std::string& an_type,
-                                 std::int64_t sst,
-                                 const std::optional<std::string>& sd,
-                                 bool increase) {
-    if (nsacf_base_url.empty() || supi.empty()) {
-        return;
+// ADR-0959: gives places back that sessions had. False when the NSACF has to be asked again.
+bool give_places_back_to_nsacf(sbi_core::http2::Client& nsacf_client,
+                               sbi_core::OAuth2Client& nsacf_oauth,
+                               const std::string& nsacf_base_url,
+                               const json& request) {
+    if (nsacf_base_url.empty()) {
+        return true;
     }
     const auto token = nsacf_oauth.get_bearer_token();
     if (!token.has_value()) {
-        spdlog::error("smf: could not obtain an NSACF token for slice admission control: {}",
-                      token.error());
-        return;
+        return false;
     }
-
-    json snssai{{"sst", sst}};
-    if (sd.has_value()) {
-        snssai["sd"] = *sd;
-    }
-    json request;
-    request["pduACRequestInfo"] =
-        json::array({json{{"supi", supi},
-                          {"anType", an_type},
-                          {"pduSessionId", pdu_session_id},
-                          {"acuOperationList",
-                           json::array({json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
-                                             {"snssai", snssai}}})}}});
-
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
     http_req.url = nsacf_base_url + "/nnsacf-nsac/v1/slices/pdus";
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = request.dump();
-
-    auto resp = nsacf_client.send(http_req);
-    if (!resp.has_value()) {
-        spdlog::warn("smf: NSACF NumOfPDUsUpdate call failed for SUPI {} pduSessionId {}: {}",
-                     supi,
-                     pdu_session_id,
-                     resp.error());
-        return;
+    const auto resp = nsacf_client.send(http_req);
+    if (!resp.has_value() || resp->status >= 500 || resp->status == 401 || resp->status == 429) {
+        return false;
     }
-    if (resp->status == 204) {
-        spdlog::info("smf: NSACF admitted pduSessionId {} for SUPI {} on slice sst={}",
-                     pdu_session_id,
-                     supi,
-                     sst);
-        return;
+    if (resp->status != 204) {
+        spdlog::warn("smf: NSACF answered {} to places given back: {}", resp->status, resp->body);
     }
-    if (resp->status == 200) {
-        spdlog::warn("smf: NSACF REJECTED pduSessionId {} for SUPI {}: {} -- this session is NOT "
-                     "being torn down (enforcement is a separate increment, ADR-0277)",
-                     pdu_session_id,
-                     supi,
-                     resp->body);
-        return;
-    }
-    spdlog::warn(
-        "smf: NSACF NumOfPDUsUpdate returned unexpected status {} for SUPI {}", resp->status, supi);
+    return true;
 }
 
 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0621): the binary part that SmContextUpdateData's
@@ -3601,12 +3592,17 @@ struct ReleaseDeps {
     int charging_update_retries;                    // ADR-0668, ADR-0837
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
     smf::UpfPool& upf_pool;                         // ADR-0883
+    smf::SlicePlaces& slice_places;                 // ADR-0959
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
     PeerSmfs* peers = nullptr;                      // ADR-0922, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
     smf::vn::Groups* vn_groups = nullptr;           // ADR-0929, set after this
     bool charging_enabled = true;                   // set after this
     std::string self_base_url;                      // ADR-0924, set after this
+    smf::PolicyDuringSetup policy_during_setup;     // ADR-0953
+    smf::Turns turns;                               // ADR-0962, by SM context or by session
+    opentelemetry::metrics::Counter<std::uint64_t>* policy_updates = nullptr;  // set after this
+    opentelemetry::metrics::Counter<std::uint64_t>* policy_enforced = nullptr; // set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -3859,7 +3855,7 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // The SMF's own context goes, with the LI release record (ADR-0463) and the CC withdrawal
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
-    d.sm_contexts.remove(ref);
+    const bool first = d.sm_contexts.remove(ref);
     if (d.vn_groups != nullptr) {
         d.vn_groups->remove(ref);
     }
@@ -3868,6 +3864,9 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
     }
     if (is_passed_on(stored)) { // ADR-0922: everything else is the anchor's
         return;
+    }
+    if (first && stored.contains("supi")) {
+        d.slice_places.give_back(smf::SlicePlaces::place_of(stored)); // ADR-0959
     }
     if (is_anchored(stored)) {
         d.peers->sessions.remove(
@@ -4137,6 +4136,41 @@ void release_at_anchor(ReleaseDeps& d, const std::string& ref, const json& store
         spdlog::warn("smf: the anchor SMF did not release the session of smContextRef {} ({})",
                      ref,
                      resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
+// ADR-0962, TS 29.502 5.2.2.2.1 (and TS 24.501 6.4.1.7 c): a new PDU session with the SUPI and the
+// PDU session ID of one that is still here takes its place. The old one is released first, with its
+// charging, so that it does not hold credit that nobody gives back.
+void release_colliding_sessions(ReleaseDeps& d,
+                                const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked) {
+    if (asked.requestType.has_value() &&
+        asked.requestType->value != sbi_gen::RequestType::INITIAL_REQUEST &&
+        asked.requestType->value != sbi_gen::RequestType::INITIAL_EMERGENCY_REQUEST) {
+        return;
+    }
+    for (const auto& ref :
+         d.sm_contexts.of_session(*asked.supi, static_cast<int>(*asked.pduSessionId))) {
+        const smf::Turns::Turn turn(d.turns, ref);
+        auto stored = d.sm_contexts.get(ref);
+        if (!stored.has_value() || is_anchored(*stored) ||
+            (asked.maRequestInd.has_value() &&
+             stored->value("anType", std::string{}) != asked.anType.value)) {
+            continue;
+        }
+        spdlog::warn("smf: SUPI {} sets up PDU session {} anew, releasing the old one ({})",
+                     *asked.supi,
+                     *asked.pduSessionId,
+                     ref);
+        if (is_passed_on(*stored)) {
+            release_at_anchor(d, ref, *stored);
+        }
+        release_user_plane_and_charging(d, ref, *stored);
+        if (stored->value("smContextStatusUri", std::string{}) != asked.smContextStatusUri) {
+            notify_sm_context_released(d, ref, *stored);
+        }
+        delete_sm_policy(d, *stored);
+        remove_sm_context(d, ref, *stored);
     }
 }
 
@@ -5931,6 +5965,105 @@ bool ambr_to_i_smf(ReleaseDeps& d, const json& stored, const pfcp_core::Mbr& mbr
     return told.has_value() && (told->status == 200 || told->status == 204);
 }
 
+// The PCF's updated decision of a session that is set up (TS 29.512 4.2.3.2): its rate at the UPF,
+// and its PCC rules.
+void apply_policy_update(ReleaseDeps& d, const std::string& ref, const json& update) {
+    const auto stored = d.sm_contexts.get(ref);
+    if (!stored.has_value()) {
+        return; // the session ended, or did not come about
+    }
+    sbi_gen::SmPolicyDecision decision;
+    try {
+        decision = update.get<sbi_gen::SmPolicyDecision>();
+    } catch (const json::exception& e) {
+        spdlog::warn("smf: PCF's decision for smContextRef {} not readable: {}", ref, e.what());
+        return;
+    }
+    // Kept under its own key rather than overwriting the decision captured at
+    // establishment: an operator debugging a live session needs to see both what was
+    // decided originally and what changed it.
+    json changes{{"pcfPolicyUpdate", update}};
+    d.policy_updates->Add(1);
+
+    // ADR-0328: enforce the new rate on the user plane.
+    const auto ambr = auth_sess_ambr_from(decision);
+    const auto ul_kbps = ambr.uplink.has_value() ? smf::ambr_to_kbps(*ambr.uplink) : std::nullopt;
+    const auto dl_kbps =
+        ambr.downlink.has_value() ? smf::ambr_to_kbps(*ambr.downlink) : std::nullopt;
+
+    if (!ul_kbps.has_value() && !dl_kbps.has_value()) {
+        // Either no AMBR at all, or one this build cannot parse. Both mean the same
+        // thing here: nothing is sent to UPF, and the session keeps the rate it had.
+        // Enforcing a guessed rate would be worse than enforcing none.
+        spdlog::info("smf: PCF's updated decision for smContextRef {} carries no "
+                     "usable authSessAmbr (ul='{}' dl='{}') -- recorded, session rate "
+                     "UNCHANGED",
+                     ref,
+                     ambr.uplink.value_or("<none>"),
+                     ambr.downlink.value_or("<none>"));
+    } else if (!stored->contains("upSeid") || !stored->contains("upfIp")) {
+        spdlog::warn("smf: PCF's updated decision for smContextRef {} cannot be "
+                     "enforced -- no N4 session recorded for it, so the rate change is "
+                     "stored but NOT applied",
+                     ref);
+    } else {
+        pfcp_core::Mbr mbr{};
+        mbr.ul_kbps = ul_kbps.value_or(0);
+        mbr.dl_kbps = dl_kbps.value_or(0);
+        const bool create_instead = !stored->value("qerInstalled", false);
+        const auto set_rate = [&](const json& at) { // one N4 session
+            return perform_n4_session_modification_update_qer(
+                d.pfcp_peer,
+                at.at("upfIp").get<std::string>(),
+                at.at("upSeid").get<std::uint64_t>(),
+                kQerId,
+                mbr,
+                create_instead,
+                at.contains("cpSeid") &&
+                    d.blocked_flows.contains(at.at("cpSeid").get<std::uint64_t>(), kUrrId));
+        };
+        bool applied = set_rate(*stored);
+        // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
+        if (applied && stored->contains(kAnchorKey)) {
+            applied = set_rate(stored->at(kAnchorKey));
+        }
+        if (applied && stored->contains(kISmfDnsKey)) { // ADR-0924: at its classifier
+            applied = ambr_to_i_smf(d, *stored, mbr);
+        }
+        if (applied) {
+            changes["qerInstalled"] = true;
+            // What was actually pushed to the user plane, which is not always what
+            // PCF asked for -- an operator reading the context needs the enforced
+            // value, not just the requested one.
+            changes["enforcedAmbrKbps"] = json{{"ul", mbr.ul_kbps}, {"dl", mbr.dl_kbps}};
+            d.policy_enforced->Add(1);
+            // Deliberately "UPF accepted", not "traffic is now limited". SMF cannot
+            // know whether UPF has a datapath to apply the QER to -- on a host with no
+            // eBPF/XDP privileges UPF accepts the re-authorisation and says plainly in
+            // its own log that nothing is rate-limited. Claiming enforcement here
+            // would put that gap behind a reassuring SMF log line.
+            spdlog::info("smf: UPF accepted the re-authorised rate for smContextRef "
+                         "{} -- ul={} kbps dl={} kbps",
+                         ref,
+                         mbr.ul_kbps,
+                         mbr.dl_kbps);
+        } else {
+            spdlog::warn("smf: UPF did not accept the rate change for smContextRef {} "
+                         "-- decision recorded, user plane still at its previous rate",
+                         ref);
+        }
+    }
+
+    // Not the whole context: the gNB's answer may have changed it since (ADR-0953).
+    d.sm_contexts.merge(ref, changes);
+
+    // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
+    // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
+    if (decision.pccRules.has_value() || decision.qosDecs.has_value()) {
+        start_pcc_modification(d, ref, update);
+    }
+}
+
 // The anchor: the I-SMF has a way out at these sites. The rules for them follow, later: this is
 // the I-SMF's request, which must not wait for one to itself.
 sbi_core::http2::Response sites_at_i_smf(ReleaseDeps& d,
@@ -6366,7 +6499,15 @@ int main() {
     smf::SmContextStore sm_contexts(state.map("contexts"), state.first_id());
     // ADR-0873: the sessions of the run before.
     const auto restored_sessions = sm_contexts.snapshot_with_refs();
+    smf::SlicePlaces slice_places(
+        [&](const json& request) {
+            return give_places_back_to_nsacf(nsacf_client, nsacf_oauth, nsacf_base_url, request);
+        },
+        state.map("slice-places"));
     for (const auto& [ref, stored] : restored_sessions) {
+        if (stored.contains("supi") && !is_passed_on(stored)) {
+            slice_places.take(smf::SlicePlaces::place_of(stored));
+        }
         if (stored.contains("cpSeid")) {
             dl_refs.put(stored.at("cpSeid").get<std::uint64_t>(), ref);
         }
@@ -6409,6 +6550,40 @@ int main() {
              .scope = "nchf-convergedcharging"},
             [&partner_http](const auto& request) { return partner_http.send(request); })};
     g_home_chfs = &home_chfs;
+    // ADR-0963: a client of its own, for its own thread.
+    sbi_core::http2::Client chf_again_client(
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/smf/cert.pem",
+                                   .key_path = CERTS_DIR "/smf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt"});
+    sbi_core::OAuth2Client chf_again_oauth(chf_again_client,
+                                           nrf_base_url + "/oauth2/token",
+                                           smf_instance_id,
+                                           "nchf-convergedcharging",
+                                           "CHF");
+    smf::ChfRequests chf_requests(
+        [&](const std::string& key,
+            const smf::ChfRequests::Request& request) -> std::optional<smf::ChfRequests::Answer> {
+            auto body = request.body;
+            body["retransmissionIndicator"] = true;
+            const auto response = send_to_chf(chf_again_client,
+                                              chf_again_oauth,
+                                              chf_base_url,
+                                              request.network,
+                                              request.path,
+                                              body,
+                                              key);
+            if (!response.has_value()) {
+                return std::nullopt;
+            }
+            smf::ChfRequests::Answer answer{.status = static_cast<int>(response->status),
+                                            .ref = {}};
+            if (const auto at = response->headers.find("location"); at != response->headers.end()) {
+                answer.ref = at->second.substr(at->second.find_last_of('/') + 1);
+            }
+            return answer;
+        },
+        state.map("chf-requests"));
+    g_chf_requests = &chf_requests;
     // N16 and N16a (ADR-0922): the other SMFs. Those of another network reach this one by a name
     // that their SEPP can send to this network's.
     const std::string inter_plmn_api_root = [&] {
@@ -7522,6 +7697,7 @@ int main() {
          &nsacf_client,
          &nsacf_oauth,
          &nsacf_base_url,
+         &slice_places,
          &charging_sessions,
          &li_poi](const sbi_core::http2::Request& req, AnchorCall* anchored) {
             sbi_core::http2::Response err;
@@ -7662,6 +7838,18 @@ int main() {
             // refused session must leave nothing behind to unwind. TS 23.501 §5.15.11 controls how
             // many PDU sessions may BE established on a slice, so the decision belongs before the
             // establishment, not after the 201.
+            std::optional<smf::Turns::Turn> turn;
+            if (anchored == nullptr) { // ADR-0962; an anchor does it when it has the new session
+                turn.emplace(release_deps_of_create->turns,
+                             *body->supi + "/" + std::to_string(*body->pduSessionId));
+                release_colliding_sessions(*release_deps_of_create, *body);
+            }
+            smf::SlicePlaces::Hold slice_place( // ADR-0959
+                slice_places,
+                smf::SlicePlaces::place_of({{"supi", *body->supi},
+                                            {"pduSessionId", *body->pduSessionId},
+                                            {"anType", body->anType.value},
+                                            {"sNssai", snssai}}));
             if (!admit_pdu_session_with_nsacf(nsacf_client,
                                               nsacf_oauth,
                                               nsacf_base_url,
@@ -7751,6 +7939,29 @@ int main() {
 
             const auto sm_context_ref = sm_contexts.create(json::object());
             create_counter->Add(1);
+            // ADR-0953: what the PCF changes from here on waits for the end of the set-up, however
+            // it ends, and is applied then. Not in this thread: the AMF waits for its answer.
+            struct PolicyWaits {
+                ReleaseDeps& d;
+                std::string ref;
+                PolicyWaits(ReleaseDeps& deps, std::string session)
+                    : d(deps), ref(std::move(session)) {
+                    d.policy_during_setup.begin(ref);
+                }
+                PolicyWaits(const PolicyWaits&) = delete;
+                PolicyWaits& operator=(const PolicyWaits&) = delete;
+                ~PolicyWaits() {
+                    if (d.policy_during_setup.end_if_none_waits(ref)) {
+                        return;
+                    }
+                    d.path_changes->run_after(
+                        std::chrono::milliseconds(20), [&deps = d, session = ref] {
+                            deps.policy_during_setup.finish(session, [&](const json& update) {
+                                apply_policy_update(deps, session, update);
+                            });
+                        });
+                }
+            } const policy_waits{*release_deps_of_create, sm_context_ref};
 
             auto token = pcf_oauth.get_bearer_token();
             if (!token.has_value()) {
@@ -8021,6 +8232,18 @@ int main() {
             const auto establishment_ambr = auth_sess_ambr_from(decision);
             std::optional<std::string> policy_ambr_ul = establishment_ambr.uplink;
             std::optional<std::string> policy_ambr_dl = establishment_ambr.downlink;
+            // ADR-0953: and a rate that the PCF changed since, which the CHF's grant above can
+            // have caused.
+            for (const auto& update :
+                 release_deps_of_create->policy_during_setup.waiting(sm_context_ref)) {
+                const auto now = auth_sess_ambr_from(update.get<sbi_gen::SmPolicyDecision>());
+                if (now.uplink.has_value() && smf::ambr_to_kbps(*now.uplink).has_value()) {
+                    policy_ambr_ul = now.uplink;
+                }
+                if (now.downlink.has_value() && smf::ambr_to_kbps(*now.downlink).has_value()) {
+                    policy_ambr_dl = now.downlink;
+                }
+            }
             // ADR-0642: decided once; read by the N4 session QER (QFI), the N2 transfer and the
             // NAS Accept below.
             const auto flow = default_qos_flow_from(decision);
@@ -8529,6 +8752,7 @@ int main() {
             json j = resp_data;
             sbi_core::http2::Response resp;
             ue_ip_lease.committed = true;
+            slice_place.keep();
             subscriptions.watch(sm_context_ref, subscribed); // ADR-0876
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -8567,9 +8791,12 @@ int main() {
                              blocked_flows,
                              charging_update_retries,
                              subscriptions,
-                             upf_pool};
+                             upf_pool,
+                             slice_places};
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
+    release_deps.policy_updates = pcf_policy_update_counter.get();
+    release_deps.policy_enforced = pcf_policy_enforced_counter.get();
     release_deps.edge = &edge_dns;
     release_deps.vn_groups = &vn_groups;
     release_deps.peers = &peer_smfs;
@@ -8649,9 +8876,6 @@ int main() {
                                  &pdu_session_creation_req_counter,
                                  &pdu_session_creation_succ_counter,
                                  &pdu_session_creation_fail_counter,
-                                 &nsacf_client,
-                                 &nsacf_oauth,
-                                 &nsacf_base_url,
                                  &li_poi,
                                  &sm_contexts,
                                  &ee_deps](const sbi_core::http2::Request& req,
@@ -8667,11 +8891,6 @@ int main() {
         // this project would then be inventing.
         std::string plmn = "unknown";
         std::string snssai = "unknown";
-        std::string supi_for_nsac;
-        std::int64_t pdu_session_id_for_nsac = 0;
-        std::int64_t sst_for_nsac = 0;
-        std::string an_type_for_nsac = "3GPP_ACCESS";
-        std::optional<std::string> sd_for_nsac;
         std::string req_type = "absent";
         std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
         const auto content_type_it = req.headers.find("content-type");
@@ -8702,22 +8921,6 @@ int main() {
                 if (body.contains("requestType")) {
                     req_type = body.at("requestType").get<std::string>();
                 }
-                // ADR-0277: the same parsed body already gives NSAC everything it needs, so
-                // no second parse is added for it.
-                if (body.contains("supi")) {
-                    supi_for_nsac = body.at("supi").get<std::string>();
-                }
-                if (body.contains("pduSessionId")) {
-                    pdu_session_id_for_nsac = body.at("pduSessionId").get<std::int64_t>();
-                }
-                if (body.contains("sNssai")) {
-                    const auto& sn = body.at("sNssai");
-                    sst_for_nsac = sn.value("sst", 0);
-                    an_type_for_nsac = body.value("anType", an_type_for_nsac);
-                    if (sn.contains("sd")) {
-                        sd_for_nsac = sn.at("sd").get<std::string>();
-                    }
-                }
             } catch (const nlohmann::json::exception&) {
                 // Leave the "unknown" defaults: an unparseable body is still a received
                 // request per §5.3.1.3(c), and is counted as one below.
@@ -8740,22 +8943,6 @@ int main() {
                 pdu_session_creation_succ_counter->Add(
                     1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
             }
-
-            // ADR-0277: TS 23.501 §5.15.11 / TS 23.502 §4.3.2.2.1 -- a PDU session was just
-            // ESTABLISHED, which is what NSAC counts on the PDU-number side. Reported here,
-            // after the 201, and deliberately NOT used to refuse the session: refusing means
-            // failing the establishment back to the UE and unwinding the N4 session and the
-            // PCF association already created, a behaviour change to the procedure rather than
-            // a call. Same disclosed boundary as AMF's own UE-count report.
-            report_pdu_session_to_nsacf(nsacf_client,
-                                        nsacf_oauth,
-                                        nsacf_base_url,
-                                        supi_for_nsac,
-                                        pdu_session_id_for_nsac,
-                                        an_type_for_nsac,
-                                        sst_for_nsac,
-                                        sd_for_nsac,
-                                        /*increase=*/true);
 
             // ADR-0463: TS 33.128 6.2.3.2.2 -- the PDU session is active once the SMF has sent
             // the Accept. The session's UPF tunnel is the one N4 establishment allocated (sm
@@ -9098,6 +9285,9 @@ int main() {
         }
 
         const json snssai = json(*asked.sNssai);
+        const smf::Turns::Turn turn(release_deps.turns,
+                                    *asked.supi + "/" + std::to_string(*asked.pduSessionId));
+        release_colliding_sessions(release_deps, asked); // ADR-0962
         auto relay = open_relay(asked, snssai);
         if (!relay.has_value()) {
             return refuse(kInsufficientResources, "No UPF for this session", relay.error());
@@ -9868,17 +10058,11 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/pcf-notify/update",
-        [&sm_contexts,
-         &pcf_policy_update_counter,
-         &pcf_policy_enforced_counter,
-         &blocked_flows,
-         &pfcp_peer,
-         &release_deps](const sbi_core::http2::Request& req) {
+        [&sm_contexts, &release_deps](const sbi_core::http2::Request& req) {
             // No bearer check: this is a notification endpoint PCF calls back on a URI SMF itself
             // supplied, matching how every other callback receiver in this project is reached.
             const auto ref = req.path_params.at("smContextRef");
-            auto stored = sm_contexts.get(ref);
-            if (!stored.has_value()) {
+            if (!sm_contexts.get(ref).has_value()) {
                 return sbi_core::http2::problem_response(
                     404,
                     "Not Found",
@@ -9893,92 +10077,22 @@ int main() {
             }
 
             if (body->smPolicyDecision.has_value()) {
-                auto updated = *stored;
-                // Kept under its own key rather than overwriting the decision captured at
-                // establishment: an operator debugging a live session needs to see both what was
-                // decided originally and what changed it.
-                updated["pcfPolicyUpdate"] = json(*body->smPolicyDecision);
-                pcf_policy_update_counter->Add(1);
-
-                // ADR-0328: enforce the new rate on the user plane.
-                const auto ambr = auth_sess_ambr_from(*body->smPolicyDecision);
-                const auto ul_kbps =
-                    ambr.uplink.has_value() ? smf::ambr_to_kbps(*ambr.uplink) : std::nullopt;
-                const auto dl_kbps =
-                    ambr.downlink.has_value() ? smf::ambr_to_kbps(*ambr.downlink) : std::nullopt;
-
-                if (!ul_kbps.has_value() && !dl_kbps.has_value()) {
-                    // Either no AMBR at all, or one this build cannot parse. Both mean the same
-                    // thing here: nothing is sent to UPF, and the session keeps the rate it had.
-                    // Enforcing a guessed rate would be worse than enforcing none.
-                    spdlog::info("smf: PCF's updated decision for smContextRef {} carries no "
-                                 "usable authSessAmbr (ul='{}' dl='{}') -- recorded, session rate "
-                                 "UNCHANGED",
-                                 ref,
-                                 ambr.uplink.value_or("<none>"),
-                                 ambr.downlink.value_or("<none>"));
-                } else if (!updated.contains("upSeid") || !updated.contains("upfIp")) {
-                    spdlog::warn("smf: PCF's updated decision for smContextRef {} cannot be "
-                                 "enforced -- no N4 session recorded for it, so the rate change is "
-                                 "stored but NOT applied",
-                                 ref);
-                } else {
-                    pfcp_core::Mbr mbr{};
-                    mbr.ul_kbps = ul_kbps.value_or(0);
-                    mbr.dl_kbps = dl_kbps.value_or(0);
-                    const bool create_instead = !updated.value("qerInstalled", false);
-                    const auto set_rate = [&](const json& at) { // one N4 session
-                        return perform_n4_session_modification_update_qer(
-                            pfcp_peer,
-                            at.at("upfIp").get<std::string>(),
-                            at.at("upSeid").get<std::uint64_t>(),
-                            kQerId,
-                            mbr,
-                            create_instead,
-                            at.contains("cpSeid") &&
-                                blocked_flows.contains(at.at("cpSeid").get<std::uint64_t>(),
-                                                       kUrrId));
-                    };
-                    bool applied = set_rate(updated);
-                    // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
-                    if (applied && updated.contains(kAnchorKey)) {
-                        applied = set_rate(updated.at(kAnchorKey));
-                    }
-                    if (applied && updated.contains(kISmfDnsKey)) { // ADR-0924: at its classifier
-                        applied = ambr_to_i_smf(release_deps, updated, mbr);
-                    }
-                    if (applied) {
-                        updated["qerInstalled"] = true;
-                        // What was actually pushed to the user plane, which is not always what
-                        // PCF asked for -- an operator reading the context needs the enforced
-                        // value, not just the requested one.
-                        updated["enforcedAmbrKbps"] =
-                            json{{"ul", mbr.ul_kbps}, {"dl", mbr.dl_kbps}};
-                        pcf_policy_enforced_counter->Add(1);
-                        // Deliberately "UPF accepted", not "traffic is now limited". SMF cannot
-                        // know whether UPF has a datapath to apply the QER to -- on a host with no
-                        // eBPF/XDP privileges UPF accepts the re-authorisation and says plainly in
-                        // its own log that nothing is rate-limited. Claiming enforcement here
-                        // would put that gap behind a reassuring SMF log line.
-                        spdlog::info("smf: UPF accepted the re-authorised rate for smContextRef "
-                                     "{} -- ul={} kbps dl={} kbps",
-                                     ref,
-                                     mbr.ul_kbps,
-                                     mbr.dl_kbps);
-                    } else {
-                        spdlog::warn("smf: UPF did not accept the rate change for smContextRef {} "
-                                     "-- decision recorded, user plane still at its previous rate",
+                json decision(*body->smPolicyDecision);
+                switch (release_deps.policy_during_setup.hold(ref, decision)) {
+                    case smf::PolicyDuringSetup::Held::Yes:
+                        spdlog::info("smf: PCF's updated decision for smContextRef {} waits until "
+                                     "the session is set up",
                                      ref);
-                    }
-                }
-
-                sm_contexts.update(ref, updated);
-
-                // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
-                // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
-                if (body->smPolicyDecision->pccRules.has_value() ||
-                    body->smPolicyDecision->qosDecs.has_value()) {
-                    start_pcc_modification(release_deps, ref, json(*body->smPolicyDecision));
+                        break;
+                    case smf::PolicyDuringSetup::Held::Full:
+                        return sbi_core::http2::problem_response(
+                            503,
+                            "Service Unavailable",
+                            "Too many policy updates wait for the set-up of " + ref,
+                            "NF_CONGESTION");
+                    case smf::PolicyDuringSetup::Held::NotInSetup:
+                        apply_policy_update(release_deps, ref, decision);
+                        break;
                 }
             } else {
                 spdlog::info("smf: PCF notification for smContextRef {} carried no "
@@ -11191,6 +11305,8 @@ int main() {
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/release",
         [&release_deps, &release_counter](const sbi_core::http2::Request& req) {
             const auto sm_context_ref = req.path_params.at("smContextRef");
+            // ADR-0962: the AMF repeats a release that takes longer than it waits.
+            const smf::Turns::Turn turn(release_deps.turns, sm_context_ref);
             auto stored = release_deps.sm_contexts.get(sm_context_ref);
             if (!stored.has_value()) {
                 return sbi_core::http2::problem_response(404,

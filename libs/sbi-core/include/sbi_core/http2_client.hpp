@@ -98,6 +98,11 @@ public:
     // it was relaying, TS 29.500 table 5.2.7.1-1).
     void set_timeouts(std::chrono::milliseconds connect, std::chrono::milliseconds total);
 
+    // ADR-0948: this process stops. After `limit` every request of every Client, one under way
+    // too, is an error of send(): a peer that stops at the same time takes the connection and never
+    // answers. The first call counts. Thread-safe.
+    static void stop_soon(std::chrono::milliseconds limit);
+
     // ADR-0883: does `error` of send() say that the peer never got the request (no address, no
     // connection)? Then it may be sent to another one.
     static bool never_sent(const std::string& error);

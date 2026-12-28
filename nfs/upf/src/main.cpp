@@ -187,10 +187,32 @@ public:
         return it->second;
     }
 
-    // ADR-0863: where to report a session to, with or without a URR.
-    void put_peer(std::uint32_t teid, boost::asio::ip::udp::endpoint endpoint, std::uint64_t seid) {
+    // ADR-0863: where to report a session to, with or without a URR. `association`: where the
+    // CP function sent the request from (ADR-0951).
+    void put_peer(std::uint32_t teid,
+                  boost::asio::ip::udp::endpoint endpoint,
+                  std::uint64_t seid,
+                  boost::asio::ip::udp::endpoint association) {
         std::lock_guard<std::mutex> lock(mutex_);
         peers_[teid] = {std::move(endpoint), seid};
+        associations_[teid] = std::move(association);
+    }
+    bool belongs_to(std::uint32_t teid, const boost::asio::ip::udp::endpoint& association) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = associations_.find(teid);
+        return it != associations_.end() && it->second == association;
+    }
+    // Where the reports of this CP function's sessions go.
+    std::set<boost::asio::ip::udp::endpoint>
+    report_targets(const boost::asio::ip::udp::endpoint& association) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::set<boost::asio::ip::udp::endpoint> out{association};
+        for (const auto& [teid, from] : associations_) {
+            if (from == association) {
+                out.insert(peers_.at(teid).first);
+            }
+        }
+        return out;
     }
     std::optional<std::pair<boost::asio::ip::udp::endpoint, std::uint64_t>>
     peer(std::uint32_t teid) {
@@ -209,6 +231,7 @@ public:
         sessions_.erase(teid);
         next_ur_seqn_.erase(teid);
         peers_.erase(teid);
+        associations_.erase(teid);
     }
 
 private:
@@ -217,6 +240,7 @@ private:
     std::unordered_map<std::uint32_t, std::uint32_t> next_ur_seqn_;
     std::unordered_map<std::uint32_t, std::pair<boost::asio::ip::udp::endpoint, std::uint64_t>>
         peers_;
+    std::unordered_map<std::uint32_t, boost::asio::ip::udp::endpoint> associations_;
 };
 
 // ADR-0050 Stage 5: resolves a real Session Modification Request's header SEID (this UPF's own
@@ -2606,9 +2630,13 @@ void run_pfcp_lifecycle(std::time_t start_time,
             if (retain) {
                 spdlog::info("upf: Sx Association Setup accepted from {}, its sessions are kept",
                              sender.address().to_string());
-                report_sender.repeat_for(sender);
-            } else {
-                report_sender.forget(sender);
+            }
+            for (const auto& target : teid_session_store.report_targets(sender)) {
+                if (retain) {
+                    report_sender.repeat_for(target);
+                } else {
+                    report_sender.forget(target);
+                }
             }
             std::size_t ended = 0;
             if (!retain) { // ADR-0929
@@ -2617,8 +2645,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 });
             }
             for (const auto& [seid, teid] : seid_to_teid_store.all()) {
-                const auto peer = teid_session_store.peer(teid);
-                if (retain || !peer.has_value() || peer->first != sender) {
+                if (retain || !teid_session_store.belongs_to(teid, sender)) {
                     continue;
                 }
                 build_session_deletion_response_ies(
@@ -2673,15 +2700,20 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 resp_header.seid = result->response_header_seid;
                 resp_ies = result->ies;
                 spdlog::info("upf: Sx Session established from {}", sender.address().to_string());
-                // ADR-0050 Stage 2: `sender` here is SMF's real, persistent PFCP peer endpoint (its
-                // PfcpPeer, ADR-0050 Stage 0, sends every request -- including this one -- from the
-                // same bound socket it also listens on), so it can be reused verbatim as the
-                // address to send a real, unsolicited Sx Session Report Request back to later.
+                // ADR-0050 Stage 2: the SMF sends every request from the socket it also listens on
+                // (its PfcpPeer), so the port of `sender` is the one for the Session Reports. The
+                // address is the one it gave for the session (ADR-0951).
+                const auto reports_to = upf::report_target(
+                    sender, boost::asio::ip::make_address_v4(result->cp_address));
+                if (reports_to != sender) {
+                    spdlog::info("upf: its reports go to {}, the address of the CP F-SEID",
+                                 reports_to.address().to_string());
+                }
                 // ADR-0878: also without a URR of the session itself. Its flows may have some, now
                 // or after a modification, and their usage has to be reported.
                 if (result->allocated_teid.has_value()) {
                     UrrSessionInfo info;
-                    info.smf_endpoint = sender;
+                    info.smf_endpoint = reports_to;
                     info.cp_seid = result->response_header_seid;
                     info.urr_id = result->urr_id.value_or(0);
                     teid_session_store.put(*result->allocated_teid, info);
@@ -2692,7 +2724,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                 if (result->allocated_teid.has_value()) {
                     seid_to_teid_store.put(result->up_seid, *result->allocated_teid);
                     teid_session_store.put_peer(
-                        *result->allocated_teid, sender, result->response_header_seid);
+                        *result->allocated_teid, reports_to, result->response_header_seid, sender);
                     // CC-POI (ADR-0464): the PFCP session and its N3 uplink tunnel, so the packet
                     // tap can map a TEID to the F-SEID a warrant targets.
                     if (li_poi != nullptr) {

@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -31,6 +32,26 @@
 #include "cdr_loader.hpp"
 
 #include <gtest/gtest.h>
+
+namespace {
+std::atomic<int> files_forced_to_disk = 0;
+std::atomic<int> cdr_inserts = 0;
+} // namespace
+
+// In place of the C library's, to count the calls (ADR-0961).
+extern "C" int fdatasync(int fd) {
+    ++files_forced_to_disk;
+    return static_cast<int>(::syscall(SYS_fdatasync, fd));
+}
+
+// The linker sends the writer's calls here (--wrap).
+extern "C" int __real_mysql_real_query(MYSQL* mysql, const char* query, unsigned long length);
+extern "C" int __wrap_mysql_real_query(MYSQL* mysql, const char* query, unsigned long length) {
+    if (std::string_view(query, length).starts_with("INSERT INTO cdr ")) {
+        ++cdr_inserts;
+    }
+    return __real_mysql_real_query(mysql, query, length);
+}
 
 namespace {
 
@@ -538,6 +559,66 @@ TEST(CdrDorisOutage, WithAJournalNoChargingAnswerWaitsForDoris) {
 
     write_releases(writer, subscriber, 21, 30);
     EXPECT_EQ(releases_in_doris(writer, subscriber), 30u);
+}
+
+// ADR-0961: a host that loses power loses about a second of CDRs, however seldom Doris is written
+// to.
+TEST(CdrDorisOutage, TheJournalIsOnDiskLongBeforeDorisIsWrittenTo) {
+    const TempDir dir;
+    auto options = doris_options();
+    options.batch_size = 1000;
+    options.flush_interval_ms = 60000;
+    options.journal_dir = dir.path();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const auto before = files_forced_to_disk.load();
+    write_releases(writer, "on-disk-" + std::to_string(::getpid()), 1, 1);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (files_forced_to_disk == before && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_GT(files_forced_to_disk.load(), before);
+    EXPECT_EQ(dir.segments(), 1U) << "it is in Doris already, so this test shows nothing";
+}
+
+// ADR-0961: with rows arriving all the time, Doris still gets one request per interval, the journal
+// goes to the disk in between, and a bill does not wait until the traffic ends.
+TEST(CdrDorisOutage, UnderTrafficTheIntervalHolds) {
+    const TempDir dir;
+    auto options = doris_options();
+    options.batch_size = 1000;
+    options.flush_interval_ms = 2000;
+    options.journal_dir = dir.path();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const auto subscriber = "traffic-" + std::to_string(::getpid());
+    std::atomic<bool> stop = false;
+    std::atomic<int> written = 0;
+    std::thread traffic([&] {
+        while (!stop) {
+            const int next = written + 1;
+            write_releases(writer, subscriber, next, next);
+            written = next;
+            std::this_thread::sleep_for(2ms);
+        }
+    });
+    const auto inserts = cdr_inserts.load();
+    const auto forced = files_forced_to_disk.load();
+    std::this_thread::sleep_for(8s);
+    EXPECT_GE(cdr_inserts - inserts, 2);
+    EXPECT_LE(cdr_inserts - inserts, 5);
+    EXPECT_GE(files_forced_to_disk - forced, 6);
+
+    const auto before_the_bill = cdr_inserts.load();
+    const auto expected = static_cast<std::size_t>(written.load());
+    EXPECT_GE(releases_in_doris(writer, subscriber), expected);
+    EXPECT_LE(cdr_inserts - before_the_bill, 3);
+    stop = true;
+    traffic.join();
 }
 
 // ADR-0892, for both ways into Doris.

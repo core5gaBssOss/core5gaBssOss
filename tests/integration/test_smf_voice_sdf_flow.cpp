@@ -17,10 +17,12 @@
 #include <boost/asio/ip/udp.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -750,6 +752,8 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     EXPECT_EQ(updates.all().size(), 1U);
 
     // The PDU session ends: its Release has the ended call's octets too.
+    // The first tries, before the UPF was there, were released when the next one came (ADR-0962).
+    const auto earlier = releases.all().size();
     sbi_core::http2::ClientRequest release;
     release.method = "POST";
     release.url = context + "/release";
@@ -759,9 +763,148 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     const auto released = client.send(release);
     ASSERT_TRUE(released.has_value());
     EXPECT_EQ(released->status, 204);
-    ASSERT_TRUE(eventually([&] { return !releases.all().empty(); }));
-    EXPECT_EQ(voice_octets(releases.all().front()), std::optional<std::int64_t>(kEndedFlowOctets))
-        << releases.all().front();
-    EXPECT_EQ(voice_seconds(releases.all().front()), std::optional<std::int64_t>(kEndedFlowSeconds))
-        << releases.all().front();
+    ASSERT_TRUE(eventually([&] { return releases.all().size() == earlier + 1; }));
+    EXPECT_EQ(voice_octets(releases.all().back()), std::optional<std::int64_t>(kEndedFlowOctets))
+        << releases.all().back();
+    EXPECT_EQ(voice_seconds(releases.all().back()), std::optional<std::int64_t>(kEndedFlowSeconds))
+        << releases.all().back();
+}
+
+// ADR-0953: the CHF's first grant takes a policy counter over a step, so the PCF's new decision (TS
+// 29.512 4.2.3.2) comes while the SMF still sets the session up. Its rate applies from the first
+// packet on, and its PCC rules as soon as the session is there.
+TEST(SmfVoiceSdfFlow, ADecisionThatComesDuringTheSetUpIsApplied) {
+    boost::asio::io_context amf_ioc;
+    sbi_core::http2::Server amf(amf_ioc, "127.0.0.1", 7778, test_tls());
+    amf.add_route("POST",
+                  "/namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages",
+                  [&](const sbi_core::http2::Request&) {
+                      sbi_core::http2::Response resp;
+                      resp.status = 200;
+                      resp.headers.emplace("content-type", "application/json");
+                      resp.body = json{{"cause", "N1_N2_TRANSFER_INITIATED"}}.dump();
+                      return resp;
+                  });
+    amf.start();
+    IoContextThread amf_thread(amf_ioc);
+
+    const auto rate = [](const char* both) {
+        return json{
+            {"r1",
+             {{"sessRuleId", "r1"}, {"authSessAmbr", {{"uplink", both}, {"downlink", both}}}}}};
+    };
+    boost::asio::io_context pcf_ioc;
+    sbi_core::http2::Server pcf(pcf_ioc, "127.0.0.1", 7783, test_tls());
+    Received<std::string> notification_uris;
+    const std::string policies = "/npcf-smpolicycontrol/v1/sm-policies";
+    pcf.add_route("POST", policies, [&](const sbi_core::http2::Request& req) {
+        notification_uris.add(json::parse(req.body).at("notificationUri").get<std::string>());
+        json decision =
+            json::parse(std::ifstream(CONFIG_DIR "/pcf.json")).at("dnn_policy_decisions").at(0);
+        decision = decision.at("smPolicyDecision");
+        decision["sessRules"] = rate("10 Mbps");
+        sbi_core::http2::Response resp;
+        resp.status = 201;
+        resp.headers.emplace("content-type", "application/json");
+        resp.headers.emplace("location", "https://127.0.0.1:7783" + policies + "/p1");
+        resp.body = decision.dump();
+        return resp;
+    });
+    pcf.start();
+    IoContextThread pcf_thread(pcf_ioc);
+
+    sbi_core::http2::Client client(test_tls());
+    const auto notify = [&](const json& decision) {
+        sbi_core::http2::ClientRequest request;
+        request.method = "POST";
+        request.url = notification_uris.all().back() + "/update";
+        request.headers.emplace("content-type", "application/json");
+        request.body = json{
+            {"resourceUri", "https://127.0.0.1:7783" + policies + "/p1"},
+            {"smPolicyDecision",
+             decision}}.dump();
+        const auto resp = client.send(request);
+        return resp.has_value() ? resp->status : 0;
+    };
+
+    boost::asio::io_context chf_ioc;
+    sbi_core::http2::Server chf(chf_ioc, "127.0.0.1", 7784, test_tls());
+    Received<int> answers;
+    const std::string charging_data = "/nchf-convergedcharging/v3/chargingdata";
+    chf.add_route("POST", charging_data, [&](const sbi_core::http2::Request&) {
+        answers.add(
+            notify({{"sessRules", rate("1 Mbps")}, {"pccRules", {{"ims-voice-media", nullptr}}}}));
+        json info = json::array();
+        for (const int rating_group : {1, 2}) {
+            info.push_back({{"ratingGroup", rating_group},
+                            {"resultCode", "SUCCESS"},
+                            {"grantedUnit", {{"totalVolume", 1'000'000}}}});
+        }
+        sbi_core::http2::Response resp;
+        resp.status = 201;
+        resp.headers.emplace("content-type", "application/json");
+        resp.headers.emplace("location", "https://127.0.0.1:7784" + charging_data + "/early-1");
+        resp.body = json{
+            {"invocationTimeStamp", "2026-12-28T00:00:00Z"},
+            {"invocationSequenceNumber", 1},
+            {"multipleUnitInformation",
+             info}}.dump();
+        return resp;
+    });
+    chf.start();
+    IoContextThread chf_thread(chf_ioc);
+
+    ScriptedUpf upf;
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
+    std::this_thread::sleep_for(200ms);
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000064f1", "AMF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000063f0", "CHF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-0000000062f0", "PCF");
+    const nf_test::WithCharging charging;
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ASSERT_GT(smf.pid(), 0) << "failed to fork smf";
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7779));
+
+    const std::string token = fetch_smf_token();
+    ASSERT_FALSE(token.empty());
+    ASSERT_FALSE(create_ims_session(client, token, upf).empty())
+        << "no ims PDU session got an N4 session from the scripted UPF";
+    ASSERT_FALSE(answers.all().empty());
+    EXPECT_EQ(answers.all().back(), 204);
+
+    // The UL and DL rate of the session's QER 1 in the last message that has it.
+    const auto session_rate = [](const std::vector<std::vector<std::uint8_t>>& messages,
+                                 pfcp_core::IeType type) {
+        std::optional<std::pair<std::uint64_t, std::uint64_t>> found;
+        for (const auto& message : messages) {
+            for (const auto& ie : grouped(
+                     pfcp_core::decode_ies(message).value_or(std::vector<pfcp_core::Ie>{}), type)) {
+                const auto qer =
+                    pfcp_core::decode_ies(ie.value).value_or(std::vector<pfcp_core::Ie>{});
+                const auto* id = child(qer, pfcp_core::IeType::QerId);
+                const auto* mbr = child(qer, pfcp_core::IeType::Mbr);
+                if (id != nullptr && mbr != nullptr && pfcp_core::decode_qer_id(id->value) == 1U) {
+                    const auto rates = pfcp_core::decode_mbr(mbr->value);
+                    found = {rates->ul_kbps, rates->dl_kbps};
+                }
+            }
+        }
+        return found;
+    };
+    using Rates = std::pair<std::uint64_t, std::uint64_t>;
+    EXPECT_EQ(session_rate({upf.establishments().back()}, pfcp_core::IeType::CreateQer),
+              std::optional(Rates(1000, 1000)))
+        << "the rate of the decision that came during the set-up";
+    EXPECT_TRUE(eventually([&] {
+        const auto all = upf.modifications();
+        return std::ranges::any_of(
+            all, [](const auto& m) { return removals(m, pfcp_core::IeType::RemovePdr) == 1U; });
+    })) << "the voice rule that the decision removes";
+
+    // Later ones are applied at once.
+    ASSERT_EQ(notify({{"sessRules", rate("3 Mbps")}}), 204);
+    EXPECT_EQ(session_rate(upf.modifications(), pfcp_core::IeType::UpdateQer),
+              std::optional(Rates(3000, 3000)));
 }

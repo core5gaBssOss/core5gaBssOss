@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "charging_engine.hpp"
+#include "credit_sessions.hpp"
 #include "diameter_core/avp.hpp"
 
 // Private to nfs/chf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
@@ -82,6 +83,7 @@ public:
                    std::string origin_realm,
                    sbi_core::http2::TlsConfig client_tls,
                    ChargingDataStore& charging_data_store,
+                   CreditSessions& credit_sessions, // ADR-0955
                    CdrWriter& cdr_writer,
                    RatingDecisionStore& rating_decision_store,
                    OfflineChargingDataStore& offline_charging_data_store,
@@ -191,6 +193,7 @@ private:
     std::string origin_realm_;
     sbi_core::http2::TlsConfig client_tls_;
     ChargingDataStore& charging_data_store_;
+    CreditSessions& credit_sessions_;
     CdrWriter& cdr_writer_;
     RatingDecisionStore& rating_decision_store_;
     OfflineChargingDataStore& offline_charging_data_store_;

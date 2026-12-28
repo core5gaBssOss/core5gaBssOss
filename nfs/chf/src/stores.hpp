@@ -45,7 +45,11 @@ namespace chf {
 // RedisRouter::with(f) is used throughout, never with(hash_tag, f)/transaction(...).
 class ChargingDataStore {
 public:
-    explicit ChargingDataStore(nf_config::RedisRouter redis) : redis_(std::move(redis)) {}
+    // `keep_ended`: how long the data of an ended session stays, for a request that comes again
+    // (ADR-0888). Longer than anyone waits with a repeat; the CDRs and the ledger stay (ADR-0957).
+    explicit ChargingDataStore(nf_config::RedisRouter redis,
+                               std::chrono::seconds keep_ended = std::chrono::hours(1))
+        : redis_(std::move(redis)), keep_ended_(keep_ended) {}
 
     // Allocates a new ChargingDataRef, marks it active, and records the real per-session content
     // P4.3's real ABMF integration needs (nfs/chf/src/main.cpp's own header comment): which
@@ -100,12 +104,28 @@ public:
         // ADR-0330: the operator's unit-pooling rates, 0 = not pooled. Kept with the grant so that
         // Release converts usage at the rate the product was SOLD at.
         double pool_octets_per_second = 0.0, pool_octets_per_service_unit = 0.0;
+        // ADR-0950: what the request reported used, in the grant's unit, and whether that is the
+        // session's running total or only what came since the last report. `upf` keeps two UPFs of
+        // one rating group apart.
+        std::optional<double> used;
+        bool used_is_interval = false;
+        std::string upf;
     };
-    // False: it was added before.
-    bool add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
+    // What the grant adds to the subscriber's spending: its cost without the part of the last grant
+    // that was not used, which the consumer gives up for the new one (ADR-0950). nullopt: the
+    // grant was added before. `undone`: the SettlementOutbox gave the reservation back (ADR-0958),
+    // so nothing was added and nothing may be granted.
+    struct Added {
+        bool undone = false;
+        std::optional<double> spent;
+    };
+    Added add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
+    // The sum of what add_grant returned; for a session from before ADR-0950 all that is held.
+    double get_counted(const std::string& ref);
 
     // ADR-0888: the key of one reservation of the session at the balance system, the same whenever
-    // and wherever it is asked for. `which` names it within the session.
+    // and wherever it is asked for. `which` names it within the session. A new one if the last was
+    // undone (ADR-0958).
     std::string reservation_key(const std::string& ref, const std::string& which);
     // After the reservation was undone: the next try is another one.
     void forget_reservation(const std::string& ref, const std::string& which);
@@ -125,6 +145,7 @@ public:
 
 private:
     nf_config::RedisRouter redis_;
+    std::chrono::seconds keep_ended_;
 };
 
 // P4.2 (ADR-0055): Nchf_OfflineOnlyCharging's own OfflineChargingDataRef resource collection --

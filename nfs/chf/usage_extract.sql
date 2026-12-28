@@ -6,7 +6,8 @@
 --     of its rating group. What was used since the row before is the difference. A total that went
 --     down belongs to a new counter (a flow was replaced) and is all new.
 --   * Update, :cumulative = 0 ("since_last_report"): what was used since the row before.
---   * Release: the whole session (ADR-0853). What the Updates did not have yet is its last part.
+--   * Release: the whole session (ADR-0853), one row for each rating group (ADR-0949) or, in older
+--     records, one for all. What the Updates did not have yet is its last part.
 -- Two counters of one rating group that run at the same time cannot be told apart in the records and
 -- count too much (up to a tenth in our tests). When the session has its Release, that total is right,
 -- and the steps are scaled to it.
@@ -46,12 +47,13 @@ WITH cdr_rows AS (
 ), octets AS (
     SELECT summed.*,
            CASE WHEN operation = 'Release'
-                THEN CASE WHEN first_n > 2 THEN 0 ELSE GREATEST(used - steps, 0) END
+                THEN CASE WHEN first_n > 2 OR total = 0 THEN 0
+                          ELSE GREATEST(total - steps, 0) * (used / total) END
                 WHEN total < steps AND first_n <= 2 THEN step * (total / steps)
                 ELSE step END AS used_now
     FROM (SELECT updates.*,
                  SUM(step) OVER (PARTITION BY charging_data_ref) AS steps,
-                 MAX(CASE WHEN operation = 'Release' THEN used END)
+                 SUM(CASE WHEN operation = 'Release' THEN used END)
                      OVER (PARTITION BY charging_data_ref) AS total
           FROM updates) summed
 )

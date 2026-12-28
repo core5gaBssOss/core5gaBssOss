@@ -98,9 +98,10 @@ private:
         ims_sip::Dialog dialog;
         std::optional<Clock::time_point> reported_at; // seconds count from here; set at the 2xx
         std::uint32_t granted_s = 0;
-        bool last_units = false; // no more after these: release when they are used
-        bool updating = false;   // a CCR-U is out
-        bool over = false;       // CCR-T sent
+        std::uint32_t validity_s = 0; // 0 = the units are valid until they are used
+        bool last_units = false;      // no more after these: release when they are used
+        bool updating = false;        // a CCR-U is out
+        bool over = false;            // CCR-T sent
     };
     using Way = ims_sip::Relay::Way;
     using Work = std::function<void()>; // Ro and BYEs, done outside the lock

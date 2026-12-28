@@ -64,6 +64,7 @@
 <linearGradient id="grad-6d4c41" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d4c41"/><stop offset="1" stop-color="#4e362e"/></linearGradient>
 <linearGradient id="grad-6f42c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f42c1"/><stop offset="1" stop-color="#4f2f8a"/></linearGradient>
 <linearGradient id="grad-7c3aed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#5929aa"/></linearGradient>
+<linearGradient id="grad-84a614" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#84a614"/><stop offset="1" stop-color="#5f770e"/></linearGradient>
 <linearGradient id="grad-8d6e63" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8d6e63"/><stop offset="1" stop-color="#654f47"/></linearGradient>
 <linearGradient id="grad-9c27b0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c27b0"/><stop offset="1" stop-color="#701c7e"/></linearGradient>
 <linearGradient id="grad-a16207" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a16207"/><stop offset="1" stop-color="#734605"/></linearGradient>
@@ -89,7 +90,7 @@
 <text x="24.0" y="39.0" text-anchor="start" fill="#1f1a12" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:27px;font-weight:700;">AI-Boosted 5G-Advanced Core, BSS and OSS — Release 19 · architecture</text>
 <text x="1676.0" y="27.0" text-anchor="end" fill="#1f1a12" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:600;">SBI: HTTP/2 + JSON · TLS 1.3 mTLS · OAuth2 from NRF · TS 29.500</text>
 <text x="1676.0" y="45.0" text-anchor="end" fill="#1f1a12" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:500;">APIs generated from 3GPP Forge 5G_APIs, REL-19 (bca84b6) — never hand-written</text>
-<text x="24.0" y="80.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12.5px;font-weight:500;">Solid tiles exist in this repository and are tested; dashed tiles are in scope and not built (bottom bands: R19 areas in pipeline, ADR-0539). Every reference point drawn is a call wired in code (config/*.json), named per TS 23.501 clause 4.2.7. Chip = services served from generated YAML.</text>
+<text x="24.0" y="80.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:12.5px;font-weight:500;">Solid tiles exist in this repository and are tested, some of them in part (docs/COMPONENT_STATUS.md); dashed tiles are in scope and not built (ADR-0539). Every solid line is a call in code, with its TS 23.501 clause 4.2.7 name where it has one.</text>
 <rect x="20" y="96" width="180" height="526" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
 <rect x="20" y="96" width="180" height="5" rx="2.5" fill="#7c3aed"/>
 <text x="34.0" y="120.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">ACCESS · TEST HARNESS</text>
@@ -113,7 +114,7 @@
 <text x="1314.0" y="670.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">OBSERVABILITY · OPS</text>
 <rect x="20" y="896" width="560" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
 <rect x="20" y="896" width="560" height="5" rx="2.5" fill="#b45309"/>
-<text x="34.0" y="920.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">BSS — TM FORUM SID / OPEN APIS</text>
+<text x="34.0" y="920.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">BSS / OSS — TM FORUM · SLICE MANAGEMENT</text>
 <rect x="600" y="896" width="1080" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
 <rect x="600" y="896" width="1080" height="5" rx="2.5" fill="#047857"/>
 <text x="614.0" y="920.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">AI PLANE</text>
@@ -127,34 +128,34 @@
 <rect x="1236" y="1260" width="444" height="220" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
 <rect x="1236" y="1260" width="444" height="5" rx="2.5" fill="#0e7490"/>
 <text x="1250.0" y="1284.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">AMBIENT IOT (ADR-0543)</text>
-<rect x="20" y="1504" width="1160" height="220" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
-<rect x="20" y="1504" width="1160" height="5" rx="2.5" fill="#0e7490"/>
+<rect x="20" y="1504" width="924" height="220" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
+<rect x="20" y="1504" width="924" height="5" rx="2.5" fill="#0e7490"/>
 <text x="34.0" y="1528.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">PROSE · 5MBS · SIDELINK POSITIONING (ADR-0546)</text>
-<rect x="1200" y="1504" width="480" height="220" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
-<rect x="1200" y="1504" width="480" height="5" rx="2.5" fill="#0e7490"/>
-<text x="1214.0" y="1528.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">OTHER 5GC · OAM · MEDIA (ADR-0546 · 0547)</text>
-<rect x="20" y="1748" width="864" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
-<rect x="20" y="1748" width="864" height="5" rx="2.5" fill="#0e7490"/>
+<rect x="968" y="1504" width="712" height="220" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
+<rect x="968" y="1504" width="712" height="5" rx="2.5" fill="#0e7490"/>
+<text x="982.0" y="1528.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">OTHER 5GC · OAM · MEDIA (ADR-0546 · 0547)</text>
+<rect x="20" y="1748" width="700" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
+<rect x="20" y="1748" width="700" height="5" rx="2.5" fill="#0e7490"/>
 <text x="34.0" y="1772.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">ENABLERS — SEAL · CAPIF · NSCE · AIMLE (ADR-0544)</text>
-<rect x="908" y="1748" width="584" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
-<rect x="908" y="1748" width="584" height="5" rx="2.5" fill="#0e7490"/>
-<text x="922.0" y="1772.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">IMS AND MESSAGING (ADR-0545)</text>
+<rect x="744" y="1748" width="748" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
+<rect x="744" y="1748" width="748" height="5" rx="2.5" fill="#0e7490"/>
+<text x="758.0" y="1772.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">IMS AND MESSAGING (ADR-0545)</text>
 <rect x="1516" y="1748" width="164" height="340" rx="10" fill="#161a20" stroke="#2c333d" stroke-width="1"/>
 <rect x="1516" y="1748" width="164" height="5" rx="2.5" fill="#0e7490"/>
 <text x="1530.0" y="1772.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:11.5px;font-weight:700;" letter-spacing="1.2">EDGE (ADR-0544)</text>
 <text x="1314.0" y="452.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">Every NF registers with the NRF (PUT nf-instances, heartbeat PATCH),</text>
 <text x="1314.0" y="464.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">discovers peers (Nnrf_NFDiscovery) and fetches OAuth2 tokens</text>
 <text x="1314.0" y="477.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">(Nnrf_AccessToken, ES256-signed JWT verified per request).</text>
-<text x="1314.0" y="489.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">SCP: Nscp_EventExposure served; indirect routing is not on the</text>
-<text x="1314.0" y="502.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">wired path today. SEPP: N32-c/N32-f supports TLS and PRINS.</text>
-<text x="1314.0" y="514.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">AKMA: AAnF built. NSSAA: not built.</text>
-<text x="1314.0" y="527.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;"></text>
-<text x="1314.0" y="539.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">Also wired in code, not drawn (no clear route in this layout):</text>
-<text x="1314.0" y="552.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">N85 NEF→TSCTSF · N87 TSCTSF→UDM · Nbsf_Management PCF→BSF,</text>
-<text x="1314.0" y="564.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">TSCTSF→BSF · Naanf_AKMA AUSF→AAnF, NEF→AAnF · Nudm_SDM/EE</text>
-<text x="1314.0" y="577.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">AAnF→UDM · Nsmf_EventExposure NWDAF→SMF · Ndccf_DataManagement</text>
-<text x="1314.0" y="589.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">NWDAF→DCCF · Namf_EventExposure, Nnsacf_SliceEventExposure and</text>
-<text x="1314.0" y="602.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">Nnwdaf_EventsSubscription DCCF→AMF, NSACF, NWDAF.</text>
+<text x="1314.0" y="489.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">SCP forwards requests. SEPP: N32-c/N32-f with TLS and PRINS.</text>
+<text x="1314.0" y="502.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">AKMA: AAnF and the operator's own application (nfs/akma-af).</text>
+<text x="1314.0" y="514.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;"></text>
+<text x="1314.0" y="527.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">All 84 reference points N1–N100 have code at both ends</text>
+<text x="1314.0" y="539.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">(docs/REFERENCE_POINTS.md). Not drawn, for want of a clear route:</text>
+<text x="1314.0" y="552.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">N5 N6 N8 N9 N10 N14 N16 N16a N17 N18 N19 N21 N22 N23 N24 N26 N27</text>
+<text x="1314.0" y="564.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">N29 N31 N32 N33 N34 N38 N41 N42 N43 N44 N45 N46 N47 N48 N49 N50 N51</text>
+<text x="1314.0" y="577.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">N55 N56 N57 N58 N59 N60 N61 N62 N63 N65 N66 N67 N68 N72 N82 N83 N85</text>
+<text x="1314.0" y="589.5" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">N86 N87 N88 N88a N89 N91 N92 N96 N97 N99 N100</text>
+<text x="1314.0" y="602.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">Also Nbsf PCF→BSF, Ndccf NWDAF→DCCF, event exposure → DCCF.</text>
 <text x="24.0" y="2108.0" text-anchor="start" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.5px;font-weight:500;">R19 bands: every unused REL-19 YAML, with its owning ADR, is listed in docs/R19_COMPLETENESS.md</text>
 <path d="M109.0 320.0 L109.0 232.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M139.0 202.0 L278.0 202.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
@@ -169,7 +170,6 @@
 <path d="M722.0 226.0 L690.0 226.0 L690.0 364.0 L338.0 364.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M442.0 232.0 L442.0 352.0 L338.0 350.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M590.0 232.0 L590.0 376.0 L1240.0 376.0 L1240.0 216.0 L1226.0 216.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path d="M470.0 232.0 L470.0 388.0 L1254.0 388.0 L1254.0 188.0 L1226.0 188.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M1048.0 468.0 L1048.0 232.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M1062.0 468.0 L1062.0 306.0 L1196.0 306.0 L1196.0 232.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M1034.0 468.0 L1034.0 352.0 L618.0 352.0 L618.0 232.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
@@ -196,6 +196,14 @@
 <path d="M1420.0 1138.0 L1076.0 1138.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M766.0 232.0 L766.0 452.0 L470.0 452.0 L470.0 468.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M604.0 320.0 L604.0 232.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M401.5 1138.0 L476.5 1138.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M838.5 1840.0 L881.5 1840.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M941.5 1840.0 L984.5 1840.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1044.5 1840.0 L1087.5 1840.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1190.5 1840.0 L1147.5 1840.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1293.5 1840.0 L1250.5 1840.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M109.0 380.0 L109.0 468.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M131.5 1138.0 L341.5 1138.0" fill="none" stroke="#f0904a" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <text x="123.0" y="309.4" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Uu (simulated)</text>
 <text x="208.5" y="197.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N3</text>
 <text x="208.5" y="208.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:7.8px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">GTP-U</text>
@@ -222,8 +230,7 @@
 <text x="1122.0" y="217.5" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:7.8px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">TS 29.504</text>
 <text x="484.2" y="359.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N80 · Nnsacf_NSAC · TS 29.536</text>
 <text x="404.5" y="346.3" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N81 · Nnsacf_NSAC · TS 29.536</text>
-<text x="978.4" y="371.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N36 · Nudr_DataRepository · policy data · TS 29.519</text>
-<text x="1014.8" y="400.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Nudr_DataRepository · influenceData (ADR-0320 shortcut)</text>
+<text x="978.4" y="371.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N36 · Nudr_DataRepository · policy + influence data · TS 29.519</text>
 <text x="1054.0" y="321.7" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N52</text>
 <text x="1054.0" y="332.7" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:7.8px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Nudm_EE · TS 29.503</text>
 <text x="1173.8" y="301.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N37 · Nudr_DataRepository</text>
@@ -257,6 +264,14 @@
 <text x="772.0" y="418.6" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:7.8px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Nsmsf_SMService · Namf_MT</text>
 <text x="772.0" y="428.1" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:7.8px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">TS 29.540 / 29.518</text>
 <text x="540.0" y="322.0" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N84</text>
+<text x="439.0" y="1133.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">SliceProfile</text>
+<text x="860.0" y="1835.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Mw</text>
+<text x="963.0" y="1835.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">Mw</text>
+<text x="1066.0" y="1835.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N70</text>
+<text x="1169.0" y="1835.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">N71</text>
+<text x="1272.0" y="1835.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">DC</text>
+<text x="123.0" y="459.2" text-anchor="start" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">NWu / NWt</text>
+<text x="236.5" y="1133.0" text-anchor="middle" fill="#f6b27a" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.2px;font-weight:700;" paint-order="stroke" stroke="#0f1216" stroke-width="3" stroke-linejoin="round">the customer’s slice order</text>
 <rect x="79.0" y="172.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
 <rect x="81.0" y="174.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-antenna" x="93.0" y="186.0" width="32" height="32"/>
@@ -462,6 +477,7 @@
 <text x="1494.0" y="259.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Service Comm. Proxy</text>
 <text x="1494.0" y="270.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.570</text>
 <text x="1494.0" y="280.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nscp_EventExposure</text>
+<text x="1494.0" y="290.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">forwards: models C and D</text>
 <rect x="1584.0" y="172.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
 <rect x="1586.0" y="174.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-lock" x="1598.0" y="186.0" width="32" height="32"/>
@@ -480,15 +496,15 @@
 <text x="1374.0" y="407.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AKMA Anchor</text>
 <text x="1374.0" y="418.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.535 · 33.535</text>
 <text x="1374.0" y="428.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Naanf_AKMA</text>
-<rect x="1464.0" y="320.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1478.0,334.0)" style="filter:none"><use href="#g-shield" width="32" height="32" style="color:#84a614"/></g>
-<rect x="1465.0" y="321.0" width="58" height="58" rx="12" fill="#84a614" opacity="0.28"/>
-<rect x="1483.8" y="306.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1506.9" y="316.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1494.0" y="395.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSSAAF</text>
+<rect x="1464.0" y="320.0" width="60" height="60" rx="13" fill="url(#grad-84a614)" stroke="#4f630c" stroke-width="1"/>
+<rect x="1466.0" y="322.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-shield" x="1478.0" y="334.0" width="32" height="32"/>
+<rect x="1495.0" y="306.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1512.5" y="316.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
+<text x="1494.0" y="395.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSSAAF</text>
 <text x="1494.0" y="407.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Slice-specific AuthN</text>
 <text x="1494.0" y="418.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.526</text>
-<text x="1494.0" y="428.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nnssaaf_NSSAA</text>
+<text x="1494.0" y="428.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nnssaaf_NSSAA · AIW</text>
 <rect x="71.5" y="708.0" width="60" height="60" rx="13" fill="url(#grad-b45309)" stroke="#6c3105" stroke-width="1"/>
 <rect x="73.5" y="710.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-card" x="85.5" y="722.0" width="32" height="32"/>
@@ -546,12 +562,12 @@
 <rect x="996.5" y="708.0" width="60" height="60" rx="13" fill="url(#grad-336791)" stroke="#1e3d57" stroke-width="1"/>
 <rect x="998.5" y="710.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-db" x="1010.5" y="722.0" width="32" height="32"/>
-<text x="1026.5" y="783.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PostgreSQL ×3</text>
+<text x="1026.5" y="783.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PostgreSQL ×6</text>
 <text x="1026.5" y="795.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">relational state</text>
 <text x="1026.5" y="806.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">16 · PostgreSQL License</text>
 <text x="1026.5" y="816.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">charging · orchestration</text>
 <text x="1026.5" y="826.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">operator_iam (schema per NF)</text>
-<text x="1026.5" y="836.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UDR · ADRF</text>
+<text x="1026.5" y="836.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UDR · ADRF · LI · SMSC · MMSC</text>
 <rect x="1161.5" y="708.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
 <rect x="1163.5" y="710.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-bolt" x="1175.5" y="722.0" width="32" height="32"/>
@@ -723,11 +739,11 @@
 <rect x="576.0" y="322.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-sliders" x="588.0" y="334.0" width="32" height="32"/>
 <rect x="605.0" y="306.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
-<text x="622.5" y="316.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">1 svc</text>
+<text x="622.5" y="316.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
 <text x="604.0" y="395.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TSCTSF</text>
 <text x="604.0" y="407.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TSC &amp; Time Sync</text>
 <text x="604.0" y="418.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.565</text>
-<text x="604.0" y="428.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Ntsctsf_QoSandTSCAssistance</text>
+<text x="604.0" y="428.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">QoSandTSCAssistance · ASTI</text>
 <rect x="72.0" y="1322.0" width="60" height="60" rx="13" fill="url(#grad-1d4ed8)" stroke="#112e81" stroke-width="1"/>
 <rect x="74.0" y="1324.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
 <use href="#g-sliders" x="86.0" y="1336.0" width="32" height="32"/>
@@ -826,294 +842,378 @@
 <text x="1598.0" y="1409.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AIoT in NRF/NSSF/CHF</text>
 <text x="1598.0" y="1420.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.510 · 29.531</text>
 <text x="1598.0" y="1430.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 32.291 fields</text>
-<rect x="1568.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1582.0,1824.0)" style="filter:none"><use href="#g-grid" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="1569.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="1587.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1610.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1598.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EES/ECS</text>
+<rect x="1568.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
+<rect x="1570.0" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-grid" x="1582.0" y="1824.0" width="32" height="32"/>
+<rect x="1599.0" y="1796.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1616.5" y="1806.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
+<text x="1598.0" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EES/ECS</text>
 <text x="1598.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Edge enablement</text>
 <text x="1598.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.558 · 24.558</text>
-<text x="1598.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Eees_* · Eecs_*</text>
-<rect x="1568.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1582.0,1974.0)" style="filter:none"><use href="#g-route" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="1569.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="1587.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1610.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1598.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EASDF</text>
+<text x="1598.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EASRegistration ·</text>
+<text x="1598.0" y="1928.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EASDiscovery · N49</text>
+<text x="1598.0" y="1938.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ECS in pipeline</text>
+<rect x="1568.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
+<rect x="1570.0" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-route" x="1582.0" y="1974.0" width="32" height="32"/>
+<rect x="1599.0" y="1946.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1616.5" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
+<text x="1598.0" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EASDF</text>
 <text x="1598.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">EAS DNS function</text>
 <text x="1598.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.556</text>
 <text x="1598.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Neasdf_DNSContext</text>
-<rect x="72.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(86.0,1824.0)" style="filter:none"><use href="#g-api" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="73.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="91.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="114.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="102.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSCE</text>
-<text x="102.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Slice capability exp.</text>
-<text x="102.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.435</text>
-<text x="102.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSCE_* (17 APIs)</text>
-<rect x="212.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(226.0,1824.0)" style="filter:none"><use href="#g-pin" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="213.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="231.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="254.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="242.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SM/SAn</text>
-<text x="242.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Spatial map/anchors</text>
-<text x="242.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.437 · 24.550</text>
-<text x="242.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_Sm* · SS_SAn*</text>
-<rect x="352.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(366.0,1824.0)" style="filter:none"><use href="#g-robot" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="353.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="371.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="394.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="382.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AIMLE</text>
-<text x="382.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AI/ML enablement</text>
-<text x="382.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.482 · 24.560</text>
-<text x="382.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AIMLES_* · MLR_*</text>
-<rect x="492.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(506.0,1824.0)" style="filter:none"><use href="#g-pin" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="493.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="511.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="534.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="522.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">LMS</text>
-<text x="522.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Location mgmt</text>
-<text x="522.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.283</text>
-<text x="522.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Lms_Information</text>
-<rect x="632.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(646.0,1824.0)" style="filter:none"><use href="#g-sliders" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="633.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="651.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="674.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="662.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC</text>
-<text x="662.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC configuration</text>
-<text x="662.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.549</text>
-<text x="662.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC_Configuration</text>
-<rect x="772.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(786.0,1824.0)" style="filter:none"><use href="#g-hub" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="773.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="791.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="814.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="802.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEAL</text>
-<text x="802.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Service enabler</text>
-<text x="802.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549</text>
-<text x="802.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_* (SEAL servers)</text>
-<rect x="72.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(86.0,1974.0)" style="filter:none"><use href="#g-chart" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="73.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="91.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="114.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="102.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ADAES</text>
-<text x="102.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">App data analytics</text>
-<text x="102.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549 · 24.559</text>
-<text x="102.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_ADAE_*</text>
-<rect x="212.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(226.0,1974.0)" style="filter:none"><use href="#g-archive" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="213.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="231.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="254.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="242.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AADRF</text>
-<text x="242.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS AADRF</text>
-<text x="242.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549</text>
-<text x="242.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_AADRF_DataMgmt</text>
-<rect x="352.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(366.0,1974.0)" style="filter:none"><use href="#g-stream" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="353.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="371.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="394.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="382.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEALDD</text>
-<text x="382.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEAL data delivery</text>
-<text x="382.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.548</text>
-<text x="382.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SDD_*</text>
-<rect x="492.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(506.0,1974.0)" style="filter:none"><use href="#g-flask" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="493.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="511.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="534.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="522.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">VFL</text>
-<text x="522.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Vertical FL inference</text>
-<text x="522.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.530</text>
-<text x="522.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Naf_VFLInference</text>
-<rect x="632.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
-<rect x="634.0" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
-<use href="#g-api" x="646.0" y="1974.0" width="32" height="32"/>
-<rect x="657.4" y="1946.0" width="40.6" height="14" rx="7" fill="#1c2a44"/>
-<text x="677.7" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">4 APIs</text>
-<text x="662.0" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CAPIF</text>
-<text x="662.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Common API framework</text>
-<text x="662.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.222</text>
-<text x="662.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CAPIF_* · AEF_Security</text>
-<rect x="772.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(786.0,1974.0)" style="filter:none"><use href="#g-users" width="32" height="32" style="color:#7c3aed"/></g>
-<rect x="773.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
-<rect x="791.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="814.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="802.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN</text>
-<text x="802.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN server</text>
-<text x="802.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.583</text>
-<text x="802.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN_AS*</text>
-<rect x="960.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
-<rect x="962.0" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
-<use href="#g-idcard" x="974.0" y="1824.0" width="32" height="32"/>
-<rect x="991.0" y="1796.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
-<text x="1008.5" y="1806.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">5 svc</text>
-<text x="990.0" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">HSS</text>
-<text x="990.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS / GBA HSS</text>
-<text x="990.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.563</text>
-<text x="990.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nhss_* (UDM-HSS)</text>
-<rect x="1100.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1114.0,1824.0)" style="filter:none"><use href="#g-key" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1101.0" y="1811.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1119.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1142.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1130.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">GBA BSF</text>
-<text x="1130.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Bootstrapping server</text>
-<text x="1130.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.309</text>
-<text x="1130.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nbsp_GBA</text>
-<rect x="1240.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1254.0,1824.0)" style="filter:none"><use href="#g-phone" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1241.0" y="1811.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1259.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1282.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1270.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS AS</text>
-<text x="1270.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS data channel AS</text>
-<text x="1270.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.175</text>
-<text x="1270.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nimsas_*</text>
-<rect x="1380.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1394.0,1824.0)" style="filter:none"><use href="#g-monitor" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1381.0" y="1811.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1399.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1422.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1410.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MF</text>
-<text x="1410.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Media function</text>
-<text x="1410.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.176</text>
-<text x="1410.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmf_MRM</text>
-<rect x="960.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(974.0,1974.0)" style="filter:none"><use href="#g-handset" width="32" height="32" style="color:#be185d"/></g>
-<rect x="961.0" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="979.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1002.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="990.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel</text>
-<text x="990.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel call control</text>
-<text x="990.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.392</text>
-<text x="990.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel_*</text>
-<rect x="1100.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1114.0,1974.0)" style="filter:none"><use href="#g-chat" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1101.0" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1119.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1142.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1130.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMS-R</text>
-<text x="1130.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMS router · IP-SM-GW</text>
-<text x="1130.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.577</text>
-<text x="1130.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nrouter · Nipsmgw</text>
-<rect x="1240.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1254.0,1974.0)" style="filter:none"><use href="#g-swap" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1241.0" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1259.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1282.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1270.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IWK-MSC</text>
-<text x="1270.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMS interworking MSC</text>
-<text x="1270.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.579</text>
-<text x="1270.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Niwmsc_SMService</text>
-<rect x="1380.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1394.0,1974.0)" style="filter:none"><use href="#g-chat" width="32" height="32" style="color:#be185d"/></g>
-<rect x="1381.0" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
-<rect x="1399.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1422.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1410.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MSGin5G</text>
-<text x="1410.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Messaging server/GW</text>
-<text x="1410.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.538</text>
-<text x="1410.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MSGS_* · MSGG_*</text>
-<rect x="79.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(93.0,1580.0)" style="filter:none"><use href="#g-eye" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="80.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="98.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="121.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="109.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5G DDNMF</text>
-<text x="109.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe discovery</text>
-<text x="109.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.555</text>
-<text x="109.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">N5g-ddnmf_Discovery</text>
-<rect x="229.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(243.0,1580.0)" style="filter:none"><use href="#g-link" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="230.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="248.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="271.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="259.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe AF</text>
-<text x="259.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe AF</text>
-<text x="259.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.557</text>
-<text x="259.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Naf_ProSe</text>
-<rect x="379.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(393.0,1580.0)" style="filter:none"><use href="#g-key" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="380.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="398.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="421.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="409.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PKMF</text>
-<text x="409.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe key mgmt</text>
-<text x="409.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.559</text>
-<text x="409.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Npkmf_*</text>
-<rect x="529.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(543.0,1580.0)" style="filter:none"><use href="#g-shield" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="530.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="548.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="571.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="559.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PAnF</text>
-<text x="559.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe anchor</text>
-<text x="559.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.553</text>
-<text x="559.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Npanf_*</text>
-<rect x="679.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(693.0,1580.0)" style="filter:none"><use href="#g-key" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="680.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="698.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="721.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="709.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SLPKMF</text>
-<text x="709.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Sidelink pos. keys</text>
-<text x="709.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.586</text>
-<text x="709.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nslpkmf_*</text>
-<rect x="829.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(843.0,1580.0)" style="filter:none"><use href="#g-stream" width="32" height="32" style="color:#9333ea"/></g>
-<rect x="830.0" y="1567.0" width="58" height="58" rx="12" fill="#9333ea" opacity="0.28"/>
-<rect x="848.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="871.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="859.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MB-SMF/UPF</text>
-<text x="859.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5MBS session · UP</text>
-<text x="859.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.532</text>
-<text x="859.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmbsmf_*</text>
-<rect x="979.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(993.0,1580.0)" style="filter:none"><use href="#g-bars" width="32" height="32" style="color:#9333ea"/></g>
-<rect x="980.0" y="1567.0" width="58" height="58" rx="12" fill="#9333ea" opacity="0.28"/>
-<rect x="998.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1021.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1009.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MBSF/MBSTF</text>
-<text x="1009.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5MBS service · transport</text>
-<text x="1009.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.580 · 29.581</text>
-<text x="1009.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmbsf_* · Nmbstf_*</text>
-<rect x="1259.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1273.0,1580.0)" style="filter:none"><use href="#g-doc" width="32" height="32" style="color:#0891b2"/></g>
-<rect x="1260.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
-<rect x="1278.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1301.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1289.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UCMF</text>
-<text x="1289.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UE radio capability</text>
-<text x="1289.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.673 · 29.675</text>
-<text x="1289.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nucmf_*</text>
-<rect x="1409.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1423.0,1580.0)" style="filter:none"><use href="#g-tag" width="32" height="32" style="color:#475569"/></g>
-<rect x="1410.0" y="1567.0" width="58" height="58" rx="12" fill="#475569" opacity="0.28"/>
-<rect x="1428.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1451.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1439.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SoR·MNPF·EIF</text>
-<text x="1439.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SoR AF · MNPF · EIF</text>
-<text x="1439.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.550·29.578·29.566</text>
-<text x="1439.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nsoraf · Nmnpf · Neif</text>
-<rect x="1559.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
-<g transform="translate(1573.0,1580.0)" style="filter:none"><use href="#g-gauge" width="32" height="32" style="color:#475569"/></g>
-<rect x="1560.0" y="1567.0" width="58" height="58" rx="12" fill="#475569" opacity="0.28"/>
-<rect x="1578.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
-<text x="1601.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
-<text x="1589.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">OAM / media</text>
-<text x="1589.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">OAM MnS · 5G media</text>
-<text x="1589.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 28.xxx · TS 26.xxx</text>
-<text x="1589.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">39 + 99 REL-19 APIs</text>
+<text x="1598.0" y="2078.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">BaselineDNSPattern</text>
+<rect x="58.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(72.0,1824.0)" style="filter:none"><use href="#g-api" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="59.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="77.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="100.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="88.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSCE</text>
+<text x="88.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Slice capability exp.</text>
+<text x="88.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.435</text>
+<text x="88.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSCE_* (17 APIs)</text>
+<rect x="170.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(184.0,1824.0)" style="filter:none"><use href="#g-pin" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="171.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="189.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="212.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="200.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SM/SAn</text>
+<text x="200.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Spatial map/anchors</text>
+<text x="200.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.437 · 24.550</text>
+<text x="200.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_Sm* · SS_SAn*</text>
+<rect x="282.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(296.0,1824.0)" style="filter:none"><use href="#g-robot" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="283.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="301.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="324.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="312.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AIMLE</text>
+<text x="312.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AI/ML enablement</text>
+<text x="312.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.482 · 24.560</text>
+<text x="312.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AIMLES_* · MLR_*</text>
+<rect x="394.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(408.0,1824.0)" style="filter:none"><use href="#g-pin" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="395.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="413.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="436.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="424.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">LMS</text>
+<text x="424.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Location mgmt</text>
+<text x="424.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.283</text>
+<text x="424.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Lms_Information</text>
+<rect x="506.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(520.0,1824.0)" style="filter:none"><use href="#g-sliders" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="507.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="525.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="548.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="536.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC</text>
+<text x="536.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC configuration</text>
+<text x="536.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.549</text>
+<text x="536.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ETC_Configuration</text>
+<rect x="618.0" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(632.0,1824.0)" style="filter:none"><use href="#g-hub" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="619.0" y="1811.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="637.8" y="1796.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="660.9" y="1806.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="648.0" y="1885.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEAL</text>
+<text x="648.0" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Service enabler</text>
+<text x="648.0" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549</text>
+<text x="648.0" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_* (SEAL servers)</text>
+<rect x="58.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(72.0,1974.0)" style="filter:none"><use href="#g-chart" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="59.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="77.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="100.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="88.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ADAES</text>
+<text x="88.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">App data analytics</text>
+<text x="88.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549 · 24.559</text>
+<text x="88.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_ADAE_*</text>
+<rect x="170.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(184.0,1974.0)" style="filter:none"><use href="#g-archive" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="171.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="189.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="212.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="200.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">AADRF</text>
+<text x="200.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS AADRF</text>
+<text x="200.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.549</text>
+<text x="200.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SS_AADRF_DataMgmt</text>
+<rect x="282.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(296.0,1974.0)" style="filter:none"><use href="#g-stream" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="283.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="301.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="324.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="312.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEALDD</text>
+<text x="312.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SEAL data delivery</text>
+<text x="312.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.548</text>
+<text x="312.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SDD_*</text>
+<rect x="394.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(408.0,1974.0)" style="filter:none"><use href="#g-flask" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="395.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="413.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="436.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="424.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">VFL</text>
+<text x="424.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Vertical FL inference</text>
+<text x="424.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.530</text>
+<text x="424.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Naf_VFLInference</text>
+<rect x="506.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
+<rect x="508.0" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-api" x="520.0" y="1974.0" width="32" height="32"/>
+<rect x="531.4" y="1946.0" width="40.6" height="14" rx="7" fill="#1c2a44"/>
+<text x="551.7" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">4 APIs</text>
+<text x="536.0" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CAPIF</text>
+<text x="536.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Common API framework</text>
+<text x="536.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.222</text>
+<text x="536.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CAPIF_* · AEF_Security</text>
+<rect x="618.0" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(632.0,1974.0)" style="filter:none"><use href="#g-users" width="32" height="32" style="color:#7c3aed"/></g>
+<rect x="619.0" y="1961.0" width="58" height="58" rx="12" fill="#7c3aed" opacity="0.28"/>
+<rect x="637.8" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="660.9" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="648.0" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN</text>
+<text x="648.0" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN server</text>
+<text x="648.0" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.583</text>
+<text x="648.0" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PIN_AS*</text>
+<rect x="1087.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="1089.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-idcard" x="1101.5" y="1824.0" width="32" height="32"/>
+<rect x="1112.9" y="1796.0" width="40.6" height="14" rx="7" fill="#1c2a44"/>
+<text x="1133.2" y="1806.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">11 svc</text>
+<text x="1117.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">HSS</text>
+<text x="1117.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS / GBA HSS</text>
+<text x="1117.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.562 · 29.563</text>
+<text x="1117.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nhss_* · ims-* · gba-*</text>
+<rect x="1396.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="1398.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-key" x="1410.5" y="1824.0" width="32" height="32"/>
+<rect x="1427.5" y="1796.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1445.0" y="1806.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">1 svc</text>
+<text x="1426.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">GBA BSF</text>
+<text x="1426.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Bootstrapping</text>
+<text x="1426.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.309</text>
+<text x="1426.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nbsp_GBA · Ub</text>
+<rect x="1190.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="1192.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-phone" x="1204.5" y="1824.0" width="32" height="32"/>
+<rect x="1221.5" y="1796.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1239.0" y="1806.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
+<text x="1220.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS AS</text>
+<text x="1220.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">data channel AS</text>
+<text x="1220.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.175</text>
+<text x="1220.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ImsEE · data channels</text>
+<rect x="1190.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1204.5,1974.0)" style="filter:none"><use href="#g-monitor" width="32" height="32" style="color:#be185d"/></g>
+<rect x="1191.5" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
+<rect x="1210.3" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1233.4" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1220.5" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MF</text>
+<text x="1220.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Media function</text>
+<text x="1220.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.176</text>
+<text x="1220.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmf_MRM</text>
+<rect x="1293.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1307.5,1974.0)" style="filter:none"><use href="#g-handset" width="32" height="32" style="color:#be185d"/></g>
+<rect x="1294.5" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
+<rect x="1313.3" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1336.4" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1323.5" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel</text>
+<text x="1323.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel call control</text>
+<text x="1323.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.392</text>
+<text x="1323.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMTel_*</text>
+<rect x="1087.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1101.5,1974.0)" style="filter:none"><use href="#g-chat" width="32" height="32" style="color:#be185d"/></g>
+<rect x="1088.5" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
+<rect x="1107.3" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1130.4" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1117.5" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMS-R</text>
+<text x="1117.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">router · IP-SM-GW</text>
+<text x="1117.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.577</text>
+<text x="1117.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nrouter · Nipsmgw</text>
+<rect x="881.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="883.5" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-swap" x="895.5" y="1974.0" width="32" height="32"/>
+<rect x="912.5" y="1946.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="930.0" y="1956.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">1 svc</text>
+<text x="911.5" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMSC</text>
+<text x="911.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SMS-IWMSC · GMSC</text>
+<text x="911.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.579 · 23.040</text>
+<text x="911.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Niwmsc_SMService</text>
+<rect x="1396.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1410.5,1974.0)" style="filter:none"><use href="#g-chat" width="32" height="32" style="color:#be185d"/></g>
+<rect x="1397.5" y="1961.0" width="58" height="58" rx="12" fill="#be185d" opacity="0.28"/>
+<rect x="1416.3" y="1946.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1439.4" y="1956.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1426.5" y="2035.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MSGin5G</text>
+<text x="1426.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Messaging server</text>
+<text x="1426.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.538</text>
+<text x="1426.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MSGS_* · MSGG_*</text>
+<rect x="68.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-0891b2)" stroke="#04576a" stroke-width="1"/>
+<rect x="70.0" y="1568.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-eye" x="82.0" y="1580.0" width="32" height="32"/>
+<text x="98.0" y="1641.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5G DDNMF</text>
+<text x="98.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe discovery</text>
+<text x="98.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.554 · TS 23.304</text>
+<text x="98.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">open discovery, model A</text>
+<text x="98.0" y="1684.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.555 in pipeline</text>
+<rect x="196.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(210.0,1580.0)" style="filter:none"><use href="#g-link" width="32" height="32" style="color:#0891b2"/></g>
+<rect x="197.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
+<rect x="215.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="238.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="226.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe AF</text>
+<text x="226.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe AF</text>
+<text x="226.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.557</text>
+<text x="226.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Naf_ProSe</text>
+<rect x="324.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(338.0,1580.0)" style="filter:none"><use href="#g-key" width="32" height="32" style="color:#0891b2"/></g>
+<rect x="325.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
+<rect x="343.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="366.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="354.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PKMF</text>
+<text x="354.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe key mgmt</text>
+<text x="354.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.559</text>
+<text x="354.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Npkmf_*</text>
+<rect x="452.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(466.0,1580.0)" style="filter:none"><use href="#g-shield" width="32" height="32" style="color:#0891b2"/></g>
+<rect x="453.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
+<rect x="471.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="494.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="482.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">PAnF</text>
+<text x="482.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">ProSe anchor</text>
+<text x="482.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.553</text>
+<text x="482.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Npanf_*</text>
+<rect x="580.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(594.0,1580.0)" style="filter:none"><use href="#g-key" width="32" height="32" style="color:#0891b2"/></g>
+<rect x="581.0" y="1567.0" width="58" height="58" rx="12" fill="#0891b2" opacity="0.28"/>
+<rect x="599.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="622.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="610.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SLPKMF</text>
+<text x="610.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Sidelink pos. keys</text>
+<text x="610.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.586</text>
+<text x="610.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nslpkmf_*</text>
+<rect x="708.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(722.0,1580.0)" style="filter:none"><use href="#g-stream" width="32" height="32" style="color:#9333ea"/></g>
+<rect x="709.0" y="1567.0" width="58" height="58" rx="12" fill="#9333ea" opacity="0.28"/>
+<rect x="727.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="750.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="738.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MB-SMF/UPF</text>
+<text x="738.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5MBS session · UP</text>
+<text x="738.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.532</text>
+<text x="738.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmbsmf_*</text>
+<rect x="836.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(850.0,1580.0)" style="filter:none"><use href="#g-bars" width="32" height="32" style="color:#9333ea"/></g>
+<rect x="837.0" y="1567.0" width="58" height="58" rx="12" fill="#9333ea" opacity="0.28"/>
+<rect x="855.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="878.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="866.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MBSF/MBSTF</text>
+<text x="866.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">5MBS service · transport</text>
+<text x="866.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.580 · 29.581</text>
+<text x="866.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nmbsf_* · Nmbstf_*</text>
+<rect x="1020.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-0891b2)" stroke="#04576a" stroke-width="1"/>
+<rect x="1022.0" y="1568.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-doc" x="1034.0" y="1580.0" width="32" height="32"/>
+<rect x="1051.0" y="1552.0" width="35.0" height="14" rx="7" fill="#1c2a44"/>
+<text x="1068.5" y="1562.5" text-anchor="middle" fill="#9cc3ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">2 svc</text>
+<text x="1050.0" y="1641.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UCMF</text>
+<text x="1050.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">UE radio capability</text>
+<text x="1050.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.673 · 29.675</text>
+<text x="1050.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nucmf_UECM</text>
+<text x="1050.0" y="1684.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nucmf_Provisioning</text>
+<rect x="1428.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1442.0,1580.0)" style="filter:none"><use href="#g-tag" width="32" height="32" style="color:#475569"/></g>
+<rect x="1429.0" y="1567.0" width="58" height="58" rx="12" fill="#475569" opacity="0.28"/>
+<rect x="1447.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1470.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1458.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SoR·MNPF·EIF</text>
+<text x="1458.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">SoR AF · MNPF · EIF</text>
+<text x="1458.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 29.550·29.578·29.566</text>
+<text x="1458.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nsoraf · Nmnpf · Neif</text>
+<rect x="1564.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-planned)" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 3"/>
+<g transform="translate(1578.0,1580.0)" style="filter:none"><use href="#g-gauge" width="32" height="32" style="color:#475569"/></g>
+<rect x="1565.0" y="1567.0" width="58" height="58" rx="12" fill="#475569" opacity="0.28"/>
+<rect x="1583.8" y="1552.0" width="46.2" height="14" rx="7" fill="#f59e0b"/>
+<text x="1606.9" y="1562.5" text-anchor="middle" fill="#ffffff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.5px;font-weight:700;">planned</text>
+<text x="1594.0" y="1641.0" text-anchor="middle" fill="#f5b544" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">OAM / media</text>
+<text x="1594.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">OAM MnS · 5G media</text>
+<text x="1594.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 28.xxx · TS 26.xxx</text>
+<text x="1594.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">39 + 99 REL-19 APIs</text>
+<text x="1594.0" y="1684.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">slices: see NSMF, NSSMF</text>
+<rect x="79.0" y="468.0" width="60" height="60" rx="13" fill="url(#grad-7c3aed)" stroke="#4a228e" stroke-width="1"/>
+<rect x="81.0" y="470.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-antenna" x="93.0" y="482.0" width="32" height="32"/>
+<text x="109.0" y="543.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">N3IWF · TNGF</text>
+<text x="109.0" y="555.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Wi-Fi gateways</text>
+<text x="109.0" y="566.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.502 · TS 29.413</text>
+<text x="109.0" y="576.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NWu / NWt · IPsec</text>
+<text x="109.0" y="586.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">N2 and N3 to the core</text>
+<rect x="341.5" y="1108.0" width="60" height="60" rx="13" fill="url(#grad-0f766e)" stroke="#094642" stroke-width="1"/>
+<rect x="343.5" y="1110.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-sliders" x="355.5" y="1122.0" width="32" height="32"/>
+<text x="371.5" y="1183.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSMF</text>
+<text x="371.5" y="1195.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">slice management</text>
+<text x="371.5" y="1206.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 28.531 · 28.541</text>
+<text x="371.5" y="1216.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">network slices</text>
+<text x="371.5" y="1226.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">order = TMF640 service</text>
+<rect x="476.5" y="1108.0" width="60" height="60" rx="13" fill="url(#grad-0f766e)" stroke="#094642" stroke-width="1"/>
+<rect x="478.5" y="1110.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-tree" x="490.5" y="1122.0" width="32" height="32"/>
+<text x="506.5" y="1183.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSSMF</text>
+<text x="506.5" y="1195.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">slice subnets of the core</text>
+<text x="506.5" y="1206.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 28.531 · 28.541</text>
+<text x="506.5" y="1216.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">sets up NSSF, NSACF</text>
+<text x="506.5" y="1226.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">and AMF</text>
+<rect x="1156.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-0891b2)" stroke="#04576a" stroke-width="1"/>
+<rect x="1158.0" y="1568.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-antenna" x="1170.0" y="1580.0" width="32" height="32"/>
+<text x="1186.0" y="1641.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">CBCF</text>
+<text x="1186.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Public warnings</text>
+<text x="1186.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 23.041</text>
+<text x="1186.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Namf_Communication (N50)</text>
+<rect x="1292.0" y="1566.0" width="60" height="60" rx="13" fill="url(#grad-0891b2)" stroke="#04576a" stroke-width="1"/>
+<rect x="1294.0" y="1568.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-key" x="1306.0" y="1580.0" width="32" height="32"/>
+<text x="1322.0" y="1641.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">NSWOF</text>
+<text x="1322.0" y="1653.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">WLAN login with the SIM</text>
+<text x="1322.0" y="1664.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 33.501 · TS 29.273</text>
+<text x="1322.0" y="1674.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nausf (N60) · SWa'</text>
+<rect x="778.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="780.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-shield" x="792.5" y="1824.0" width="32" height="32"/>
+<text x="808.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">P-CSCF</text>
+<text x="808.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS entry · IPsec</text>
+<text x="808.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.229 · 33.203</text>
+<text x="808.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Gm · N5 (call QoS)</text>
+<rect x="881.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="883.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-route" x="895.5" y="1824.0" width="32" height="32"/>
+<text x="911.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">I-CSCF</text>
+<text x="911.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">finds the S-CSCF</text>
+<text x="911.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.229</text>
+<text x="911.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Mw · N70</text>
+<rect x="984.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="986.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-handset" x="998.5" y="1824.0" width="32" height="32"/>
+<text x="1014.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">S-CSCF</text>
+<text x="1014.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">registrar · calls</text>
+<text x="1014.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 24.229</text>
+<text x="1014.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Mw · ISC · N70</text>
+<rect x="1293.5" y="1810.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="1295.5" y="1812.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-sliders" x="1307.5" y="1824.0" width="32" height="32"/>
+<text x="1323.5" y="1885.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">DCSF</text>
+<text x="1323.5" y="1897.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">data channel control</text>
+<text x="1323.5" y="1908.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 23.228</text>
+<text x="1323.5" y="1918.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Nhss (N72) · Nimsas</text>
+<rect x="778.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="780.5" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-coin" x="792.5" y="1974.0" width="32" height="32"/>
+<text x="808.5" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS-GWF</text>
+<text x="808.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">IMS call charging</text>
+<text x="808.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 32.260</text>
+<text x="808.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">Ro · Nchf (N45)</text>
+<rect x="984.5" y="1960.0" width="60" height="60" rx="13" fill="url(#grad-be185d)" stroke="#720e37" stroke-width="1"/>
+<rect x="986.5" y="1962.0" width="56" height="28.0" rx="11" fill="url(#gloss)"/>
+<use href="#g-card" x="998.5" y="1974.0" width="32" height="32"/>
+<text x="1014.5" y="2035.0" text-anchor="middle" fill="#e6edf3" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:13px;font-weight:700;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MMSC</text>
+<text x="1014.5" y="2047.0" text-anchor="middle" fill="#b7c0ca" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:9.8px;font-weight:500;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">multimedia messages</text>
+<text x="1014.5" y="2058.0" text-anchor="middle" fill="#7fb0ff" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.8px;font-weight:600;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">TS 32.270</text>
+<text x="1014.5" y="2068.5" text-anchor="middle" fill="#8b949e" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:8.3px;font-weight:500;font-style:italic;" paint-order="stroke" stroke="#161a20" stroke-width="3" stroke-linejoin="round">MM1 · Nchf (N100)</text>
 <rect x="24" y="2116" width="34" height="18" rx="5" fill="url(#grad-1f5fbf)" stroke="#123972"/>
 <text x="66.0" y="2130.0" text-anchor="start" fill="#9aa3ad" style="font-family:Inter, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:10.5px;font-weight:500;">built and tested</text>
 <rect x="195.2" y="2116" width="34" height="18" rx="5" fill="url(#grad-planned)" stroke="#f59e0b" stroke-dasharray="5 3" stroke-width="1.5"/>

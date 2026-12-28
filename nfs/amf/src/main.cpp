@@ -641,6 +641,43 @@ int main() {
                     "amf: downlink NAS COUNT of 5G-TMSI {:08x} not saved: {}", tmsi, e.what());
             }
         });
+    // ADR-0962: what an SMF has not confirmed yet is released again, with a connection of its own.
+    struct ToSmf {
+        sbi_core::http2::Client client;
+        sbi_core::OAuth2Client oauth;
+        ToSmf(const std::string& nrf, const std::string& instance_id)
+            : client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
+                                                .key_path = CERTS_DIR "/amf/key.pem",
+                                                .ca_path = CERTS_DIR "/ca/ca.crt"}),
+              oauth(client, nrf + "/oauth2/token", instance_id, "nsmf-pdusession", "SMF") {}
+    };
+    peers.session_releases = std::make_shared<amf::SessionReleases>(
+        [smf = std::make_shared<ToSmf>(nrf_base, amf_instance_id)](const std::string& uri,
+                                                                   bool i_smf_only) {
+            return amf::ngap::send_sm_context_release(smf->client, smf->oauth, uri, i_smf_only);
+        },
+        state.map("session-releases"));
+    // ADR-0960. After a restart no phone has a connection: each has its whole time again.
+    const auto reachability = amf::parse_reachability(config.value("reachability", json::object()));
+    if (!reachability.has_value()) {
+        spdlog::critical("amf: reachability: {}", reachability.error());
+        return 1;
+    }
+    if (reachability->enabled) {
+        peers.idle_phones = std::make_shared<amf::IdlePhones>(*reachability);
+        peers.t3512 = amf::gprs_timer_3(reachability->t3512);
+        ue_contexts.for_each([&](const std::string& supi, const json& context) {
+            if (context.contains("registration")) {
+                const bool non_3gpp = context.at("registration").value("access", "") ==
+                                      amf::sbi_name(amf::Access::NonThreeGpp);
+                peers.idle_phones->lost_connection(supi,
+                                                   non_3gpp ? amf::Access::NonThreeGpp
+                                                            : amf::Access::ThreeGpp,
+                                                   amf::IdlePhones::Clock::now());
+            }
+        });
+        ue_ngap_registry.watch_idle(peers.idle_phones);
+    }
     // ADR-0905, N18: a copy of each registered UE's context in the UDSF, for the AMFs of the set.
     const auto context_backup =
         amf::parse_context_backup(config.value("context_backup", json::object()));

@@ -639,29 +639,41 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     req.headers.emplace("idempotency-key", key + ":reserve");
     req.body = json(reserve_req).dump();
 
-    auto resp = balance_client.send(req);
-    // ADR-0862: without an answer the money may be held all the same, and the session does not
-    // count it, so nothing would give it back.
-    if (!resp.has_value() || resp->status >= 500) {
-        if (auto* outbox = settlement_outbox()) {
-            outbox->undo(Settlement{.charging_data_ref = charging_data_ref,
-                                    .supi = supi,
-                                    .reserved = *cost.value,
-                                    .debit = 0.0,
-                                    .description = description,
-                                    .key = key,
-                                    .undo_in_bucket = *bucket_id,
-                                    .unit = cost.unit.value_or("")});
-        }
+    // ADR-0862, ADR-0958: from here on the money may be held although the session does not count
+    // it: without an answer, or if this CHF or Valkey goes away before it is counted. Then the
+    // outbox gives it back. Without the note the balance is not asked.
+    auto* outbox = settlement_outbox();
+    const Settlement undoing{.charging_data_ref = charging_data_ref,
+                             .supi = supi,
+                             .reserved = *cost.value,
+                             .debit = 0.0,
+                             .description = description,
+                             .key = key,
+                             .undo_in_bucket = *bucket_id,
+                             .unit = cost.unit.value_or("")};
+    if (outbox != nullptr) {
+        outbox->undo(undoing, outbox->repeat_window());
     }
+
+    auto resp = balance_client.send(req);
     if (!resp.has_value() || resp->status != 201) {
+        if (outbox != nullptr && resp.has_value() && resp->status < 500) {
+            outbox->forget_undo(key); // refused as a request: nothing is held
+        } else if (outbox != nullptr) {
+            outbox->undo(undoing); // the next try has another key: no reason to wait
+        }
         spdlog::warn("chf: reserveBalance call to bss/balance-management failed (SUPI={})", supi);
         return ReserveOutcome::Failed;
     }
     try {
         const auto result = json::parse(resp->body).get<bss_sid::ReserveBalance>();
-        return result.status.value_or("") == "completed" ? ReserveOutcome::Reserved
-                                                         : ReserveOutcome::Refused;
+        if (result.status.value_or("") == "completed") {
+            return ReserveOutcome::Reserved;
+        }
+        if (outbox != nullptr) {
+            outbox->forget_undo(key);
+        }
+        return ReserveOutcome::Refused;
     } catch (const json::exception& e) {
         spdlog::warn("chf: malformed ReserveBalance response: {}", e.what());
         return ReserveOutcome::Failed;
@@ -693,13 +705,14 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double amount_to_debit,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
-                                 bool postpaid) {
+                                 bool postpaid,
+                                 double counted) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
     if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
-        report_spending(supi, amount_to_debit - total_reserved);
+        report_spending(supi, amount_to_debit - counted);
         return;
     }
 
@@ -708,7 +721,10 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                           .reserved = total_reserved,
                           .debit = amount_to_debit,
                           .description = description,
-                          .key = {}};
+                          .key = {},
+                          .undo_in_bucket = {},
+                          .unit = {},
+                          .counted = counted};
     const auto send = [&balance_client](const Settlement& s) {
         return send_settlement(balance_client, s);
     };
@@ -813,8 +829,9 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         return true; // it was never counted as spending
     }
     if (!unreserved->replayed) {
-        // What was not used goes back.
-        report_spending(settlement.supi, settlement.debit - settlement.reserved);
+        // From what was counted during the session to what it cost.
+        report_spending(settlement.supi,
+                        settlement.debit - settlement.counted.value_or(settlement.reserved));
     }
 
     // ADR-0297: the reservation was released in FULL above; only the consumed part is debited.
@@ -1066,7 +1083,8 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  std::optional<std::time_t> invocation_time_stamp,
                  const nlohmann::json& attributes,
                  chf::CatalogSnapshot* catalog_snapshot,
-                 std::optional<std::uint64_t> exact_service_units) {
+                 std::optional<std::uint64_t> exact_service_units,
+                 bool used_is_interval) {
     ChargeUsageResult result;
     // ADR-0850: rate from what this customer bought.
     const bool by_customer = customer_products() != nullptr && !supi.empty();
@@ -1131,10 +1149,31 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                 grant.service_units = static_cast<double>(units->serviceSpecificUnits.value_or(0));
                 grant.seconds = static_cast<double>(units->time.value_or(0));
             }
-            if (charging_data_store.add_grant(ref, reservation, grant)) {
-                report_spending(supi, grant.amount);
+            if (usage.usedUnitContainer.has_value()) { // ADR-0950
+                grant.used = 0.0;
+                for (const auto& used : *usage.usedUnitContainer) {
+                    *grant.used += static_cast<double>(
+                        grant.octets > 0    ? used.totalVolume.value_or(0)
+                        : grant.seconds > 0 ? static_cast<std::int64_t>(used.time.value_or(0))
+                                            : used.serviceSpecificUnits.value_or(0));
+                }
             }
-        } else if (reserve_rejected_counter != nullptr) {
+            grant.used_is_interval = used_is_interval;
+            grant.upf = usage.uPFID.value_or("");
+            const auto added = charging_data_store.add_grant(ref, reservation, grant);
+            if (added.spent.has_value()) {
+                report_spending(supi, *added.spent);
+            }
+            if (added.undone) { // ADR-0958: this took so long that the money went back
+                spdlog::warn("chf: the reservation of {} for {} was undone before it was counted",
+                             supi,
+                             ref);
+                result.reserved = false;
+            } else if (auto* outbox = settlement_outbox(); outbox != nullptr && !postpaid) {
+                outbox->forget_undo(reservation);
+            }
+        }
+        if (!result.reserved && reserve_rejected_counter != nullptr) {
             reserve_rejected_counter->Add(1);
         }
     }

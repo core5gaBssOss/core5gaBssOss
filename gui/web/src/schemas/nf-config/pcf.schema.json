@@ -4593,6 +4593,28 @@
       },
       "x-parsed-by": "nfs/pcf/src/main.cpp"
     },
+    "default_session_ambr": {
+      "type": "object",
+      "title": "Speed limit of a session whose request has none",
+      "additionalProperties": false,
+      "required": [
+        "uplink",
+        "downlink"
+      ],
+      "properties": {
+        "uplink": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+          "title": "From the phone"
+        },
+        "downlink": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+          "title": "To the phone"
+        }
+      },
+      "x-parsed-by": "nfs/pcf/src/dnn_policy.cpp"
+    },
     "dnn_policy_decisions": {
       "type": "array",
       "items": {

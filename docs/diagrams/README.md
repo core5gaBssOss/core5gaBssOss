@@ -44,9 +44,10 @@ The NWDAF, charging, and coverage views together document the D9 pipeline.
 
 | File | What it is |
 |---|---|
-| [`the-road-to-6g-32k.png`](the-road-to-6g-32k.png) | The Road to 6G, Release 19 architecture and protocol map, expanded edition: 169 nodes and peers, 217 mapped connections, 13 domains, 32,768 × 37,680 px |
+| [`the-road-to-6g-32k.png`](the-road-to-6g-32k.png) | The Road to 6G, Release 19 architecture and protocol map, v0.4.0 edition of 2026-12-28: 170 nodes and peers, 220 mapped connections, 13 domains, 32,768 × 37,680 px |
 | [`the-road-to-6g-32k.svg`](the-road-to-6g-32k.svg) | The same poster as SVG, with the protocol and reference-point register as text; selecting a connection highlights its route (CSS `:target`, no script) |
-| [`the-road-to-6g-preview.png`](the-road-to-6g-preview.png) | 1,600 px preview used in the README |
+| [`the-road-to-6g-preview.png`](the-road-to-6g-preview.png) | 1,600 px preview; the README shows its WebP copy in `web/` |
+| [`releases/`](releases/README.md) | Earlier editions of the poster and of the architecture map, by release, and what changed |
 
 The poster is a standards map (TS 23.501/23.502 reference points and their protocols), not a
 status board: its only status mark is the amber "pipeline NF" tab in its legend. The approved
@@ -63,7 +64,7 @@ snapshot in their footer. These corrections were reviewed against `main` at 7d73
 | Diagram | Owed wording | Source on `main` |
 |---|---|---|
 | Hero | The release badge and status panel say v0.3.2; the latest published release is v0.3.3. "AI-assisted volume quota sizing is available and off by default." | `CHANGELOG.md`, README "AI" bullet |
-| Coverage atlas (the README overview was corrected on 2026-12-25) | CAPIF core is built in part (provider and invoker management, publish and discover); it is no longer pipeline-only. The checked map counts 50 built and 43 pipeline tiles, not 49 and 44. | `docs/COMPONENT_STATUS.md` row 46 (ADR-0794), `architecture.json` (`tools/diagrams/check_readme_sync.py`) |
+| Coverage atlas (the README overview was corrected on 2026-12-25) | CAPIF core is built in part (provider and invoker management, publish and discover); it is no longer pipeline-only. The checked map counts 70 built and 34 pipeline tiles (2026-12-28), not 49 and 44. | `docs/COMPONENT_STATUS.md` row 46 (ADR-0794), `architecture.json` (`tools/diagrams/check_readme_sync.py`) |
 | Coverage atlas, poster | The NEF relays UAS authentication and authorization (UUAA) to a configured USS over `Naf_Authentication`; integration tests use a USS test double. Partial UAS support, not pipeline-only. | `CHANGELOG.md` (TS 23.256, TS 29.255) |
 | Charging, BSS and OSS | Cumulative usage reporting and release-figure settlement are the defaults; interval reporting and sum-of-intervals settlement are paired opt-in modes (ADR-0803, ADR-0804). | `CHANGELOG.md` [Unreleased] |
 | Deployment topology | The NSSF Helm chart has a configurable replica count (default 1); two replicas were exercised in a kind cluster (ADR-0763). | `CHANGELOG.md` |

@@ -1,6 +1,8 @@
 #include "dnn_policy.hpp"
 
+#include <regex>
 #include <set>
+#include <utility>
 
 namespace pcf::dnn_policy {
 
@@ -151,6 +153,38 @@ void apply(const DnnDecisions& decisions,
     merge(decision.qosDecs, it->second.qos_decs);
     merge(decision.chgDecs, it->second.chg_decs);
     merge(decision.traffContDecs, it->second.tc_decs);
+}
+
+tl::expected<sbi_gen::Ambr, std::string> default_session_ambr(const json& config) {
+    // The pattern of BitRate in TS29571_CommonData.yaml; "0" would block every session.
+    static const std::regex kBitRate(R"(\d+(\.\d+)? (bps|Kbps|Mbps|Gbps|Tbps))");
+    static const std::regex kZero(R"([0.]+ .*)");
+    sbi_gen::Ambr ambr{};
+    ambr.uplink = ambr.downlink = "1 Gbps";
+    const auto setting = config.find("default_session_ambr");
+    if (setting == config.end()) {
+        return ambr;
+    }
+    const auto refused = [] {
+        return tl::unexpected(std::string(
+            "default_session_ambr needs 'uplink' and 'downlink', each a rate like \"1 Gbps\""));
+    };
+    if (!setting->is_object() || setting->size() != 2) {
+        return refused();
+    }
+    for (const auto& [name, rate] :
+         {std::pair{"uplink", &ambr.uplink}, std::pair{"downlink", &ambr.downlink}}) {
+        const auto value = setting->find(name);
+        if (value == setting->end() || !value->is_string()) {
+            return refused();
+        }
+        const auto text = value->get<std::string>();
+        if (!std::regex_match(text, kBitRate) || std::regex_match(text, kZero)) {
+            return refused();
+        }
+        *rate = text;
+    }
+    return ambr;
 }
 
 } // namespace pcf::dnn_policy

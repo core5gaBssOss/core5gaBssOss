@@ -59,3 +59,10 @@ point 5, had 60 numbers missing. `ChargingSessions.ANumberThatNoChfGotIsUsedAgai
 single rows, and each charging answer would still wait. Leaving the first look out of the results: it is what found this.
 
 **Update 2026-12-25 (ADR-0891).** Data above the granted volume no longer passes, so there is none to bill.
+
+**Update 2026-12-28: the comparison is complete, PERF-01 is closed.** Sessions and data of free5GC v4.3.0 were measured with the core of v0.4.0,
+and all of our cases again. Medians: 100 phones registered in 249 ms (free5GC 704 with `http`, 497 with `https`), with a session each in 315
+ms (508, 487). One phone gets 2122 Mbit/s of TCP down (1848, 1836). free5GC is better in processor time per gigabyte (23 s against 37), in
+memory (243 to 278 MiB against 480 for the programs, 90 against 2958 for the databases) and, with `https`, in the median time of one session
+(192 ms against 206). Its SMF crashed in 7 runs. It ran without quota and without the transfer of CDR files, because neither could be
+measured. All figures: `docs/BENCHMARK_RESULTS.md`. Still not done: more than 100 phones, and any figure of free5GC with online charging.

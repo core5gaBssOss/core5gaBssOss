@@ -50,6 +50,9 @@ public:
 
     [[nodiscard]] std::uint16_t port() const { return port_; }
 
+    // The store restarts: every relayed connection is closed, new ones are taken.
+    void drop_connections() { drop_ = true; }
+
     // The store "dies": no new connections, every relayed one closed. Idempotent.
     void cut() {
         if (cut_.exchange(true)) {
@@ -96,6 +99,13 @@ private:
     void run(const std::stop_token& st) {
         char buf[16384];
         while (!st.stop_requested()) {
+            if (drop_.exchange(false)) {
+                for (auto& [a, b] : pairs_) {
+                    close_fd(a);
+                    close_fd(b);
+                }
+                pairs_.clear();
+            }
             std::vector<pollfd> fds{{listener_, POLLIN, 0}};
             for (const auto& [a, b] : pairs_) {
                 fds.push_back({a, POLLIN, 0});
@@ -135,6 +145,7 @@ private:
     int listener_ = -1;
     std::uint16_t port_ = 0;
     std::atomic<bool> cut_{false};
+    std::atomic<bool> drop_{false};
     std::vector<std::pair<int, int>> pairs_; // owned by the worker until cut() has joined it
     std::jthread worker_;
 };

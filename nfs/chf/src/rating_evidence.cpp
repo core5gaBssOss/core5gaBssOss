@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <map>
 #include <utility>
 
 #include "charging_engine.hpp"
@@ -115,6 +116,59 @@ double settlement_amount(const std::vector<SettlementInputs>& parts) {
         sum += settlement_amount(part);
     }
     return std::round(sum * 1e6) / 1e6; // each has 6 decimals (ADR-0867), their sum too
+}
+
+std::vector<ClosingShare> closing_shares(const std::vector<SettlementInputs>& parts,
+                                         const UsedUnits& used) {
+    std::map<std::int64_t, ClosingShare> shares;
+    std::int64_t volume = 0;
+    for (const auto& [rating_group, units] : used.groups) {
+        volume += units.volume;
+        if (units.volume > 0 || units.service_units > 0 || units.time > 0) {
+            shares[rating_group].volume = units.volume;
+        }
+    }
+    for (const auto& part : parts) {
+        if (!part.rating_group.has_value()) {
+            return {}; // the whole session at one price
+        }
+        if (const auto cost = settlement_amount(part); cost > 0.0) {
+            shares[*part.rating_group].cost += cost;
+        }
+    }
+    if (volume != used.volume) {
+        return {};
+    }
+    std::vector<ClosingShare> out;
+    for (auto& [rating_group, share] : shares) {
+        share.rating_group = rating_group;
+        out.push_back(share);
+    }
+    return out;
+}
+
+std::vector<CdrRecord> closing_cdrs(const CdrRecord& last,
+                                    const std::vector<ClosingShare>& shares) {
+    if (shares.empty()) {
+        return {last};
+    }
+    std::vector<CdrRecord> out;
+    for (const auto& share : shares) {
+        auto cdr = last;
+        cdr.rating_group = share.rating_group;
+        cdr.used_total_volume.reset();
+        cdr.reserved_cost.reset();
+        cdr.reserved_cost_currency.reset();
+        if (share.volume > 0) {
+            cdr.used_total_volume = share.volume;
+        }
+        if (share.cost > 0.0) {
+            cdr.reserved_cost = share.cost;
+            cdr.reserved_cost_currency = last.reserved_cost_currency;
+        }
+        out.push_back(std::move(cdr));
+    }
+    return out;
 }
 
 double settlement_amount(const SettlementInputs& in) {

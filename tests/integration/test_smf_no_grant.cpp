@@ -13,6 +13,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -26,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "chf_requests.hpp"
 #include "scripted_upf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -78,6 +80,12 @@ public:
                     return r;
                 }
                 creates_.push_back(json::parse(req.body));
+                keys_.push_back(req.headers.find("3gpp-sbi-request-info")->second);
+                if (lose_answers_) {
+                    http2::Response r;
+                    r.status = 504;
+                    return r;
+                }
             }
             auto r = answer(req, create);
             r.status = 201;
@@ -97,8 +105,9 @@ public:
         server_.add_route("POST", api + "/{ref}/release", [this](const http2::Request& req) {
             const std::scoped_lock lock(mutex_);
             releases_.push_back(json::parse(req.body));
+            keys_.push_back(req.headers.find("3gpp-sbi-request-info")->second);
             http2::Response r;
-            r.status = 204;
+            r.status = lose_answers_ ? 504 : 204;
             return r;
         });
         server_.start();
@@ -111,6 +120,16 @@ public:
     void out_of_order(bool yes) {
         const std::scoped_lock lock(mutex_);
         out_of_order_ = yes;
+    }
+    // It works on each Create and Release, and the SMF does not hear of it.
+    void lose_answers(bool yes) {
+        const std::scoped_lock lock(mutex_);
+        lose_answers_ = yes;
+    }
+    // The idempotency keys of the Creates and Releases, in order.
+    std::vector<std::string> keys() {
+        const std::scoped_lock lock(mutex_);
+        return keys_;
     }
     std::vector<json> creates() {
         const std::scoped_lock lock(mutex_);
@@ -146,6 +165,8 @@ private:
     std::mutex mutex_;
     json next_ = json::object();
     bool out_of_order_ = false;
+    bool lose_answers_ = false;
+    std::vector<std::string> keys_;
     std::vector<json> creates_;
     std::vector<json> updates_;
     std::vector<json> releases_;
@@ -214,7 +235,8 @@ std::string smf_token() {
                : "";
 }
 
-http2::ClientRequest create_session(const std::string& token, const std::string& dnn) {
+http2::ClientRequest
+create_session(const std::string& token, const std::string& dnn, std::uint8_t psi = 5) {
     sbi_core::multipart::Part json_part;
     json_part.content_type = "application/json";
     json_part.body = json{{"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
@@ -223,7 +245,7 @@ http2::ClientRequest create_session(const std::string& token, const std::string&
                           {"ratType", "NR"},
                           {"smContextStatusUri", "https://example.com/sm-status"},
                           {"supi", "imsi-999700000000826"},
-                          {"pduSessionId", 5},
+                          {"pduSessionId", psi},
                           {"dnn", dnn},
                           {"sNssai", {{"sst", 1}}},
                           {"n1SmMsg", {{"contentId", "n1SmMsg"}}}}
@@ -231,7 +253,7 @@ http2::ClientRequest create_session(const std::string& token, const std::string&
     sbi_core::multipart::Part n1_part;
     n1_part.content_type = "application/vnd.3gpp.5gnas";
     n1_part.content_id = "n1SmMsg";
-    const std::vector<std::uint8_t> establishment_request{0x2E, 0x05, 0x01, 0xC1};
+    const std::vector<std::uint8_t> establishment_request{0x2E, psi, 0x01, 0xC1};
     n1_part.body.assign(establishment_request.begin(), establishment_request.end());
     const auto encoded = sbi_core::multipart::encode({json_part, n1_part});
     http2::ClientRequest req;
@@ -284,9 +306,10 @@ public:
         }
     }
 
-    std::optional<http2::ClientResponse> ask_for_session(const std::string& dnn = "internet") {
+    std::optional<http2::ClientResponse> ask_for_session(const std::string& dnn = "internet",
+                                                         std::uint8_t psi = 5) {
         http2::Client client(test_tls());
-        const auto resp = client.send(create_session(smf_token(), dnn));
+        const auto resp = client.send(create_session(smf_token(), dnn, psi));
         return resp.has_value() ? std::optional(*resp) : std::nullopt;
     }
 
@@ -388,6 +411,174 @@ TEST(SmfNoGrant, WithoutAnAnswerThereIsNoNewQuotaUntilTheChfIsBack) {
         EXPECT_EQ(used.try_emplace(number, octets).first->second, octets);
     }
     EXPECT_EQ(used, (std::map<std::int64_t, std::uint64_t>{{2, 9'000}, {3, 10'000}}));
+}
+
+// ADR-0963: the CHF opened a session whose answer the SMF never got. The UE was refused, so the SMF
+// asks again and closes it; or it would hold the customer's money for ever.
+TEST(SmfLostChargingAnswer, TheSessionOfARefusedSetUpIsClosed) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    lab.chf.lose_answers(true);
+    const auto creates = lab.chf.creates().size();
+    const auto earlier = lab.chf.keys().size();
+    const auto refused = lab.ask_for_session("ims", 6);
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_EQ(refused->status, 403);
+    lab.chf.lose_answers(false);
+
+    const auto of_ims = [](const json& request) {
+        return request.at("pDUSessionChargingInformation")
+                   .at("pduSessionInformation")
+                   .at("dnnId") == "ims";
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto all = lab.chf.releases();
+            return !all.empty() && of_ims(all.back());
+        },
+        std::chrono::seconds(20)));
+    const auto release = lab.chf.releases().back();
+    EXPECT_EQ(release.at("invocationSequenceNumber"), 2);
+    EXPECT_EQ(release.at("subscriberIdentifier"), "imsi-999700000000826");
+    EXPECT_FALSE(release.contains("multipleUnitUsage"));
+    const auto all = lab.chf.creates();
+    ASSERT_GE(all.size(), creates + 2);
+    EXPECT_FALSE(all.at(creates).contains("retransmissionIndicator"));
+    EXPECT_EQ(all.back().at("retransmissionIndicator"), true);
+    const auto keys = lab.chf.keys();
+    EXPECT_NE(keys.back(), keys.at(keys.size() - 2)) << "the Release is another request";
+    ASSERT_EQ(keys.size(), earlier + all.size() - creates + 1);
+    EXPECT_EQ(std::count(keys.begin() + static_cast<std::ptrdiff_t>(earlier),
+                         keys.end(),
+                         keys.at(earlier)),
+              static_cast<std::ptrdiff_t>(all.size() - creates))
+        << "without the same key the CHF opens one more session";
+    std::this_thread::sleep_for(3s);
+    EXPECT_EQ(lab.chf.keys().size(), keys.size()) << "answered, so not sent again";
+}
+
+TEST(SmfLostChargingAnswer, AReleaseIsSentUntilTheChfHasIt) {
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_NO_FATAL_FAILURE(lab.start());
+    const auto made = lab.ask_for_session();
+    ASSERT_TRUE(made.has_value());
+    ASSERT_EQ(made->status, 201);
+    const auto& location = made->headers.find("location")->second;
+    const auto earlier = lab.chf.releases().size();
+    lab.chf.lose_answers(true);
+    http2::ClientRequest release;
+    release.method = "POST";
+    release.url =
+        "https://127.0.0.1:7779" + location.substr(location.find("/nsmf-pdusession")) + "/release";
+    release.headers.emplace("content-type", "application/json");
+    release.headers.emplace("authorization", "Bearer " + smf_token());
+    release.body = "{}";
+    http2::Client client(test_tls());
+    const auto released = client.send(release);
+    ASSERT_TRUE(released.has_value());
+    EXPECT_EQ(released->status, 204) << "the phone does not wait for the CHF";
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.chf.releases().size() >= earlier + 2; },
+                                          std::chrono::seconds(20)));
+    lab.chf.lose_answers(false);
+    const auto sent = lab.chf.releases().size();
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.chf.releases().size() > sent; },
+                                          std::chrono::seconds(20)));
+    const auto all = lab.chf.releases();
+    auto first = all.at(earlier);
+    first["retransmissionIndicator"] = true;
+    EXPECT_EQ(all.back(), first);
+    const auto keys = lab.chf.keys();
+    EXPECT_EQ(keys.back(), keys.at(keys.size() - 2));
+}
+
+namespace {
+
+class SavedRequests final : public nf_config::StateMap {
+public:
+    void put(const std::string& key, const std::string& value) override {
+        const std::scoped_lock lock(mutex_);
+        entries_[key] = value;
+    }
+    void remove(const std::string& key) override {
+        const std::scoped_lock lock(mutex_);
+        entries_.erase(key);
+    }
+    std::vector<std::pair<std::string, std::string>> load() override {
+        const std::scoped_lock lock(mutex_);
+        return {entries_.begin(), entries_.end()};
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<std::string, std::string> entries_;
+};
+
+} // namespace
+
+TEST(SmfChfRequests, ARestartedSmfGoesOn) {
+    using smf::ChfRequests;
+    SavedRequests saved;
+    const ChfRequests::Request create{
+        .network = "",
+        .path = "",
+        .body = {{"invocationSequenceNumber", 1}, {"multipleUnitUsage", json::array()}}};
+    {
+        ChfRequests before([](const auto&, const auto&) { return std::nullopt; }, &saved);
+        before.begin("answered", create);
+        before.answered("answered");
+        before.begin("under way", create); // the SMF dies while it waits for the answer
+    }
+    std::mutex mutex;
+    std::vector<std::pair<std::string, std::string>> sent;
+    ChfRequests after(
+        [&](const std::string& key, const ChfRequests::Request& request) {
+            const std::scoped_lock lock(mutex);
+            sent.emplace_back(key, request.path);
+            return std::optional(request.path.empty()
+                                     ? ChfRequests::Answer{.status = 201, .ref = "chg-9"}
+                                     : ChfRequests::Answer{.status = 204, .ref = {}});
+        },
+        &saved);
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return after.open() == 0; }, std::chrono::seconds(5)));
+    const std::scoped_lock lock(mutex);
+    EXPECT_EQ(sent,
+              (std::vector<std::pair<std::string, std::string>>{
+                  {"under way", ""}, {"under way-release", "/chg-9/release"}}));
+    EXPECT_TRUE(saved.load().empty());
+}
+
+TEST(SmfChfRequests, OneThatAlwaysFailsHoldsUpNoOther) {
+    using smf::ChfRequests;
+    for (const bool answers : {true, false}) {
+        ChfRequests requests(
+            [&](const std::string& key, const auto&) -> std::optional<ChfRequests::Answer> {
+                if (key == "a") {
+                    return answers ? std::optional(ChfRequests::Answer{.status = 500, .ref = {}})
+                                   : std::nullopt;
+                }
+                return ChfRequests::Answer{.status = 204, .ref = {}};
+            },
+            nullptr,
+            {.first = 20ms, .longest = 40ms, .give_up = 24h});
+        for (const std::string key : {"a", "b", "c"}) {
+            requests.begin(key, {.network = "", .path = "/chg-1/release", .body = json::object()});
+            requests.not_answered(key);
+        }
+        EXPECT_TRUE(nf_test::wait_until_ready([&] { return requests.open() == 1; },
+                                              std::chrono::seconds(5)))
+            << answers;
+    }
+}
+
+TEST(SmfChfRequests, WhatIsAnAnswer) {
+    using smf::ChfRequests;
+    for (const int status : {201, 204, 400, 403, 404}) {
+        EXPECT_TRUE(ChfRequests::decided(status)) << status;
+    }
+    for (const int status : {0, 401, 408, 429, 500, 503, 504}) {
+        EXPECT_FALSE(ChfRequests::decided(status)) << status;
+    }
 }
 
 // ADR-0891: a session that cannot be charged would have no quota, so there is none.
@@ -579,10 +770,12 @@ protected:
 TEST_P(SmfLostUpf, ItsSessionsAreChargedAndSetUpAgainByThePhone) {
     Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_NO_FATAL_FAILURE(lab.start());
+    // The tries before the UPF was there were released when the next one came (ADR-0962).
+    const auto earlier = lab.chf.releases().size();
     lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_TRUE(lab.report(9'000).has_value());
     ASSERT_TRUE(lab.report(18'000).has_value());
-    ASSERT_TRUE(lab.chf.releases().empty());
+    ASSERT_EQ(lab.chf.releases().size(), earlier);
     const auto before = lab.to_phone().size();
 
     if (GetParam()) {
@@ -592,8 +785,8 @@ TEST_P(SmfLostUpf, ItsSessionsAreChargedAndSetUpAgainByThePhone) {
     }
     ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.to_phone().size() > before; },
                                           std::chrono::seconds(20)));
-    ASSERT_EQ(lab.chf.releases().size(), 1u);
-    const auto released = lab.chf.releases().front();
+    ASSERT_EQ(lab.chf.releases().size(), earlier + 1);
+    const auto released = lab.chf.releases().back();
     EXPECT_EQ(
         released.at("multipleUnitUsage").at(0).at("usedUnitContainer").at(0).at("totalVolume"),
         18'000);

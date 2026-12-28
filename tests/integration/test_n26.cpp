@@ -508,7 +508,7 @@ void wait_for_the_core(NgapTestGnb& gnb) {
             return client.send(request).has_value();
         })) << url;
     }
-    ASSERT_TRUE(nf_test::wait_amf_registered());
+    ASSERT_TRUE(nf_test::wait_ue_can_register());
     ASSERT_TRUE(gnb.connect("127.0.0.5", 38412));
     ASSERT_TRUE(gnb.ng_setup(0x000095));
 }

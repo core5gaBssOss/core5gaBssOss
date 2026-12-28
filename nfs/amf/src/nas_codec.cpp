@@ -619,6 +619,62 @@ peek_guti_registration_request(const std::vector<std::uint8_t>& p) {
     return parse_guti_registration_inner(plain, after);
 }
 
+std::optional<UnnamedRegistration> peek_unnamed_registration(const std::vector<std::uint8_t>& p) {
+    UnnamedRegistration out;
+    std::size_t after = 0;
+    if (auto plain = parse_guti_registration_inner(p, after)) {
+        out.cleartext = *plain;
+        out.message = p;
+        return out;
+    }
+    const auto inside = peek_guti_registration_request(p);
+    if (!inside.has_value() || inside->registration_type != kRegistrationTypeInitial) {
+        return std::nullopt;
+    }
+    out.cleartext = *inside;
+    out.was_protected = true;
+    out.message.assign(p.begin() + 7, p.end());
+    return out;
+}
+
+std::vector<std::uint8_t> encode_identity_request() {
+    constexpr std::uint8_t kMessageTypeIdentityRequest = 0x5B;
+    constexpr std::uint8_t kIdentityTypeSuci = 0x01; // 9.11.3.3
+    return {kEpdMobilityManagement,
+            kSecurityHeaderNotProtected,
+            kMessageTypeIdentityRequest,
+            kIdentityTypeSuci};
+}
+
+std::optional<std::vector<std::uint8_t>>
+name_registration(const std::vector<std::uint8_t>& unnamed_message,
+                  const std::vector<std::uint8_t>& p) {
+    constexpr std::uint8_t kMessageTypeIdentityResponse = 0x5C;
+    constexpr std::size_t kIdentity = 3; // LV-E, the last IE
+    const std::size_t start =
+        p.size() > 7 && p[0] == kEpdMobilityManagement && p[1] == kShtIntegrityProtected ? 7 : 0;
+    if (p.size() < start + kIdentity + 2 || p[start] != kEpdMobilityManagement ||
+        p[start + 1] != kSecurityHeaderNotProtected ||
+        p[start + 2] != kMessageTypeIdentityResponse) {
+        return std::nullopt;
+    }
+    const std::size_t length =
+        (static_cast<std::size_t>(p[start + kIdentity]) << 8) | p[start + kIdentity + 1];
+    std::size_t after = 0;
+    if (p.size() < start + kIdentity + 2 + length ||
+        !parse_guti_registration_inner(unnamed_message, after).has_value()) {
+        return std::nullopt;
+    }
+    const auto at = [](const std::vector<std::uint8_t>& of, std::size_t offset) {
+        return of.begin() + static_cast<std::ptrdiff_t>(offset);
+    };
+    constexpr std::size_t kBeforeIdentity = 4;
+    std::vector<std::uint8_t> out(unnamed_message.begin(), at(unnamed_message, kBeforeIdentity));
+    out.insert(out.end(), at(p, start + kIdentity), at(p, start + kIdentity + 2 + length));
+    out.insert(out.end(), at(unnamed_message, after), unnamed_message.end());
+    return out;
+}
+
 std::optional<GutiRegistrationRequestInfo>
 decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
                                  const aka_crypto::NasEncKey& knas_enc,
@@ -1121,6 +1177,12 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
         constexpr std::uint8_t kIeiPduSessionReactivationResult = 0x26;
         push_psi_bitmap(kIeiPduSessionReactivationResult, *extras.pdu_session_reactivation_result);
     }
+    if (extras.t3512.has_value()) {
+        constexpr std::uint8_t kIeiT3512 = 0x5E;
+        inner.push_back(kIeiT3512);
+        inner.push_back(1);
+        inner.push_back(*extras.t3512);
+    }
     push_nssai(inner, 0x39, extras.pending_nssai);
     push_radio_capability_id(inner, extras.radio_capability_id);
     if (extras.delete_radio_capability_ids) {
@@ -1617,19 +1679,46 @@ std::vector<std::uint8_t> encode_service_reject_plain(std::uint8_t mm_cause) {
     return out;
 }
 
+std::optional<InitialDeregistration>
+peek_deregistration_request(const std::vector<std::uint8_t>& p) {
+    constexpr std::size_t kInner = 7;
+    constexpr std::size_t kGutiValueLength = 11;
+    if (p.size() < kInner + 6 + kGutiValueLength || p[0] != kEpdMobilityManagement ||
+        p[1] != kShtIntegrityProtected || p[kInner] != kEpdMobilityManagement ||
+        p[kInner + 1] != kSecurityHeaderNotProtected ||
+        p[kInner + 2] != kMessageTypeDeregistrationRequestUeOriginating) {
+        return std::nullopt;
+    }
+    const std::size_t id_len = (static_cast<std::size_t>(p[kInner + 4]) << 8) | p[kInner + 5];
+    const auto* g = p.data() + kInner + 6;
+    if (id_len != kGutiValueLength || (g[0] & 0b111) != 0b010) {
+        return std::nullopt;
+    }
+    InitialDeregistration out;
+    out.amf_region_id = g[4];
+    out.amf_set_id =
+        static_cast<std::uint16_t>((static_cast<std::uint16_t>(g[5]) << 2) | (g[6] >> 6));
+    out.amf_pointer = static_cast<std::uint8_t>(g[6] & 0b111111);
+    out.tmsi = (static_cast<std::uint32_t>(g[7]) << 24) | (static_cast<std::uint32_t>(g[8]) << 16) |
+               (static_cast<std::uint32_t>(g[9]) << 8) | static_cast<std::uint32_t>(g[10]);
+    return out;
+}
+
 std::optional<DeregistrationRequestOutcome>
 decode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
                               const aka_crypto::NasEncKey& knas_enc,
                               std::uint32_t uplink_count,
                               const std::vector<std::uint8_t>& p) {
-    // Sent under the association's ordinary post-SecurityModeComplete protection -- same
-    // "integrity protected and ciphered" envelope as UlNasTransport/RegistrationComplete, not the
-    // ServiceRequest special case (that one is deliberately never ciphered -- see this file's own
-    // ServiceRequest section header comment for why; a Deregistration always arrives on an
-    // association whose identity is already known from UeAuthState, so no such chicken-and-egg
-    // problem applies here).
-    const auto result = decode_secured_uplink(
-        knas_int, knas_enc, kShtIntegrityProtectedAndCiphered, /*ciphered=*/true, uplink_count, p);
+    // On a connection that is there already it has the ordinary envelope, integrity protected and
+    // ciphered. As a first message it is not ciphered (ADR-0960).
+    const bool ciphered = !peek_deregistration_request(p).has_value();
+    const auto result =
+        decode_secured_uplink(knas_int,
+                              knas_enc,
+                              ciphered ? kShtIntegrityProtectedAndCiphered : kShtIntegrityProtected,
+                              ciphered,
+                              uplink_count,
+                              p);
     if (!result.has_value())
         return std::nullopt;
 

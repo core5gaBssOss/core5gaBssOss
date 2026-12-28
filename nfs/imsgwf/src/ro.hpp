@@ -63,8 +63,9 @@ struct ChargingAnswer {
     std::int32_t result = 0;      // Result-Code of the command
     std::int32_t unit_result = 0; // of the MSCC of the rating group; 0 if none
     std::optional<std::uint32_t> granted_s;
-    bool final_units = false; // Final-Unit-Indication: no more units after these
-    std::string resource;     // Nchf only: where the next requests of the call go
+    std::uint32_t validity_s = 0; // Validity-Time: the units are valid for this long; 0 = no end
+    bool final_units = false;     // Final-Unit-Indication: no more units after these
+    std::string resource;         // Nchf only: where the next requests of the call go
 };
 std::optional<ChargingAnswer> charging_answer(const Message& answer, std::uint32_t rating_group);
 

@@ -384,7 +384,9 @@ build_cca(const Header& request_header,
               granted_per_group,
           // ADR-0839: Rating-Groups whose MSCC answers DIAMETER_CREDIT_LIMIT_REACHED (TS 32.299
           // 7.1.9 and 7.1.11): the balance cannot cover the service, so the IMS node ends it.
-          const std::map<std::uint32_t, std::int32_t>& refused_groups = {}) {
+          const std::map<std::uint32_t, std::int32_t>& refused_groups = {},
+          // ADR-0955: Validity-Time (RFC 8506 8.33) of each granted group; 0 = not sent.
+          const std::map<std::uint32_t, std::int64_t>& validity_of = {}) {
     std::vector<std::uint8_t> avps_bytes;
 
     Avp session_id_avp;
@@ -466,6 +468,14 @@ build_cca(const Header& request_header,
                 gsu_avp.flags = AvpFlag::kMandatory;
                 gsu_avp.data = gsu_bytes;
                 encode_avp(mscc_bytes, gsu_avp);
+            }
+            if (const auto valid = validity_of.find(rating_group);
+                valid != validity_of.end() && valid->second > 0) {
+                Avp validity_avp;
+                validity_avp.code = dictionary::Dcc::kValidityTime;
+                validity_avp.flags = AvpFlag::kMandatory;
+                validity_avp.data = encode_unsigned32(static_cast<std::uint32_t>(valid->second));
+                encode_avp(mscc_bytes, validity_avp);
             }
         }
         if (const auto refused = refused_groups.find(rating_group);
@@ -799,6 +809,7 @@ DiameterServer::DiameterServer(
     std::string origin_realm,
     sbi_core::http2::TlsConfig client_tls,
     ChargingDataStore& charging_data_store,
+    CreditSessions& credit_sessions,
     CdrWriter& cdr_writer,
     RatingDecisionStore& rating_decision_store,
     OfflineChargingDataStore& offline_charging_data_store,
@@ -824,7 +835,8 @@ DiameterServer::DiameterServer(
       ioc_(), acceptor_(ioc_, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port)),
       origin_host_(std::move(origin_host)), origin_realm_(std::move(origin_realm)),
       client_tls_(std::move(client_tls)), charging_data_store_(charging_data_store),
-      cdr_writer_(cdr_writer), rating_decision_store_(rating_decision_store),
+      credit_sessions_(credit_sessions), cdr_writer_(cdr_writer),
+      rating_decision_store_(rating_decision_store),
       offline_charging_data_store_(offline_charging_data_store),
       spending_limit_store_(spending_limit_store),
       policy_counter_config_store_(policy_counter_config_store),
@@ -1053,10 +1065,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     // consulted on CCR-Update/CCR-Termination, erased on CCR-Termination. No cross-connection
     // sharing: a real peer reconnect starts fresh sessions, same as a real OCS would see.
     std::unordered_map<std::string, std::string> session_to_ref;
-    // ADR-0839: octets and seconds the session's CCR-Updates reported. RFC 4006 has each request's
-    // Used-Service-Unit cover the time since the previous one, so the CCR-T settles on these plus
-    // its own; before, only the CCR-T's share was settled and every Update's usage went unpaid.
-    std::unordered_map<std::string, chf::UsedUnits> session_used;
+    // ADR-0839: RFC 4006 has each request's Used-Service-Unit cover the time since the previous
+    // one, so the session is settled on the sum. It is in Valkey (CreditSessions::usage), for the
+    // CHF that closes the session when this one is gone (ADR-0955).
 
     // Same real per-connection Session-Id -> ref scoping as session_to_ref above, for the real Rf
     // ACR/ACA path (ADR-0059 Stage 4) onto Nchf_OfflineOnlyCharging's own OfflineChargingDataStore
@@ -1078,21 +1089,27 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     peer_connection->socket = &socket;
     peer_connection->destination_host = decode_octet_string(peer_origin_host->data).value_or("");
     peer_connection->destination_realm = decode_octet_string(peer_origin_realm->data).value_or("");
-    std::vector<std::string> my_session_ids; // this connection's own sessions, for cleanup on exit
     // RAII, not a cleanup call at every one of this function's many `return` paths -- a single
     // forgotten one would leave send_reauth_request able to look up a session and find a
     // dangling socket pointer, undefined behaviour on the next RAR this process ever sends.
     struct SessionCleanupGuard {
         std::mutex& sessions_mutex;
         std::unordered_map<std::string, std::shared_ptr<PeerConnection>>& session_to_connection;
-        const std::vector<std::string>& my_session_ids;
+        const std::unordered_map<std::string, std::string>& my_sessions;
         ~SessionCleanupGuard() {
             std::lock_guard<std::mutex> lock(sessions_mutex);
-            for (const auto& sid : my_session_ids) {
+            for (const auto& [sid, ref] : my_sessions) {
                 session_to_connection.erase(sid);
             }
         }
-    } session_cleanup_guard{sessions_mutex_, session_to_connection_, my_session_ids};
+    } session_cleanup_guard{sessions_mutex_, session_to_connection_, session_to_ref};
+    // ADR-0955: sessions whose client never ended them are forgotten here, now and then.
+    std::size_t forget_closed_at = 1024;
+    const auto forget = [&](std::unordered_map<std::string, std::string>::iterator it) {
+        const std::lock_guard<std::mutex> lock(sessions_mutex_);
+        session_to_connection_.erase(it->first);
+        return session_to_ref.erase(it);
+    };
 
     while (!stop_) {
         std::vector<std::uint8_t> next_header_bytes(20);
@@ -1524,7 +1541,18 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                    : chf::gy_attributes(*next_avps, ccr->supi);
 
         if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kInitial) {
+            if (session_to_ref.size() >= forget_closed_at) {
+                for (auto it = session_to_ref.begin(); it != session_to_ref.end();) {
+                    it = charging_data_store_.is_active(it->second) ? std::next(it) : forget(it);
+                }
+                forget_closed_at = std::max<std::size_t>(1024, 2 * session_to_ref.size());
+            }
             const auto ref = charging_data_store_.create(ccr->supi);
+            credit_sessions_.open(ref,
+                                  {.node = node_name,
+                                   .charging_information_type = ro ? "IMS" : "",
+                                   .attributes = attributes,
+                                   .sequence = ccr->cc_request_number});
             session_to_ref[ccr->session_id] = ref;
             // ADR-0447: registers this session against THIS connection's own PeerConnection, so a
             // later send_reauth_request(ccr->session_id) can find the right live socket.
@@ -1532,13 +1560,14 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 std::lock_guard<std::mutex> lock(sessions_mutex_);
                 session_to_connection_[ccr->session_id] = peer_connection;
             }
-            my_session_ids.push_back(ccr->session_id);
             if (ccr_initial_counter_ != nullptr) {
                 ccr_initial_counter_->Add(1);
             }
 
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::map<std::uint32_t, std::int32_t> refused; // ADR-0839: rating group, Result-Code
+            std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
+            std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
+            std::int64_t longest_validity = 0;
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
@@ -1579,6 +1608,12 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           &catalog_snapshot_);
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
+                if (granted.back().second.has_value()) {
+                    const auto valid = charged.rating.validityTimeSec.value_or(
+                        credit_sessions_.validity().count());
+                    validity[mscc.rating_group] = valid;
+                    longest_validity = std::max<std::int64_t>(longest_validity, valid);
+                }
                 if (charged.balance_refused) {
                     refused[mscc.rating_group] = // ADR-0839, ADR-0876
                         charged.service_denied
@@ -1586,6 +1621,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                             : dictionary::ResultCode::kDiameterCreditLimitReached;
                 }
             }
+            credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
             const auto cca = build_cca(*next_header,
                                        origin_host_,
                                        origin_realm_,
@@ -1594,10 +1630,16 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                        ccr->cc_request_number,
                                        dictionary::ResultCode::kDiameterSuccess,
                                        granted,
-                                       refused);
+                                       refused,
+                                       validity);
             boost::asio::write(socket, boost::asio::buffer(cca), ec);
         } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kUpdate) {
-            const auto it = session_to_ref.find(ccr->session_id);
+            auto it = session_to_ref.find(ccr->session_id);
+            if (it != session_to_ref.end() &&
+                !credit_sessions_.refresh(it->second, ccr->cc_request_number)) {
+                forget(it); // ADR-0955: closed, its time was over
+                it = session_to_ref.end();
+            }
             if (it == session_to_ref.end()) {
                 spdlog::warn("chf: Diameter CCR-Update for unknown Session-Id={}", ccr->session_id);
                 const auto cca = build_cca(*next_header,
@@ -1617,8 +1659,16 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 ccr_update_counter_->Add(1);
             }
 
+            chf::UsedUnits interval;
+            for (const auto& mscc : ccr->mscc) {
+                add_reported(interval, mscc);
+            }
+            credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, interval);
+
             std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::map<std::uint32_t, std::int32_t> refused; // ADR-0839: rating group, Result-Code
+            std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
+            std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
+            std::int64_t longest_validity = 0;
             for (const auto& mscc : ccr->mscc) {
                 sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
                 usage.ratingGroup = mscc.rating_group;
@@ -1639,7 +1689,6 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                         std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
                 }
                 add_requested_time(usage, mscc); // ADR-0839
-                add_reported(session_used[ccr->session_id], mscc);
                 const auto charged =
                     chf::charge_one_usage(catalog_client,
                                           balance_client,
@@ -1667,9 +1716,17 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           // match an unscoped offering, so 4G voice, data, SMS and
                                           // content were unproductisable.
                                           attributes,
-                                          &catalog_snapshot_);
+                                          &catalog_snapshot_,
+                                          std::nullopt,
+                                          /*used_is_interval=*/true);
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
+                if (granted.back().second.has_value()) {
+                    const auto valid = charged.rating.validityTimeSec.value_or(
+                        credit_sessions_.validity().count());
+                    validity[mscc.rating_group] = valid;
+                    longest_validity = std::max<std::int64_t>(longest_validity, valid);
+                }
                 if (charged.balance_refused) {
                     refused[mscc.rating_group] = // ADR-0839, ADR-0876
                         charged.service_denied
@@ -1677,6 +1734,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                             : dictionary::ResultCode::kDiameterCreditLimitReached;
                 }
             }
+            credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
             const auto cca = build_cca(*next_header,
                                        origin_host_,
                                        origin_realm_,
@@ -1685,10 +1743,16 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                        ccr->cc_request_number,
                                        dictionary::ResultCode::kDiameterSuccess,
                                        granted,
-                                       refused);
+                                       refused,
+                                       validity);
             boost::asio::write(socket, boost::asio::buffer(cca), ec);
         } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kTermination) {
-            const auto it = session_to_ref.find(ccr->session_id);
+            auto it = session_to_ref.find(ccr->session_id);
+            if (it != session_to_ref.end() &&
+                !credit_sessions_.claim(it->second, /*expired_only=*/false)) {
+                forget(it); // ADR-0955: closed, its time was over
+                it = session_to_ref.end();
+            }
             if (it == session_to_ref.end()) {
                 spdlog::warn("chf: Diameter CCR-Termination for unknown Session-Id={}",
                              ccr->session_id);
@@ -1705,59 +1769,16 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             }
             const auto ref = it->second;
 
-            // Mirrors Nchf_ConvergedCharging_Release's own real logic (main.cpp) exactly: finalize
-            // (real permanent debit + unreserve) the session's full reserved total, release the
-            // ref, then a single final CDR row -- not a per-rating-group charge_one_usage call,
-            // same real reasoning as the HTTP Release handler (RFC 4006's own CCR-T reports final
-            // usage but does not request new units, so there is no new grant to rate).
-            const auto supi = charging_data_store_.get_supi(ref);
-            const auto reserved_total = charging_data_store_.get_reserved_total(ref);
-            const auto grants = charging_data_store_.get_grants(ref);
-            // ADR-0297: RFC 4006's CCR-Termination reports final usage in Used-Service-Unit's
-            // CC-Total-Octets, which this handler has always decoded (DecodedMscc) and, until now,
-            // used only for the CDR. It is the Gy equivalent of TS 32.291's usedUnitContainer
-            // totalVolume, so it proportions the debit the same way.
-            // Ro reports seconds, CC-Time (ADR-0839). Gy reports octets only -- no service-unit
-            // counterpart is decoded on this path, so none are used.
-            chf::UsedUnits used;
-            if (const auto reported = session_used.find(ccr->session_id);
-                reported != session_used.end()) {
-                used = reported->second;
-                session_used.erase(reported);
-            }
+            // RFC 4006's CCR-Termination reports the final usage and asks for no new units: the
+            // session is settled on all that its requests reported (Gy octets, Ro seconds), as
+            // Nchf_ConvergedCharging_Release does.
+            chf::UsedUnits last_used;
             for (const auto& mscc : ccr->mscc) {
-                add_reported(used, mscc);
+                add_reported(last_used, mscc);
             }
-            const auto parts = chf::settlement_parts(grants, used); // ADR-0890
-            const auto amount_to_debit = chf::settlement_amount(parts);
-            if (supi.has_value() && !supi->empty()) {
-                spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
-                             "of {} octets, {} of {} s)",
-                             ro ? "Ro" : "Gy",
-                             ref,
-                             reserved_total,
-                             amount_to_debit,
-                             used.volume,
-                             grants.total.granted_volume,
-                             used.time,
-                             grants.total.granted_time);
-                chf::finalize_subscriber_balance(balance_client,
-                                                 *supi,
-                                                 reserved_total,
-                                                 amount_to_debit,
-                                                 node_name + " CCR-Termination " + ref,
-                                                 ref,
-                                                 charging_data_store_.is_postpaid(ref));
-            }
-            if (reserved_total > 0.0) { // ADR-0867
-                rating_decision_store_.record(
-                    chf::settlement_decision(ref,
-                                             supi.value_or(""),
-                                             parts,
-                                             amount_to_debit,
-                                             charging_data_store_.get_reserved_currency(ref)));
-            }
-            charging_data_store_.release(ref); // after the settlement is safe (ADR-0862)
+            credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, last_used);
+            const auto used = credit_sessions_.usage().total(ref);
+            const auto grants = charging_data_store_.get_grants(ref);
             // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
             // logs a warning -- it never throws, so no try/catch is needed here (unlike the
             // pre-migration version; see ADR-0192).
@@ -1766,7 +1787,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             cdr.invocation_sequence_number = static_cast<std::int64_t>(ccr->cc_request_number);
             cdr.service_type = "ConvergedCharging";
             cdr.operation = "Release";
-            cdr.subscriber_identifier = supi.value_or("");
+            cdr.subscriber_identifier = charging_data_store_.get_supi(ref).value_or("");
             cdr.nf_consumer_node_functionality = node_name;
             if (ro) { // ADR-0839: as charge_one_usage does for the Initial and the Updates
                 cdr.charging_information_type = "IMS";
@@ -1775,7 +1796,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                     cdr.service_charging_information = p->dump();
                 }
             }
-            // ADR-0853: as on Nchf: the rating group when there was one, and all that was used.
+            // ADR-0853: as on Nchf: the rating group when there was one.
             for (const auto& mscc : ccr->mscc) {
                 if (cdr.rating_group.has_value() && *cdr.rating_group != mscc.rating_group) {
                     cdr.rating_group.reset();
@@ -1783,14 +1804,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                 }
                 cdr.rating_group = mscc.rating_group;
             }
-            if (used.volume > 0) {
-                cdr.used_total_volume = static_cast<std::uint64_t>(used.volume);
-            }
             chf::set_serving_network(cdr, attributes);
-            if (amount_to_debit > 0.0) { // ADR-0849: the settled cost, as on Nchf
-                cdr.reserved_cost = amount_to_debit;
-                cdr.reserved_cost_currency = charging_data_store_.get_reserved_currency(ref);
-            }
             // Real, disclosed fallback (not the HTTP path's behavior): RFC 4006 carries an
             // Event-Timestamp AVP, but this build's CCR decoding does not extract one, so there
             // is no consumer-supplied event time to record here and write time is used instead.
@@ -1798,15 +1812,28 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             // write_converged_charging_cdr's own header comment.
             cdr.invocation_time_stamp =
                 std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-            cdr_writer_.write(cdr);
-            session_to_ref.erase(it);
-            // ADR-0447: a terminated session can no longer be the target of a real RAR -- erased
-            // proactively here rather than left for connection teardown, since the connection
-            // itself may stay open for other sessions multiplexed on it.
-            {
-                std::lock_guard<std::mutex> lock(sessions_mutex_);
-                session_to_connection_.erase(ccr->session_id);
-            }
+            const auto debit =
+                chf::settle_credit_session(balance_client,
+                                           charging_data_store_,
+                                           cdr_writer_,
+                                           rating_decision_store_,
+                                           chf::settlement_parts(grants, used), // ADR-0890
+                                           used,
+                                           node_name + " CCR-Termination " + ref,
+                                           std::move(cdr));
+            spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
+                         "of {} octets, {} of {} s)",
+                         ro ? "Ro" : "Gy",
+                         ref,
+                         grants.total.reserved,
+                         debit,
+                         used.volume,
+                         grants.total.granted_volume,
+                         used.time,
+                         grants.total.granted_time);
+            credit_sessions_.usage().erase(ref);
+            credit_sessions_.closed(ref);
+            forget(it); // ADR-0447: nor can a RAR go to it any more
             if (ccr_termination_counter_ != nullptr) {
                 ccr_termination_counter_->Add(1);
             }

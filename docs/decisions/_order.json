@@ -835,7 +835,24 @@
   "ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md",
   "ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md",
   "ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md",
-  "ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md"
+  "ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md",
+  "ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md",
+  "ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md",
+  "ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md",
+  "ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md",
+  "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md",
+  "ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md",
+  "ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md",
+  "ADR-0954-background-work-goes-on-after-a-store-restarted.md",
+  "ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md",
+  "ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md",
+  "ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md",
+  "ADR-0958-a-reservation-that-no-session-counts-is-given-back.md",
+  "ADR-0959-a-pdu-session-gives-its-place-in-the-slice-back-when-it-ends.md",
+  "ADR-0960-a-phone-can-sign-off-without-a-connection-and-a-silent.md",
+  "ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md",
+  "ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md",
+  "ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -5,6 +5,7 @@
 // in-memory store.
 #pragma once
 
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -32,6 +33,11 @@ inline RedisAuth redis_auth(const nlohmann::json& config, const std::string& env
         optional<std::string>(config, "redis_password_file", file_env.c_str()).value_or("")};
 }
 
+// ADR-0956: a pooled connection that nobody used for this long is opened again before its next
+// use. Without it a connection that died in a restart of the store stays in the pool, and the
+// first command on it fails, however long the store has been back.
+inline constexpr std::chrono::seconds kRedisIdleLimit{10};
+
 namespace detail {
 struct RedisOptions {
     sw::redis::ConnectionOptions connection;
@@ -54,6 +60,9 @@ inline RedisOptions redis_options(const std::string& url, const RedisAuth& auth)
             throw std::runtime_error("cannot read the Valkey password file " + auth.password_file);
         }
         opts.password = password;
+    }
+    if (out.pool.connection_idle_time.count() == 0) { // else from the URL
+        out.pool.connection_idle_time = kRedisIdleLimit;
     }
     return out;
 }

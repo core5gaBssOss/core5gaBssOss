@@ -1,7 +1,8 @@
 # The v0.4.0 load run on TESTMASTER
 
 100,000 customers, 30 million CDRs, consumer and enterprise, every service and bundle of the README (ADR-0744, ADR-0857).
-The core is the v0.4.0 tag, unchanged. The tools here come from the branch that has this file.
+The core is the commit of main that becomes v0.4.0: the run comes first, the tag after it. A fix made after the run is named in the
+release notes, with what was tested again. The tools here come from the branch that has this file.
 
 ## Customers
 
@@ -48,7 +49,7 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    - The Compose lab and the run use the same ports, so stop the lab's containers and keep its volumes. If the lab is there to try the
      upgrade and rollback, do that first, and delete the previous run's data after it.
    - The lab's images do not contain the programs of the run: they are a second build.
-   - Build the tag, with smsf, smsc and `service-traffic-gen`. Delete `vendor/UERANSIM` and run
+   - Build that commit, with smsf, smsc, nwdaf, adrf and `service-traffic-gen`. Delete `vendor/UERANSIM` and run
      `simulators/ransim/fetch-and-build.sh` again: the phones of v0.4.0 need the newer simulator.
    - Settings: v0.4.0 has many new ones. Take this version's, with the machine's own changes carried over, into a new folder
      that is the machine's settings folder from then on. It names what a person has to look at:
@@ -57,6 +58,8 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
      python3 scripts/lab/carry_settings.py --old v0.3.3 --machine <the machine's settings folder> --out <new folder>
      ```
 
+   - `udr.json`: set `test_data` to `false` before the customers are loaded. With `true`, as shipped for the lab, each start of the UDR
+     gives customers 1 and 2 the keys and data of the test subscribers (ADR-0952).
    - The SMF and the NRF keep their state in Valkey now and need its passwords: `scripts/gen-lab-pki.sh smf nrf`, then restart Valkey.
    - Doris: apply `nfs/chf/schema.doris.sql` and `schema.features.doris.sql`, then `deploy/db/doris/migrate-cdr-key.sh` (it changes nothing in
      a new table). PostgreSQL: all files of `deploy/db`, as the lab's upgrade does.
@@ -96,10 +99,19 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    python3 scripts/e2e-voice/roaming_sessions.py $ARGS
    ```
 
+   Without `--limit`, `roaming_sessions.py` stops after 500 sessions; give the number of roaming customers for all of them.
+
    **Speed steps:** before other traffic, on one phone with that bundle (IMSI 999700000000071 is the first). Measure its
    speed before any limit; if that is below 100 Mbps, the 100 Mbps step proves nothing and is reported so. Then
    use 1 GB (100 Mbps from there), 2 GB (10 Mbps, about 14 minutes) and 3 GB (1 Mbps, a short sample), both directions.
-   The UPF limits both directions of these phones in user space (ADR-0846). Then stop all traffic and check the charges (below).
+   The UPF limits both directions of these phones in user space (ADR-0846).
+
+   **Faults:** the two that the v0.3.3 run had. Both under data traffic, with the times noted:
+
+   - Stop Doris for 5 minutes. In that time kill the CHF (`SIGKILL`), start Doris, then the CHF: it does not start without Doris.
+   - Stop balance-management for 15 seconds with `SIGSTOP`, then `SIGCONT`, five times, a minute apart: the SMF repeats its requests.
+
+   Then stop all traffic, wait until no session is open, check the charges and the octets (below). The main run starts only if both are right.
 5. **Rate.** 250 phones, then 10, 20, 30 and 60 calls and SMS a second for 20 minutes each. Take the highest rate without
    failed calls, new CHF timeouts or a growing delay.
 6. **Main run** to 30,000,000 CDRs. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
@@ -113,6 +125,41 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
 python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances $RUN/balances.tsv
 ```
 
+**Check the octets and the reservations** (steps 4 and 7). `chf_cdr_sequence_gap_total` finds a number missing between two CDRs of a
+session, not a missing last one: in the v0.3.3 run 193 sessions lacked it and the counter said 0. So, for every session:
+
+- the octets of the UPF's last report, those the CHF logged, and those of the final CDRs in Doris (`Release`, one for each service, added up)
+  are the same;
+- there is one reservation for each CDR with a cost. In the v0.3.3 run 5,225 were made twice, by repeated requests.
+
+## Analytics pipeline
+
+The charging records of the run go through the whole pipeline of ADR-0885 ([how it works](../../docs/operations/usage-analytics.md)):
+CHF, Doris, usage per window, a trained model, the NWDAF's judgement, the PCF. It has run with one phone and with 3 million records
+([script](../test/analytics-in-containers.sh)), never with 30 million or for days.
+
+**Set up in step 1.** Two NWDAFs, `role` anlf and `role` mtlf, on ports of their own (7797 is the NSACF's, metrics 9486 the NSSF's), the ADRF
+with its PostgreSQL (port 5438) and its Doris schema, and the trainer's Python packages (`nfs/nwdaf/training/requirements.txt`, set in `training.python`).
+That file names no versions: keep the output of `pip freeze` with the evidence.
+In both NWDAF files:
+
+- `usage_model.usage_reporting_mode` is that of the SMF and the UPF, `cumulative` as shipped. If they differ, every amount is wrong.
+- `data_collection.via_dccf` is false: this part needs no DCCF.
+- `history_days` covers the whole run.
+
+| When | What |
+|---|---|
+| Pilot (step 4) | The NWDAFs run. One record's usage is followed by hand from the CHF to `chf_features.subscriber_usage` |
+| Rate (step 5) | Each rate with the NWDAFs running. If the highest one fails, repeat it without them: the difference is their cost |
+| Main run (step 6) | The PCF only logs reports (its default, no `maxSessionAmbr`), so no customer is slowed and the charges stay comparable. Every hour: time of a refresh, model number and accuracy, reports |
+| After the charges are checked (step 7) | One phone, `maxSessionAmbr` 5 Mbps: more than 1 GB within 5 minutes, then the NWDAFs are stopped. Its speed is measured before, during and after |
+
+If the NWDAFs disturb charging in the main run, stop them, note the time and go on: charging comes first. The pipeline then has not passed
+the main run. It is tried again on the stored records after it, and reported as that.
+
+**What it does not show.** Usage comes from 250 phones with steady traffic: calls and SMS have no octets. The accuracy of the model says
+nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
+
 ## Pass
 
 | Check | Limit |
@@ -120,6 +167,8 @@ python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances
 | CDRs in Doris | 30,000,000 or more |
 | Customers onboarded | 100,000 |
 | Missing CDRs (`chf_cdr_sequence_gap_total`) and lost rows | 0 |
+| Sessions whose octets differ between UPF, CHF and the last CDR in Doris | 0 |
+| Reservations without a CDR of their own | 0 |
 | Charges and balances that differ from the customer's bundle | 0 |
 | Seconds and SMS charged against the generator's report | equal |
 | SMS sent and not delivered | 0 |
@@ -128,6 +177,11 @@ python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances
 | NF restarts | 0 |
 | Data beyond the granted amount (UPF usage above the grants of a session) | 0 octets |
 | Speed at each step | not above 100, 10 and 1 Mbps |
+| Analytics: usage of the 250 phones in `subscriber_usage` against the CDRs, sessions ended and `lookback_seconds` over | equal to the octet |
+| Analytics: a refresh | shorter than `refresh_seconds`, up to the last record |
+| Analytics: a model | trained from the run's records, stored in the ADRF, used by the NWDAF; its accuracy is reported |
+| Analytics: reports in the main run | each one explained from the CDRs |
+| Analytics: the burst | reported; the phone is held to 5 Mbps; it gets its speed back though the NWDAFs are stopped |
 
 ## Not in this run
 

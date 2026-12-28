@@ -10,6 +10,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -126,6 +129,31 @@ long env_ms(const char* name, long fallback) {
 }
 
 } // namespace
+
+namespace {
+
+// ADR-0948: until when a process that stops waits for its requests, in milliseconds of the steady
+// clock. 0: it does not stop.
+std::atomic<std::int64_t> requests_end_ms{0};
+
+std::int64_t steady_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// libcurl calls it at least about once a second while a request waits. Not 0: give it up.
+int stopping_callback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    const auto end = requests_end_ms.load();
+    return end != 0 && steady_ms() >= end ? 1 : 0;
+}
+
+} // namespace
+
+void Client::stop_soon(std::chrono::milliseconds limit) {
+    std::int64_t running = 0;
+    requests_end_ms.compare_exchange_strong(running, steady_ms() + limit.count());
+}
 
 Client::Client(TlsConfig tls)
     : tls_(std::move(tls)), files_(tls_),
@@ -334,6 +362,15 @@ bool Client::never_sent(const std::string& error) {
 
 tl::expected<ClientResponse, std::string>
 Client::transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer) {
+    long timeout_ms =
+        request.timeout ? static_cast<long>(request.timeout->count()) : total_timeout_ms_;
+    if (const auto end = requests_end_ms.load(); end != 0) { // ADR-0948
+        const auto left = end - steady_ms();
+        if (left <= 0) {
+            return tl::unexpected("not sent: this process stops");
+        }
+        timeout_ms = std::min(timeout_ms, static_cast<long>(left));
+    }
     const auto files = files_.current();
     if (!files) {
         return tl::unexpected("TLS files not usable: " + files_.error());
@@ -350,10 +387,7 @@ Client::transfer_direct(const ClientRequest& request, const std::optional<std::s
 
     curl_easy_setopt(curl, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, connect_timeout_ms_);
-    curl_easy_setopt(curl,
-                     CURLOPT_TIMEOUT_MS,
-                     request.timeout ? static_cast<long>(request.timeout->count())
-                                     : total_timeout_ms_);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeout_ms);
     // CURL_HTTP_VERSION_2TLS: negotiate HTTP/2 via ALPN over TLS, as opposed to
     // CURL_HTTP_VERSION_2_PRIOR_KNOWLEDGE (cleartext h2c, no longer used -- see ADR-0011).
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
@@ -437,6 +471,9 @@ Client::transfer_direct(const ClientRequest& request, const std::optional<std::s
         curl_easy_setopt(curl, CURLOPT_PREREQFUNCTION, &prereq_export_callback);
         curl_easy_setopt(curl, CURLOPT_PREREQDATA, &export_job);
     }
+
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &stopping_callback);
 
     const CURLcode res = curl_easy_perform(curl);
 

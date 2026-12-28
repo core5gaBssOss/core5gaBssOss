@@ -5,6 +5,7 @@ Changed against the published settings: 128-NEA2 in the place of NEA0, as ours. 
 over TLS and OAuth2 is off, because v4.3.0 cannot have both (docs/BENCHMARK_METHOD.md).
 The CHF does not send its CDR files to the console by FTP (`cgf`): with that on it stops answering when sessions
 start at once (free5GC issue 591). Charging itself stays on.
+The SMF asks for a usage report each 80 MB, as ours, and not each 1000 bytes, which is a report for nearly every packet.
 """
 import glob
 import re
@@ -20,6 +21,8 @@ for name in glob.glob(lab + "/config/*cfg.yaml"):
         text = text.replace("- NEA0\n      # - NEA2", "- NEA2")
     if "chfcfg" in name:
         text = text.replace("  cgf:\n    enable: true", "  cgf:\n    enable: false")
+    if "smfcfg" in name: # a usage report each 80 MB, as ours, not each 1000 bytes
+        text = text.replace("urrThreshold: 1000 ", "urrThreshold: 80000000 ")
     if mode == "https" and not any(other in name for other in ("upfcfg", "gnbcfg", "n3", "tng")):
         head, sep, tail = text.partition("\n  metrics:")
         if "webui" in name:

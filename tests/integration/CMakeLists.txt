@@ -116,7 +116,6 @@ add_executable(integration_tests
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
-    test_smf_voice_sdf_flow.cpp
     test_smf_upf_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/upf_pool.cpp
     test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp test_smf_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
@@ -128,7 +127,7 @@ add_executable(integration_tests
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp
-    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
+    test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
     test_tps_spike_protection.cpp
@@ -137,7 +136,6 @@ add_executable(integration_tests
     test_udm_map_insert_subscriber_data.cpp
     test_chf_protocol_ceilings.cpp
     test_cap_scoped_charging.cpp
-    test_chf_ro_charging.cpp
     test_cdr_event_bus.cpp
     test_nwdaf_phase_a.cpp
     test_mfaf.cpp
@@ -240,7 +238,7 @@ set_source_files_properties(test_smf_invalid_params.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
+set_source_files_properties(test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -577,7 +575,8 @@ add_executable(sms_charging_integration_tests test_sms_charging.cpp
 target_include_directories(sms_charging_integration_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(sms_charging_integration_tests PRIVATE
-    event_charging sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+    event_charging sms_core sbi_core sbi_generated redis++::redis++_static GTest::gtest
+    GTest::gtest_main)
 add_dependencies(sms_charging_integration_tests nrf smsf chf)
 target_compile_definitions(sms_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -692,7 +691,7 @@ gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0888: a second CHF takes over in the middle of a request.
 add_executable(chf_failover_tests test_chf_failover.cpp)
-target_link_libraries(chf_failover_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(chf_failover_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(chf_failover_tests nrf chf)
 target_compile_definitions(chf_failover_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -778,6 +777,29 @@ target_compile_definitions(li_nwdaf_e2e_integration_tests PRIVATE
     NWDAF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nwdaf.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_nwdaf_e2e_integration_tests PROPERTIES TIMEOUT 300)
+
+# How a phone leaves the network and comes back, through the real AMF over NGAP/NAS (ADR-0393,
+# ADR-0896, ADR-0960).
+add_executable(amf_deregistration_tests
+    test_amf_deregistration.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(amf_deregistration_tests PRIVATE
+    sbi_core ngap_core ngap_generated aka_crypto redis++::redis++_static OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_deregistration_tests nrf udr udm ausf pcf smf amf nef bsf tsctsf)
+target_compile_definitions(amf_deregistration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    BSF_PATH="$<TARGET_FILE:bsf>"
+    TSCTSF_PATH="$<TARGET_FILE:tsctsf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_deregistration_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0894: the AMF asks the 5G-EIR about the phone during the initial registration (N17).
 add_executable(amf_equipment_check_tests
@@ -1007,6 +1029,46 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0745, ADR-0953: the PCF's rules and rates at the SMF -- real NRF, SMF, PCF; scripted UPF, CHF.
+add_executable(smf_policy_integration_tests test_smf_voice_sdf_flow.cpp test_smf_slice_places.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/slice_places.cpp)
+target_include_directories(smf_policy_integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+target_link_libraries(smf_policy_integration_tests PRIVATE
+    sbi_core pfcp_core nf_config GTest::gtest GTest::gtest_main)
+add_dependencies(smf_policy_integration_tests nrf pcf smf)
+target_compile_definitions(smf_policy_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(smf_policy_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0839, ADR-0955: calls over Ro, Nchf and CAP -- real NRF, CHF, product-catalog, balance.
+add_executable(chf_calls_integration_tests test_chf_ro_charging.cpp)
+target_link_libraries(chf_calls_integration_tests PRIVATE
+    imsgwf_core product_catalog_store diameter_core ss7_core tcap_core cap_core tbcd_core sbi_core
+    sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
+target_compile_definitions(chf_calls_integration_tests PRIVATE
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
+    BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
+add_executable(store_restart_tests test_store_restart.cpp)
+target_link_libraries(store_restart_tests PRIVATE sbi_core nf_config redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(store_restart_tests nrf adrf)
+target_compile_definitions(store_restart_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADRF_PATH="$<TARGET_FILE:adrf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(store_restart_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
 add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)
 target_link_libraries(easdf_e2e_integration_tests PRIVATE easdf_core GTest::gtest GTest::gtest_main)
@@ -1181,11 +1243,14 @@ add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
 target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(cdr_doris_outage_tests PRIVATE
     tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ CURL::libcurl GTest::gtest GTest::gtest_main)
+target_link_options(cdr_doris_outage_tests PRIVATE -Wl,--wrap=mysql_real_query)
 gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
-add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/chf_requests.cpp)
+target_include_directories(smf_no_grant_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_no_grant_tests PRIVATE
-    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+    pfcp_core sbi_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(smf_no_grant_tests nrf smf pcf)
 target_compile_definitions(smf_no_grant_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"

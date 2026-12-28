@@ -140,27 +140,27 @@ Every major area of the project, with what is built and what is already in the p
 
 | Area | Built (diagram tiles) | Already in Pipeline (diagram tiles) | ADR | Status |
 |---|---|---|---|---|
-| Access | 2 — gNB (test), UE (test) | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) and through our own (ADR-0887) |
-| 5GC control plane | 14 — UPF, SMF, PCF, AMF, AUSF, UDM, UDR, NSACF, NSSF, SMSF, 5G-EIR, NEF, UDSF, TSCTSF | 2 — UCMF, SoR·MNPF·EIF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
+| Access | 4 — gNB (test), UE (test), N3IWF · TNGF, NSWOF | 0 | ADR-0550 | ✅ Built (gNB/UE test harness) + N3IWF/TNGF built in part (ADR-0550, tiled since 2026-12-28). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) and through our own (ADR-0887) |
+| 5GC control plane | 16 — UPF, SMF, PCF, AMF, AUSF, UDM, UDR, NSACF, NSSF, SMSF, 5G-EIR, NEF, UDSF, TSCTSF, UCMF, CBCF | 1 — SoR·MNPF·EIF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 | SBI framework | 3 — BSF, NRF, SCP | 0 | — | ✅ Built |
 | Interconnect and data network (N32 · N6) | 2 — SEPP, Roaming | 0 | — | ✅ Built |
 | Charging (CHF · Gy · CAP) | 4 — Diameter, SS7 stack, CAMEL / CAP, CHF | 0 | — | ✅ Built |
 | BSS/OSS — TM Forum | 4 — Product Catalog, Balance Mgmt, Subscriber Mgmt, Provisioning | 0 | ADR-0553 | ✅ Built |
-| Data stores | 4 — Apache Kafka, Apache Doris, PostgreSQL ×3, Valkey | 0 | — | ✅ Built |
+| Data stores | 4 — Apache Kafka, Apache Doris, PostgreSQL ×6, Valkey | 0 | — | ✅ Built |
 | AI plane | 9 — MFAF, DCCF, ADRF, Feature store, Training sidecar, ONNX Runtime, MCP server, NWDAF · AnLF, NWDAF · MTLF | 1 — Agents | — | ✅ Built + 🕒 extensions Already in Pipeline |
 | Operations (observability · GUI · OAM) | 2 — OpenTelemetry, Operator GUI | 1 — OAM / media | ADR-0547 | ✅ Built + 🕒 extensions Already in Pipeline |
-| Security (AAnF · NSSAAF) | 1 — AAnF | 1 — NSSAAF | — | ✅ Built + 🕒 extensions Already in Pipeline |
+| Security (AAnF · NSSAAF) | 2 — AAnF, NSSAAF | 0 | — | ✅ Built |
 | Lawful interception | 1 — LI | 0 | — | ✅ Built |
 | V2X · A2X | 1 — PCF V2X | 4 — AMF V2X, NRF V2X, CHF V2X, VAE | ADR-0540 · 0542 · 0551 | ✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) + 🕒 rest Already in Pipeline |
 | UAS — drones · UAE | 0 | 3 — USS, UAE, UAV | ADR-0541 | 🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798) |
 | Ambient IoT | 0 | 3 — AIOTF, ADM, AIoT | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797) |
-| Edge (EES/ECS · EASDF) | 0 | 2 — EES/ECS, EASDF | ADR-0544 | 🕒 Already in Pipeline |
+| Edge (EES/ECS · EASDF) | 2 — EES/ECS, EASDF | 0 | ADR-0544 | ✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927) + 🕒 the ECS and the rest Already in Pipeline |
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 1 — CAPIF | 11 — NSCE, SM/SAn, AIMLE, LMS, ETC, SEAL, ADAES, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built + 🕒 extensions Already in Pipeline |
-| IMS and messaging | 1 — HSS | 7 — GBA BSF, IMS AS, MF, MMTel, SMS-R, IWK-MSC, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
-| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
-| ProSe · 5MBS · positioning | 2 — LMF, GMLC | 7 — 5G DDNMF, ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
+| IMS and messaging | 10 — HSS, GBA BSF, IMS AS, SMSC, P-CSCF, I-CSCF, S-CSCF, DCSF, IMS-GWF, MMSC | 4 — MF, MMTel, SMS-R, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
+| Network slice management (NSMF · NSSMF) | 2 — NSMF, NSSMF | 0 | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
+| ProSe · 5MBS · positioning | 3 — LMF, GMLC, 5G DDNMF | 6 — ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
-Totals: 51 built tiles, 42 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
+Totals: 70 built tiles, 34 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
 
 <!-- r19-areas:end -->
 
@@ -184,14 +184,15 @@ The overview and the core, NWDAF, deployment and charging diagrams show the v0.4
 <p align="center">
   <a href="docs/diagrams/the-road-to-6g-32k.png">
     <img src="docs/diagrams/web/the-road-to-6g-preview.webp"
-         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
+         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 220 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
 </p>
 
 [Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
 · [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k.svg)
-(select a connection to highlight its route; 169 nodes and peers, 217 mapped connections, 13 domains)
+(select a connection to highlight its route; 170 nodes and peers, 220 mapped connections, 13 domains)
+· the earlier edition, shown while v0.3.3 was the latest release, stays [in its own folder](docs/diagrams/releases/v0.3.3/) to compare
 
 | Diagram | What it shows | Download |
 |---|---|---|
@@ -206,7 +207,7 @@ The overview and the core, NWDAF, deployment and charging diagrams show the v0.4
 
 | 4K view | PNG | Zoomable SVG |
 |---|---|---|
-| All 93 project tiles alongside the N0–N100 reference points | [Architecture](docs/diagrams/architecture-protocols-4k.png) | [Architecture](docs/diagrams/architecture-protocols-4k.svg) |
+| All 104 project tiles alongside the N0–N100 reference points | [Architecture](docs/diagrams/architecture-protocols-4k.png) | [Architecture](docs/diagrams/architecture-protocols-4k.svg) |
 | Connections grouped by network function | [NF connections](docs/diagrams/r19-nf-connections-4k.png) | [NF connections](docs/diagrams/r19-nf-connections-4k.svg) |
 | Endpoints, protocols and specifications in number order | [N0–N100](docs/diagrams/r19-n0-n100-4k.png) | [N0–N100](docs/diagrams/r19-n0-n100-4k.svg) |
 
@@ -216,7 +217,7 @@ The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assig
 
 On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286. Since 2026-12-20 the CHF can keep policy counters per subscriber that follow their spending and notify the PCF by themselves ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)).
 
-The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), now counts 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; by 20 December its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), counted 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Drawn again for v0.4.0 on 28 December, it counts 70 built and 34 pipeline tiles; the earlier edition stays [in its own folder](docs/diagrams/releases/README.md) to compare. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
 Additional architecture views.
 
@@ -236,7 +237,7 @@ Additional architecture views.
 <details>
 <summary>Complete architecture map (CI-checked, light and dark)</summary>
 
-The detailed map preserves the full function and roadmap inventory, wired reference points, and their sources.
+The detailed map preserves the full function and roadmap inventory, wired reference points, and their sources. It shows the v0.4.0 state (2026-12-28); the edition of v0.3.3 is [kept to compare](docs/diagrams/releases/README.md).
 
 <p align="center">
   <a href="docs/diagrams/architecture.svg">
@@ -289,7 +290,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 | No data beyond the granted amount | the UPF stops at the last granted octet or second; without an answer from a CHF there is no new quota and no new session | [ADR-0891](docs/decisions/ADR-0891-no-data-beyond-the-granted-amount.md) |
 | Another vendor's UPF | Open5GS 2.7.7 with our SMF: traffic both ways, charged as the phone counts it; tried on one host, and on 2026-12-26 with the UPF on a second machine | [ADR-0893](docs/decisions/ADR-0893-the-smf-works-with-another-vendor-s-upf-and-the-core-and.md) |
 | Charging records | one for each service of a request; loaded in bulk, about 7,700 instead of 850 a second with one connection on a busy laptop | [ADR-0892](docs/decisions/ADR-0892-the-cdr-table-keeps-one-record-for-each-service-and-takes.md) |
-| Against free5GC v4.3.0 | 100 phones register at once in about 0.23 s, at free5GC in 0.60 to 0.66 s; ours needs more memory; sessions and data speed not compared yet | [ADR-0889](docs/decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) |
+| Against free5GC v4.3.0 | 100 phones register at once in about 0.23 s, at free5GC in 0.60 to 0.66 s; ours needs more memory. Sessions and data speed compared on 2026-12-28 with v0.4.0: 100 phones registered in 0.25 s (free5GC 0.50 to 0.70 s), with a session each in 0.32 s (0.49 to 0.51 s); one phone gets 2.1 Gbit/s of TCP (1.8); free5GC needs a third less processor time per gigabyte and less memory; [all figures](docs/BENCHMARK_RESULTS.md) | [ADR-0889](docs/decisions/ADR-0889-charging-answers-do-not-wait-for-doris-and-the-core.md) |
 | IPv6 | one session carries IPv4 and IPv6, with one limit and one bill | [ADR-0881](docs/decisions/ADR-0881-ipv6-and-ipv4v6-sessions-the-smf-announces-the-prefix-the.md) |
 | Local breakout | traffic that a rule names leaves near the gNB, the rest over N9 | [ADR-0878](docs/decisions/ADR-0878-n9-and-local-breakout-an-uplink-classifier-at-a-upf-near.md) |
 | An application moves its traffic | request at the NEF, new path in the running session | [ADR-0883](docs/decisions/ADR-0883-an-application-moves-its-traffic-and-network-functions-talk.md) |

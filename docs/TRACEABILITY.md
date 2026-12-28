@@ -5834,3 +5834,20 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0944 | TS 23.288 6.21; TS29520_Nnwdaf_EventsSubscription.yaml `MovBehavInfo` | MOVEMENT_BEHAVIOUR statistics | NwdafMovementBehaviour.*, NwdafUeMobility.* |
 | ADR-0945 | TS 29.518 6.2.6.2.42, 6.2.6.2.43; TS29518_Namf_EventExposure.yaml `SignallingMeasurementUeRelatedInfo` | AMF signalling measurement per UE | AmfEventExposure.Signalling*, AmfNgapTestGnb.RegistrationIsNotifiedToNamfEventExposureSubscribers |
 | ADR-0946 | TS 23.288 6.22; TS29520_Nnwdaf_EventsSubscription.yaml `SignalStormInfo` | SIGNALLING_STORM statistics | NwdafSignallingStorm.*, NwdafSignallingStormE2e.* |
+| ADR-0947 | TS 29.512 (`authSessAmbr`), TS 29.571 (BitRate) | The Session-AMBR without a subscribed one is a PCF setting | `PcfDnnPolicy.TheSessionLimitWithoutASubscribedOneIsASetting` |
+| ADR-0948 | ADR-0353 (orderly stop); TS 29.500 (SBI) | The NWDAF stops although a peer or Doris does not answer | `NwdafShutdown.SigtermDoesNotWaitForAPeerThatNeverAnswers`, `NwdafUsagePipeline.AQueryWithoutAnEndDoesNotHoldUpTheStop` |
+| ADR-0949 | Each service of a session has its own final charging record: CHF (Nchf, Gy, Ro), usage and feature extract, bill line ids; tests `ReleaseCdrAmount`, `RatingEvidence`, `NwdafUsagePipeline` |
+| ADR-0950 | What is left of a grant is not counted as spent: CHF spending counters (N28); tests `N28SpendingCounters` |
+| ADR-0951 | The UPF sends its reports to the address of the CP F-SEID (TS 29.244 4.3.2); tests `UpfReportSender` |
+| ADR-0952 | The UDR writes test data only when `test_data` is true; test `UdrOamProvisioningIntegration.AStartWithoutTestDataLeavesTheCustomersAsTheyAre` |
+| ADR-0953 | The PCF's updated decisions wait while a session is set up and are applied then; test `SmfVoiceSdfFlow.ADecisionThatComesDuringTheSetUpIsApplied` |
+| ADR-0954 | Background loops of the ADRF and the NWDAF start again after an error of a store; tests `KeepRunning.*`, `StoreRestart.TheAdrfSurvivesARestartOfValkey` |
+| ADR-0955 | Diameter and CAP charging sessions are supervised (RFC 8506 Tcc and Validity-Time); tests `ChfCreditSession.*`, `ImsGwf.UnitsAreRenewedBeforeTheirValidityEnds` |
+| ADR-0956 | Pooled Valkey connections have an idle limit in `libs/nf-config`; test `StoreRestart.AConnectionThatDiedWhileIdleDoesNotFailTheNextCommand` |
+| ADR-0957 | TS 32.290 charging sessions at the CHF: what Valkey has of an ended session expires after an hour, nfs/chf/src/stores.cpp, tests/integration/test_chf_ro_charging.cpp |
+| ADR-0958 | TS 32.290 reservation of units at the CHF: a reservation that no session counts is undone, nfs/chf/src/settlement.cpp, nfs/chf/src/charging_engine.cpp, tests/integration/test_chf_ro_charging.cpp |
+| ADR-0959 | TS 23.501 5.15.11.2, TS 29.536 NumOfPDUsUpdate: DECREASE when a PDU session ends or its set-up fails; `SmfSlicePlaces.*` |
+| ADR-0960 | TS 24.501 V19.8.0 5.3.7, 5.4.3, 5.5.2.2, 8.2.7.16; TS 23.502 4.2.2.2.2, 4.2.2.3: deregistration as initial NAS message, mobile reachable and implicit de-registration timers, identification with SUCI, nfs/amf/src/{reachability,ngap_task,nas_codec}.cpp; tests AmfIdlePhones.*, AmfReachability.*, NasCodecRegistration.* |
+| ADR-0961 | ADR-0861, ADR-0889: durability of the CDR journal, nfs/chf/src/cdr.cpp; tests CdrDorisOutage.TheJournalIsOnDiskLongBeforeDorisIsWrittenTo, CdrDorisOutage.UnderTrafficTheIntervalHolds |
+| ADR-0962 | TS 29.502 5.2.2.2.1 (a request that collides with an existing SM context), 5.2.2.4; TS 24.501 V19.8.0 6.4.1.7 c, nfs/amf/src/session_releases.cpp, nfs/smf/src/main.cpp; tests AmfSessionReleases.*, AmfSessionRelease.*, SmfSlicePlaces.* |
+| ADR-0963 | TS 29.500 5.2.8, TS 32.291 (Create, Release, retransmissionIndicator): `nfs/smf/src/chf_requests.{hpp,cpp}`; tests `SmfLostChargingAnswer.*`, `SmfChfRequests.*` |

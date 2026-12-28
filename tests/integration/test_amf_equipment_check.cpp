@@ -94,7 +94,8 @@ void wait_for(const std::vector<std::string>& urls) {
         }
         ASSERT_TRUE(reachable) << url;
     }
-    ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
+    ASSERT_TRUE(nf_test::wait_ue_can_register())
+        << "the AMF or the UDM never registered at the NRF";
 }
 
 struct Outcome {

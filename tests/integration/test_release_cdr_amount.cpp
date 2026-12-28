@@ -54,18 +54,30 @@ public:
             {"prodSpecCharValueUse",
              json::array({{{"name", "ratingGroup"},
                            {"productSpecCharacteristicValue", json::array({{{"value", 10}}})}}})}};
-        const json offering{{"id", "offering-10"},
-                            {"name", "Data"},
-                            {"isSellable", true},
-                            {"lifecycleStatus", "Active"},
-                            {"productOfferingPrice", json::array({{{"id", "price-10"}}})}};
+        auto other = price; // a service of its own, at three times the price
+        other["id"] = "price-11";
+        other["price"]["value"] = 3.0;
+        other["prodSpecCharValueUse"][0]["productSpecCharacteristicValue"][0]["value"] = 11;
+        const json offering{
+            {"id", "offering-10"},
+            {"name", "Data"},
+            {"isSellable", true},
+            {"lifecycleStatus", "Active"},
+            {"productOfferingPrice", json::array({{{"id", "price-10"}}, {{"id", "price-11"}}})}};
         const auto answer = [](const json& body) {
             return
                 [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
         };
         server_.add_route("GET", catalog + "/productOffering", answer(json::array({offering})));
-        server_.add_route("GET", catalog + "/productOfferingPrice", answer(json::array({price})));
-        server_.add_route("GET", catalog + "/productOfferingPrice/{id}", answer(price));
+        server_.add_route(
+            "GET", catalog + "/productOfferingPrice", answer(json::array({price, other})));
+        server_.add_route("GET",
+                          catalog + "/productOfferingPrice/{id}",
+                          [price, other](const http2::Request& req) {
+                              return http2::Response::json(
+                                  200,
+                                  (req.path_params.at("id") == "price-11" ? other : price).dump());
+                          });
         server_.add_route("GET", prepay + "/bucket", answer(json::array()));
         for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
             server_.add_route("POST", prepay + action, [](const http2::Request& req) {
@@ -228,6 +240,52 @@ TEST_F(ReleaseCdrAmount, TheBillCarriesWhatWasUsedAndItsCurrency) {
     EXPECT_FALSE(facts["ratingGroup"].is_null());
     EXPECT_EQ(facts["roaming"], true);
     EXPECT_EQ(facts["servingPlmn"], "001-01");
+}
+
+// ADR-0949, found in the v0.4.0 pilot: such a session had one line on the bill, for no service.
+TEST_F(ReleaseCdrAmount, EachServiceOfASessionHasItsOwnLine) {
+    const auto supi = subscriber("99974");
+    const auto request = [&](int sequence, const std::map<int, int>& used) {
+        auto body = charging_request(supi, sequence, std::nullopt);
+        body["multipleUnitUsage"] = json::array();
+        for (const auto& [rating_group, octets] : used) {
+            auto usage = charging_request(supi, sequence, octets).at("multipleUnitUsage").at(0);
+            usage["ratingGroup"] = rating_group;
+            if (sequence == 1) {
+                usage.erase("usedUnitContainer");
+            }
+            body["multipleUnitUsage"].push_back(usage);
+        }
+        return body;
+    };
+    const auto created = post(kCharging, request(1, {{10, 0}, {11, 0}, {12, 0}}));
+    ASSERT_TRUE(created.has_value());
+    ASSERT_EQ(created->status, 201) << created->body;
+    const double granted = json::parse(created->body)
+                               .at("multipleUnitInformation")
+                               .at(0)
+                               .at("grantedUnit")
+                               .at("totalVolume");
+    const auto location = created->headers.find("location")->second;
+    const auto released = post(kCharging + location.substr(location.rfind('/')) + "/release",
+                               request(2, {{10, 250'000}, {11, 100'000}, {12, 0}}));
+    ASSERT_TRUE(released.has_value());
+    ASSERT_EQ(released->status, 204) << released->body;
+
+    const auto items = bill(supi, 2).at("appliedCustomerBillingRate");
+    ASSERT_EQ(items.size(), 2U) << items;
+    std::map<int, double> cost;
+    for (const auto& item : items) {
+        for (const auto& c : item.at("characteristic")) {
+            if (c.at("name") == "ratingGroup") {
+                cost[c.at("value").get<int>()] = item.at("taxExcludedAmount").at("value");
+            }
+        }
+    }
+    ASSERT_EQ(cost.size(), 2U) << items;
+    EXPECT_NEAR(cost[10], 250'000.0 / granted, 1e-6);
+    EXPECT_NEAR(cost[11], 3 * 100'000.0 / granted, 1e-6);
+    EXPECT_NE(items[0].at("id"), items[1].at("id"));
 }
 
 TEST_F(ReleaseCdrAmount, ASessionThatUsedNothingIsNotBilled) {

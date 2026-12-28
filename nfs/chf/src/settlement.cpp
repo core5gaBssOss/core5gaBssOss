@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <array>
 #include <iterator>
 #include <optional>
 #include <unordered_map>
@@ -28,9 +29,10 @@ std::int64_t now_ms() {
 
 SettlementOutbox::SettlementOutbox(nf_config::RedisRouter redis,
                                    Send send,
-                                   std::chrono::milliseconds retry_interval)
+                                   std::chrono::milliseconds retry_interval,
+                                   std::chrono::milliseconds repeat_window)
     : redis_(std::move(redis)), send_(std::move(send)), interval_(retry_interval),
-      thread_([this] { run(); }) {}
+      repeat_window_(repeat_window), thread_([this] { run(); }) {}
 
 SettlementOutbox::~SettlementOutbox() {
     {
@@ -60,20 +62,51 @@ void SettlementOutbox::settle(Settlement settlement, const Send& send) {
     }
 }
 
-void SettlementOutbox::undo(const Settlement& settlement) {
-    write("undo:" + settlement.key, settlement);
+void SettlementOutbox::undo(const Settlement& settlement, std::chrono::milliseconds before) {
+    write("undo:" + settlement.key, settlement, before);
 }
 
-void SettlementOutbox::write(const std::string& field, const Settlement& settlement) {
+void SettlementOutbox::forget_undo(const std::string& reservation_key) noexcept {
+    try {
+        redis_.with([&](auto& r) { r.hdel(kOpen, "undo:" + reservation_key); });
+    } catch (const std::exception& e) {
+        spdlog::warn(
+            "chf: the note of reservation {} stays for now: {}", reservation_key, e.what());
+    }
+}
+
+bool SettlementOutbox::claim_undo(const Settlement& settlement) {
+    // ADR-0958: the counterpart of ChargingDataStore::add_grant, on the same field: one of the two
+    // comes first. A session that is forgotten already (ADR-0957) is not kept for ever by it.
+    static const std::string kScript = R"(
+local known = redis.call('EXISTS', KEYS[1])
+if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], 'undone') == 0 then
+  return redis.call('HGET', KEYS[1], 'added:' .. ARGV[1]) == 'undone' and 1 or 0
+end
+if known == 0 then redis.call('EXPIRE', KEYS[1], 3600) end
+return 1)";
+    const std::array<std::string, 1> keys{"chf:cdr:content:" +
+                                          redis_.tag(settlement.charging_data_ref)};
+    const std::array<std::string, 1> args{settlement.key};
+    return redis_.with([&](auto& r) {
+        return r.template eval<long long>(
+            kScript, keys.begin(), keys.end(), args.begin(), args.end());
+    }) == 1;
+}
+
+void SettlementOutbox::write(const std::string& field,
+                             const Settlement& settlement,
+                             std::chrono::milliseconds before) {
     const nlohmann::json entry{{"ref", settlement.charging_data_ref},
                                {"undo_in_bucket", settlement.undo_in_bucket},
                                {"unit", settlement.unit},
                                {"supi", settlement.supi},
                                {"reserved", settlement.reserved},
                                {"debit", settlement.debit},
+                               {"counted", settlement.counted.value_or(settlement.reserved)},
                                {"description", settlement.description},
                                {"key", settlement.key},
-                               {"since_ms", now_ms()}};
+                               {"since_ms", now_ms() + before.count()}};
     redis_.with([&](auto& r) { r.hset(kOpen, field, entry.dump()); });
 }
 
@@ -124,12 +157,18 @@ void SettlementOutbox::retry_open() {
                                         .description = entry.value("description", ""),
                                         .key = entry.value("key", ""),
                                         .undo_in_bucket = entry.value("undo_in_bucket", ""),
-                                        .unit = entry.value("unit", "")};
-            if (!send_(settlement)) {
+                                        .unit = entry.value("unit", ""),
+                                        .counted =
+                                            entry.value("counted", entry.value("reserved", 0.0))};
+            const bool undo = !settlement.undo_in_bucket.empty();
+            const bool counted = undo && !claim_undo(settlement);
+            if (!counted && !send_(settlement)) {
                 return; // the balance system is away: all others would wait for it too
             }
             redis_.with([&, &field = field](auto& r) { r.hdel(kOpen, field); });
-            spdlog::info("chf: {} is settled now", field);
+            if (!counted) {
+                spdlog::info("chf: {} is settled now", field);
+            }
         }
     } while (cursor != 0);
 }

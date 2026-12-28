@@ -585,6 +585,34 @@ Update 2026-12-27: ADR-0933 (registration with AMF re-allocation) goes into v0.4
 Update 2026-12-27: ADR-0934 (slices for visitors, restricted slices, NSSRG and NSAG at the NSSF) goes into v0.4.0.
 Update 2026-12-27: ADR-0935 (slice subnets of the core over a management interface) goes into v0.4.0.
 Update 2026-12-27: ADR-0936 (network slices ordered as a TMF640 service) goes into v0.4.0.
+Update 2026-12-27 (user): the 30 million CDR run comes first, on the commit of main that becomes v0.4.0; the tag and the release after it.
+Update 2026-12-27 (user): the run of v0.4.0 includes the analytics pipeline of ADR-0885 (`scripts/e2e-voice/RUN.md`).
+Update 2026-12-27 (user): v0.5.0: the missing NWDAF analytics, and an end-to-end run with 1,000,000 customers, 50,000,000 CDRs and the NWDAF
+pipeline. The machine and the rate for it are not decided: at 97 to 167 CDRs a second it takes 3.5 to 6 days.
+Update 2026-12-27, the v0.3.3 run looked at again before its data goes: 193 of 545 sessions lack their last CDR (28,984,817,060 of
+2,930,575,140,780 octets, 0.99 %), from an outage of the datastores on 2026-12-20, and 5,225 of 32,736,507 reservations are more than the CDRs with
+a cost. The counter for missing CDRs said 0, because it cannot see a missing last one. v0.3.3 kept CDRs in memory only while Doris was away (now on
+disk, ADR-0861) and did a repeated request again after a short wait (now never, ADR-0880). The v0.4.0 run provokes both faults in the pilot and
+compares every session (`scripts/e2e-voice/RUN.md`).
+Update 2026-12-28: ADR-0947 (the default speed limit of a session is a setting of the PCF) goes into v0.4.0. The comparison with free5GC v4.3.0 is complete
+(ADR-0889), so PERF-01, the last open gap of ADR-0860, is closed. What is left before the tag is the run on TESTMASTER.
+Update 2026-12-27: `carry_settings.py` names each new setting with a port (found by the set-up of the v0.4.0 run, whose machine uses other ports).
+Update 2026-12-28: ADR-0948 (the NWDAF stops in seconds although a peer or a query does not answer; found by the set-up of the run on TESTMASTER, whose build does not have it) goes into v0.4.0.
+Update 2026-12-28: ADR-0949 (each service of a session has its own final charging record) goes into v0.4.0.
+Update 2026-12-28: ADR-0950 (what is left of a grant is not counted as spent) goes into v0.4.0.
+Update 2026-12-28: ADR-0951 (the UPF sends its reports to the address of the CP F-SEID) goes into v0.4.0.
+Update 2026-12-28: ADR-0952 (the UDR's test subscribers are a setting) goes into v0.4.0.
+Update 2026-12-28: ADR-0953 (a policy update during the set-up of a session waits and is applied) goes into v0.4.0.
+Update 2026-12-28: ADR-0954 (background work goes on after a store restarted) goes into v0.4.0.
+Update 2026-12-28: ADR-0955 (a charging session that nobody ends is closed and its money given back) goes into v0.4.0.
+Update 2026-12-28: ADR-0956 (a store connection that was idle is opened again before its next use) goes into v0.4.0.
+Update 2026-12-28: ADR-0957 (Valkey forgets an ended charging session after an hour) goes into v0.4.0.
+Update 2026-12-28: ADR-0958 (a reservation that no session counts is given back) goes into v0.4.0.
+Update 2026-12-28: ADR-0959 (a PDU session gives its place in the slice back when it ends) goes into v0.4.0.
+Update 2026-12-28: ADR-0960 (phones that leave without a connection are deregistered; one that comes back with its 5G-GUTI is asked for its SUCI) goes into v0.4.0.
+Update 2026-12-28: ADR-0961 (the CDR journal is on disk every second whatever the Doris interval is) goes into v0.4.0.
+Update 2026-12-28: ADR-0962 (a PDU session release is repeated until the SMF answers; a session set up anew replaces the old one) goes into v0.4.0.
+Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging sessions until the CHF answers) goes into v0.4.0.
 Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0939 (session management congestion control at the SMF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
