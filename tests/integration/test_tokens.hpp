@@ -103,6 +103,12 @@ inline bool wait_registered(const std::string& nf_type, const std::string& scope
 inline bool wait_amf_registered() {
     return wait_registered("AMF", "namf-comm");
 }
+// The AUSF and the AMF of a UE's registration get tokens for the UDM only once it is registered
+// too.
+inline bool wait_ue_can_register() {
+    return wait_amf_registered() && wait_registered("AUSF", "nausf-auth") &&
+           wait_registered("UDM", "nudm-ueau");
+}
 
 // Sends an AccessTokenReq form as another instance of the lab AF (for tests that tell consumers
 // apart by the token's sub): registers `nf_instance_id` as an AF first.
