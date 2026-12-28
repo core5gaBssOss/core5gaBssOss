@@ -45,4 +45,8 @@ void apply(const DnnDecisions& decisions,
            const std::string& dnn,
            sbi_gen::SmPolicyDecision& decision);
 
+// ADR-0947: `default_session_ambr`, {"uplink", "downlink"} as TS 29.571 BitRate: the authorized
+// Session-AMBR of a request that has no subsSessAmbr. Absent = 1 Gbps each way.
+tl::expected<sbi_gen::Ambr, std::string> default_session_ambr(const nlohmann::json& config);
+
 } // namespace pcf::dnn_policy

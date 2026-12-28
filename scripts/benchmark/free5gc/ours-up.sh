@@ -25,6 +25,7 @@ for f in glob.glob(sys.argv[1] + "/*.json"):
     for key in ("redis_user", "redis_password_file"): c.pop(key, None)  # a Valkey of the test's own
     if f.endswith("/smf.json"): c["pfcp_advertised_ipv4"] = "auto"
     if f.endswith("/pcf.json"): c["analytics_actions"] = []  # no NWDAF here, as at free5GC
+    if f.endswith("/pcf.json"): c["default_session_ambr"] = {"uplink": "100 Gbps", "downlink": "100 Gbps"}  # as free5GC's subscribers
     json.dump(c, open(os.path.join(sys.argv[2], os.path.basename(f)), "w"), indent=1)
 PY
 run() { local name=$1; shift; docker run -d --init --name "$n-$name" --network "$n" --network-alias "$name" "$@" >/dev/null; }

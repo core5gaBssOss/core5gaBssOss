@@ -105,3 +105,26 @@ TEST(PcfDnnPolicy, TheShippedPcfConfigurationParses) {
     ASSERT_TRUE(d.has_value()) << d.error();
     ASSERT_EQ(d->count("ims"), 1u);
 }
+
+TEST(PcfDnnPolicy, TheSessionLimitWithoutASubscribedOneIsASetting) {
+    const auto shipped = pcf::dnn_policy::default_session_ambr(json::object());
+    ASSERT_TRUE(shipped.has_value());
+    EXPECT_EQ(shipped->uplink, "1 Gbps");
+    EXPECT_EQ(shipped->downlink, "1 Gbps");
+    const auto set = pcf::dnn_policy::default_session_ambr(
+        {{"default_session_ambr", {{"uplink", "2.5 Gbps"}, {"downlink", "100 Mbps"}}}});
+    ASSERT_TRUE(set.has_value()) << set.error();
+    EXPECT_EQ(set->uplink, "2.5 Gbps");
+    EXPECT_EQ(set->downlink, "100 Mbps");
+    for (const char* bad : {R"("1 Gbps")",
+                            R"({"uplink": "1 Gbps"})",
+                            R"({"uplink": "1 Gbps", "downlink": 5})",
+                            R"({"uplink": "1 Gbps", "downlink": "0.0 Gbps"})",
+                            R"({"uplink": "1Gbps", "downlink": "1 Gbps"})",
+                            R"({"uplink": "1 Gbps", "downlink": "1 Gbps", "up": "1 Gbps"})"}) {
+        EXPECT_FALSE(
+            pcf::dnn_policy::default_session_ambr({{"default_session_ambr", json::parse(bad)}})
+                .has_value())
+            << bad;
+    }
+}

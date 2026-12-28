@@ -1,0 +1,33 @@
+{
+ "phones": 10,
+ "algorithms": [
+  "Selected integrity[2] ciphering[2]"
+ ],
+ "registration": {
+  "done": 10,
+  "requests_sent": 10,
+  "all_ms": 61,
+  "median_ms": 54,
+  "p95_ms": 59
+ },
+ "session": {
+  "done": 10,
+  "requests_sent": 10,
+  "all_ms": 85,
+  "median_ms": 84,
+  "p95_ms": 85
+ },
+ "lost_on_the_simulated_radio": 0,
+ "phones_began_within_ms": 2,
+ "memory_rest_mib": {
+  "programs": 212,
+  "stores": 2773
+ },
+ "memory_after_mib": {
+  "programs": 305,
+  "stores": 2816
+ },
+ "busy_before_percent": 0.7,
+ "valid": true,
+ "problems": []
+}

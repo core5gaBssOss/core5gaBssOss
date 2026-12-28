@@ -594,3 +594,5 @@ Update 2026-12-27, the v0.3.3 run looked at again before its data goes: 193 of 5
 a cost. The counter for missing CDRs said 0, because it cannot see a missing last one. v0.3.3 kept CDRs in memory only while Doris was away (now on
 disk, ADR-0861) and did a repeated request again after a short wait (now never, ADR-0880). The v0.4.0 run provokes both faults in the pilot and
 compares every session (`scripts/e2e-voice/RUN.md`).
+Update 2026-12-28: ADR-0947 (the default speed limit of a session is a setting of the PCF) goes into v0.4.0. The comparison with free5GC v4.3.0 is complete
+(ADR-0889), so PERF-01, the last open gap of ADR-0860, is closed. What is left before the tag is the run on TESTMASTER.

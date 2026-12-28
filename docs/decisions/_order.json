@@ -825,7 +825,8 @@
   "ADR-0933-the-amf-hands-a-phone-to-the-amf-that-serves-its-slice.md",
   "ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md",
   "ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md",
-  "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md"
+  "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md",
+  "ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md"
  ],
  "split_commit": "0530e4f"
 }
