@@ -575,7 +575,8 @@ add_executable(sms_charging_integration_tests test_sms_charging.cpp
 target_include_directories(sms_charging_integration_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(sms_charging_integration_tests PRIVATE
-    event_charging sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+    event_charging sms_core sbi_core sbi_generated redis++::redis++_static GTest::gtest
+    GTest::gtest_main)
 add_dependencies(sms_charging_integration_tests nrf smsf chf)
 target_compile_definitions(sms_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -690,7 +691,7 @@ gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0888: a second CHF takes over in the middle of a request.
 add_executable(chf_failover_tests test_chf_failover.cpp)
-target_link_libraries(chf_failover_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(chf_failover_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(chf_failover_tests nrf chf)
 target_compile_definitions(chf_failover_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -1024,6 +1025,7 @@ target_link_libraries(chf_calls_integration_tests PRIVATE
     sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
 add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
 target_compile_definitions(chf_calls_integration_tests PRIVATE
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     NRF_PATH="$<TARGET_FILE:nrf>"
     CHF_PATH="$<TARGET_FILE:chf>"
     PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"

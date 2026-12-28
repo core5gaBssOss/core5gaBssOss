@@ -838,6 +838,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0955](decisions/ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md) A charging session that nobody ends is closed and its money given back
 - [0956](decisions/ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md) A store connection that was idle is opened again before its next use
 - [0957](decisions/ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md) Valkey forgets an ended charging session after an hour
+- [0958](decisions/ADR-0958-a-reservation-that-no-session-counts-is-given-back.md) A reservation that no session counts is given back
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The CHF gives back money that the balance held for a request although the CHF or Valkey went away before the session counted it ([ADR-0958](docs/decisions/ADR-0958-a-reservation-that-no-session-counts-is-given-back.md))
 - The CHF no longer leaves the data of every ended charging session in Valkey: it goes away an hour after the end; the CDRs and the ledger stay ([ADR-0957](docs/decisions/ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md))
 - A request no longer fails because Valkey was restarted while its connection was idle: connections idle for 10 seconds are opened again before their next use ([ADR-0956](docs/decisions/ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md)).
 - Money is no longer held for a call whose client went away: the CHF closes Diameter (Gy, Ro) and CAP sessions that stop reporting, charges what they reported and gives the rest back. New setting: `credit_session_validity_seconds` in the CHF ([ADR-0955](docs/decisions/ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md)).

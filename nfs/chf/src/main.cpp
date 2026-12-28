@@ -1374,7 +1374,9 @@ int main() {
         },
         std::chrono::seconds(nf_config::optional<int>(
                                  config, "settlement_retry_seconds", "CHF_SETTLEMENT_RETRY_SECONDS")
-                                 .value_or(10)));
+                                 .value_or(10)),
+        // ADR-0958: the claim of a dead CHF ends, and the one that takes over does the request.
+        2 * std::chrono::seconds(config.value("idempotency_claim_seconds", 10)));
     chf::set_settlement_outbox(&settlement_outbox);
 
     // ADR-0862: an SMS whose outcome never came. The SMSF repeats an outcome until it is taken, so

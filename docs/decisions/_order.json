@@ -836,7 +836,8 @@
   "ADR-0954-background-work-goes-on-after-a-store-restarted.md",
   "ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md",
   "ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md",
-  "ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md"
+  "ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md",
+  "ADR-0958-a-reservation-that-no-session-counts-is-given-back.md"
  ],
  "split_commit": "0530e4f"
 }

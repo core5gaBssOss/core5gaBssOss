@@ -41,6 +41,7 @@
 #include "nchf_client.hpp"
 #include "ro_client.hpp"
 #include "spawn_guard.hpp"
+#include "tcp_relay.hpp"
 #include "test_tokens.hpp"
 
 #include <gtest/gtest.h>
@@ -768,6 +769,161 @@ TEST(ChfCreditSession, ACallThatNobodyEndsIsClosedOnWhatItReportedAlsoAfterTheCh
         },
         30s))
         << "the closed call never reached the bill: " << items.dump();
+}
+
+// ADR-0958: the CHF or its Valkey goes away between the balance's yes and the session's count.
+namespace {
+
+constexpr const char* kOpenSettlements = "chf:settlement:open";
+
+// Keeps the balance from answering a reservation of one account until release().
+class HeldBalance {
+public:
+    explicit HeldBalance(const std::string& account) : connection_(conninfo()), work_(connection_) {
+        work_.exec("SELECT 1 FROM balance_mgmt.bucket WHERE id = $1 FOR UPDATE",
+                   pqxx::params{account});
+    }
+    // True once a reservation waits for the account.
+    static bool asked() {
+        return nf_test::wait_until_ready(
+            [] {
+                pqxx::connection c(conninfo());
+                pqxx::work t(c);
+                return t.exec("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = "
+                              "'Lock' AND query LIKE 'UPDATE balance_mgmt.bucket%'")
+                           .one_row()[0]
+                           .as<int>() == 1;
+            },
+            10s);
+    }
+    void release() { work_.commit(); }
+
+private:
+    pqxx::connection connection_;
+    pqxx::work work_;
+};
+
+} // namespace
+
+TEST(ChfReservation, MoneyThatNoSessionCountsIsGivenBack) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+    auto store = chf_store();
+    store.del({kDeadlines, kOpenSettlements});
+    const char* url = std::getenv("CHF_REDIS_URL");
+    const std::string direct = url != nullptr ? url : "tcp://127.0.0.1:6379";
+    const auto store_port =
+        static_cast<std::uint16_t>(std::stoi(direct.substr(direct.rfind(':') + 1)));
+    nf_test::TcpRelay relay("127.0.0.1", store_port);
+    ASSERT_NE(relay.port(), 0);
+    // A request may come again for 2 s; then the outbox looks at what is left, every second.
+    const auto config_path = ::testing::TempDir() + "chf_reservation.json";
+    {
+        std::ifstream in(CHF_CONFIG_TEMPLATE);
+        auto config = json::parse(in);
+        config["idempotency_claim_seconds"] = 1;
+        config["settlement_retry_seconds"] = 1;
+        std::ofstream(config_path) << config.dump(1);
+    }
+    const EnvValue config_file("CHF_CONFIG_FILE", config_path.c_str());
+    const std::string chf_log = log_file("chf-reservation");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    std::optional<nf_test::SpawnedProcess> chf;
+    {
+        const EnvValue through("CHF_REDIS_URL",
+                               ("tcp://127.0.0.1:" + std::to_string(relay.port())).c_str());
+        chf.emplace(CHF_PATH, chf_log.c_str());
+    }
+    if (url != nullptr) {
+        ::setenv("CHF_REDIS_URL", direct.c_str(), 1); // EnvValue took it away
+    }
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    namespace type = dict::Dcc::CcRequestType;
+    const std::string account = std::string("imsi-") + kPayingImsi;
+    const double before = remaining(account);
+    const std::string run = sbi_core::generate_uuid_v4();
+    boost::asio::io_context ioc;
+    for (const std::string gone : {"valkey", "chf"}) {
+        SCOPED_TRACE(gone);
+        boost::asio::ip::tcp::socket sock(ioc);
+        ASSERT_TRUE(connect_peer(sock));
+        HeldBalance slow(account);
+        boost::asio::write(
+            sock,
+            boost::asio::buffer(ccr(gone + ";" + run, kPayingImsi, type::kInitial, 0, 300, {})));
+        ASSERT_TRUE(HeldBalance::asked());
+        if (gone == "valkey") {
+            relay.drop_connections();
+            std::this_thread::sleep_for(500ms);
+            slow.release();
+        } else {
+            ::kill(chf->pid(), SIGKILL);
+            chf->wait_for_exit();
+            slow.release();
+            EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) > 0.9; }, 5s));
+            std::this_thread::sleep_for(1s);
+            EXPECT_GT(held(account), 0.9) << "the balance holds it, and there is no CHF";
+            chf.emplace(CHF_PATH, chf_log.c_str());
+        }
+        EXPECT_TRUE(nf_test::wait_until_ready(
+            [&] { return held(account) < 1e-6 && store.hlen(kOpenSettlements) == 0; }, 15s))
+            << held(account) << " held, open: " << store.hlen(kOpenSettlements);
+        EXPECT_NEAR(remaining(account), before, 1e-6);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    }
+
+    // A note that stayed although the session counts its reservation changes nothing, and a request
+    // that comes again after its reservation was undone makes another one.
+    boost::asio::ip::tcp::socket sock(ioc);
+    ASSERT_TRUE(connect_peer(sock));
+    store.del(kDeadlines);
+    const std::string call = "counted;" + run;
+    ASSERT_EQ(
+        transact(sock, ccr(call, kPayingImsi, type::kInitial, 0, 300, std::nullopt)).granted_s,
+        std::optional<std::uint32_t>(kGrantSeconds));
+    EXPECT_EQ(store.hlen(kOpenSettlements), 0);
+    std::vector<std::string> open;
+    store.zrange(kDeadlines, 0, -1, std::back_inserter(open));
+    ASSERT_EQ(open.size(), 1U);
+    const auto data = "chf:cdr:content:" + open.front();
+    const std::string which = ":" + std::to_string(kRatingGroup) + ":";
+    const auto key = store.hget(data, "reservation:0" + which);
+    ASSERT_TRUE(static_cast<bool>(key));
+    store.hset(kOpenSettlements,
+               "undo:" + *key,
+               json{{"ref", open.front()},
+                    {"undo_in_bucket", account},
+                    {"unit", "EUR"},
+                    {"supi", account},
+                    {"reserved", 1.0},
+                    {"description", "left over"},
+                    {"key", *key},
+                    {"since_ms", 0}}
+                   .dump());
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return store.hlen(kOpenSettlements) == 0; }, 10s));
+    EXPECT_NEAR(held(account), 1.0, 1e-6) << "the session has it";
+
+    store.hset(data, "reservation:1" + which, "undone-one");
+    store.hset(data, "added:undone-one", "undone");
+    EXPECT_EQ(transact(sock, ccr(call, kPayingImsi, type::kUpdate, 1, 300, 60)).granted_s,
+              std::optional<std::uint32_t>(kGrantSeconds));
+    EXPECT_NE(store.hget(data, "reservation:1" + which).value(), "undone-one");
+    EXPECT_NEAR(held(account), 2.0, 1e-6);
+    EXPECT_EQ(
+        transact(sock, ccr(call, kPayingImsi, type::kTermination, 2, std::nullopt, 60)).result_code,
+        dict::ResultCode::kDiameterSuccess);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) < 1e-6; }, 10s));
+    EXPECT_NEAR(before - remaining(account), 120.0 / 600.0 * 2.0, 0.01);
 }
 
 TEST(ChfCreditSession, ACamelCallWithoutAFinalReportIsClosedOnItsLastReport) {
