@@ -68,6 +68,7 @@
 //   * LI: TS 33.127 7.18 (NWDAF) has no ADRF clause; nothing built.
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/background.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -1410,15 +1411,16 @@ int main() {
             // What is already stored inside the window goes out now, after the 201 -- the
             // consumer's endpoint may be the thread waiting for this response.
             std::thread([&, id, sub, window]() {
-                const auto matched = sub.fingerprint
-                                         ? records.by_fingerprint(*sub.fingerprint, window)
-                                         : records.by_data_set(*sub.data_set_id, window);
-                if (!matched) {
-                    spdlog::warn("adrf: initial retrieval for {} failed: {}", id, matched.error());
-                    return;
-                }
                 // A detached thread is a boundary: nothing may escape it (std::terminate).
                 try {
+                    const auto matched = sub.fingerprint
+                                             ? records.by_fingerprint(*sub.fingerprint, window)
+                                             : records.by_data_set(*sub.data_set_id, window);
+                    if (!matched) {
+                        spdlog::warn(
+                            "adrf: initial retrieval for {} failed: {}", id, matched.error());
+                        return;
+                    }
                     if (!matched->empty()) {
                         notify_retrieval(id, sub, *matched);
                     }
@@ -2019,39 +2021,42 @@ int main() {
         }
         return {};
     };
+    // ADR-0954: a Valkey that restarts throws in the lease and in the store.
     std::thread reaper([&]() {
-        while (pause(reaper_interval)) {
-            if (!state.acquire_lease("reaper", std::chrono::milliseconds(reaper_interval * 900))) {
-                continue;
-            }
-            // The thread's boundary: nothing may escape it (std::terminate).
-            try {
+        sbi_core::keep_running("adrf: lifetime reaper", pause, [&] {
+            while (pause(reaper_interval)) {
+                if (!state.acquire_lease("reaper",
+                                         std::chrono::milliseconds(reaper_interval * 900))) {
+                    continue;
+                }
                 if (auto swept = reap(); !swept) {
                     spdlog::warn("adrf: reaper sweep failed: {}", swept.error());
                 }
-            } catch (const std::exception& e) {
-                spdlog::warn("adrf: reaper sweep failed: {}", e.what());
             }
-        }
+        });
     });
     std::thread sweeper([&]() {
-        while (pause(sweep_interval)) {
-            if (!state.acquire_lease("sweeper", std::chrono::milliseconds(sweep_interval * 900))) {
-                continue;
-            }
-            const auto now = std::chrono::system_clock::now();
-            for (const auto& id : state.retrieval_subscription_ids()) {
-                const auto sub = state.get_retrieval_subscription(id);
-                if (!sub) {
+        sbi_core::keep_running("adrf: retrieval-window sweeper", pause, [&] {
+            while (pause(sweep_interval)) {
+                if (!state.acquire_lease("sweeper",
+                                         std::chrono::milliseconds(sweep_interval * 900))) {
                     continue;
                 }
-                const auto window = parse_window(sub->request.at("timePeriod"));
-                if (window && window->stop < now) {
-                    state.remove_retrieval_subscription(id);
-                    spdlog::info("adrf: retrieval subscription {} ended with its timePeriod", id);
+                const auto now = std::chrono::system_clock::now();
+                for (const auto& id : state.retrieval_subscription_ids()) {
+                    const auto sub = state.get_retrieval_subscription(id);
+                    if (!sub) {
+                        continue;
+                    }
+                    const auto window = parse_window(sub->request.at("timePeriod"));
+                    if (window && window->stop < now) {
+                        state.remove_retrieval_subscription(id);
+                        spdlog::info("adrf: retrieval subscription {} ended with its timePeriod",
+                                     id);
+                    }
                 }
             }
-        }
+        });
     });
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(

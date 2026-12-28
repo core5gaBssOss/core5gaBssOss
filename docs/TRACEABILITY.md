@@ -5831,3 +5831,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0951 | The UPF sends its reports to the address of the CP F-SEID (TS 29.244 4.3.2); tests `UpfReportSender` |
 | ADR-0952 | The UDR writes test data only when `test_data` is true; test `UdrOamProvisioningIntegration.AStartWithoutTestDataLeavesTheCustomersAsTheyAre` |
 | ADR-0953 | The PCF's updated decisions wait while a session is set up and are applied then; test `SmfVoiceSdfFlow.ADecisionThatComesDuringTheSetUpIsApplied` |
+| ADR-0954 | Background loops of the ADRF and the NWDAF start again after an error of a store; tests `KeepRunning.*`, `StoreRestart.TheAdrfSurvivesARestartOfValkey` |

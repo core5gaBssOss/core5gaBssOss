@@ -832,7 +832,8 @@
   "ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md",
   "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md",
   "ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md",
-  "ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md"
+  "ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md",
+  "ADR-0954-background-work-goes-on-after-a-store-restarted.md"
  ],
  "split_commit": "0530e4f"
 }

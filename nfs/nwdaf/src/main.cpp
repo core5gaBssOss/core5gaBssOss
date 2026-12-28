@@ -79,6 +79,7 @@
 //     analytics records are not produced (Nnwdaf_RoamingAnalytics is not served).
 
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/background.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -103,6 +104,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <netdb.h>
@@ -2759,7 +2761,8 @@ int main() {
     const auto notify_lease = std::chrono::milliseconds(notify_interval_seconds * 1000 * 9 / 10);
     // Joined on shutdown, not detached (ADR-0368): it uses the stores and the client that main
     // destroys on the way out.
-    std::thread notifier([&] {
+    // ADR-0954: a Valkey that restarts throws in the stores; the loops below go on.
+    const auto notifier_loop = [&] {
         while (is_anlf && pause(notify_interval_seconds)) {
             std::vector<std::pair<std::string, sbi_gen::NnwdafEventsSubscription>> snapshot;
             try {
@@ -2992,7 +2995,9 @@ int main() {
                 }
             }
         }
-    });
+    };
+    std::thread notifier(
+        [&] { sbi_core::keep_running("nwdaf: notifications", pause, notifier_loop); });
 
     // ---- ADR-0370: judge matured predictions against the observed loads, and notify the
     // monitor subscriptions (6.2E.3.3 steps 4-6): when the accuracy no longer meets the
@@ -3141,47 +3146,55 @@ int main() {
     // it outlives the replica by design -- no takeover/unsubscribe in this slice, disclosed, the
     // same shape as the DCCF collection. Retries until the SMF answers 201.
     std::thread qos_mon_sub_thread([&] {
-        if (!smf_base ||
-            !collected.open_collection(kSmfQosMonSource,
-                                       json{{"replica", instance_id}, {"selfBase", self_base}})) {
-            return; // not configured, or another replica holds the QOS_MON subscription
-        }
-        const json subscription{{"notifId", "nwdaf-qosmon-" + instance_id},
-                                {"notifUri", self_base + std::string(kInboundPrefix) + "/qos-mon"},
-                                {"eventSubs", json::array({json{{"event", "QOS_MON"}}})}};
-        while (running.load()) {
-            long status = -1;
-            std::string error;
-            {
-                const std::lock_guard<std::mutex> lock(client_mutex);
-                auto token = oauth_smf.get_bearer_token();
-                sbi_core::http2::ClientRequest req;
-                req.method = "POST";
-                req.url = *smf_base + "/nsmf-event-exposure/v1/subscriptions";
-                req.headers.emplace("content-type", "application/json");
-                if (token) {
-                    req.headers.emplace("authorization", "Bearer " + *token);
-                }
-                req.body = subscription.dump();
-                if (auto resp = client.send(req); resp) {
-                    status = resp->status;
-                } else {
-                    error = resp.error();
-                }
-            }
-            if (status == 201) {
-                spdlog::info("nwdaf: subscribed to the SMF's Nsmf_EventExposure QOS_MON at {}",
-                             *smf_base);
+        bool mine = false; // ADR-0954: also after an error
+        sbi_core::keep_running("nwdaf: SMF QOS_MON subscription", pause, [&] {
+            if (!smf_base) {
                 return;
             }
-            spdlog::warn(
-                "nwdaf: SMF QOS_MON subscription not accepted yet (status {} {}), retrying",
-                status,
-                error);
-            if (!pause(10)) {
-                return;
+            mine = mine ||
+                   collected.open_collection(
+                       kSmfQosMonSource, json{{"replica", instance_id}, {"selfBase", self_base}});
+            if (!mine) {
+                return; // another replica holds the QOS_MON subscription
             }
-        }
+            const json subscription{
+                {"notifId", "nwdaf-qosmon-" + instance_id},
+                {"notifUri", self_base + std::string(kInboundPrefix) + "/qos-mon"},
+                {"eventSubs", json::array({json{{"event", "QOS_MON"}}})}};
+            while (running.load()) {
+                long status = -1;
+                std::string error;
+                {
+                    const std::lock_guard<std::mutex> lock(client_mutex);
+                    auto token = oauth_smf.get_bearer_token();
+                    sbi_core::http2::ClientRequest req;
+                    req.method = "POST";
+                    req.url = *smf_base + "/nsmf-event-exposure/v1/subscriptions";
+                    req.headers.emplace("content-type", "application/json");
+                    if (token) {
+                        req.headers.emplace("authorization", "Bearer " + *token);
+                    }
+                    req.body = subscription.dump();
+                    if (auto resp = client.send(req); resp) {
+                        status = resp->status;
+                    } else {
+                        error = resp.error();
+                    }
+                }
+                if (status == 201) {
+                    spdlog::info("nwdaf: subscribed to the SMF's Nsmf_EventExposure QOS_MON at {}",
+                                 *smf_base);
+                    return;
+                }
+                spdlog::warn(
+                    "nwdaf: SMF QOS_MON subscription not accepted yet (status {} {}), retrying",
+                    status,
+                    error);
+                if (!pause(10)) {
+                    return;
+                }
+            }
+        });
     });
 
     // ADR-0756: per-SUPI collection for UE_COMMUNICATION (TS 23.288 6.7.3.4 step 2c). Every
@@ -3194,7 +3207,9 @@ int main() {
         if (!is_anlf || !analytics.ue_communication) {
             return;
         }
-        std::set<std::string> held; // SUPIs whose SMF subscription this replica created
+        // SUPIs whose SMF subscription this replica created, and where it is (ADR-0954: not only in
+        // Valkey, which may not take it).
+        std::map<std::string, std::string> held;
         const auto notif_uri = self_base + std::string(kInboundPrefix) + "/ue-comm";
         const auto smf_send = [&](const std::string& method,
                                   const std::string& url,
@@ -3218,93 +3233,104 @@ int main() {
             const auto loc = resp->headers.find("location");
             return {resp->status, loc == resp->headers.end() ? std::string{} : loc->second};
         };
-        while (pause(static_cast<int>(analytics.ue_comm.report_period_seconds))) {
-            std::set<std::string> wanted;
-            try {
-                for (const auto& [id, sub] : store.all_subscriptions()) {
-                    for (const auto& es : sub.eventSubscriptions) {
-                        if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION && es.tgtUe &&
-                            es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
-                            wanted.insert(es.tgtUe->supis->front());
+        sbi_core::keep_running("nwdaf: UE_COMMUNICATION collection", pause, [&] {
+            while (pause(static_cast<int>(analytics.ue_comm.report_period_seconds))) {
+                std::set<std::string> wanted;
+                try {
+                    for (const auto& [id, sub] : store.all_subscriptions()) {
+                        for (const auto& es : sub.eventSubscriptions) {
+                            if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION &&
+                                es.tgtUe && es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
+                                wanted.insert(es.tgtUe->supis->front());
+                            }
                         }
                     }
-                }
-            } catch (const std::exception& e) {
-                spdlog::error("nwdaf: UE_COMMUNICATION collection could not read subscriptions: {}",
-                              e.what());
-                continue;
-            }
-            for (const auto& supi : wanted) {
-                const auto source = std::string(kSmfUeCommPrefix) + supi;
-                if (held.count(supi) != 0 ||
-                    !collected.open_collection(source, json{{"replica", instance_id}})) {
-                    continue; // this or another replica already collects for the SUPI
-                }
-                const auto body =
-                    nwdaf::smf_usage_subscription(supi,
-                                                  "nwdaf-uecomm-" + instance_id + "-" + supi,
-                                                  notif_uri,
-                                                  analytics.ue_comm.report_period_seconds);
-                const auto [status, location] = smf_send(
-                    "POST", *smf_base + "/nsmf-event-exposure/v1/subscriptions", body.dump());
-                if (status != 201) {
-                    collected.close_collection(source); // retried on the next interval
-                    spdlog::warn("nwdaf: SMF UE_COMMUNICATION subscription for {} not accepted "
-                                 "(status {} {}), retrying",
-                                 supi,
-                                 status,
-                                 location);
+                } catch (const std::exception& e) {
+                    spdlog::error(
+                        "nwdaf: UE_COMMUNICATION collection could not read subscriptions: {}",
+                        e.what());
                     continue;
                 }
-                collected.put_collection(source,
-                                         json{{"replica", instance_id}, {"location", location}});
-                held.insert(supi);
-                spdlog::info(
-                    "nwdaf: collecting UE_COMMUNICATION for {} via the SMF ({})", supi, location);
-            }
-            for (auto it = held.begin(); it != held.end();) {
-                if (wanted.count(*it) != 0) {
-                    ++it;
-                    continue;
-                }
-                const auto source = std::string(kSmfUeCommPrefix) + *it;
-                const auto record = collected.get_collection(source);
-                const auto location = record ? record->value("location", std::string{}) : "";
-                if (!location.empty()) {
-                    const auto url =
-                        location.rfind("http", 0) == 0 ? location : *smf_base + location;
-                    const auto [status, unused] = smf_send("DELETE", url, "");
-                    if (status != 204 && status != 404) {
-                        spdlog::warn(
-                            "nwdaf: SMF UE_COMMUNICATION unsubscribe {} answered {}", url, status);
-                        ++it;
-                        continue; // retried on the next interval
+                for (const auto& supi : wanted) {
+                    const auto source = std::string(kSmfUeCommPrefix) + supi;
+                    if (held.count(supi) != 0 ||
+                        !collected.open_collection(source, json{{"replica", instance_id}})) {
+                        continue; // this or another replica already collects for the SUPI
                     }
+                    const auto body =
+                        nwdaf::smf_usage_subscription(supi,
+                                                      "nwdaf-uecomm-" + instance_id + "-" + supi,
+                                                      notif_uri,
+                                                      analytics.ue_comm.report_period_seconds);
+                    const auto [status, location] = smf_send(
+                        "POST", *smf_base + "/nsmf-event-exposure/v1/subscriptions", body.dump());
+                    if (status != 201) {
+                        collected.close_collection(source); // retried on the next interval
+                        spdlog::warn("nwdaf: SMF UE_COMMUNICATION subscription for {} not accepted "
+                                     "(status {} {}), retrying",
+                                     supi,
+                                     status,
+                                     location);
+                        continue;
+                    }
+                    held.emplace(supi, location);
+                    collected.put_collection(
+                        source, json{{"replica", instance_id}, {"location", location}});
+                    spdlog::info("nwdaf: collecting UE_COMMUNICATION for {} via the SMF ({})",
+                                 supi,
+                                 location);
                 }
-                collected.close_collection(source);
-                it = held.erase(it);
+                for (auto it = held.begin(); it != held.end();) {
+                    if (wanted.count(it->first) != 0) {
+                        ++it;
+                        continue;
+                    }
+                    const auto source = std::string(kSmfUeCommPrefix) + it->first;
+                    const auto& location = it->second;
+                    if (!location.empty()) {
+                        const auto url =
+                            location.rfind("http", 0) == 0 ? location : *smf_base + location;
+                        const auto [status, unused] = smf_send("DELETE", url, "");
+                        if (status != 204 && status != 404) {
+                            spdlog::warn("nwdaf: SMF UE_COMMUNICATION unsubscribe {} answered {}",
+                                         url,
+                                         status);
+                            ++it;
+                            continue; // retried on the next interval
+                        }
+                    }
+                    collected.close_collection(source);
+                    it = held.erase(it);
+                }
             }
-        }
+        });
     });
 
     // ADR-0741: subscribe to the OAM's file data reporting and create the configured measurement
     // jobs (TS 23.288 6.2.3.2). One replica does it (open_collection lock), retrying until the
     // OAM answers; like the QOS_MON subscription, no takeover and no unsubscribe (disclosed).
     std::thread oam_setup_thread([&] {
-        if (!oam_collector ||
-            !collected.open_collection(nwdaf::kOamPmSource,
-                                       json{{"replica", instance_id}, {"selfBase", self_base}})) {
-            return; // not configured, or another replica holds the OAM collection
-        }
-        const auto consumer = self_base + std::string(kInboundPrefix) + "/oam-file-ready";
-        while (running.load()) {
-            if (oam_collector->setup(consumer)) {
+        bool mine = false; // ADR-0954: also after an error
+        sbi_core::keep_running("nwdaf: OAM collection", pause, [&] {
+            if (!oam_collector) {
                 return;
             }
-            if (!pause(10)) {
-                return;
+            mine = mine || collected.open_collection(
+                               nwdaf::kOamPmSource,
+                               json{{"replica", instance_id}, {"selfBase", self_base}});
+            if (!mine) {
+                return; // another replica holds the OAM collection
             }
-        }
+            const auto consumer = self_base + std::string(kInboundPrefix) + "/oam-file-ready";
+            while (running.load()) {
+                if (oam_collector->setup(consumer)) {
+                    return;
+                }
+                if (!pause(10)) {
+                    return;
+                }
+            }
+        });
     });
     server.start();
     spdlog::info("nwdaf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);

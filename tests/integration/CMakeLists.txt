@@ -1018,6 +1018,16 @@ target_compile_definitions(smf_policy_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(smf_policy_integration_tests PROPERTIES TIMEOUT 120)
 
+# ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
+add_executable(store_restart_tests test_store_restart.cpp)
+target_link_libraries(store_restart_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(store_restart_tests nrf adrf)
+target_compile_definitions(store_restart_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADRF_PATH="$<TARGET_FILE:adrf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(store_restart_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
 add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)
 target_link_libraries(easdf_e2e_integration_tests PRIVATE easdf_core GTest::gtest GTest::gtest_main)
