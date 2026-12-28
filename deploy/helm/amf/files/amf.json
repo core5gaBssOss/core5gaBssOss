@@ -56,6 +56,13 @@
     "timeout_ms": 3000,
     "t3522_ms": 6000
   },
+  "reachability": {
+    "enabled": true,
+    "t3512_s": 3600,
+    "mobile_reachable_extra_s": 240,
+    "implicit_deregistration_s": 240,
+    "non_3gpp_implicit_deregistration_s": 3480
+  },
   "context_backup": {
     "enabled": false,
     "udsf_base_url": "https://udsf:7830",

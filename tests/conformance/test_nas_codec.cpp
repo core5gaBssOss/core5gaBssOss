@@ -1043,28 +1043,19 @@ TEST(NasCodecRegistrationUpdate, AcceptCarriesTaiListPduSessionStatusAndReactiva
     extras.tai = amf::nas::TrackingAreaIdentity{kLabPlmn, {0x00, 0x00, 0x01}};
     extras.pdu_session_status = 0x0020;
     extras.pdu_session_reactivation_result = 0x0020;
+    extras.t3512 = 0x21;
     const auto pdu = amf::nas::encode_registration_accept(
         knas_int, knas_enc, 5, 0x00000002, 0, 0, 0, false, extras);
     const std::vector<std::uint8_t> ciphered(pdu.begin() + 7, pdu.end());
     const auto plain = aka_crypto::nea2_apply(knas_enc, 5, 1, 1, ciphered);
     // 19 octets up to the end of the 5G-GUTI (see the test above), then table 8.2.7.1.1's order.
-    const std::vector<std::uint8_t> expected_tail{0x54,
-                                                  0x07,
-                                                  0x00,
-                                                  0x99,
-                                                  0xF9,
-                                                  0x07,
-                                                  0x00,
-                                                  0x00,
+    const std::vector<std::uint8_t> expected_tail{0x54, 0x07, 0x00, 0x99, 0xF9, 0x07, 0x00, 0x00,
                                                   0x01, // TAI list: type 00, 1 element
-                                                  0x50,
-                                                  0x02,
-                                                  0x20,
+                                                  0x50, 0x02, 0x20,
                                                   0x00, // PDU session status: PSI 5
-                                                  0x26,
-                                                  0x02,
-                                                  0x20,
-                                                  0x00}; // reactivation result: PSI 5 failed
+                                                  0x26, 0x02, 0x20,
+                                                  0x00, // reactivation result: PSI 5 failed
+                                                  0x5E, 0x01, 0x21}; // T3512: once 1 hour
     ASSERT_EQ(plain.size(), 19u + expected_tail.size());
     EXPECT_EQ(std::vector<std::uint8_t>(plain.begin() + 19, plain.end()), expected_tail);
 }
@@ -1198,4 +1189,42 @@ TEST(NasCodec, TheEapSuccessGoesWithTheAbbaInTheSecurityModeCommand) {
         knas_int, {}, {0xe0, 0xe0}, 0, /*request_imeisv=*/true, {3, 5, 0, 4});
     const std::vector<std::uint8_t> end(nas.begin() + 15, nas.end());
     EXPECT_EQ(end, (std::vector<std::uint8_t>{0xe1, 0x78, 0, 4, 3, 5, 0, 4, 0x38, 2, 0, 0}));
+}
+
+// ADR-0960: the message a phone sent after it had signed off, and its identity in place of the
+// 5G-GUTI.
+TEST(NasCodecRegistration, OneWithA5gGutiGetsTheNameOfTheIdentityResponse) {
+    using Bytes = std::vector<std::uint8_t>;
+    const Bytes request{0x7e, 0x00, 0x41, 0x79, 0x00, 0x0b, 0xf2, 0x99, 0xf9, 0x07, 0x00, 0x00,
+                        0x00, 0x00, 0x00, 0x02, 0xab, 0x2e, 0x04, 0xf0, 0xf0, 0xf0, 0xf0};
+    const auto unnamed = amf::nas::peek_unnamed_registration(request);
+    ASSERT_TRUE(unnamed.has_value());
+    EXPECT_EQ(unnamed->cleartext.tmsi, 0x2abU);
+    EXPECT_EQ(unnamed->cleartext.registration_type, amf::nas::kRegistrationTypeInitial);
+    EXPECT_FALSE(unnamed->was_protected);
+    EXPECT_EQ(amf::nas::encode_identity_request(), (Bytes{0x7e, 0x00, 0x5b, 0x01}));
+
+    // SUCI of imsi-999700000000301, null scheme.
+    const Bytes suci{
+        0x00, 0x0d, 0x01, 0x99, 0xf9, 0x07, 0xf0, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x10};
+    Bytes response{0x7e, 0x00, 0x5c};
+    response.insert(response.end(), suci.begin(), suci.end());
+    Bytes checked{0x7e, 0x01, 1, 2, 3, 4, 5}; // integrity protected
+    checked.insert(checked.end(), response.begin(), response.end());
+    for (const auto& answer : {response, checked}) {
+        const auto named = amf::nas::name_registration(unnamed->message, answer);
+        ASSERT_TRUE(named.has_value());
+        const auto info = amf::nas::decode_registration_request(*named);
+        ASSERT_TRUE(info.has_value());
+        EXPECT_EQ(info->supi, "imsi-999700000000301");
+        EXPECT_EQ(info->ue_security_capability, (Bytes{0xf0, 0xf0, 0xf0, 0xf0}));
+    }
+    for (std::size_t length = 0; length < response.size(); ++length) {
+        EXPECT_FALSE(
+            amf::nas::name_registration(
+                unnamed->message,
+                Bytes(response.begin(), response.begin() + static_cast<std::ptrdiff_t>(length)))
+                .has_value());
+    }
+    EXPECT_FALSE(amf::nas::name_registration(unnamed->message, request).has_value());
 }

@@ -839,6 +839,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0956](decisions/ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md) A store connection that was idle is opened again before its next use
 - [0957](decisions/ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md) Valkey forgets an ended charging session after an hour
 - [0958](decisions/ADR-0958-a-reservation-that-no-session-counts-is-given-back.md) A reservation that no session counts is given back
+- [0959](decisions/ADR-0959-a-pdu-session-gives-its-place-in-the-slice-back-when-it-ends.md) A PDU session gives its place in the slice back when it ends
+- [0960](decisions/ADR-0960-a-phone-can-sign-off-without-a-connection-and-a-silent.md) A phone can sign off without a connection, and a silent phone is deregistered
+- [0961](decisions/ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md) The CDR journal is on disk every second, however seldom Doris is written to
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -21,7 +21,8 @@
    "settings": {
     "amf": [
      "nas_security",
-     "ims_voice_over_ps_3gpp"
+     "ims_voice_over_ps_3gpp",
+     "reachability"
     ]
    }
   },

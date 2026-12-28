@@ -97,6 +97,10 @@ public:
         run(executor, std::move(work));
     }
     void wait_all();
+    std::size_t unfinished() {
+        const std::lock_guard lock(mutex_);
+        return unfinished_;
+    }
 
 private:
     template <typename Executor> void run(const Executor& executor, std::function<void()> work) {

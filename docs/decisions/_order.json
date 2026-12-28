@@ -837,7 +837,10 @@
   "ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md",
   "ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md",
   "ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md",
-  "ADR-0958-a-reservation-that-no-session-counts-is-given-back.md"
+  "ADR-0958-a-reservation-that-no-session-counts-is-given-back.md",
+  "ADR-0959-a-pdu-session-gives-its-place-in-the-slice-back-when-it-ends.md",
+  "ADR-0960-a-phone-can-sign-off-without-a-connection-and-a-silent.md",
+  "ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md"
  ],
  "split_commit": "0530e4f"
 }

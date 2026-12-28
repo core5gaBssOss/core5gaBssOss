@@ -193,6 +193,13 @@ std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
                                                        std::uint32_t uplink_count,
                                                        const std::vector<std::uint8_t>& guti_value,
                                                        bool switch_off = false);
+// ADR-0960: the same as the first message of a connection, integrity protected and not ciphered (TS
+// 24.501 4.4.6).
+std::vector<std::uint8_t>
+build_initial_deregistration_request(const NasKeys& keys,
+                                     std::uint32_t uplink_count,
+                                     const std::vector<std::uint8_t>& guti_value,
+                                     bool switch_off = false);
 
 // ADR-0896: DEREGISTRATION ACCEPT (UE terminated), TS 24.501 8.2.15: header and message type only.
 std::vector<std::uint8_t> build_deregistration_accept(const NasKeys& keys,

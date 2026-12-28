@@ -15,6 +15,14 @@ std::size_t UeContextStore::size() {
     return contexts_.size();
 }
 
+void UeContextStore::for_each(
+    const std::function<void(const std::string&, const nlohmann::json&)>& see) {
+    const std::lock_guard lock(mutex_);
+    for (const auto& [id, context] : contexts_) {
+        see(id, context);
+    }
+}
+
 void UeContextStore::on_change(std::function<void(const std::string&)> changed) {
     changed_ = std::move(changed);
 }

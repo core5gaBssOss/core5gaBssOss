@@ -127,7 +127,7 @@ add_executable(integration_tests
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp
-    test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
+    test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp
     test_ngap_codec_presence.cpp
     test_nsacf_slice_admission.cpp
     test_tps_spike_protection.cpp
@@ -238,7 +238,7 @@ set_source_files_properties(test_smf_invalid_params.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_amf_deregistration.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
+set_source_files_properties(test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)
@@ -778,6 +778,29 @@ target_compile_definitions(li_nwdaf_e2e_integration_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(li_nwdaf_e2e_integration_tests PROPERTIES TIMEOUT 300)
 
+# How a phone leaves the network and comes back, through the real AMF over NGAP/NAS (ADR-0393,
+# ADR-0896, ADR-0960).
+add_executable(amf_deregistration_tests
+    test_amf_deregistration.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(amf_deregistration_tests PRIVATE
+    sbi_core ngap_core ngap_generated aka_crypto redis++::redis++_static OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(amf_deregistration_tests nrf udr udm ausf pcf smf amf nef bsf tsctsf)
+target_compile_definitions(amf_deregistration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    BSF_PATH="$<TARGET_FILE:bsf>"
+    TSCTSF_PATH="$<TARGET_FILE:tsctsf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(amf_deregistration_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0894: the AMF asks the 5G-EIR about the phone during the initial registration (N17).
 add_executable(amf_equipment_check_tests
     test_amf_equipment_check.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
@@ -1006,9 +1029,11 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0745, ADR-0953: the PCF's rules and rates at the SMF -- real NRF, SMF, PCF; scripted UPF, CHF.
-add_executable(smf_policy_integration_tests test_smf_voice_sdf_flow.cpp)
+add_executable(smf_policy_integration_tests test_smf_voice_sdf_flow.cpp test_smf_slice_places.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/slice_places.cpp)
+target_include_directories(smf_policy_integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_policy_integration_tests PRIVATE
-    sbi_core pfcp_core GTest::gtest GTest::gtest_main)
+    sbi_core pfcp_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(smf_policy_integration_tests nrf pcf smf)
 target_compile_definitions(smf_policy_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"

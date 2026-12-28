@@ -39,6 +39,7 @@ public:
     explicit UeContextStore(nf_config::StateMap* state = nullptr);
 
     std::size_t size();
+    void for_each(const std::function<void(const std::string& id, const nlohmann::json&)>& see);
 
     void put(const std::string& ue_context_id, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ue_context_id);

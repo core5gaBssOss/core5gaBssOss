@@ -149,6 +149,9 @@ struct RegisteredUe {
     NgapTestGnb::InitialContextSetupRequestInfo ics;
     // ADR-0754: the deciphered RegistrationAccept, to check its TAI list.
     std::vector<std::uint8_t> accept_plain;
+    // ADR-0960: a registration request that names the UE by its 5G-GUTI, instead of the one with
+    // its SUCI. The AMF then asks for the SUCI.
+    std::vector<std::uint8_t> unnamed_request;
     // In: this UE is registered on the connection with this RAN-UE-NGAP-ID, which must be released.
     std::optional<std::uint32_t> replaces_ran_ue_id{};
 };
@@ -164,10 +167,24 @@ void register_ue(NgapTestGnb& gnb,
     const auto registration = nf_test::build_registration_request(
         nf_test::kTestSupi, /*sms_requested=*/false, ue_security_capability);
     ASSERT_FALSE(registration.empty());
-    gnb.send_raw(gnb.build_initial_ue_message(ran_ue_id, registration));
+    gnb.send_raw(gnb.build_initial_ue_message(
+        ran_ue_id, out.unnamed_request.empty() ? registration : out.unnamed_request));
 
-    const auto challenge_pdu = gnb.receive_raw();
+    auto challenge_pdu = gnb.receive_raw();
     ASSERT_FALSE(challenge_pdu.empty()) << "AMF sent nothing after the RegistrationRequest";
+    if (!out.unnamed_request.empty()) {
+        NgapTestGnb::DownlinkNas identity;
+        ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(challenge_pdu, identity));
+        ASSERT_EQ(identity.nas_pdu, (std::vector<std::uint8_t>{0x7e, 0x00, 0x5b, 0x01}))
+            << "expected an IDENTITY REQUEST for the SUCI";
+        ASSERT_GT(registration.size(), 6U);
+        const auto end = registration.begin() + 6 + (registration[4] << 8 | registration[5]);
+        std::vector<std::uint8_t> response{0x7e, 0x00, 0x5c};
+        response.insert(response.end(), registration.begin() + 4, end);
+        gnb.send_raw(gnb.build_uplink_nas_transport(identity.amf_ue_id, ran_ue_id, response));
+        challenge_pdu = gnb.receive_raw();
+        ASSERT_FALSE(challenge_pdu.empty()) << "AMF sent nothing after the IDENTITY RESPONSE";
+    }
     NgapTestGnb::DownlinkNas challenge_nas;
     ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(challenge_pdu, challenge_nas));
     const auto challenge = nf_test::parse_authentication_request(challenge_nas.nas_pdu);
@@ -1123,6 +1140,7 @@ void mobility_registration_update_is_accepted(
     EXPECT_FALSE(ics.has_pdu_session_list);
     std::vector<std::uint8_t> expected_tail = kTaiListIe;
     expected_tail.insert(expected_tail.end(), {0x50, 0x02, 0x20, 0x00, 0x26, 0x02, 0x20, 0x00});
+    expected_tail.insert(expected_tail.end(), {0x5E, 0x01, 0x06}); // T3512: 6 x 10 minutes
     ASSERT_EQ(plain->size(), 19u + expected_tail.size());
     EXPECT_EQ(std::vector<std::uint8_t>(plain->begin() + 19, plain->end()), expected_tail);
     // ADR-0884, TS 23.501 5.3.3.3.2: the connection the UE lost is released.
@@ -2142,4 +2160,209 @@ TEST(AmfUdmRegistration, TheUdmRefusesTheRegistration) {
     ASSERT_GE(plain->size(), 4U);
     EXPECT_EQ((*plain)[2], 0x44) << "expected a REGISTRATION REJECT";
     EXPECT_EQ((*plain)[3], 13) << "roaming not allowed in this tracking area";
+}
+
+// ADR-0960: phones without a connection.
+
+namespace {
+
+void lose_connection(RegisteredPhone& phone) {
+    phone.gnb.send_raw(
+        NgapTestGnb::build_ue_context_release_request(phone.ue.amf_ue_id, phone.ran_id, 20));
+    ASSERT_FALSE(phone.gnb.receive_raw().empty());
+    phone.gnb.send_raw(
+        phone.gnb.build_ue_context_release_complete(phone.ue.amf_ue_id, phone.ran_id));
+    ++phone.ran_id;
+}
+
+bool purged_at_udm() {
+    return nf_test::wait_until_ready(
+        [] { return amf_registration_at_udm().value("purgeFlag", false); },
+        std::chrono::seconds(5));
+}
+
+const json kShortTimers{{"reachability",
+                         {{"enabled", true},
+                          {"t3512_s", 2},
+                          {"mobile_reachable_extra_s", 1},
+                          {"implicit_deregistration_s", 1}}}};
+
+long released_sessions() {
+    return scrape_metric_value(kSmfMetricsPort, "smf_release_sm_context_total");
+}
+
+} // namespace
+
+TEST(AmfIdlePhones, APhoneSignsOffWithItsFirstMessage) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    const auto released = released_sessions();
+    ASSERT_NO_FATAL_FAILURE(lose_connection(phone));
+
+    // One that fails the integrity check ends the connection, not the registration.
+    auto wrong =
+        nf_test::build_initial_deregistration_request(phone.ue.keys, 3, phone.ue.guti_value);
+    wrong[2] ^= 1;
+    phone.gnb.send_raw(phone.gnb.build_initial_ue_message(phone.ran_id, wrong));
+    long cause = -1;
+    ASSERT_TRUE(
+        NgapTestGnb::parse_ue_context_release_command_nas_cause(phone.gnb.receive_raw(), cause));
+    EXPECT_EQ(cause, 0); // CauseNas_normal_release
+    EXPECT_EQ(released_sessions(), released);
+
+    ++phone.ran_id;
+    phone.gnb.send_raw(phone.gnb.build_initial_ue_message(
+        phone.ran_id,
+        nf_test::build_initial_deregistration_request(phone.ue.keys, 4, phone.ue.guti_value)));
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(phone.gnb.receive_raw(), dl));
+    ASSERT_GT(dl.nas_pdu.size(), 6U);
+    const auto accept = nf_test::open_secured_downlink(phone.ue.keys, dl.nas_pdu[6], dl.nas_pdu);
+    ASSERT_TRUE(accept.has_value());
+    EXPECT_EQ(accept->at(2), 0x46) << "expected a DEREGISTRATION ACCEPT";
+    phone.ue.amf_ue_id = dl.amf_ue_id;
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+    EXPECT_TRUE(sessions_released(released)) << "the SMF keeps the session";
+    EXPECT_TRUE(purged_at_udm());
+    ASSERT_NO_FATAL_FAILURE(phone.expect_unknown());
+}
+
+TEST(AmfIdlePhones, APhoneThatSignedOffComesBackWithItsOldIdentity) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        1,
+        nf_test::build_deregistration_request(phone.ue.keys, 3, phone.ue.guti_value)));
+    EXPECT_EQ(phone.hears(3).at(2), 0x46);
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+
+    // Initial registration, ngKSI 7 (no key), 5G-GUTI, UE security capability: as a phone sent it.
+    RegisteredUe again;
+    again.unnamed_request = {0x7e, 0x00, 0x41, 0x79, 0x00, 0x0b};
+    again.unnamed_request.insert(
+        again.unnamed_request.end(), phone.ue.guti_value.begin(), phone.ue.guti_value.end());
+    again.unnamed_request.insert(again.unnamed_request.end(), {0x2e, 0x02, 0xe0, 0xe0});
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, 2, again));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(phone.gnb, again, 2, 5, 1));
+}
+
+TEST(AmfIdlePhones, APhoneThatWasSwitchedOffWithoutAWordRegistersAnew) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    ASSERT_NO_FATAL_FAILURE(lose_connection(phone));
+    RegisteredUe again;
+    // Integrity protected (the check is not what counts), initial registration, ngKSI 0.
+    again.unnamed_request = {
+        0x7e, 0x01, 0x00, 0x00, 0x00, 0x00, 0x03, 0x7e, 0x00, 0x41, 0x01, 0x00, 0x0b};
+    again.unnamed_request.insert(
+        again.unnamed_request.end(), phone.ue.guti_value.begin(), phone.ue.guti_value.end());
+    again.unnamed_request.insert(again.unnamed_request.end(), {0x2e, 0x02, 0xe0, 0xe0});
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, phone.ran_id, again));
+    ASSERT_NO_FATAL_FAILURE(establish_pdu_session(phone.gnb, again, phone.ran_id, 5, 1));
+}
+
+TEST(AmfIdlePhones, AnUpdateWithoutProtectionIsRefused) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    ASSERT_NO_FATAL_FAILURE(lose_connection(phone));
+    std::vector<std::uint8_t> update{0x7e, 0x00, 0x41, 0x7b, 0x00, 0x0b}; // periodic
+    update.insert(update.end(), phone.ue.guti_value.begin(), phone.ue.guti_value.end());
+    phone.gnb.send_raw(phone.gnb.build_initial_ue_message(phone.ran_id, update));
+    NgapTestGnb::DownlinkNas dl;
+    ASSERT_TRUE(NgapTestGnb::extract_downlink_nas(phone.gnb.receive_raw(), dl));
+    EXPECT_EQ(dl.nas_pdu, (std::vector<std::uint8_t>{0x7e, 0x00, 0x44, 0x09}));
+}
+
+TEST(AmfIdlePhones, APhoneThatIsSwitchedOffWithoutAConnection) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    const auto released = released_sessions();
+    ASSERT_NO_FATAL_FAILURE(lose_connection(phone));
+    phone.gnb.send_raw(phone.gnb.build_initial_ue_message(
+        phone.ran_id,
+        nf_test::build_initial_deregistration_request(
+            phone.ue.keys, 3, phone.ue.guti_value, /*switch_off=*/true)));
+    long cause = -1; // no DEREGISTRATION ACCEPT comes first
+    ASSERT_TRUE(
+        NgapTestGnb::parse_ue_context_release_command_nas_cause(phone.gnb.receive_raw(), cause));
+    EXPECT_EQ(cause, 2); // CauseNas_deregister
+    EXPECT_TRUE(sessions_released(released));
+    EXPECT_TRUE(purged_at_udm());
+}
+
+TEST(AmfIdlePhones, APhoneSignsOffBeforeItsFirstSession) {
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(
+        wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe, kSmfProbe}));
+    ASSERT_TRUE(phone.gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(phone.gnb.ng_setup(kGnbId));
+    ASSERT_NO_FATAL_FAILURE(register_ue(phone.gnb, 1, phone.ue));
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id, 1, nf_test::build_registration_complete(phone.ue.keys, 1)));
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        1,
+        nf_test::build_deregistration_request(phone.ue.keys, 2, phone.ue.guti_value)));
+    const auto accept = phone.hears(2);
+    ASSERT_GT(accept.size(), 2U);
+    EXPECT_EQ(accept[2], 0x46);
+    ASSERT_NO_FATAL_FAILURE(phone.expect_release());
+    EXPECT_TRUE(purged_at_udm());
+}
+
+TEST(AmfIdlePhones, APhoneThatStaysSilentIsDeregistered) {
+    const ChangedAmf changed(kShortTimers);
+    const Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    // T3512 (IEI 5E): once 2 seconds.
+    const std::vector<std::uint8_t> t3512{0x5E, 0x01, 0x61};
+    EXPECT_FALSE(std::ranges::search(phone.ue.accept_plain, t3512).empty());
+    const auto released = released_sessions();
+    std::this_thread::sleep_for(std::chrono::seconds(6));
+    EXPECT_EQ(released_sessions(), released) << "a phone with a connection is not silent";
+
+    ASSERT_NO_FATAL_FAILURE(lose_connection(phone));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    EXPECT_EQ(released_sessions(), released) << "too early";
+    EXPECT_TRUE(sessions_released(released)) << "its session goes on for ever";
+    EXPECT_TRUE(purged_at_udm());
+    ASSERT_NO_FATAL_FAILURE(phone.expect_unknown());
+}
+
+TEST(AmfIdlePhones, ARestartedAmfDeregistersThoseThatDoNotComeBack) {
+    // Tests keep no UE contexts unless they say so (spawn_guard.hpp).
+    struct Kept {
+        Kept() {
+            ::setenv("AMF_KEEP_UE_CONTEXTS", "true", 1);
+            ::setenv("AMF_STATE_NAME", ("amf-idle-" + std::to_string(::getpid())).c_str(), 1);
+        }
+        ~Kept() {
+            ::unsetenv("AMF_KEEP_UE_CONTEXTS");
+            ::unsetenv("AMF_STATE_NAME");
+        }
+    } const kept;
+    const ChangedAmf changed(kShortTimers);
+    Lab lab;
+    long released = 0;
+    {
+        RegisteredPhone phone;
+        ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+        released = released_sessions();
+        // The phone may have its session a moment before the AMF has the SMF's answer.
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        ASSERT_EQ(::kill(lab.amf.pid(), SIGKILL), 0);
+        siginfo_t ended{}; // gone, before the next AMF takes its ports
+        ASSERT_EQ(::waitid(P_PID, lab.amf.pid(), &ended, WEXITED | WNOWAIT), 0);
+    }
+    const nf_test::SpawnedProcess amf{AMF_PATH};
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return released_sessions() == released + 1; },
+                                          std::chrono::seconds(15)));
 }

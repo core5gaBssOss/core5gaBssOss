@@ -5836,3 +5836,6 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0956 | Pooled Valkey connections have an idle limit in `libs/nf-config`; test `StoreRestart.AConnectionThatDiedWhileIdleDoesNotFailTheNextCommand` |
 | ADR-0957 | TS 32.290 charging sessions at the CHF: what Valkey has of an ended session expires after an hour, nfs/chf/src/stores.cpp, tests/integration/test_chf_ro_charging.cpp |
 | ADR-0958 | TS 32.290 reservation of units at the CHF: a reservation that no session counts is undone, nfs/chf/src/settlement.cpp, nfs/chf/src/charging_engine.cpp, tests/integration/test_chf_ro_charging.cpp |
+| ADR-0959 | TS 23.501 5.15.11.2, TS 29.536 NumOfPDUsUpdate: DECREASE when a PDU session ends or its set-up fails; `SmfSlicePlaces.*` |
+| ADR-0960 | TS 24.501 V19.8.0 5.3.7, 5.4.3, 5.5.2.2, 8.2.7.16; TS 23.502 4.2.2.2.2, 4.2.2.3: deregistration as initial NAS message, mobile reachable and implicit de-registration timers, identification with SUCI, nfs/amf/src/{reachability,ngap_task,nas_codec}.cpp; tests AmfIdlePhones.*, AmfReachability.*, NasCodecRegistration.* |
+| ADR-0961 | ADR-0861, ADR-0889: durability of the CDR journal, nfs/chf/src/cdr.cpp; test CdrDorisOutage.TheJournalIsOnDiskLongBeforeDorisIsWrittenTo |

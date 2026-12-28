@@ -180,6 +180,7 @@
 #include "relay_rules.hpp"
 #include "roaming_charging.hpp"
 #include "session_subscription.hpp"
+#include "slice_places.hpp"
 #include "sm_context_store.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
@@ -3017,74 +3018,32 @@ bool admit_pdu_session_with_nsacf(sbi_core::http2::Client& nsacf_client,
     return true;
 }
 
-// ADR-0277: report an established/released PDU session to NSACF (Nnsacf_NSAC NumOfPDUsUpdate).
-//
-// Keyed per (SUPI, pduSessionId) on NSACF's side, which is why both are sent: one UE may hold
-// several sessions on the same slice, and NSAC counts sessions, not UEs, on this service.
-void report_pdu_session_to_nsacf(sbi_core::http2::Client& nsacf_client,
-                                 sbi_core::OAuth2Client& nsacf_oauth,
-                                 const std::string& nsacf_base_url,
-                                 const std::string& supi,
-                                 std::int64_t pdu_session_id,
-                                 const std::string& an_type,
-                                 std::int64_t sst,
-                                 const std::optional<std::string>& sd,
-                                 bool increase) {
-    if (nsacf_base_url.empty() || supi.empty()) {
-        return;
+// ADR-0959: gives places back that sessions had. False when the NSACF has to be asked again.
+bool give_places_back_to_nsacf(sbi_core::http2::Client& nsacf_client,
+                               sbi_core::OAuth2Client& nsacf_oauth,
+                               const std::string& nsacf_base_url,
+                               const json& request) {
+    if (nsacf_base_url.empty()) {
+        return true;
     }
     const auto token = nsacf_oauth.get_bearer_token();
     if (!token.has_value()) {
-        spdlog::error("smf: could not obtain an NSACF token for slice admission control: {}",
-                      token.error());
-        return;
+        return false;
     }
-
-    json snssai{{"sst", sst}};
-    if (sd.has_value()) {
-        snssai["sd"] = *sd;
-    }
-    json request;
-    request["pduACRequestInfo"] =
-        json::array({json{{"supi", supi},
-                          {"anType", an_type},
-                          {"pduSessionId", pdu_session_id},
-                          {"acuOperationList",
-                           json::array({json{{"updateFlag", increase ? "INCREASE" : "DECREASE"},
-                                             {"snssai", snssai}}})}}});
-
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
     http_req.url = nsacf_base_url + "/nnsacf-nsac/v1/slices/pdus";
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
     http_req.body = request.dump();
-
-    auto resp = nsacf_client.send(http_req);
-    if (!resp.has_value()) {
-        spdlog::warn("smf: NSACF NumOfPDUsUpdate call failed for SUPI {} pduSessionId {}: {}",
-                     supi,
-                     pdu_session_id,
-                     resp.error());
-        return;
+    const auto resp = nsacf_client.send(http_req);
+    if (!resp.has_value() || resp->status >= 500 || resp->status == 401 || resp->status == 429) {
+        return false;
     }
-    if (resp->status == 204) {
-        spdlog::info("smf: NSACF admitted pduSessionId {} for SUPI {} on slice sst={}",
-                     pdu_session_id,
-                     supi,
-                     sst);
-        return;
+    if (resp->status != 204) {
+        spdlog::warn("smf: NSACF answered {} to places given back: {}", resp->status, resp->body);
     }
-    if (resp->status == 200) {
-        spdlog::warn("smf: NSACF REJECTED pduSessionId {} for SUPI {}: {} -- this session is NOT "
-                     "being torn down (enforcement is a separate increment, ADR-0277)",
-                     pdu_session_id,
-                     supi,
-                     resp->body);
-        return;
-    }
-    spdlog::warn(
-        "smf: NSACF NumOfPDUsUpdate returned unexpected status {} for SUPI {}", resp->status, supi);
+    return true;
 }
 
 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0621): the binary part that SmContextUpdateData's
@@ -3572,6 +3531,7 @@ struct ReleaseDeps {
     int charging_update_retries;                    // ADR-0668, ADR-0837
     smf::SessionSubscriptions& subscriptions;       // ADR-0876
     smf::UpfPool& upf_pool;                         // ADR-0883
+    smf::SlicePlaces& slice_places;                 // ADR-0959
     smf::handover::Later* path_changes = nullptr;   // ADR-0883, set after this
     PeerSmfs* peers = nullptr;                      // ADR-0922, set after this
     smf::edge::EdgeDns* edge = nullptr;             // ADR-0913, set after this
@@ -3833,7 +3793,7 @@ void delete_sm_policy(ReleaseDeps& d, const json& stored) {
 // The SMF's own context goes, with the LI release record (ADR-0463) and the CC withdrawal
 // (ADR-0464).
 void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& stored) {
-    d.sm_contexts.remove(ref);
+    const bool first = d.sm_contexts.remove(ref);
     if (d.vn_groups != nullptr) {
         d.vn_groups->remove(ref);
     }
@@ -3842,6 +3802,9 @@ void remove_sm_context(ReleaseDeps& d, const std::string& ref, const json& store
     }
     if (is_passed_on(stored)) { // ADR-0922: everything else is the anchor's
         return;
+    }
+    if (first && stored.contains("supi")) {
+        d.slice_places.give_back(smf::SlicePlaces::place_of(stored)); // ADR-0959
     }
     if (is_anchored(stored)) {
         d.peers->sessions.remove(
@@ -6439,7 +6402,15 @@ int main() {
     smf::SmContextStore sm_contexts(state.map("contexts"), state.first_id());
     // ADR-0873: the sessions of the run before.
     const auto restored_sessions = sm_contexts.snapshot_with_refs();
+    smf::SlicePlaces slice_places(
+        [&](const json& request) {
+            return give_places_back_to_nsacf(nsacf_client, nsacf_oauth, nsacf_base_url, request);
+        },
+        state.map("slice-places"));
     for (const auto& [ref, stored] : restored_sessions) {
+        if (stored.contains("supi") && !is_passed_on(stored)) {
+            slice_places.take(smf::SlicePlaces::place_of(stored));
+        }
         if (stored.contains("cpSeid")) {
             dl_refs.put(stored.at("cpSeid").get<std::uint64_t>(), ref);
         }
@@ -7588,6 +7559,7 @@ int main() {
          &nsacf_client,
          &nsacf_oauth,
          &nsacf_base_url,
+         &slice_places,
          &charging_sessions,
          &li_poi](const sbi_core::http2::Request& req, AnchorCall* anchored) {
             sbi_core::http2::Response err;
@@ -7698,6 +7670,12 @@ int main() {
             // refused session must leave nothing behind to unwind. TS 23.501 §5.15.11 controls how
             // many PDU sessions may BE established on a slice, so the decision belongs before the
             // establishment, not after the 201.
+            smf::SlicePlaces::Hold slice_place( // ADR-0959
+                slice_places,
+                smf::SlicePlaces::place_of({{"supi", *body->supi},
+                                            {"pduSessionId", *body->pduSessionId},
+                                            {"anType", body->anType.value},
+                                            {"sNssai", snssai}}));
             if (!admit_pdu_session_with_nsacf(nsacf_client,
                                               nsacf_oauth,
                                               nsacf_base_url,
@@ -8600,6 +8578,7 @@ int main() {
             json j = resp_data;
             sbi_core::http2::Response resp;
             ue_ip_lease.committed = true;
+            slice_place.keep();
             subscriptions.watch(sm_context_ref, subscribed); // ADR-0876
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -8638,7 +8617,8 @@ int main() {
                              blocked_flows,
                              charging_update_retries,
                              subscriptions,
-                             upf_pool};
+                             upf_pool,
+                             slice_places};
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
     release_deps.policy_updates = pcf_policy_update_counter.get();
@@ -8722,9 +8702,6 @@ int main() {
                                  &pdu_session_creation_req_counter,
                                  &pdu_session_creation_succ_counter,
                                  &pdu_session_creation_fail_counter,
-                                 &nsacf_client,
-                                 &nsacf_oauth,
-                                 &nsacf_base_url,
                                  &li_poi,
                                  &sm_contexts,
                                  &ee_deps](const sbi_core::http2::Request& req,
@@ -8740,11 +8717,6 @@ int main() {
         // this project would then be inventing.
         std::string plmn = "unknown";
         std::string snssai = "unknown";
-        std::string supi_for_nsac;
-        std::int64_t pdu_session_id_for_nsac = 0;
-        std::int64_t sst_for_nsac = 0;
-        std::string an_type_for_nsac = "3GPP_ACCESS";
-        std::optional<std::string> sd_for_nsac;
         std::string req_type = "absent";
         std::optional<json> li_body; // the CreateSMContext JSON part, for the LI POI (ADR-0463)
         const auto content_type_it = req.headers.find("content-type");
@@ -8775,22 +8747,6 @@ int main() {
                 if (body.contains("requestType")) {
                     req_type = body.at("requestType").get<std::string>();
                 }
-                // ADR-0277: the same parsed body already gives NSAC everything it needs, so
-                // no second parse is added for it.
-                if (body.contains("supi")) {
-                    supi_for_nsac = body.at("supi").get<std::string>();
-                }
-                if (body.contains("pduSessionId")) {
-                    pdu_session_id_for_nsac = body.at("pduSessionId").get<std::int64_t>();
-                }
-                if (body.contains("sNssai")) {
-                    const auto& sn = body.at("sNssai");
-                    sst_for_nsac = sn.value("sst", 0);
-                    an_type_for_nsac = body.value("anType", an_type_for_nsac);
-                    if (sn.contains("sd")) {
-                        sd_for_nsac = sn.at("sd").get<std::string>();
-                    }
-                }
             } catch (const nlohmann::json::exception&) {
                 // Leave the "unknown" defaults: an unparseable body is still a received
                 // request per §5.3.1.3(c), and is counted as one below.
@@ -8813,22 +8769,6 @@ int main() {
                 pdu_session_creation_succ_counter->Add(
                     1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
             }
-
-            // ADR-0277: TS 23.501 §5.15.11 / TS 23.502 §4.3.2.2.1 -- a PDU session was just
-            // ESTABLISHED, which is what NSAC counts on the PDU-number side. Reported here,
-            // after the 201, and deliberately NOT used to refuse the session: refusing means
-            // failing the establishment back to the UE and unwinding the N4 session and the
-            // PCF association already created, a behaviour change to the procedure rather than
-            // a call. Same disclosed boundary as AMF's own UE-count report.
-            report_pdu_session_to_nsacf(nsacf_client,
-                                        nsacf_oauth,
-                                        nsacf_base_url,
-                                        supi_for_nsac,
-                                        pdu_session_id_for_nsac,
-                                        an_type_for_nsac,
-                                        sst_for_nsac,
-                                        sd_for_nsac,
-                                        /*increase=*/true);
 
             // ADR-0463: TS 33.128 6.2.3.2.2 -- the PDU session is active once the SMF has sent
             // the Accept. The session's UPF tunnel is the one N4 establishment allocated (sm

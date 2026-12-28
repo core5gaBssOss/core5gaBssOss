@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -31,6 +32,16 @@
 #include "cdr_loader.hpp"
 
 #include <gtest/gtest.h>
+
+namespace {
+std::atomic<int> files_forced_to_disk = 0;
+} // namespace
+
+// In place of the C library's, to count the calls (ADR-0961).
+extern "C" int fdatasync(int fd) {
+    ++files_forced_to_disk;
+    return static_cast<int>(::syscall(SYS_fdatasync, fd));
+}
 
 namespace {
 
@@ -538,6 +549,28 @@ TEST(CdrDorisOutage, WithAJournalNoChargingAnswerWaitsForDoris) {
 
     write_releases(writer, subscriber, 21, 30);
     EXPECT_EQ(releases_in_doris(writer, subscriber), 30u);
+}
+
+// ADR-0961: a host that loses power loses about a second of CDRs, however seldom Doris is written
+// to.
+TEST(CdrDorisOutage, TheJournalIsOnDiskLongBeforeDorisIsWrittenTo) {
+    const TempDir dir;
+    auto options = doris_options();
+    options.batch_size = 1000;
+    options.flush_interval_ms = 60000;
+    options.journal_dir = dir.path();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    const auto before = files_forced_to_disk.load();
+    write_releases(writer, "on-disk-" + std::to_string(::getpid()), 1, 1);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (files_forced_to_disk == before && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_GT(files_forced_to_disk.load(), before);
+    EXPECT_EQ(dir.segments(), 1U) << "it is in Doris already, so this test shows nothing";
 }
 
 // ADR-0892, for both ways into Doris.

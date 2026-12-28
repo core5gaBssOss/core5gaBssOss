@@ -76,10 +76,12 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
     }
     // ADR-0829: also without batching, for the rows held while Doris is away.
     flusher_ = std::thread([this] {
+        // ADR-0961: the journal goes to the disk every second, however seldom Doris is written to.
+        const auto turn = std::min(flush_interval_, std::chrono::milliseconds(1000));
         std::unique_lock<std::mutex> lock(mutex_);
         while (!stopping_) {
             // ADR-0672 addendum: woken early by write() once a batch is full.
-            flusher_cv_.wait_for(lock, flush_interval_, [this] {
+            flusher_cv_.wait_for(lock, turn, [this] {
                 return stopping_ ||
                        (!holding_ && pending_.size() >= static_cast<std::size_t>(batch_size_));
             });

@@ -1,6 +1,8 @@
 #include "ue_nas_driver.hpp"
 
+#include <algorithm>
 #include <cstring>
+#include <ranges>
 
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
@@ -295,8 +297,12 @@ bool security_mode_command_is_valid(const NasKeys& keys,
                                   (static_cast<std::uint32_t>(nas_pdu[3]) << 16) |
                                   (static_cast<std::uint32_t>(nas_pdu[4]) << 8) |
                                   static_cast<std::uint32_t>(nas_pdu[5]);
+    // Optional IEs may follow the capabilities.
+    const std::vector<std::uint8_t> after(nas_pdu.begin() + 13, nas_pdu.end());
     return mac == carried && nas_pdu[12] == ue_security_capability.size() &&
-           std::vector<std::uint8_t>(nas_pdu.begin() + 13, nas_pdu.end()) == ue_security_capability;
+           after.size() >= ue_security_capability.size() &&
+           std::ranges::equal(after | std::views::take(ue_security_capability.size()),
+                              ue_security_capability);
 }
 
 std::vector<std::uint8_t>
@@ -537,9 +543,9 @@ extract_guti_from_registration_accept(const std::vector<std::uint8_t>& plain_inn
     return std::nullopt;
 }
 
-std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
-                                                       std::uint32_t uplink_count,
-                                                       const std::vector<std::uint8_t>& guti_value,
+namespace {
+
+std::vector<std::uint8_t> plain_deregistration_request(const std::vector<std::uint8_t>& guti_value,
                                                        bool switch_off) {
     // ngKSI (high nibble, fixed 0 -- this project's only ever-allocated ngKSI, ADR-0031) packed
     // with deRegistrationType (low nibble): Bmp4Enc112(switchOff, reRegistrationRequired,
@@ -565,7 +571,38 @@ std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
     inner.push_back(static_cast<std::uint8_t>(guti_value.size() & 0xFF));
     inner.insert(inner.end(), guti_value.begin(), guti_value.end());
 
-    return seal_uplink(keys, uplink_count, kShtIntegrityProtectedAndCiphered, inner);
+    return inner;
+}
+
+} // namespace
+
+std::vector<std::uint8_t> build_deregistration_request(const NasKeys& keys,
+                                                       std::uint32_t uplink_count,
+                                                       const std::vector<std::uint8_t>& guti_value,
+                                                       bool switch_off) {
+    return seal_uplink(keys,
+                       uplink_count,
+                       kShtIntegrityProtectedAndCiphered,
+                       plain_deregistration_request(guti_value, switch_off));
+}
+
+std::vector<std::uint8_t>
+build_initial_deregistration_request(const NasKeys& keys,
+                                     std::uint32_t uplink_count,
+                                     const std::vector<std::uint8_t>& guti_value,
+                                     bool switch_off) {
+    constexpr std::uint8_t kShtIntegrityProtected = 0x01;
+    const auto plain = plain_deregistration_request(guti_value, switch_off);
+    std::vector<std::uint8_t> checked{static_cast<std::uint8_t>(uplink_count & 0xFF)};
+    checked.insert(checked.end(), plain.begin(), plain.end());
+    const auto mac = aka_crypto::nas_mac(
+        keys.knas_int, uplink_count, keys.knas_int.nas_connection, kDirectionUplink, checked);
+    std::vector<std::uint8_t> out{kEpdMobilityManagement, kShtIntegrityProtected};
+    for (const int shift : {24, 16, 8, 0}) {
+        out.push_back(static_cast<std::uint8_t>((mac >> shift) & 0xFF));
+    }
+    out.insert(out.end(), checked.begin(), checked.end());
+    return out;
 }
 
 std::vector<std::uint8_t> build_deregistration_accept(const NasKeys& keys,

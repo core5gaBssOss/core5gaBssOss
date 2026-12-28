@@ -75,6 +75,9 @@ public:
 
     explicit NgapUeRegistry(Reserve reserve = {}) : reserve_(std::move(reserve)) {}
 
+    // ADR-0960: hears of each UE that gets a connection or has none any more. Set before use.
+    void watch_idle(std::shared_ptr<IdlePhones> idle) { idle_ = std::move(idle); }
+
     // A UE that is still known on another connection has come back on this one: the old one is
     // released (ADR-0884, TS 23.501 5.3.3.3.2). A handover keeps the AMF-UE-NGAP-ID and releases
     // its source itself.
@@ -189,9 +192,11 @@ private:
     // Ends and forgets the connection of a UE that has another AMF-UE-NGAP-ID; mutex_ is held.
     void release_unless(const std::string& supi, std::uint32_t amf_ue_id);
     void used_downlink_count(Entry& entry);
+    void forget(std::unordered_map<std::string, Entry>::iterator it);
     void reserve_downlink_counts(Entry& entry);
 
     Reserve reserve_;
+    std::shared_ptr<IdlePhones> idle_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
     std::unordered_map<std::string, std::uint32_t> new_registrations_; // by SUPI
