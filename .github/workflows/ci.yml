@@ -521,7 +521,9 @@ jobs:
         run: |
           exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the venv is shared by the machine's jobs
           VENV="$HOME/.local/nwdaf-training-venv"
-          if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx" 2>/dev/null; then
+          # Every module of requirements.txt. Added in place: another job's tests may be using the venv.
+          if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx, onnxruntime" 2>/dev/null &&
+             ! "$VENV/bin/pip" install -q -r nfs/nwdaf/training/requirements.txt; then
             rm -rf "$VENV"
             python3 -m venv "$VENV"
             "$VENV/bin/pip" install -q -r nfs/nwdaf/training/requirements.txt
@@ -1021,7 +1023,9 @@ jobs:
         run: |
           exec 9>"$CI_SETUP_LOCK" && flock 9  # ADR-0746: the venv is shared by the machine's jobs
           VENV="$HOME/.local/nwdaf-training-venv"
-          if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx" 2>/dev/null; then
+          # Every module of requirements.txt. Added in place: another job's tests may be using the venv.
+          if ! "$VENV/bin/python3" -c "import sklearn, skl2onnx, mlflow, onnx, onnxruntime" 2>/dev/null &&
+             ! "$VENV/bin/pip" install -q -r nfs/nwdaf/training/requirements.txt; then
             rm -rf "$VENV"
             python3 -m venv "$VENV"
             "$VENV/bin/pip" install -q -r nfs/nwdaf/training/requirements.txt
