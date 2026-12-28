@@ -57,6 +57,9 @@ public:
     // Keeps the features current until `running` clears.
     void run(std::atomic<bool>& running, const std::function<bool(std::int64_t)>& pause);
 
+    // The process stops: ends the queries under way (ADR-0948). Thread-safe.
+    void interrupt();
+
     // The windows of use there are to train on.
     std::int64_t training_size();
     // The sidecar's `series`; the newest fifth is for judging the model.

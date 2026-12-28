@@ -101,6 +101,11 @@ void UsagePipeline::run(std::atomic<bool>& running,
     }
 }
 
+void UsagePipeline::interrupt() {
+    reader_.interrupt();
+    refresher_.interrupt();
+}
+
 std::string UsagePipeline::refreshed_key() const {
     return "nwdaf:usage:refreshed:" + std::to_string(options_.window_seconds);
 }

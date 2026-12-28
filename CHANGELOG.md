@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **The NWDAF stops in seconds** although a peer or a query of the feature store does not answer; it took up to 60 s. The tests of its usage pipeline run in CI now. [ADR-0948](docs/decisions/ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md)
 - **The speed limit of a session without a subscribed one is a setting** of the PCF, `default_session_ambr`, 1 Gbps each way as before. [ADR-0947](docs/decisions/ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md)
 - **A customer's network slice is ordered as a TMF640 service** ([ADR-0936](docs/decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md)) and is in the network when the answer comes: `bss/provisioning` orders it from a new slice manager, `nfs/nsms` (TS 28.531), and that one has the core's part made by `nfs/nssms`. Taken out, changed and ended the same way. An order that the network cannot do is refused and not stored. New setting `network_slices`.
 - **A slice of the core can be ordered while the network runs** ([ADR-0935](docs/decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md)): a new manager, `nfs/nssms`, takes a slice profile (TS 28.531), puts the slice in the NSSF, the NSACF and the AMFs, and takes it out again. The AMF tells its base stations. New setting `management` of the three functions. Only the 5G core; radio and transport have no manager.

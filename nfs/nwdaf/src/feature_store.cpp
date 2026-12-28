@@ -6,6 +6,7 @@
 #include <mysql.h>
 #include <stdexcept>
 #include <string_view>
+#include <sys/socket.h>
 
 #include "feature_sql.hpp"
 
@@ -50,10 +51,39 @@ void FeatureStore::connect() {
         conn_ = nullptr;
         return;
     }
+    {
+        const std::lock_guard lock(socket_mutex_);
+        socket_ = static_cast<int>(mysql_get_socket(conn_));
+        if (interrupted_) { // meanwhile
+            ::shutdown(socket_, SHUT_RDWR);
+        }
+    }
     spdlog::info("nwdaf: connected to the feature store at {}:{}/{}", o.host, o.port, o.database);
 }
 
+void FeatureStore::interrupt() {
+    const std::lock_guard lock(socket_mutex_);
+    interrupted_ = true;
+    if (socket_ >= 0) {
+        // The waiting read ends with an error. The database ends the query when its client is gone.
+        ::shutdown(socket_, SHUT_RDWR);
+    }
+}
+
+void FeatureStore::close() {
+    if (conn_ == nullptr) {
+        return;
+    }
+    const std::lock_guard lock(socket_mutex_);
+    socket_ = -1;
+    mysql_close(conn_);
+    conn_ = nullptr;
+}
+
 bool FeatureStore::connected() {
+    if (interrupted_) {
+        return false;
+    }
     if (conn_ == nullptr) {
         connect();
     }
@@ -63,8 +93,7 @@ bool FeatureStore::connected() {
 void FeatureStore::close_if_lost() {
     // The client library's own errors are about the connection; the database's are not.
     if (const auto code = mysql_errno(conn_); code >= CR_MIN_ERROR && code <= CR_MAX_ERROR) {
-        mysql_close(conn_);
-        conn_ = nullptr;
+        close();
     }
 }
 
@@ -74,6 +103,9 @@ bool FeatureStore::query(const std::string& sql) {
     };
     if (run()) {
         return true;
+    }
+    if (interrupted_) {
+        return false; // this process stops
     }
     const std::string_view reason = mysql_error(conn_);
     // Doris has one MySQL error number for everything; its own code is in the text.
@@ -85,9 +117,7 @@ bool FeatureStore::query(const std::string& sql) {
 }
 
 FeatureStore::~FeatureStore() {
-    if (conn_ != nullptr) {
-        mysql_close(conn_);
-    }
+    close();
 }
 
 namespace {

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdint>
 #include <expected>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,10 @@ public:
 
     // Connects again if the connection was lost (ADR-0829). Not thread-safe, like the reads.
     bool connected();
+
+    // ADR-0948: ends the query under way, and all later ones fail at once. For the stop of the
+    // process; the only member that another thread may call.
+    void interrupt();
 
     // Every subscriber-day row for `date` (YYYY-MM-DD), bounded by max_rows; empty for a day with
     // no rows, which is a real state. A query error is returned, not thrown (REVIEW-5ae0ef1
@@ -89,12 +94,16 @@ private:
     // Runs a read; once more on a new connection if the old one was lost.
     bool query(const std::string& sql);
     std::expected<std::int64_t, std::string> read_number(const std::string& sql);
+    void close();
     void close_if_lost();
 
     FeatureStoreOptions options_;
     MYSQL* conn_ = nullptr;
     std::int64_t max_rows_;
     bool short_of_memory_ = false;
+    std::mutex socket_mutex_; // the socket is not closed while interrupt() uses it
+    int socket_ = -1;         // of conn_; -1: none
+    std::atomic<bool> interrupted_{false};
 };
 
 } // namespace nwdaf

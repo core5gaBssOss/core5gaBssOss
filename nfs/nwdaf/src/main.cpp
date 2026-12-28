@@ -2635,6 +2635,9 @@ int main() {
         while (!g_registered_with_nrf && running) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        if (!running) {
+            return; // ADR-0948: it holds nothing yet, and asks for nothing any more
+        }
         int attempt = 0;
         do {
             try {
@@ -3306,6 +3309,14 @@ int main() {
     server.start();
     spdlog::info("nwdaf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nwdaf: Prometheus metrics at http://{}/metrics", metrics_bind_address);
+    // ADR-0948: a peer or a query that does not answer must not hold up the stop. The context is
+    // watched first, so that no signal is missed between the two.
+    sbi_core::stop_on_shutdown_signal(ioc);
+    sbi_core::on_shutdown_signal([&] {
+        sbi_core::http2::Client::stop_soon(std::chrono::seconds(3));
+        features.interrupt();
+        usage.interrupt();
+    });
     sbi_core::run_multi_threaded(ioc);
     running = false;
     nwdaf::stop_training();
