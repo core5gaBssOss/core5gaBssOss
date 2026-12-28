@@ -168,9 +168,9 @@ TEST(NefAnalyticsE2e, AnAfLearnsWhereItsPhoneWasAndIsToldAgain) {
     unknown["tgtUe"] = {{"gpsi", "msisdn-0"}};
     EXPECT_EQ(send("POST", api + "/fetch", unknown).status, 404);
     // An analytic that this NWDAF does not have.
-    EXPECT_EQ(
-        send("POST", api + "/fetch", {{"analyEvent", "DISPERSION"}, {"suppFeat", "0"}}).status,
-        500);
+    EXPECT_EQ(send("POST", api + "/fetch", {{"analyEvent", "WLAN_PERFORMANCE"}, {"suppFeat", "0"}})
+                  .status,
+              500);
 
     const json wanted{{"analyEventsSubs",
                        json::array({{{"analyEvent", "UE_MOBILITY"}, {"tgtUe", {{"gpsi", gpsi}}}}})},
