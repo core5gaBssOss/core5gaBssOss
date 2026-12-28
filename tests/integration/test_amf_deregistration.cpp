@@ -1971,7 +1971,8 @@ TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
                                  {"value", json::array({nf_test::kTestSupi})}}})
                        .dump();
         const auto resp = client.send(req);
-        ASSERT_TRUE(resp.has_value() && resp->status < 300);
+        ASSERT_TRUE(resp.has_value()) << resp.error();
+        ASSERT_LT(resp->status, 300) << resp->body;
     }
     const std::string api = "https://127.0.0.1:7790/3gpp-asti/v1/af-time/configurations";
     std::optional<sbi_core::http2::ClientResponse> made;
