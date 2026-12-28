@@ -11,6 +11,15 @@
 
 namespace upf {
 
+boost::asio::ip::udp::endpoint report_target(const boost::asio::ip::udp::endpoint& sender,
+                                             const boost::asio::ip::address_v4& cp_f_seid) {
+    if (cp_f_seid.is_unspecified() ||
+        (cp_f_seid.is_loopback() && !sender.address().is_loopback())) {
+        return sender;
+    }
+    return {cp_f_seid, sender.port()};
+}
+
 ReportSender::ReportSender(std::chrono::milliseconds t1, unsigned n1)
     : t1_(t1), n1_(n1), socket_(ioc_, Endpoint(boost::asio::ip::udp::v4(), 0)),
       worker_([this](const std::stop_token& stop) { run(stop); }) {}

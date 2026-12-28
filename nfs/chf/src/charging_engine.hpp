@@ -263,6 +263,7 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
 // 5 GB reservation was charged for 5 GB. The reservation must still be released in full (it is
 // what the subscriber's balance is actually holding), but only what was consumed may be debited.
 // A caller that genuinely cannot measure consumption passes the full reserved total and says why.
+// ADR-0950: `counted` is what the spending counters have for the session (get_counted).
 // ADR-0445/0446 increment 2: charging_data_ref sent as x-chf-charging-data-ref on the unreserve
 // call (the debit call below it doesn't carry one -- adjust_balance has no such column, and a
 // permanent debit is not what the recovery query above needs to find).
@@ -272,7 +273,8 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double amount_to_debit,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
-                                 bool postpaid);
+                                 bool postpaid,
+                                 double counted);
 // ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
 // settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
 void set_settlement_outbox(SettlementOutbox* outbox);
@@ -428,7 +430,10 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  chf::CatalogSnapshot* catalog_snapshot = nullptr,
                  // ADR-0848: rate and reserve exactly this many service units instead of the
                  // price's whole unitOfMeasure (one SMS out of a "100 SMS" price); 0 costs nothing.
-                 std::optional<std::uint64_t> exact_service_units = std::nullopt);
+                 std::optional<std::uint64_t> exact_service_units = std::nullopt,
+                 // ADR-0950: the usage in the request is what came since the last report, not the
+                 // session's running total.
+                 bool used_is_interval = false);
 
 // ADR-0833: told of every change in what a subscriber has committed -- plus a reservation's cost,
 // minus the unused part when the session ends -- for all protocols, because all of them charge

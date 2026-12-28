@@ -437,7 +437,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                         amount_to_debit,
                         "CAP-gsmSSF ApplyChargingReport " + *current_ref,
                         *current_ref,
-                        charging_data_store_.is_postpaid(*current_ref));
+                        charging_data_store_.is_postpaid(*current_ref),
+                        charging_data_store_.get_counted(*current_ref));
                     if (reserved_total > 0.0) { // ADR-0867
                         rating_decision_store_.record(chf::settlement_decision(
                             *current_ref,

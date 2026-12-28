@@ -435,6 +435,21 @@ TEST(UpfReportSender, ARequestIsRepeatedUnchangedUntilItsAnswer) {
     EXPECT_FALSE(smf.receive(700ms).has_value());
 }
 
+// ADR-0951: the v0.4.0 pilot had address translation on the SMF's requests, and every report went
+// to the translated address.
+TEST(UpfReportSender, ReportsGoToTheAddressOfTheCpFSeid) {
+    using boost::asio::ip::make_address;
+    using boost::asio::ip::make_address_v4;
+    const upf::ReportSender::Endpoint translated(make_address("192.0.2.17"), 8806);
+    const upf::ReportSender::Endpoint local(make_address("127.0.0.1"), 8806);
+    EXPECT_EQ(upf::report_target(translated, make_address_v4("198.51.100.1")),
+              upf::ReportSender::Endpoint(make_address("198.51.100.1"), 8806));
+    EXPECT_EQ(upf::report_target(local, make_address_v4("127.0.0.1")), local);
+    // Addresses at which nobody else can be reached.
+    EXPECT_EQ(upf::report_target(translated, make_address_v4("0.0.0.0")), translated);
+    EXPECT_EQ(upf::report_target(translated, make_address_v4("127.0.0.1")), translated);
+}
+
 TEST(UpfReportSender, ItGivesUpAfterN1RepetitionsAndRepeatsAtOnceForASmfThatIsBack) {
     Peer smf;
     upf::ReportSender sender(200ms, 2);

@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -25,6 +26,8 @@ struct Settlement {
     // whose answer was lost, so nobody knows whether the balance holds it.
     std::string undo_in_bucket;
     std::string unit;
+    // ADR-0950: what the subscriber's spending counters had for the session. nullopt: `reserved`.
+    std::optional<double> counted = std::nullopt;
 };
 
 // ADR-0862: a settlement is written to Valkey before it is tried and removed once the balance has

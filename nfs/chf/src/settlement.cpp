@@ -71,6 +71,7 @@ void SettlementOutbox::write(const std::string& field, const Settlement& settlem
                                {"supi", settlement.supi},
                                {"reserved", settlement.reserved},
                                {"debit", settlement.debit},
+                               {"counted", settlement.counted.value_or(settlement.reserved)},
                                {"description", settlement.description},
                                {"key", settlement.key},
                                {"since_ms", now_ms()}};
@@ -124,7 +125,9 @@ void SettlementOutbox::retry_open() {
                                         .description = entry.value("description", ""),
                                         .key = entry.value("key", ""),
                                         .undo_in_bucket = entry.value("undo_in_bucket", ""),
-                                        .unit = entry.value("unit", "")};
+                                        .unit = entry.value("unit", ""),
+                                        .counted =
+                                            entry.value("counted", entry.value("reserved", 0.0))};
             if (!send_(settlement)) {
                 return; // the balance system is away: all others would wait for it too
             }
