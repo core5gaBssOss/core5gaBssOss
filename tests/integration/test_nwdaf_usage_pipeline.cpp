@@ -10,7 +10,7 @@
 //   4. A new model that is worse on the newest data does not replace the one in use.
 //
 // And: a day that the feature tables cannot take is not mistaken for a lack of memory, and the
-// NWDAF stops at once.
+// NWDAF stops at once. It does so too while a query runs that does not end (ADR-0948).
 //
 // Skips (not passes) without Doris, Valkey or the sidecar's interpreter.
 #include "sbi_core/http2_client.hpp"
@@ -19,15 +19,21 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <mysql.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <string>
 #include <sw/redis++/redis++.h>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include "location_path.hpp"
@@ -58,6 +64,11 @@ std::string env_or(const char* name, const std::string& otherwise) {
     return value != nullptr ? value : otherwise;
 }
 
+// As the NWDAF is told, where the ports are not the shipped ones.
+int doris_port() {
+    return std::stoi(env_or("NWDAF_FEATURE_STORE_PORT", "9030"));
+}
+
 class Doris {
 public:
     Doris() : conn_(mysql_init(nullptr)) {
@@ -65,7 +76,8 @@ public:
         mysql_options(conn_, MYSQL_OPT_SSL_ENFORCE, &off);
         mysql_options(conn_, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &off);
         up_ = mysql_real_connect(
-                  conn_, "127.0.0.1", "root", "", "chf_features", 9030, nullptr, 0) != nullptr;
+                  conn_, "127.0.0.1", "root", "", "chf_features", doris_port(), nullptr, 0) !=
+              nullptr;
     }
     ~Doris() { mysql_close(conn_); }
     bool up() const { return up_; }
@@ -176,7 +188,7 @@ TEST(NwdafUsagePipeline, ChargingRecordsBecomeAModelAndAModelAPolicy) {
     }
     Doris doris;
     if (!doris.up()) {
-        GTEST_SKIP() << "no Apache Doris at 127.0.0.1:9030 -- skipped, not passed";
+        GTEST_SKIP() << "no Apache Doris -- skipped, not passed";
     }
     std::optional<sw::redis::Redis> redis;
     try {
@@ -363,7 +375,7 @@ TEST(NwdafUsagePipeline, ChargingRecordsBecomeAModelAndAModelAPolicy) {
 TEST(NwdafUsagePipeline, ADayWithoutPartitionIsNoLackOfMemoryAndDoesNotDelayTheStop) {
     Doris doris;
     if (!doris.up()) {
-        GTEST_SKIP() << "no Apache Doris at 127.0.0.1:9030 -- skipped, not passed";
+        GTEST_SKIP() << "no Apache Doris -- skipped, not passed";
     }
     std::optional<sw::redis::Redis> redis;
     try {
@@ -415,4 +427,129 @@ TEST(NwdafUsagePipeline, ADayWithoutPartitionIsNoLackOfMemoryAndDoesNotDelayTheS
     EXPECT_NE(log.find("no partition for this tuple"), std::string::npos) << log;
     EXPECT_EQ(log.find("parts from now on"), std::string::npos) << log;
     EXPECT_LT(took, nf_test::readiness_timeout(5s)) << log;
+}
+
+namespace {
+
+// Stands between the NWDAF and Doris. The query that fills a feature table is kept back, so to the
+// NWDAF it runs without an end.
+class EndlessQuery {
+public:
+    EndlessQuery() {
+        listener_ = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        auto at = loopback(0);
+        socklen_t size = sizeof(at);
+        if (::bind(listener_, reinterpret_cast<sockaddr*>(&at), size) == 0 &&
+            ::listen(listener_, 8) == 0 &&
+            ::getsockname(listener_, reinterpret_cast<sockaddr*>(&at), &size) == 0) {
+            port_ = ntohs(at.sin_port);
+        }
+        accepts_ = std::jthread([this](const std::stop_token& stop) {
+            while (!stop.stop_requested()) {
+                pollfd wait{.fd = listener_, .events = POLLIN, .revents = 0};
+                if (::poll(&wait, 1, 100) > 0) {
+                    const int nwdaf = ::accept4(listener_, nullptr, nullptr, SOCK_CLOEXEC);
+                    relays_.emplace_back(
+                        [this, nwdaf](const std::stop_token& s) { relay(nwdaf, s); });
+                }
+            }
+        });
+    }
+    EndlessQuery(const EndlessQuery&) = delete;
+    EndlessQuery& operator=(const EndlessQuery&) = delete;
+    ~EndlessQuery() {
+        accepts_.request_stop();
+        accepts_.join();
+        relays_.clear();
+        ::close(listener_);
+    }
+    int port() const { return port_; }
+    bool running() const { return running_; }
+
+private:
+    static sockaddr_in loopback(int port) {
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_port = htons(static_cast<std::uint16_t>(port));
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        return at;
+    }
+    void relay(int nwdaf, const std::stop_token& stop) {
+        const int doris = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        auto at = loopback(doris_);
+        bool open = ::connect(doris, reinterpret_cast<sockaddr*>(&at), sizeof(at)) == 0;
+        std::array<char, 65536> buffer{};
+        while (open && !stop.stop_requested()) {
+            std::array<pollfd, 2> wait{{{nwdaf, POLLIN, 0}, {doris, POLLIN, 0}}};
+            if (::poll(wait.data(), wait.size(), 100) <= 0) {
+                continue;
+            }
+            for (int from = 0; from < 2 && open; ++from) {
+                if (wait[from].revents == 0) {
+                    continue;
+                }
+                const auto n = ::recv(wait[from].fd, buffer.data(), buffer.size(), 0);
+                if (n <= 0) {
+                    open = false;
+                } else if (from == 0 &&
+                           std::string_view(buffer.data(), n).contains("INSERT INTO")) {
+                    running_ = true;
+                } else {
+                    open = ::send(wait[1 - from].fd, buffer.data(), n, MSG_NOSIGNAL) == n;
+                }
+            }
+        }
+        ::close(doris);
+        ::close(nwdaf);
+    }
+
+    const int doris_ = doris_port();
+    int listener_ = -1;
+    int port_ = 0;
+    std::atomic<bool> running_{false};
+    std::vector<std::jthread> relays_; // only accepts_, and the destructor after it
+    std::jthread accepts_;
+};
+
+} // namespace
+
+TEST(NwdafUsagePipeline, AQueryWithoutAnEndDoesNotHoldUpTheStop) {
+    if (Doris doris; !doris.up()) {
+        GTEST_SKIP() << "no Apache Doris -- skipped, not passed";
+    }
+    try {
+        sw::redis::Redis redis(env_or("NWDAF_REDIS_URL", "tcp://127.0.0.1:6379"));
+        redis.del("nwdaf:usage:refresh");
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey (" << e.what() << ") -- skipped, not passed";
+    }
+    const auto own_port = std::to_string(doris_port());
+    EndlessQuery between;
+    ASSERT_NE(between.port(), 0);
+    ::setenv("NWDAF_FEATURE_STORE_HOST", "127.0.0.1", 1);
+    ::setenv("NWDAF_FEATURE_STORE_PORT", std::to_string(between.port()).c_str(), 1);
+    nf_test::SpawnedProcess nwdaf{NWDAF_PATH};
+    ::setenv("NWDAF_FEATURE_STORE_PORT", own_port.c_str(), 1);
+    sbi_core::http2::Client client(tls());
+    ASSERT_TRUE(wait_up(client, std::string(kNwdaf) + "/nnwdaf-analyticsinfo/v1/analytics"));
+    const auto until = std::chrono::steady_clock::now() + nf_test::readiness_timeout(20s);
+    while (!between.running() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(50ms);
+    }
+    ASSERT_TRUE(between.running()) << "the nwdaf did not compute the features";
+    const auto before = std::chrono::steady_clock::now();
+    ASSERT_EQ(::kill(nwdaf.pid(), SIGTERM), 0);
+    std::jthread last([&, pid = nwdaf.pid()](const std::stop_token& stop) {
+        // Without the change it would never end.
+        const auto limit = before + nf_test::readiness_timeout(15s);
+        while (!stop.stop_requested() && std::chrono::steady_clock::now() < limit) {
+            std::this_thread::sleep_for(50ms);
+        }
+        if (!stop.stop_requested()) {
+            ::kill(pid, SIGKILL);
+        }
+    });
+    const int status = nwdaf.wait_for_exit();
+    last.request_stop();
+    EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0) << "the nwdaf waited for the query";
 }

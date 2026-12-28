@@ -828,6 +828,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0935](decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md) Slice subnets of the 5G core are ordered over a management interface
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
 - [0947](decisions/ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md) The speed limit of a session without a subscribed one is a setting of the PCF
+- [0948](decisions/ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md) The NWDAF stops in seconds although a peer or a query does not answer
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
