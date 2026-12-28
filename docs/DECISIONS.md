@@ -836,6 +836,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0953](decisions/ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md) A policy update during the set-up of a session waits and is applied
 - [0954](decisions/ADR-0954-background-work-goes-on-after-a-store-restarted.md) Background work goes on after a store restarted
 - [0955](decisions/ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md) A charging session that nobody ends is closed and its money given back
+- [0956](decisions/ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md) A store connection that was idle is opened again before its next use
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

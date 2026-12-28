@@ -16,6 +16,7 @@
 #include <thread>
 #include <unistd.h>
 
+#include "nf_config/redis.hpp"
 #include "spawn_guard.hpp"
 #include "tcp_relay.hpp"
 #include "test_tokens.hpp"
@@ -69,6 +70,13 @@ bool reachable(std::uint16_t port) {
     return ok;
 }
 
+// CI has its Valkey on another port than a developer.
+std::uint16_t valkey_port() {
+    const char* url = std::getenv("ADRF_REDIS_URL");
+    return static_cast<std::uint16_t>(url != nullptr ? sw::redis::Uri(url).connection_options().port
+                                                     : 6379);
+}
+
 // Sets a variable for the processes started in its scope and puts back what was there.
 class Env {
 public:
@@ -104,11 +112,12 @@ bool runs(pid_t pid) {
 
 TEST(StoreRestart, TheAdrfSurvivesARestartOfValkey) {
     const char* ds_port = std::getenv("ADRF_DATA_STORE_PORT");
+    const auto store = valkey_port();
     if (!reachable(static_cast<std::uint16_t>(ds_port != nullptr ? std::stoi(ds_port) : 9030)) ||
-        !reachable(6379)) {
+        !reachable(store)) {
         GTEST_SKIP() << "no Doris or no Valkey here -- skipped, not passed";
     }
-    nf_test::TcpRelay valkey("127.0.0.1", 6379);
+    nf_test::TcpRelay valkey("127.0.0.1", store);
     ASSERT_NE(valkey.port(), 0);
     const nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
@@ -129,4 +138,23 @@ TEST(StoreRestart, TheAdrfSurvivesARestartOfValkey) {
     std::this_thread::sleep_for(2500ms);
     ASSERT_TRUE(runs(adrf->pid()));
     EXPECT_TRUE(reachable(7804));
+}
+
+// ADR-0956: the pilot's login 36 minutes after a restart of Valkey failed on such a connection.
+TEST(StoreRestart, AConnectionThatDiedWhileIdleDoesNotFailTheNextCommand) {
+    const auto store = valkey_port();
+    if (!reachable(store)) {
+        GTEST_SKIP() << "no Valkey here -- skipped, not passed";
+    }
+    nf_test::TcpRelay relay("127.0.0.1", store);
+    ASSERT_NE(relay.port(), 0);
+    const auto valkey = nf_config::connect_redis_or_die(
+        "tcp://127.0.0.1:" + std::to_string(relay.port()) + "?pool_size=2", "test");
+    valkey->ping();
+    valkey->ping(); // both connections of the pool
+    relay.drop_connections();
+    std::this_thread::sleep_for(nf_config::kRedisIdleLimit + 1s);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_NO_THROW(valkey->ping()) << "command " << i;
+    }
 }

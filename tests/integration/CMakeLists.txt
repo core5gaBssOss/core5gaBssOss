@@ -1033,7 +1033,7 @@ gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
 add_executable(store_restart_tests test_store_restart.cpp)
-target_link_libraries(store_restart_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(store_restart_tests PRIVATE sbi_core nf_config redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(store_restart_tests nrf adrf)
 target_compile_definitions(store_restart_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
