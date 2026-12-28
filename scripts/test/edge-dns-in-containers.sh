@@ -154,12 +154,12 @@ if [ "$charging" = 1 ]; then
     [ "$at_site" = "$(seen local)" ] || fail "the UPF at the site did not count what the server saw"
     [ "$central" -ge "$(seen dn)" ] || fail "the central UPF counted too little"
     for _ in $(seq 50); do
-        read -r charged rows < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0), COUNT(*) FROM chf_cdr.cdr
+        read -r charged < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0) FROM chf_cdr.cdr
             WHERE subscriber_identifier = 'imsi-999700000000001' AND recorded_at >= '$started' AND operation = 'Release'")
-        [ "$rows" -gt 0 ] && break
+        [ "$charged" = "$((central + at_site))" ] && break
         sleep 0.2
     done
-    echo "Release charging record: $charged octets"
+    echo "Release charging records: $charged octets"
     [ "$charged" = $((central + at_site)) ] || fail "charged is not what both UPFs counted"
 fi
 sleep 1

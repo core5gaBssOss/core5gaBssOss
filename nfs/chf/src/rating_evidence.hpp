@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "cdr.hpp"
 #include "rating_decision_store.hpp"
 #include "usage_settlement.hpp"
 
@@ -46,6 +47,21 @@ std::vector<SettlementInputs> settlement_parts(const SessionGrants& grants, cons
 // What the session costs.
 double settlement_amount(const SettlementInputs& in);
 double settlement_amount(const std::vector<SettlementInputs>& parts);
+
+// ADR-0949: what a rating group used and cost in a session that ended. The volumes add up to
+// `used.volume` and the costs to settlement_amount(parts).
+struct ClosingShare {
+    std::int64_t rating_group = 0;
+    std::int64_t volume = 0;
+    double cost = 0.0;
+};
+// Of each rating group that used or cost something. Empty: none did, or the session cannot be
+// divided (settlement_parts), so one record has all of it.
+std::vector<ClosingShare> closing_shares(const std::vector<SettlementInputs>& parts,
+                                         const UsedUnits& used);
+// `last` has everything but the shares: the session's final CDRs, one for each share. Without
+// shares `last` alone.
+std::vector<CdrRecord> closing_cdrs(const CdrRecord& last, const std::vector<ClosingShare>& shares);
 
 RatingDecisionRecord settlement_decision(const std::string& charging_data_ref,
                                          const std::string& supi,

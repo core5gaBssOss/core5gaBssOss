@@ -1890,8 +1890,8 @@ int main() {
                                              charging_data_store.get_reserved_currency(ref)));
             }
             // P4.4/ADR-0058: a real, final CDR row for this session -- reserved_cost here is the
-            // session's TOTAL committed cost (finalize_subscriber_balance's own real amount), not
-            // a per-rating-group figure the way Create/Update's rows are.
+            // session's TOTAL committed cost (finalize_subscriber_balance's own real amount). Since
+            // ADR-0949 it is divided over the rating groups before it is written.
             try {
                 chf::CdrRecord cdr{};
                 cdr.charging_data_ref = ref;
@@ -1941,7 +1941,15 @@ int main() {
                     cdr.charging_information_type = detected.type;
                     cdr.service_charging_information = detected.payload.dump();
                 }
-                cdr_writer.write(cdr);
+                // ADR-0949: one for each service, as an Update has it (ADR-0892): a bill and a
+                // check of the charges need to know which one the money is for. An SMS is one
+                // already.
+                for (const auto& each :
+                     chf::closing_cdrs(cdr,
+                                       single_sms ? std::vector<chf::ClosingShare>{}
+                                                  : chf::closing_shares(parts, settled))) {
+                    cdr_writer.write(each);
+                }
 
                 // P12 (ADR-0282): CDR sequence-gap detection, raised as a business alarm.
                 //

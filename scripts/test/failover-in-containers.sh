@@ -124,7 +124,7 @@ echo "money: the records cost $cost, the balances paid $paid, held $held"
 [ "$rows" = "$refs" ] || fail "a session was ended twice"
 # ADR-0891, for each session: no more than its last grant above the usage that was reported for it.
 read -r over most < <(cdrs "SELECT COUNT(*), COALESCE(MAX(used - allowed), 0) FROM (
-    SELECT charging_data_ref, MAX(CASE WHEN operation = 'Release' THEN used_total_volume END) AS used,
+    SELECT charging_data_ref, SUM(CASE WHEN operation = 'Release' THEN used_total_volume END) AS used,
            MAX(COALESCE(used_total_volume, 0) + COALESCE(granted_total_volume, 0)) AS allowed
     FROM chf_cdr.cdr WHERE $who GROUP BY charging_data_ref) s WHERE used > allowed")
 echo "sessions with more data than granted: $over (at most $most octets)"

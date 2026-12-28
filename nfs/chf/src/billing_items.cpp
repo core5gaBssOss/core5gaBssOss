@@ -49,6 +49,9 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
 
         bss_sid::AppliedCustomerBillingRate item{};
         item.id = cdr.charging_data_ref + "-" + std::to_string(cdr.invocation_sequence_number);
+        if (cdr.rating_group.has_value()) { // ADR-0949: one request can have several services
+            *item.id += "-" + std::to_string(*cdr.rating_group);
+        }
         const auto name = service_name(cdr.nf_consumer_node_functionality);
         item.name = name.at_home;
         item.type = "appliedBillingCharge";

@@ -3,7 +3,7 @@
 
   check_charges.py --first-imsi N --count N --cdrs cdrs.tsv --balances balances.tsv [--balance EUR]
 
-cdrs.tsv, from Doris (mysql -N), one line per finished session or one-time event:
+cdrs.tsv, from Doris (mysql -N), one line per service of a finished session, or per one-time event:
   SELECT subscriber_identifier, rating_group, IFNULL(reserved_cost, 0), IFNULL(used_total_volume, 0), is_roaming
   FROM cdr WHERE operation IN ('Release', 'Event')
 balances.tsv, from PostgreSQL (psql -tAF$'\\t'):
@@ -62,7 +62,7 @@ class Check:
             return
         cost, volume, bundle = float(cost), int(volume), self.table[i % 100]
         self.spent[i] += cost
-        if rating_group == "NULL":  # a session with several rating groups, or none
+        if rating_group == "NULL":  # nothing was used, or a record from before ADR-0949
             if cost > 0:
                 self.wrong.append("%s: EUR %.6f without a rating group" % (supi, cost))
             return

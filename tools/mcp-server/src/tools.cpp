@@ -5,6 +5,7 @@
 #include <spdlog/spdlog.h>
 
 #include <ctime>
+#include <map>
 
 #include "analytics.hpp"
 #include "cdr.hpp"
@@ -83,7 +84,16 @@ usage_points(ToolContext& ctx, const std::string& subscriber, int days) {
     q.period_start = fmt(from);
     q.period_end = fmt(now + 1);
     q.subscriber_identifier = subscriber;
+    std::map<std::string, std::size_t> sessions;
     for (const auto& c : ctx.cdrs->query(q)) {
+        // ADR-0949: a session ends with a record for each service. It is one point here.
+        if (const auto [seen, first] = sessions.try_emplace(c.charging_data_ref, points.size());
+            !first) {
+            points[seen->second].used_octets +=
+                static_cast<double>(c.used_total_volume.value_or(0));
+            points[seen->second].spend += c.reserved_cost.value_or(0.0);
+            continue;
+        }
         // Both fields are optional on a CdrRecord. An absent value means "not measured", which
         // contributes nothing to a rate or a baseline -- treating it as zero is correct here and
         // is NOT the same as inventing a zero-usage session.

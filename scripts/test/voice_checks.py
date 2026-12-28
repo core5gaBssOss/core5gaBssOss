@@ -43,7 +43,7 @@ for _ in range(100):
 # One record per session and rating group says at the end what was used and what it cost.
 released = [r for r in rows if r[2] == "Release"]
 check("sessions ended", len({r[1] for r in released}) == 5, "2 data, 2 IMS, 1 call")
-speech = {s: sum(r[5] for r in rows if r[0] == s and r[4] == 2 and r[5] > 0) for s in (SUPI_A, SUPI_B)}
+speech = {s: sum(r[5] for r in released if r[0] == s and r[4] == 2 and r[5] > 0) for s in (SUPI_A, SUPI_B)}
 check("the records have the octets of the speech", sorted(speech.values()) == sorted(voice), list(speech.values()))
 call = [r for r in released if r[4] == 12]
 check("the caller pays the call, once", [r[0] for r in call] == [SUPI_A], [f"{r[6]:f} EUR" for r in call])
@@ -51,8 +51,9 @@ seconds = call[0][6] / PRICE[12] if call else Decimal(0)
 check("the call's record has its length", abs(seconds - Decimal(SECONDS)) < 2, f"{seconds:.0f} s")
 
 for name, supi in (("a", SUPI_A), ("b", SUPI_B)):
-    # The final record has the octets of all rating groups; what is not speech is on the default one, the SIP signalling.
-    octets = {2: speech[supi], 1: sum(r[5] for r in released if r[0] == supi and r[4] != 12 and r[5] > 0) - speech[supi]}
+    # Each rating group has its own final record (ADR-0949); what is not speech is on the default one, the SIP signalling.
+    octets = {2: speech[supi], 1: sum(r[5] for r in released if r[0] == supi and r[4] == 1 and r[5] > 0)}
+    check(f"phone {name}: no money without a rating group", [r for r in released if r[0] == supi and r[4] is None and r[6] > 0], [])
     want = octets[1] * PRICE[1] + octets[2] * PRICE[2]  # ADR-0890: each at its own price
     want += (call[0][6] if call and name == "a" else 0)
     ledger.check_money(f"phone {name}", supi, Decimal(10), want)

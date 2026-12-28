@@ -827,7 +827,8 @@
   "ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md",
   "ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md",
   "ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md",
-  "ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md"
+  "ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md",
+  "ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md"
  ],
  "split_commit": "0530e4f"
 }

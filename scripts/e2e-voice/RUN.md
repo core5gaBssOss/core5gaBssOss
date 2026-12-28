@@ -124,7 +124,8 @@ python3 scripts/e2e-voice/check_charges.py $ARGS --cdrs $RUN/cdrs.tsv --balances
 **Check the octets and the reservations** (steps 4 and 7). `chf_cdr_sequence_gap_total` finds a number missing between two CDRs of a
 session, not a missing last one: in the v0.3.3 run 193 sessions lacked it and the counter said 0. So, for every session:
 
-- the octets of the UPF's last report, those the CHF logged, and those of the last CDR in Doris are the same;
+- the octets of the UPF's last report, those the CHF logged, and those of the final CDRs in Doris (`Release`, one for each service, added up)
+  are the same;
 - there is one reservation for each CDR with a cost. In the v0.3.3 run 5,225 were made twice, by repeated requests.
 
 ## Analytics pipeline
