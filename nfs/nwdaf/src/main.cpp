@@ -3794,12 +3794,12 @@ int main() {
                                 es.tgtUe && es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
                                 wanted.insert(es.tgtUe->supis->front());
                             }
-                        }
-                        if ((es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE ||
-                             es.event.value == sbi_gen::NwdafEvent::DISPERSION ||
-                             es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC) &&
-                            es.tgtUe && es.tgtUe->supis) { // ADR-0938, ADR-0941: the same reports
-                            wanted.insert(es.tgtUe->supis->begin(), es.tgtUe->supis->end());
+                            if ((es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE ||
+                                 es.event.value == sbi_gen::NwdafEvent::DISPERSION ||
+                                 es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC) &&
+                                es.tgtUe && es.tgtUe->supis) { // ADR-0938, ADR-0941: same reports
+                                wanted.insert(es.tgtUe->supis->begin(), es.tgtUe->supis->end());
+                            }
                         }
                     }
                 } catch (const std::exception& e) {
