@@ -267,6 +267,12 @@ bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoke
 // the UeContextStore, which are released.
 void registration_moved(const std::string& supi, const std::string& registration_id);
 
+// Nsmf_PDUSession_ReleaseSMContext, one try (ADR-0962).
+amf::SessionReleases::Answer send_sm_context_release(sbi_core::http2::Client& smf_client,
+                                                     sbi_core::OAuth2Client& smf_oauth,
+                                                     const std::string& sm_context_uri,
+                                                     bool i_smf_only);
+
 // The process's LI IRI-POI as published by run_ngap_lifecycle (nullptr when LI is disabled), for
 // the NGAP handlers outside ngap_task.cpp that host an LI hook (ngap_handover.cpp's
 // HandoverNotify, ADR-0440). Read-only after run_ngap_lifecycle entry.

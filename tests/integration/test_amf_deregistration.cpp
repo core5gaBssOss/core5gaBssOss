@@ -2366,3 +2366,36 @@ TEST(AmfIdlePhones, ARestartedAmfDeregistersThoseThatDoNotComeBack) {
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return released_sessions() == released + 1; },
                                           std::chrono::seconds(15)));
 }
+
+// ADR-0962: the SMF is away while the phone signs off. It has the session again when it is back,
+// with the credit at the CHF, so the AMF releases it then.
+TEST(AmfSessionRelease, ASessionWhoseSmfWasAwayIsReleasedLater) {
+    const struct Kept {
+        Kept() {
+            const char* url = std::getenv("AMF_REDIS_URL");
+            ::setenv("SMF_REDIS_URL", url != nullptr ? url : "tcp://127.0.0.1:6379", 1);
+            ::setenv("SMF_STATE_NAME", ("smf-away-" + std::to_string(::getpid())).c_str(), 1);
+        }
+        ~Kept() {
+            ::unsetenv("SMF_REDIS_URL");
+            ::unsetenv("SMF_STATE_NAME");
+        }
+    } kept;
+    Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    // The phone may have its session a moment before the AMF has the SMF's answer.
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ::kill(lab.smf.pid(), SIGKILL);
+    lab.smf.wait_for_exit();
+
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        phone.ran_id,
+        nf_test::build_deregistration_request(phone.ue.keys, 3, phone.ue.guti_value)));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    lab.smf = nf_test::SpawnedProcess(SMF_PATH);
+    EXPECT_TRUE(nf_test::wait_until_ready([] { return released_sessions() == 1; },
+                                          std::chrono::seconds(30)))
+        << "the SMF keeps the session";
+}

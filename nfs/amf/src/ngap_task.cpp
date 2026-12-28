@@ -1120,21 +1120,13 @@ void release_sm_context(const PeerEndpoints& peers,
                         sbi_core::OAuth2Client& smf_oauth,
                         const std::string& sm_context_ref,
                         bool i_smf_only = false) { // N38: not at the SMF behind it
-    if (const auto token = smf_oauth.get_bearer_token(); token.has_value()) {
-        sbi_core::http2::ClientRequest release_req;
-        release_req.method = "POST";
-        release_req.url = sm_context_uri(peers, sm_context_ref) + "/release";
-        release_req.headers.emplace("authorization", "Bearer " + *token);
-        if (i_smf_only) {
-            release_req.headers.emplace("content-type", "application/json");
-            release_req.body = R"({"ismfReleaseOnly":true})";
-        }
-        const auto resp = smf_client.send(release_req);
-        if (!resp.has_value() || (resp->status / 100 != 2 && resp->status != 404)) {
-            spdlog::warn("amf-ngap: the SMF did not release {}: {}",
-                         sm_context_ref,
-                         resp.has_value() ? std::to_string(resp->status) : resp.error());
-        }
+    const auto uri = sm_context_uri(peers, sm_context_ref);
+    if (peers.session_releases != nullptr) { // ADR-0962: sent again when there is no answer
+        peers.session_releases->begin(uri, i_smf_only);
+    }
+    const auto answer = send_sm_context_release(smf_client, smf_oauth, uri, i_smf_only);
+    if (peers.session_releases != nullptr) {
+        peers.session_releases->end(uri, answer);
     }
 }
 
@@ -8014,6 +8006,36 @@ void set_paging_store(paging::PagingStore* store) {
 
 paging::PagingStore* paging_store() {
     return g_paging;
+}
+
+amf::SessionReleases::Answer send_sm_context_release(sbi_core::http2::Client& smf_client,
+                                                     sbi_core::OAuth2Client& smf_oauth,
+                                                     const std::string& sm_context_uri,
+                                                     bool i_smf_only) {
+    using Answer = amf::SessionReleases::Answer;
+    const auto token = smf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("amf-ngap: no SMF token to release {}: {}", sm_context_uri, token.error());
+        return Answer::None;
+    }
+    sbi_core::http2::ClientRequest request;
+    request.method = "POST";
+    request.url = sm_context_uri + "/release";
+    request.headers.emplace("authorization", "Bearer " + *token);
+    if (i_smf_only) {
+        request.headers.emplace("content-type", "application/json");
+        request.body = R"({"ismfReleaseOnly":true})";
+    }
+    const auto resp = smf_client.send(request);
+    if (!resp.has_value()) {
+        spdlog::warn("amf-ngap: the SMF did not release {}: {}", sm_context_uri, resp.error());
+        return Answer::None;
+    }
+    if (resp->status / 100 == 2 || resp->status == 404) { // 404: it is gone
+        return Answer::Released;
+    }
+    spdlog::warn("amf-ngap: the SMF did not release {}: {}", sm_context_uri, resp->status);
+    return Answer::Refused;
 }
 
 void run_ngap_lifecycle(const std::string& bind_address,

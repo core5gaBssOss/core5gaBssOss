@@ -577,10 +577,12 @@ protected:
 TEST_P(SmfLostUpf, ItsSessionsAreChargedAndSetUpAgainByThePhone) {
     Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_NO_FATAL_FAILURE(lab.start());
+    // The tries before the UPF was there were released when the next one came (ADR-0962).
+    const auto earlier = lab.chf.releases().size();
     lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
     ASSERT_TRUE(lab.report(9'000).has_value());
     ASSERT_TRUE(lab.report(18'000).has_value());
-    ASSERT_TRUE(lab.chf.releases().empty());
+    ASSERT_EQ(lab.chf.releases().size(), earlier);
     const auto before = lab.to_phone().size();
 
     if (GetParam()) {
@@ -590,8 +592,8 @@ TEST_P(SmfLostUpf, ItsSessionsAreChargedAndSetUpAgainByThePhone) {
     }
     ASSERT_TRUE(nf_test::wait_until_ready([&] { return lab.to_phone().size() > before; },
                                           std::chrono::seconds(20)));
-    ASSERT_EQ(lab.chf.releases().size(), 1u);
-    const auto released = lab.chf.releases().front();
+    ASSERT_EQ(lab.chf.releases().size(), earlier + 1);
+    const auto released = lab.chf.releases().back();
     EXPECT_EQ(
         released.at("multipleUnitUsage").at(0).at("usedUnitContainer").at(0).at("totalVolume"),
         18'000);

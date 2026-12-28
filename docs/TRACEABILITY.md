@@ -5838,4 +5838,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0958 | TS 32.290 reservation of units at the CHF: a reservation that no session counts is undone, nfs/chf/src/settlement.cpp, nfs/chf/src/charging_engine.cpp, tests/integration/test_chf_ro_charging.cpp |
 | ADR-0959 | TS 23.501 5.15.11.2, TS 29.536 NumOfPDUsUpdate: DECREASE when a PDU session ends or its set-up fails; `SmfSlicePlaces.*` |
 | ADR-0960 | TS 24.501 V19.8.0 5.3.7, 5.4.3, 5.5.2.2, 8.2.7.16; TS 23.502 4.2.2.2.2, 4.2.2.3: deregistration as initial NAS message, mobile reachable and implicit de-registration timers, identification with SUCI, nfs/amf/src/{reachability,ngap_task,nas_codec}.cpp; tests AmfIdlePhones.*, AmfReachability.*, NasCodecRegistration.* |
-| ADR-0961 | ADR-0861, ADR-0889: durability of the CDR journal, nfs/chf/src/cdr.cpp; test CdrDorisOutage.TheJournalIsOnDiskLongBeforeDorisIsWrittenTo |
+| ADR-0961 | ADR-0861, ADR-0889: durability of the CDR journal, nfs/chf/src/cdr.cpp; tests CdrDorisOutage.TheJournalIsOnDiskLongBeforeDorisIsWrittenTo, CdrDorisOutage.UnderTrafficTheIntervalHolds |
+| ADR-0962 | TS 29.502 5.2.2.2.1 (a request that collides with an existing SM context), 5.2.2.4; TS 24.501 V19.8.0 6.4.1.7 c, nfs/amf/src/session_releases.cpp, nfs/smf/src/main.cpp; tests AmfSessionReleases.*, AmfSessionRelease.*, SmfSlicePlaces.* |

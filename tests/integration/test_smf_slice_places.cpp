@@ -279,4 +279,22 @@ TEST(SmfSlicePlaces, ASessionThatEndsAndASetUpThatFailsGiveTheirPlaceBack) {
         nf_test::wait_until_ready([&] { return requests.flags().size() == before + 4; }, 5s));
     flags = requests.flags();
     EXPECT_EQ(Flags(flags.end() - 2, flags.end()), (Flags{"INCREASE", "DECREASE"}));
+
+    // ADR-0962, TS 29.502 5.2.2.2.1: the UE sets the same PDU session up anew, and nobody released
+    // the old one.
+    policy = true;
+    const auto ref_of = [](const auto& resp) {
+        const auto& location = resp->headers.find("location")->second;
+        return location.substr(location.rfind('/') + 1);
+    };
+    const auto first = create();
+    ASSERT_TRUE(first.has_value() && first->status == 201);
+    const auto second = create();
+    ASSERT_TRUE(second.has_value() && second->status == 201);
+    const auto old_one = post("/" + ref_of(first) + "/release", "application/json", "{}");
+    ASSERT_TRUE(old_one.has_value());
+    EXPECT_EQ(old_one->status, 404) << "the old session is still there";
+    const auto new_one = post("/" + ref_of(second) + "/release", "application/json", "{}");
+    ASSERT_TRUE(new_one.has_value());
+    EXPECT_EQ(new_one->status, 204);
 }

@@ -273,10 +273,14 @@ private:
     std::condition_variable flusher_cv_;
     bool stopping_ = false;
     std::thread flusher_;
+    std::jthread syncer_;
 
     // ADR-0672: takes the pending batch under mutex_ and inserts it under conn_mutex_ only, so
     // writers keep appending while it is in Doris. Caller must hold neither lock.
-    std::size_t flush_pending(bool now = false);
+    // ADR-0961: under traffic there are new rows after each request, so it never goes on until none
+    // is left: one request, or all rows that wait at the time of the call.
+    enum class Flush { OneRequest, All, AllNow /* also while Doris is away */ };
+    std::size_t flush_pending(Flush how);
     // ADR-0672 addendum: past this many batches buffered (Doris not keeping up), a writer flushes
     // itself instead of only waking the flusher. A memory bound, not a 3GPP value.
     static constexpr std::size_t kBackpressureBatches = 10;

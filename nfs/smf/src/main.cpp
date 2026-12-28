@@ -182,6 +182,7 @@
 #include "session_subscription.hpp"
 #include "slice_places.hpp"
 #include "sm_context_store.hpp"
+#include "turns.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
 #include "uplink_classifier.hpp"
@@ -3539,6 +3540,7 @@ struct ReleaseDeps {
     bool charging_enabled = true;                   // set after this
     std::string self_base_url;                      // ADR-0924, set after this
     smf::PolicyDuringSetup policy_during_setup;     // ADR-0953
+    smf::Turns turns;                               // ADR-0962, by SM context or by session
     opentelemetry::metrics::Counter<std::uint64_t>* policy_updates = nullptr;  // set after this
     opentelemetry::metrics::Counter<std::uint64_t>* policy_enforced = nullptr; // set after this
 };
@@ -4074,6 +4076,41 @@ void release_at_anchor(ReleaseDeps& d, const std::string& ref, const json& store
         spdlog::warn("smf: the anchor SMF did not release the session of smContextRef {} ({})",
                      ref,
                      resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
+}
+
+// ADR-0962, TS 29.502 5.2.2.2.1 (and TS 24.501 6.4.1.7 c): a new PDU session with the SUPI and the
+// PDU session ID of one that is still here takes its place. The old one is released first, with its
+// charging, so that it does not hold credit that nobody gives back.
+void release_colliding_sessions(ReleaseDeps& d,
+                                const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked) {
+    if (asked.requestType.has_value() &&
+        asked.requestType->value != sbi_gen::RequestType::INITIAL_REQUEST &&
+        asked.requestType->value != sbi_gen::RequestType::INITIAL_EMERGENCY_REQUEST) {
+        return;
+    }
+    for (const auto& ref :
+         d.sm_contexts.of_session(*asked.supi, static_cast<int>(*asked.pduSessionId))) {
+        const smf::Turns::Turn turn(d.turns, ref);
+        auto stored = d.sm_contexts.get(ref);
+        if (!stored.has_value() || is_anchored(*stored) ||
+            (asked.maRequestInd.has_value() &&
+             stored->value("anType", std::string{}) != asked.anType.value)) {
+            continue;
+        }
+        spdlog::warn("smf: SUPI {} sets up PDU session {} anew, releasing the old one ({})",
+                     *asked.supi,
+                     *asked.pduSessionId,
+                     ref);
+        if (is_passed_on(*stored)) {
+            release_at_anchor(d, ref, *stored);
+        }
+        release_user_plane_and_charging(d, ref, *stored);
+        if (stored->value("smContextStatusUri", std::string{}) != asked.smContextStatusUri) {
+            notify_sm_context_released(d, ref, *stored);
+        }
+        delete_sm_policy(d, *stored);
+        remove_sm_context(d, ref, *stored);
     }
 }
 
@@ -7670,6 +7707,12 @@ int main() {
             // refused session must leave nothing behind to unwind. TS 23.501 §5.15.11 controls how
             // many PDU sessions may BE established on a slice, so the decision belongs before the
             // establishment, not after the 201.
+            std::optional<smf::Turns::Turn> turn;
+            if (anchored == nullptr) { // ADR-0962; an anchor does it when it has the new session
+                turn.emplace(release_deps_of_create->turns,
+                             *body->supi + "/" + std::to_string(*body->pduSessionId));
+                release_colliding_sessions(*release_deps_of_create, *body);
+            }
             smf::SlicePlaces::Hold slice_place( // ADR-0959
                 slice_places,
                 smf::SlicePlaces::place_of({{"supi", *body->supi},
@@ -9111,6 +9154,9 @@ int main() {
         }
 
         const json snssai = json(*asked.sNssai);
+        const smf::Turns::Turn turn(release_deps.turns,
+                                    *asked.supi + "/" + std::to_string(*asked.pduSessionId));
+        release_colliding_sessions(release_deps, asked); // ADR-0962
         auto relay = open_relay(asked, snssai);
         if (!relay.has_value()) {
             return refuse(kInsufficientResources, "No UPF for this session", relay.error());
@@ -11128,6 +11174,8 @@ int main() {
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/release",
         [&release_deps, &release_counter](const sbi_core::http2::Request& req) {
             const auto sm_context_ref = req.path_params.at("smContextRef");
+            // ADR-0962: the AMF repeats a release that takes longer than it waits.
+            const smf::Turns::Turn turn(release_deps.turns, sm_context_ref);
             auto stored = release_deps.sm_contexts.get(sm_context_ref);
             if (!stored.has_value()) {
                 return sbi_core::http2::problem_response(404,

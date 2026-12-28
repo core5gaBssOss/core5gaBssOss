@@ -842,6 +842,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0959](decisions/ADR-0959-a-pdu-session-gives-its-place-in-the-slice-back-when-it-ends.md) A PDU session gives its place in the slice back when it ends
 - [0960](decisions/ADR-0960-a-phone-can-sign-off-without-a-connection-and-a-silent.md) A phone can sign off without a connection, and a silent phone is deregistered
 - [0961](decisions/ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md) The CDR journal is on disk every second, however seldom Doris is written to
+- [0962](decisions/ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md) A PDU session that the AMF gives up is released, however long the SMF does not answer
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

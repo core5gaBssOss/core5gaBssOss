@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -44,6 +45,9 @@ public:
 
     bool remove(const std::string& sm_context_ref);
 
+    // ADR-0962: the SM contexts of this UE's PDU session.
+    std::vector<std::string> of_session(const std::string& supi, int pdu_session_id);
+
     // A copy of every live SM context, for the QOS_MON producer to iterate (ADR-0379).
     std::vector<nlohmann::json> snapshot();
 
@@ -52,7 +56,10 @@ public:
 
 private:
     std::mutex mutex_;
+    void index_locked(const std::string& ref, const nlohmann::json& context);
+
     std::unordered_map<std::string, nlohmann::json> contexts_;
+    std::unordered_map<std::string, std::set<std::string>> by_session_; // SUPI/PDU session ID
     std::uint64_t next_id_;
     nf_config::StateMap* state_;
 };

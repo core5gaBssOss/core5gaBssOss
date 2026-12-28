@@ -1234,6 +1234,7 @@ add_executable(cdr_doris_outage_tests test_cdr_doris_outage.cpp
 target_include_directories(cdr_doris_outage_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(cdr_doris_outage_tests PRIVATE
     tcap_core sbi_core unofficial::libmariadb RdKafka::rdkafka++ CURL::libcurl GTest::gtest GTest::gtest_main)
+target_link_options(cdr_doris_outage_tests PRIVATE -Wl,--wrap=mysql_real_query)
 gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
 add_executable(smf_no_grant_tests test_smf_no_grant.cpp)

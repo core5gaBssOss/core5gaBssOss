@@ -75,8 +75,19 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
         return;
     }
     // ADR-0829: also without batching, for the rows held while Doris is away.
+    if (journal_) {
+        // ADR-0961: on the disk every second, also while a load into Doris takes long.
+        syncer_ = std::jthread([this](const std::stop_token& stop) {
+            std::mutex mutex;
+            std::condition_variable_any end;
+            std::unique_lock lock(mutex);
+            while (!stop.stop_requested()) {
+                end.wait_for(lock, stop, std::chrono::seconds(1), [] { return false; });
+                journal_->sync();
+            }
+        });
+    }
     flusher_ = std::thread([this] {
-        // ADR-0961: the journal goes to the disk every second, however seldom Doris is written to.
         const auto turn = std::min(flush_interval_, std::chrono::milliseconds(1000));
         std::unique_lock<std::mutex> lock(mutex_);
         while (!stopping_) {
@@ -89,12 +100,11 @@ CdrWriter::CdrWriter(const DorisOptions& options) {
                 ((!holding_ && pending_.size() >= static_cast<std::size_t>(batch_size_)) ||
                  std::chrono::steady_clock::now() - last_flush_ >= flush_interval_)) {
                 lock.unlock(); // ADR-0672: flush_pending takes the locks it needs
-                flush_pending();
+                flush_pending(Flush::OneRequest);
                 lock.lock();
             }
             if (journal_ && !stopping_) {
                 lock.unlock();
-                journal_->sync();
                 replay_journal();
                 lock.lock();
             }
@@ -173,6 +183,7 @@ CdrWriter::~CdrWriter() {
     if (flusher_.joinable()) {
         flusher_.join();
     }
+    syncer_ = {}; // stops and joins
     // ADR-0355: the bus first -- events_ is reset by the unique_ptr destructor after this body,
     // but flushing explicitly here keeps the shutdown log honest about what was delivered.
     if (events_) {
@@ -272,7 +283,8 @@ void CdrWriter::write(const CdrRecord& record) {
         wake = wake && !holding_;
     }
     if (must_flush) {
-        flush_pending();
+        // Without batches the row itself must be in Doris now (ADR-0338).
+        flush_pending(batch_size_ <= 1 ? Flush::All : Flush::OneRequest);
     } else if (wake) {
         flusher_cv_.notify_one();
     }
@@ -281,20 +293,26 @@ void CdrWriter::write(const CdrRecord& record) {
 std::size_t CdrWriter::flush(bool now) {
     // Everything written before this call is in Doris (or reported lost) when it returns: the
     // batch taken here, and any batch another thread took earlier and is still inserting.
-    const auto flushed = flush_pending(now);
+    const auto flushed = flush_pending(now ? Flush::AllNow : Flush::All);
     std::unique_lock<std::mutex> lock(mutex_);
     drained_cv_.wait(lock, [this] { return in_flight_ == 0; });
     return flushed;
 }
 
-std::size_t CdrWriter::flush_pending(bool now) {
+std::size_t CdrWriter::flush_pending(Flush how) {
     std::size_t stored = 0;
-    for (;;) {
+    std::size_t left = 1; // still to send, at least
+    if (how != Flush::OneRequest) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        left = pending_.size();
+    }
+    while (left > 0) {
         std::vector<Row> rows;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             last_flush_ = std::chrono::steady_clock::now();
-            if (!enabled_ || pending_.empty() || (holding_ && !now && last_flush_ < next_try_)) {
+            if (!enabled_ || pending_.empty() ||
+                (holding_ && how != Flush::AllNow && last_flush_ < next_try_)) {
                 return stored;
             }
             const auto count =
@@ -303,6 +321,7 @@ std::size_t CdrWriter::flush_pending(bool now) {
             const auto end = pending_.begin() + static_cast<std::ptrdiff_t>(count);
             rows.assign(std::make_move_iterator(pending_.begin()), std::make_move_iterator(end));
             pending_.erase(pending_.begin(), end);
+            left -= std::min(left, count);
             ++in_flight_;
         }
         const auto outcome = insert_rows(rows);
@@ -365,6 +384,7 @@ std::size_t CdrWriter::flush_pending(bool now) {
             return stored;
         }
     }
+    return stored;
 }
 
 bool CdrWriter::insert_in_parts(const std::vector<Row>& rows,
