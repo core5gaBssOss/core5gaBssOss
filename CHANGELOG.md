@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A speed limit that starts while a session is being set up is applied to that session. Before, the session ran at the earlier speed until it ended ([ADR-0953](docs/decisions/ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md)).
 - The UDR writes its two test subscribers and test documents only with `test_data` on. Before, each start gave customers with the numbers 999700000000001 and 999700000000002 the test keys and data. On in the lab, off in the Helm chart; [ADR-0952](docs/decisions/ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md).
 - The UPF sends its reports to the address that the SMF gives for the session, as TS 29.244 says, and not to the one a request came from. With address translation on N4 no report arrived ([ADR-0951](docs/decisions/ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md)).
 - A speed limit by spending starts where it should: the part of a grant that is given up for the next one is no longer counted as spent. A phone was slowed down at 0.72 GB in place of 1 GB ([ADR-0950](docs/decisions/ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md)).

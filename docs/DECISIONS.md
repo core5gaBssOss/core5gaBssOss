@@ -833,6 +833,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0950](decisions/ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md) What is left of a grant is not counted as spent
 - [0951](decisions/ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md) The UPF sends its reports to the address of the CP F-SEID
 - [0952](decisions/ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md) The test subscribers of the UDR are a setting
+- [0953](decisions/ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md) A policy update during the set-up of a session waits and is applied
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

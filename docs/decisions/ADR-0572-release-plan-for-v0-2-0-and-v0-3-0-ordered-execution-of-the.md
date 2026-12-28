@@ -602,3 +602,4 @@ Update 2026-12-28: ADR-0949 (each service of a session has its own final chargin
 Update 2026-12-28: ADR-0950 (what is left of a grant is not counted as spent) goes into v0.4.0.
 Update 2026-12-28: ADR-0951 (the UPF sends its reports to the address of the CP F-SEID) goes into v0.4.0.
 Update 2026-12-28: ADR-0952 (the UDR's test subscribers are a setting) goes into v0.4.0.
+Update 2026-12-28: ADR-0953 (a policy update during the set-up of a session waits and is applied) goes into v0.4.0.

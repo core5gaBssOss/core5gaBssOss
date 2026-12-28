@@ -175,6 +175,7 @@
 #include "pfcp_core/ie.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
+#include "policy_during_setup.hpp"
 #include "qos_mon_producer.hpp"
 #include "relay_rules.hpp"
 #include "roaming_charging.hpp"
@@ -3577,6 +3578,9 @@ struct ReleaseDeps {
     smf::vn::Groups* vn_groups = nullptr;           // ADR-0929, set after this
     bool charging_enabled = true;                   // set after this
     std::string self_base_url;                      // ADR-0924, set after this
+    smf::PolicyDuringSetup policy_during_setup;     // ADR-0953
+    opentelemetry::metrics::Counter<std::uint64_t>* policy_updates = nullptr;  // set after this
+    opentelemetry::metrics::Counter<std::uint64_t>* policy_enforced = nullptr; // set after this
 };
 
 // Set when a release starts: the gNB holds resources for the session (ADR-0872).
@@ -5901,6 +5905,105 @@ bool ambr_to_i_smf(ReleaseDeps& d, const json& stored, const pfcp_core::Mbr& mbr
     return told.has_value() && (told->status == 200 || told->status == 204);
 }
 
+// The PCF's updated decision of a session that is set up (TS 29.512 4.2.3.2): its rate at the UPF,
+// and its PCC rules.
+void apply_policy_update(ReleaseDeps& d, const std::string& ref, const json& update) {
+    const auto stored = d.sm_contexts.get(ref);
+    if (!stored.has_value()) {
+        return; // the session ended, or did not come about
+    }
+    sbi_gen::SmPolicyDecision decision;
+    try {
+        decision = update.get<sbi_gen::SmPolicyDecision>();
+    } catch (const json::exception& e) {
+        spdlog::warn("smf: PCF's decision for smContextRef {} not readable: {}", ref, e.what());
+        return;
+    }
+    // Kept under its own key rather than overwriting the decision captured at
+    // establishment: an operator debugging a live session needs to see both what was
+    // decided originally and what changed it.
+    json changes{{"pcfPolicyUpdate", update}};
+    d.policy_updates->Add(1);
+
+    // ADR-0328: enforce the new rate on the user plane.
+    const auto ambr = auth_sess_ambr_from(decision);
+    const auto ul_kbps = ambr.uplink.has_value() ? smf::ambr_to_kbps(*ambr.uplink) : std::nullopt;
+    const auto dl_kbps =
+        ambr.downlink.has_value() ? smf::ambr_to_kbps(*ambr.downlink) : std::nullopt;
+
+    if (!ul_kbps.has_value() && !dl_kbps.has_value()) {
+        // Either no AMBR at all, or one this build cannot parse. Both mean the same
+        // thing here: nothing is sent to UPF, and the session keeps the rate it had.
+        // Enforcing a guessed rate would be worse than enforcing none.
+        spdlog::info("smf: PCF's updated decision for smContextRef {} carries no "
+                     "usable authSessAmbr (ul='{}' dl='{}') -- recorded, session rate "
+                     "UNCHANGED",
+                     ref,
+                     ambr.uplink.value_or("<none>"),
+                     ambr.downlink.value_or("<none>"));
+    } else if (!stored->contains("upSeid") || !stored->contains("upfIp")) {
+        spdlog::warn("smf: PCF's updated decision for smContextRef {} cannot be "
+                     "enforced -- no N4 session recorded for it, so the rate change is "
+                     "stored but NOT applied",
+                     ref);
+    } else {
+        pfcp_core::Mbr mbr{};
+        mbr.ul_kbps = ul_kbps.value_or(0);
+        mbr.dl_kbps = dl_kbps.value_or(0);
+        const bool create_instead = !stored->value("qerInstalled", false);
+        const auto set_rate = [&](const json& at) { // one N4 session
+            return perform_n4_session_modification_update_qer(
+                d.pfcp_peer,
+                at.at("upfIp").get<std::string>(),
+                at.at("upSeid").get<std::uint64_t>(),
+                kQerId,
+                mbr,
+                create_instead,
+                at.contains("cpSeid") &&
+                    d.blocked_flows.contains(at.at("cpSeid").get<std::uint64_t>(), kUrrId));
+        };
+        bool applied = set_rate(*stored);
+        // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
+        if (applied && stored->contains(kAnchorKey)) {
+            applied = set_rate(stored->at(kAnchorKey));
+        }
+        if (applied && stored->contains(kISmfDnsKey)) { // ADR-0924: at its classifier
+            applied = ambr_to_i_smf(d, *stored, mbr);
+        }
+        if (applied) {
+            changes["qerInstalled"] = true;
+            // What was actually pushed to the user plane, which is not always what
+            // PCF asked for -- an operator reading the context needs the enforced
+            // value, not just the requested one.
+            changes["enforcedAmbrKbps"] = json{{"ul", mbr.ul_kbps}, {"dl", mbr.dl_kbps}};
+            d.policy_enforced->Add(1);
+            // Deliberately "UPF accepted", not "traffic is now limited". SMF cannot
+            // know whether UPF has a datapath to apply the QER to -- on a host with no
+            // eBPF/XDP privileges UPF accepts the re-authorisation and says plainly in
+            // its own log that nothing is rate-limited. Claiming enforcement here
+            // would put that gap behind a reassuring SMF log line.
+            spdlog::info("smf: UPF accepted the re-authorised rate for smContextRef "
+                         "{} -- ul={} kbps dl={} kbps",
+                         ref,
+                         mbr.ul_kbps,
+                         mbr.dl_kbps);
+        } else {
+            spdlog::warn("smf: UPF did not accept the rate change for smContextRef {} "
+                         "-- decision recorded, user plane still at its previous rate",
+                         ref);
+        }
+    }
+
+    // Not the whole context: the gNB's answer may have changed it since (ADR-0953).
+    d.sm_contexts.merge(ref, changes);
+
+    // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
+    // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
+    if (decision.pccRules.has_value() || decision.qosDecs.has_value()) {
+        start_pcc_modification(d, ref, update);
+    }
+}
+
 // The anchor: the I-SMF has a way out at these sites. The rules for them follow, later: this is
 // the I-SMF's request, which must not wait for one to itself.
 sbi_core::http2::Response sites_at_i_smf(ReleaseDeps& d,
@@ -7684,6 +7787,29 @@ int main() {
 
             const auto sm_context_ref = sm_contexts.create(json::object());
             create_counter->Add(1);
+            // ADR-0953: what the PCF changes from here on waits for the end of the set-up, however
+            // it ends, and is applied then. Not in this thread: the AMF waits for its answer.
+            struct PolicyWaits {
+                ReleaseDeps& d;
+                std::string ref;
+                PolicyWaits(ReleaseDeps& deps, std::string session)
+                    : d(deps), ref(std::move(session)) {
+                    d.policy_during_setup.begin(ref);
+                }
+                PolicyWaits(const PolicyWaits&) = delete;
+                PolicyWaits& operator=(const PolicyWaits&) = delete;
+                ~PolicyWaits() {
+                    if (d.policy_during_setup.end_if_none_waits(ref)) {
+                        return;
+                    }
+                    d.path_changes->run_after(
+                        std::chrono::milliseconds(20), [&deps = d, session = ref] {
+                            deps.policy_during_setup.finish(session, [&](const json& update) {
+                                apply_policy_update(deps, session, update);
+                            });
+                        });
+                }
+            } const policy_waits{*release_deps_of_create, sm_context_ref};
 
             auto token = pcf_oauth.get_bearer_token();
             if (!token.has_value()) {
@@ -7954,6 +8080,18 @@ int main() {
             const auto establishment_ambr = auth_sess_ambr_from(decision);
             std::optional<std::string> policy_ambr_ul = establishment_ambr.uplink;
             std::optional<std::string> policy_ambr_dl = establishment_ambr.downlink;
+            // ADR-0953: and a rate that the PCF changed since, which the CHF's grant above can
+            // have caused.
+            for (const auto& update :
+                 release_deps_of_create->policy_during_setup.waiting(sm_context_ref)) {
+                const auto now = auth_sess_ambr_from(update.get<sbi_gen::SmPolicyDecision>());
+                if (now.uplink.has_value() && smf::ambr_to_kbps(*now.uplink).has_value()) {
+                    policy_ambr_ul = now.uplink;
+                }
+                if (now.downlink.has_value() && smf::ambr_to_kbps(*now.downlink).has_value()) {
+                    policy_ambr_dl = now.downlink;
+                }
+            }
             // ADR-0642: decided once; read by the N4 session QER (QFI), the N2 transfer and the
             // NAS Accept below.
             const auto flow = default_qos_flow_from(decision);
@@ -8503,6 +8641,8 @@ int main() {
                              upf_pool};
     smf::handover::Later path_changes; // ends before what it uses
     release_deps.path_changes = &path_changes;
+    release_deps.policy_updates = pcf_policy_update_counter.get();
+    release_deps.policy_enforced = pcf_policy_enforced_counter.get();
     release_deps.edge = &edge_dns;
     release_deps.vn_groups = &vn_groups;
     release_deps.peers = &peer_smfs;
@@ -9801,17 +9941,11 @@ int main() {
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/sm-contexts/{smContextRef}/pcf-notify/update",
-        [&sm_contexts,
-         &pcf_policy_update_counter,
-         &pcf_policy_enforced_counter,
-         &blocked_flows,
-         &pfcp_peer,
-         &release_deps](const sbi_core::http2::Request& req) {
+        [&sm_contexts, &release_deps](const sbi_core::http2::Request& req) {
             // No bearer check: this is a notification endpoint PCF calls back on a URI SMF itself
             // supplied, matching how every other callback receiver in this project is reached.
             const auto ref = req.path_params.at("smContextRef");
-            auto stored = sm_contexts.get(ref);
-            if (!stored.has_value()) {
+            if (!sm_contexts.get(ref).has_value()) {
                 return sbi_core::http2::problem_response(
                     404,
                     "Not Found",
@@ -9826,92 +9960,22 @@ int main() {
             }
 
             if (body->smPolicyDecision.has_value()) {
-                auto updated = *stored;
-                // Kept under its own key rather than overwriting the decision captured at
-                // establishment: an operator debugging a live session needs to see both what was
-                // decided originally and what changed it.
-                updated["pcfPolicyUpdate"] = json(*body->smPolicyDecision);
-                pcf_policy_update_counter->Add(1);
-
-                // ADR-0328: enforce the new rate on the user plane.
-                const auto ambr = auth_sess_ambr_from(*body->smPolicyDecision);
-                const auto ul_kbps =
-                    ambr.uplink.has_value() ? smf::ambr_to_kbps(*ambr.uplink) : std::nullopt;
-                const auto dl_kbps =
-                    ambr.downlink.has_value() ? smf::ambr_to_kbps(*ambr.downlink) : std::nullopt;
-
-                if (!ul_kbps.has_value() && !dl_kbps.has_value()) {
-                    // Either no AMBR at all, or one this build cannot parse. Both mean the same
-                    // thing here: nothing is sent to UPF, and the session keeps the rate it had.
-                    // Enforcing a guessed rate would be worse than enforcing none.
-                    spdlog::info("smf: PCF's updated decision for smContextRef {} carries no "
-                                 "usable authSessAmbr (ul='{}' dl='{}') -- recorded, session rate "
-                                 "UNCHANGED",
-                                 ref,
-                                 ambr.uplink.value_or("<none>"),
-                                 ambr.downlink.value_or("<none>"));
-                } else if (!updated.contains("upSeid") || !updated.contains("upfIp")) {
-                    spdlog::warn("smf: PCF's updated decision for smContextRef {} cannot be "
-                                 "enforced -- no N4 session recorded for it, so the rate change is "
-                                 "stored but NOT applied",
-                                 ref);
-                } else {
-                    pfcp_core::Mbr mbr{};
-                    mbr.ul_kbps = ul_kbps.value_or(0);
-                    mbr.dl_kbps = dl_kbps.value_or(0);
-                    const bool create_instead = !updated.value("qerInstalled", false);
-                    const auto set_rate = [&](const json& at) { // one N4 session
-                        return perform_n4_session_modification_update_qer(
-                            pfcp_peer,
-                            at.at("upfIp").get<std::string>(),
-                            at.at("upSeid").get<std::uint64_t>(),
-                            kQerId,
-                            mbr,
-                            create_instead,
-                            at.contains("cpSeid") &&
-                                blocked_flows.contains(at.at("cpSeid").get<std::uint64_t>(),
-                                                       kUrrId));
-                    };
-                    bool applied = set_rate(updated);
-                    // TS 23.501 5.7.1.8: the anchor behind an uplink classifier has it too.
-                    if (applied && updated.contains(kAnchorKey)) {
-                        applied = set_rate(updated.at(kAnchorKey));
-                    }
-                    if (applied && updated.contains(kISmfDnsKey)) { // ADR-0924: at its classifier
-                        applied = ambr_to_i_smf(release_deps, updated, mbr);
-                    }
-                    if (applied) {
-                        updated["qerInstalled"] = true;
-                        // What was actually pushed to the user plane, which is not always what
-                        // PCF asked for -- an operator reading the context needs the enforced
-                        // value, not just the requested one.
-                        updated["enforcedAmbrKbps"] =
-                            json{{"ul", mbr.ul_kbps}, {"dl", mbr.dl_kbps}};
-                        pcf_policy_enforced_counter->Add(1);
-                        // Deliberately "UPF accepted", not "traffic is now limited". SMF cannot
-                        // know whether UPF has a datapath to apply the QER to -- on a host with no
-                        // eBPF/XDP privileges UPF accepts the re-authorisation and says plainly in
-                        // its own log that nothing is rate-limited. Claiming enforcement here
-                        // would put that gap behind a reassuring SMF log line.
-                        spdlog::info("smf: UPF accepted the re-authorised rate for smContextRef "
-                                     "{} -- ul={} kbps dl={} kbps",
-                                     ref,
-                                     mbr.ul_kbps,
-                                     mbr.dl_kbps);
-                    } else {
-                        spdlog::warn("smf: UPF did not accept the rate change for smContextRef {} "
-                                     "-- decision recorded, user plane still at its previous rate",
+                json decision(*body->smPolicyDecision);
+                switch (release_deps.policy_during_setup.hold(ref, decision)) {
+                    case smf::PolicyDuringSetup::Held::Yes:
+                        spdlog::info("smf: PCF's updated decision for smContextRef {} waits until "
+                                     "the session is set up",
                                      ref);
-                    }
-                }
-
-                sm_contexts.update(ref, updated);
-
-                // ADR-0745 phase 2: new PCC rules (e.g. a call's, from an N5 AF session) start a
-                // network-requested PDU session modification (TS 23.502 4.3.3.2 step 1b on).
-                if (body->smPolicyDecision->pccRules.has_value() ||
-                    body->smPolicyDecision->qosDecs.has_value()) {
-                    start_pcc_modification(release_deps, ref, json(*body->smPolicyDecision));
+                        break;
+                    case smf::PolicyDuringSetup::Held::Full:
+                        return sbi_core::http2::problem_response(
+                            503,
+                            "Service Unavailable",
+                            "Too many policy updates wait for the set-up of " + ref,
+                            "NF_CONGESTION");
+                    case smf::PolicyDuringSetup::Held::NotInSetup:
+                        apply_policy_update(release_deps, ref, decision);
+                        break;
                 }
             } else {
                 spdlog::info("smf: PCF notification for smContextRef {} carried no "

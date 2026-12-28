@@ -116,7 +116,6 @@ add_executable(integration_tests
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
-    test_smf_voice_sdf_flow.cpp
     test_smf_upf_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/upf_pool.cpp
     test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp test_smf_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
@@ -1005,6 +1004,19 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0745, ADR-0953: the PCF's rules and rates at the SMF -- real NRF, SMF, PCF; scripted UPF, CHF.
+add_executable(smf_policy_integration_tests test_smf_voice_sdf_flow.cpp)
+target_link_libraries(smf_policy_integration_tests PRIVATE
+    sbi_core pfcp_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_policy_integration_tests nrf pcf smf)
+target_compile_definitions(smf_policy_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(smf_policy_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
 add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)
