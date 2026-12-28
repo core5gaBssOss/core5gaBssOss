@@ -29,10 +29,12 @@
 #include <optional>
 #include <pqxx/pqxx>
 #include <string>
+#include <sw/redis++/redis++.h>
 #include <thread>
 #include <vector>
 
 #include "../../bss/product-catalog/src/store.hpp"
+#include "cap_test_gsmssf.hpp"
 #include "diameter_core/avp.hpp"
 #include "diameter_core/dictionary.hpp"
 #include "diameter_core/header.hpp"
@@ -53,6 +55,7 @@ namespace dict = diameter_core::dictionary;
 constexpr std::uint32_t kRatingGroup = 4390;
 constexpr const char* kPayingImsi = "999700000439001";
 constexpr const char* kBrokeImsi = "999700000439002";
+constexpr const char* kTalkingImsi = "999700000439003";
 constexpr std::uint32_t kGrantSeconds = 300; // the price's unitOfMeasure: 5 MIN
 
 std::string conninfo() {
@@ -124,13 +127,14 @@ void seed_offering(product_catalog::ProductOfferingStore& offerings,
 void seed_balances() {
     pqxx::connection c(conninfo());
     pqxx::work t(c);
-    for (const char* imsi : {kPayingImsi, kBrokeImsi}) {
+    for (const char* imsi : {kPayingImsi, kBrokeImsi, kTalkingImsi}) {
         t.exec("DELETE FROM balance_mgmt.bucket WHERE id = $1",
                pqxx::params{std::string("imsi-") + imsi});
     }
     t.exec("INSERT INTO balance_mgmt.bucket (id, usage_type, remaining_value_unit, "
-           "remaining_value_amount, status) VALUES ($1,'monetary','EUR',100,'active')",
-           pqxx::params{std::string("imsi-") + kPayingImsi});
+           "remaining_value_amount, status) VALUES ($1,'monetary','EUR',100,'active'), "
+           "($2,'monetary','EUR',100,'active')",
+           pqxx::params{std::string("imsi-") + kPayingImsi, std::string("imsi-") + kTalkingImsi});
     t.exec("INSERT INTO balance_mgmt.bucket (id, usage_type, remaining_value_unit, "
            "remaining_value_amount, status) VALUES ($1,'monetary','EUR',0,'active')",
            pqxx::params{std::string("imsi-") + kBrokeImsi});
@@ -144,6 +148,15 @@ double remaining(const std::string& bucket) {
         .exec_params1(
             "SELECT remaining_value_amount::float8 FROM balance_mgmt.bucket WHERE id = $1",
             bucket)[0]
+        .as<double>();
+}
+
+double held(const std::string& bucket) {
+    pqxx::connection c(conninfo());
+    pqxx::work t(c);
+    return t
+        .exec_params1("SELECT reserved_value_amount::float8 FROM balance_mgmt.bucket WHERE id = $1",
+                      bucket)[0]
         .as<double>();
 }
 
@@ -269,6 +282,7 @@ struct Answer {
     std::int32_t result_code = 0;
     std::optional<std::int32_t> mscc_result_code;
     std::optional<std::uint32_t> granted_s;
+    std::optional<std::uint32_t> validity_s;
 };
 
 Answer summarise(const std::vector<diameter_core::Avp>& avps) {
@@ -283,6 +297,10 @@ Answer summarise(const std::vector<diameter_core::Avp>& avps) {
     }
     if (const auto* rc = diameter_core::find_avp(*inner, dict::Avp::kResultCode); rc != nullptr) {
         out.mscc_result_code = diameter_core::decode_integer32(rc->data);
+    }
+    if (const auto* valid = diameter_core::find_avp(*inner, dict::Dcc::kValidityTime);
+        valid != nullptr) {
+        out.validity_s = diameter_core::decode_unsigned32(valid->data);
     }
     if (const auto* gsu = diameter_core::find_avp(*inner, dict::Dcc::kGrantedServiceUnit);
         gsu != nullptr) {
@@ -622,4 +640,169 @@ TEST(ChfImsNchfCharging, ACallOverNchfIsGrantedAndSettledOnAllItsSeconds) {
     EXPECT_FALSE(broke->granted_s.has_value());
     EXPECT_TRUE(wait_for_line(
         chf_log, broke->resource.substr(broke->resource.rfind('/') + 1) + " -- reserved 0", 5s));
+}
+
+// ADR-0955 (RFC 8506 clause 7, table 6: "Session supervision timer Tcc expired: Release reserved
+// units"): the sessions that no client ends.
+namespace {
+
+class EnvValue {
+public:
+    EnvValue(const char* name, const char* value) : name_(name) { ::setenv(name, value, 1); }
+    ~EnvValue() { ::unsetenv(name_); }
+    EnvValue(const EnvValue&) = delete;
+    EnvValue& operator=(const EnvValue&) = delete;
+
+private:
+    const char* name_;
+};
+
+sw::redis::Redis chf_store() {
+    const char* url = std::getenv("CHF_REDIS_URL");
+    return sw::redis::Redis(url != nullptr ? url : "tcp://127.0.0.1:6379");
+}
+
+constexpr const char* kDeadlines = "chf:credit:deadlines";
+
+bool connect_peer(boost::asio::ip::tcp::socket& sock) {
+    boost::system::error_code ec;
+    sock.connect({boost::asio::ip::make_address("127.0.0.1"), diameter_core::kDiameterTcpPort}, ec);
+    if (ec) {
+        return false;
+    }
+    boost::asio::write(sock, boost::asio::buffer(cer()), ec);
+    return read_answer(sock).has_value();
+}
+
+} // namespace
+
+TEST(ChfCreditSession, ACallThatNobodyEndsIsClosedOnWhatItReportedAlsoAfterTheChfDied) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+    chf_store().del(kDeadlines); // the open sessions of the tests before are not this one's
+    const EnvValue validity("CHF_CREDIT_SESSION_VALIDITY_SECONDS", "2"); // closed after 4 s
+    const std::string chf_log = log_file("chf-abandoned");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    namespace type = dict::Dcc::CcRequestType;
+    const std::string account = std::string("imsi-") + kPayingImsi;
+    const double before = remaining(account);
+    const std::string run = sbi_core::generate_uuid_v4();
+    boost::asio::io_context ioc;
+    {
+        boost::asio::ip::tcp::socket sock(ioc);
+        ASSERT_TRUE(connect_peer(sock));
+        const auto initial = transact(
+            sock, ccr("gave-up;" + run, kPayingImsi, type::kInitial, 0, 300, std::nullopt));
+        ASSERT_EQ(initial.granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+        EXPECT_EQ(initial.validity_s, std::optional<std::uint32_t>(2));
+        const auto update =
+            transact(sock, ccr("gave-up;" + run, kPayingImsi, type::kUpdate, 1, 300, 240));
+        ASSERT_EQ(update.granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+    }
+    EXPECT_GT(held(account), 1.9) << "two grants of 1 EUR";
+    ::kill(chf.pid(), SIGKILL);
+    chf.wait_for_exit();
+    chf = nf_test::SpawnedProcess(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+
+    // Meanwhile a call that goes on, and one that says nothing for too long.
+    boost::asio::ip::tcp::socket sock(ioc);
+    ASSERT_TRUE(connect_peer(sock));
+    const std::string talking = "talking;" + run;
+    const std::string silent = "silent;" + run;
+    ASSERT_EQ(transact(sock, ccr(talking, kTalkingImsi, type::kInitial, 0, 300, std::nullopt))
+                  .result_code,
+              dict::ResultCode::kDiameterSuccess);
+    ASSERT_EQ(
+        transact(sock, ccr(silent, kPayingImsi, type::kInitial, 0, 300, std::nullopt)).result_code,
+        dict::ResultCode::kDiameterSuccess);
+    for (std::uint32_t i = 1; i <= 8; ++i) {
+        std::this_thread::sleep_for(1s);
+        EXPECT_EQ(transact(sock, ccr(talking, kTalkingImsi, type::kUpdate, i, 300, 1)).result_code,
+                  dict::ResultCode::kDiameterSuccess)
+            << "a call that reports is not closed, second " << i;
+    }
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) < 1e-6; }, 15s))
+        << held(account) << " still held for calls that nobody will end";
+    EXPECT_NEAR(before - remaining(account), 240.0 / 600.0 * 2.0, 0.01)
+        << "what the first call reported before its client went away, and nothing for the second";
+
+    for (const auto t : {type::kUpdate, type::kTermination}) {
+        EXPECT_EQ(transact(sock, ccr(silent, kPayingImsi, t, 1, std::nullopt, 60)).result_code,
+                  dict::ResultCode::kDiameterUnknownSessionId);
+    }
+    EXPECT_NEAR(before - remaining(account), 240.0 / 600.0 * 2.0, 0.01);
+    EXPECT_EQ(transact(sock, ccr(talking, kTalkingImsi, type::kTermination, 9, std::nullopt, 1))
+                  .result_code,
+              dict::ResultCode::kDiameterSuccess);
+    EXPECT_TRUE(wait_for_line(chf_log, "9 of 2700 s", 5s));
+
+    json items;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            items = billed_items(account);
+            return !items.empty() &&
+                   items.back().at("taxExcludedAmount").at("value").get<double>() > 0.79;
+        },
+        30s))
+        << "the closed call never reached the bill: " << items.dump();
+}
+
+TEST(ChfCreditSession, ACamelCallWithoutAFinalReportIsClosedOnItsLastReport) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices, {{"protocol", "CAP"}});
+    seed_balances();
+    chf_store().del(kDeadlines); // the open sessions of the tests before are not this one's
+    const EnvValue validity("CHF_CREDIT_SESSION_VALIDITY_SECONDS", "2");
+    const std::string chf_log = log_file("chf-abandoned-cap");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    const std::string account = std::string("imsi-") + kPayingImsi;
+    const double before = remaining(account);
+    nf_test::GsmSsf msc;
+    ASSERT_TRUE(msc.connect());
+    msc.send_initial_dp(static_cast<std::int32_t>(kRatingGroup), kPayingImsi);
+    ASSERT_TRUE(msc.receive());
+    msc.send_report(300, /*leg_active=*/true);
+    ASSERT_TRUE(msc.receive());
+    std::this_thread::sleep_for(5s);
+    EXPECT_NEAR(held(account), 2.0, 0.01)
+        << "a charging period is longer than the validity: the call is not closed in it";
+
+    // Its time is over: twice the period of 300 s.
+    auto valkey = chf_store();
+    std::vector<std::string> open;
+    valkey.zrange(kDeadlines, 0, -1, std::back_inserter(open));
+    ASSERT_FALSE(open.empty());
+    for (const auto& ref : open) {
+        valkey.zadd(kDeadlines, ref, 1);
+    }
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) < 1e-6; }, 15s));
+    EXPECT_NEAR(before - remaining(account), 300.0 / 600.0 * 2.0, 0.01);
+
+    msc.send_final_report(400);
+    EXPECT_TRUE(wait_for_line(chf_log, "which was closed before", 5s));
+    EXPECT_NEAR(before - remaining(account), 300.0 / 600.0 * 2.0, 0.01) << "not charged twice";
 }

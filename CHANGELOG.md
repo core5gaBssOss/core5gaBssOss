@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Money is no longer held for a call whose client went away: the CHF closes Diameter (Gy, Ro) and CAP sessions that stop reporting, charges what they reported and gives the rest back. New setting: `credit_session_validity_seconds` in the CHF ([ADR-0955](docs/decisions/ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md)).
 - The ADRF survives a restart of Valkey; before, the process ended. The NWDAF had the same weakness in four of its background threads ([ADR-0954](docs/decisions/ADR-0954-background-work-goes-on-after-a-store-restarted.md)).
 - A speed limit that starts while a session is being set up is applied to that session. Before, the session ran at the earlier speed until it ended ([ADR-0953](docs/decisions/ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md)).
 - The UDR writes its two test subscribers and test documents only with `test_data` on. Before, each start gave customers with the numbers 999700000000001 and 999700000000002 the test keys and data. On in the lab, off in the Helm chart; [ADR-0952](docs/decisions/ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md).

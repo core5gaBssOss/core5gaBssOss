@@ -67,10 +67,13 @@ public:
     }
 
     // The last ApplyChargingReport: the call has ended after `seconds`.
-    void send_final_report(std::int32_t seconds) {
+    void send_final_report(std::int32_t seconds) { send_report(seconds, false); }
+
+    // `leg_active`: a charging period is over and the call goes on.
+    void send_report(std::int32_t seconds, bool leg_active) {
         cap_core::ApplyChargingReportArg report;
         report.elapsed_hundred_ms_units = seconds * 10;
-        report.leg_active = false;
+        report.leg_active = leg_active;
 
         tcap_core::Invoke invoke;
         invoke.invoke_id = 1; // free again: the InitialDP is answered

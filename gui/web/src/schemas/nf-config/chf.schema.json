@@ -185,6 +185,11 @@
       "x-env-override": "CHF_SMS_SESSION_TIMEOUT_SECONDS",
       "x-cpp-type": "int"
     },
+    "credit_session_validity_seconds": {
+      "type": "integer",
+      "x-env-override": "CHF_CREDIT_SESSION_VALIDITY_SECONDS",
+      "x-cpp-type": "int"
+    },
     "idempotency_wait_poll_ms": {
       "type": "integer",
       "x-env-override": "CHF_IDEMPOTENCY_WAIT_POLL_MS",

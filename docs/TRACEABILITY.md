@@ -5832,3 +5832,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0952 | The UDR writes test data only when `test_data` is true; test `UdrOamProvisioningIntegration.AStartWithoutTestDataLeavesTheCustomersAsTheyAre` |
 | ADR-0953 | The PCF's updated decisions wait while a session is set up and are applied then; test `SmfVoiceSdfFlow.ADecisionThatComesDuringTheSetUpIsApplied` |
 | ADR-0954 | Background loops of the ADRF and the NWDAF start again after an error of a store; tests `KeepRunning.*`, `StoreRestart.TheAdrfSurvivesARestartOfValkey` |
+| ADR-0955 | Diameter and CAP charging sessions are supervised (RFC 8506 Tcc and Validity-Time); tests `ChfCreditSession.*`, `ImsGwf.UnitsAreRenewedBeforeTheirValidityEnds` |

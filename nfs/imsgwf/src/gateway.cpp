@@ -235,6 +235,7 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
                         .dialog = ims_sip::Dialog(m),
                         .reported_at = std::nullopt,
                         .granted_s = *answer->granted_s,
+                        .validity_s = answer->validity_s,
                         .last_units = answer->final_units});
     auto way = plain_way();
     way.edit = [this, token, routes](resip::SipMessage& response) {
@@ -347,6 +348,7 @@ void Gateway::update(const std::string& token) {
         (answer->unit_result == 0 || success(answer->unit_result)) &&
         answer->granted_s.value_or(0) > 0) {
         call.granted_s = *answer->granted_s;
+        call.validity_s = answer->validity_s;
         call.last_units = answer->final_units;
         return;
     }
@@ -375,11 +377,15 @@ void Gateway::tick() {
         }
         const auto elapsed = now - *call.reported_at;
         const auto grant = std::chrono::seconds(call.granted_s);
+        const auto validity = std::chrono::seconds(call.validity_s);
         if (call.last_units) {
             if (elapsed >= grant) {
                 release.push_back(token);
             }
-        } else if (elapsed + config_.reauthorise_before >= grant) {
+        } else if (elapsed + config_.reauthorise_before >= grant ||
+                   (call.validity_s > 0 && // RFC 8506 8.33: a CCR-U when the time is over
+                    elapsed + std::min<Clock::duration>(config_.reauthorise_before, validity / 2) >=
+                        validity)) {
             call.updating = true;
             deferred_.push_back([this, token] { update(token); });
         }

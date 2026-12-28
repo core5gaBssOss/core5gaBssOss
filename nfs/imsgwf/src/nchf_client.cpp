@@ -122,6 +122,7 @@ std::optional<ChargingAnswer> read_charging_data_response(const std::string& bod
                 }
                 if (info.grantedUnit && info.grantedUnit->time) {
                     out.granted_s = static_cast<std::uint32_t>(*info.grantedUnit->time);
+                    out.validity_s = static_cast<std::uint32_t>(info.validityTime.value_or(0));
                 }
                 out.final_units = info.finalUnitIndication.has_value();
             }

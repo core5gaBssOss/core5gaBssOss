@@ -604,3 +604,4 @@ Update 2026-12-28: ADR-0951 (the UPF sends its reports to the address of the CP 
 Update 2026-12-28: ADR-0952 (the UDR's test subscribers are a setting) goes into v0.4.0.
 Update 2026-12-28: ADR-0953 (a policy update during the set-up of a session waits and is applied) goes into v0.4.0.
 Update 2026-12-28: ADR-0954 (background work goes on after a store restarted) goes into v0.4.0.
+Update 2026-12-28: ADR-0955 (a charging session that nobody ends is closed and its money given back) goes into v0.4.0.

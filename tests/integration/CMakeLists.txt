@@ -136,7 +136,6 @@ add_executable(integration_tests
     test_udm_map_insert_subscriber_data.cpp
     test_chf_protocol_ceilings.cpp
     test_cap_scoped_charging.cpp
-    test_chf_ro_charging.cpp
     test_cdr_event_bus.cpp
     test_nwdaf_phase_a.cpp
     test_mfaf.cpp
@@ -1017,6 +1016,20 @@ target_compile_definitions(smf_policy_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(smf_policy_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0839, ADR-0955: calls over Ro, Nchf and CAP -- real NRF, CHF, product-catalog, balance.
+add_executable(chf_calls_integration_tests test_chf_ro_charging.cpp)
+target_link_libraries(chf_calls_integration_tests PRIVATE
+    imsgwf_core product_catalog_store diameter_core ss7_core tcap_core cap_core tbcd_core sbi_core
+    sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
+target_compile_definitions(chf_calls_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
+    BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
 add_executable(store_restart_tests test_store_restart.cpp)
