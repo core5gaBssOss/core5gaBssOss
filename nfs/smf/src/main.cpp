@@ -6545,7 +6545,8 @@ int main() {
             if (!response.has_value()) {
                 return std::nullopt;
             }
-            smf::ChfRequests::Answer answer{.status = response->status, .ref = {}};
+            smf::ChfRequests::Answer answer{.status = static_cast<int>(response->status),
+                                            .ref = {}};
             if (const auto at = response->headers.find("location"); at != response->headers.end()) {
                 answer.ref = at->second.substr(at->second.find_last_of('/') + 1);
             }
