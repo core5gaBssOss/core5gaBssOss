@@ -307,6 +307,7 @@ struct Lab {
         smsc.emplace(SMSC_PATH);
         ::unsetenv("SMSC_CONFIG_FILE");
         nf_test::wait_tcp_listening(7832);
+        EXPECT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the SMSF asks it
         nf_test::attach_test_tokens(client);
     }
 };

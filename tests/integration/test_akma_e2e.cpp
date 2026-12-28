@@ -204,6 +204,7 @@ TEST(AkmaEndToEnd, AusfRegistersKakmaAndTheAanfGivesTheAfTheSameKafTheUeDerives)
     nf_test::wait_tcp_listening(7781);
     nf_test::wait_tcp_listening(7782);
     nf_test::wait_tcp_listening(7824);
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau"));
 
     auto c = make_client();
     auto af = make_client_as("af.example.com");
@@ -449,6 +450,7 @@ TEST(AkmaEndToEnd, APhoneReadsItsOwnBalanceWithoutAPassword) {
     for (const int port : {7781, 7782, 7824, 7786, 7833}) {
         ASSERT_TRUE(nf_test::wait_tcp_listening(port)) << port;
     }
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau"));
     auto c = make_client();
     const auto udr_token = token(c, "nudr-dr", "UDR");
     const auto ausf_token = token(c, "nausf-auth", "AUSF");

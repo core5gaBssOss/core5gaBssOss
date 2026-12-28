@@ -299,6 +299,7 @@ TEST_F(ServiceTraffic, EverySmsIsDeliveredAndChargedAtBothPhones) {
     nf_test::wait_tcp_listening(7793);
     nf_test::SpawnedProcess smsc(SMSC_PATH);
     nf_test::wait_tcp_listening(7832);
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the SMSF asks it
     for (int i = 0; i < 4; ++i) {
         const auto supi = "imsi-" + std::to_string(std::stoull(first) + static_cast<unsigned>(i));
         const auto made = nf_test::provision_subscriber(supi, msisdn(i));

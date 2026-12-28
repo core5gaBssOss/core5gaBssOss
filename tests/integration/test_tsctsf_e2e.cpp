@@ -142,6 +142,7 @@ TEST(TsctsfEndToEnd, GpsiOnlyQosRequestReachesThePcfOfThePduSessionThroughTheTsc
     for (const int p : {7781, 7780, 7789, 7783, 7825, 7790}) {
         nf_test::wait_tcp_listening(p);
     }
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the TSCTSF asks it for the SUPI
     auto c = make_client();
     nf_test::attach_test_tokens(c); // ADR-0499: the TSCTSF enforces tokens
 
