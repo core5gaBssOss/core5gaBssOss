@@ -19,7 +19,8 @@ stack was taken of either, and three local runs of the test were quick. The code
 3. A collection that had not begun does not begin during the stop. Each of them had still sent a first request, one after the other.
 
 The tests of the usage pipeline also use the Doris port that the NWDAF is told. They looked at 9030 only, which is not the port in CI, so CI had
-skipped them.
+skipped them. Their first run there failed: the Python environment of the CI machines is older than the `onnxruntime` line in
+`nfs/nwdaf/training/requirements.txt`, and the step that renews it did not look for that module. It does now.
 
 **Not done (disclosed).**
 
