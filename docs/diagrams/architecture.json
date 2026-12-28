@@ -9,7 +9,7 @@
   "SBI: HTTP/2 + JSON · TLS 1.3 mTLS · OAuth2 from NRF · TS 29.500",
   "APIs generated from 3GPP Forge 5G_APIs, REL-19 (bca84b6) — never hand-written"
  ],
- "subtitle": "Solid tiles exist in this repository and are tested; dashed tiles are in scope and not built (bottom bands: R19 areas in pipeline, ADR-0539). Every reference point drawn is a call wired in code (config/*.json), named per TS 23.501 clause 4.2.7. Chip = services served from generated YAML.",
+ "subtitle": "Solid tiles exist in this repository and are tested, some of them in part (docs/COMPONENT_STATUS.md); dashed tiles are in scope and not built (ADR-0539). Every solid line is a call in code, with its TS 23.501 clause 4.2.7 name where it has one.",
  "legend": {
   "built": "built and tested",
   "planned": "in scope, not built",
@@ -111,7 +111,7 @@
   },
   {
    "id": "bss",
-   "title": "BSS — TM Forum SID / Open APIs",
+   "title": "BSS / OSS — TM Forum · slice management",
    "x": 20,
    "y": 896,
    "w": 560,
@@ -190,10 +190,10 @@
    "title": "ProSe · 5MBS · sidelink positioning (ADR-0546)",
    "x": 20,
    "y": 1504,
-   "w": 1160,
+   "w": 924,
    "h": 220,
    "pitch": [
-    150,
+    128,
     150
    ],
    "head": 56,
@@ -203,12 +203,12 @@
   {
    "id": "r19-other",
    "title": "Other 5GC · OAM · media (ADR-0546 · 0547)",
-   "x": 1200,
+   "x": 968,
    "y": 1504,
-   "w": 480,
+   "w": 712,
    "h": 220,
    "pitch": [
-    150,
+    136,
     150
    ],
    "head": 56,
@@ -220,10 +220,10 @@
    "title": "Enablers — SEAL · CAPIF · NSCE · AIMLE (ADR-0544)",
    "x": 20,
    "y": 1748,
-   "w": 864,
+   "w": 700,
    "h": 340,
    "pitch": [
-    140,
+    112,
     150
    ],
    "head": 56,
@@ -233,17 +233,17 @@
   {
    "id": "r19-ims",
    "title": "IMS and messaging (ADR-0545)",
-   "x": 908,
+   "x": 744,
    "y": 1748,
-   "w": 584,
+   "w": 748,
    "h": 340,
    "pitch": [
-    140,
+    103,
     150
    ],
    "head": 56,
    "color": "#0e7490",
-   "pad_x": 12
+   "pad_x": 13
   },
   {
    "id": "r19-edge",
@@ -270,16 +270,16 @@
     "Every NF registers with the NRF (PUT nf-instances, heartbeat PATCH),",
     "discovers peers (Nnrf_NFDiscovery) and fetches OAuth2 tokens",
     "(Nnrf_AccessToken, ES256-signed JWT verified per request).",
-    "SCP: Nscp_EventExposure served; indirect routing is not on the",
-    "wired path today. SEPP: N32-c/N32-f supports TLS and PRINS.",
-    "AKMA: AAnF built. NSSAA: not built.",
+    "SCP forwards requests. SEPP: N32-c/N32-f with TLS and PRINS.",
+    "AKMA: AAnF and the operator's own application (nfs/akma-af).",
     "",
-    "Also wired in code, not drawn (no clear route in this layout):",
-    "N85 NEF→TSCTSF · N87 TSCTSF→UDM · Nbsf_Management PCF→BSF,",
-    "TSCTSF→BSF · Naanf_AKMA AUSF→AAnF, NEF→AAnF · Nudm_SDM/EE",
-    "AAnF→UDM · Nsmf_EventExposure NWDAF→SMF · Ndccf_DataManagement",
-    "NWDAF→DCCF · Namf_EventExposure, Nnsacf_SliceEventExposure and",
-    "Nnwdaf_EventsSubscription DCCF→AMF, NSACF, NWDAF."
+    "All 84 reference points N1–N100 have code at both ends",
+    "(docs/REFERENCE_POINTS.md). Not drawn, for want of a clear route:",
+    "N5 N6 N8 N9 N10 N14 N16 N16a N17 N18 N19 N21 N22 N23 N24 N26 N27",
+    "N29 N31 N32 N33 N34 N38 N41 N42 N43 N44 N45 N46 N47 N48 N49 N50 N51",
+    "N55 N56 N57 N58 N59 N60 N61 N62 N63 N65 N66 N67 N68 N72 N82 N83 N85",
+    "N86 N87 N88 N88a N89 N91 N92 N96 N97 N99 N100",
+    "Also Nbsf PCF→BSF, Ndccf NWDAF→DCCF, event exposure → DCCF."
    ]
   },
   {
@@ -712,7 +712,8 @@
     "TS 29.570"
    ],
    "svc": [
-    "Nscp_EventExposure"
+    "Nscp_EventExposure",
+    "forwards: models C and D"
    ],
    "glyph": "hub",
    "color": "#5b6770",
@@ -772,11 +773,12 @@
     "TS 29.526"
    ],
    "svc": [
-    "Nnssaaf_NSSAA"
+    "Nnssaaf_NSSAA · AIW"
    ],
    "glyph": "shield",
    "color": "#84a614",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/nssaaf"
   },
   {
    "id": "diam",
@@ -908,7 +910,7 @@
    "area": "ds",
    "col": 2,
    "row": 0,
-   "acronym": "PostgreSQL ×3",
+   "acronym": "PostgreSQL ×6",
    "name": [
     "relational state"
    ],
@@ -918,7 +920,7 @@
    "svc": [
     "charging · orchestration",
     "operator_iam (schema per NF)",
-    "UDR · ADRF"
+    "UDR · ADRF · LI · SMSC · MMSC"
    ],
    "glyph": "db",
    "color": "#336791",
@@ -1330,11 +1332,11 @@
     "TS 29.565"
    ],
    "svc": [
-    "Ntsctsf_QoSandTSCAssistance"
+    "QoSandTSCAssistance · ASTI"
    ],
    "glyph": "sliders",
    "color": "#0f766e",
-   "chip": "1 svc",
+   "chip": "2 svc",
    "source": "nfs/tsctsf"
   },
   {
@@ -1560,11 +1562,14 @@
     "TS 29.558 · 24.558"
    ],
    "svc": [
-    "Eees_* · Eecs_*"
+    "EASRegistration ·",
+    "EASDiscovery · N49",
+    "ECS in pipeline"
    ],
    "glyph": "grid",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/ees"
   },
   {
    "id": "easdf",
@@ -1579,11 +1584,13 @@
     "TS 29.556"
    ],
    "svc": [
-    "Neasdf_DNSContext"
+    "Neasdf_DNSContext",
+    "BaselineDNSPattern"
    ],
    "glyph": "route",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/easdf"
   },
   {
    "id": "nsce",
@@ -1817,66 +1824,68 @@
   {
    "id": "hss",
    "area": "r19-ims",
-   "col": 0,
+   "col": 3,
    "row": 0,
    "acronym": "HSS",
    "name": [
     "IMS / GBA HSS"
    ],
    "ts": [
-    "TS 29.563"
+    "TS 29.562 · 29.563"
    ],
    "svc": [
-    "Nhss_* (UDM-HSS)"
+    "Nhss_* · ims-* · gba-*"
    ],
    "glyph": "idcard",
    "color": "#be185d",
-   "chip": "5 svc",
+   "chip": "11 svc",
    "source": "nfs/hss"
   },
   {
    "id": "gba-bsf",
    "area": "r19-ims",
-   "col": 1,
+   "col": 6,
    "row": 0,
    "acronym": "GBA BSF",
    "name": [
-    "Bootstrapping server"
+    "Bootstrapping"
    ],
    "ts": [
     "TS 29.309"
    ],
    "svc": [
-    "Nbsp_GBA"
+    "Nbsp_GBA · Ub"
    ],
    "glyph": "key",
    "color": "#be185d",
-   "planned": true
+   "chip": "1 svc",
+   "source": "nfs/gba-bsf"
   },
   {
    "id": "imsas",
    "area": "r19-ims",
-   "col": 2,
+   "col": 4,
    "row": 0,
    "acronym": "IMS AS",
    "name": [
-    "IMS data channel AS"
+    "data channel AS"
    ],
    "ts": [
     "TS 29.175"
    ],
    "svc": [
-    "Nimsas_*"
+    "ImsEE · data channels"
    ],
    "glyph": "phone",
    "color": "#be185d",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/imsas"
   },
   {
    "id": "mf",
    "area": "r19-ims",
-   "col": 3,
-   "row": 0,
+   "col": 4,
+   "row": 1,
    "acronym": "MF",
    "name": [
     "Media function"
@@ -1894,7 +1903,7 @@
   {
    "id": "mmtel",
    "area": "r19-ims",
-   "col": 0,
+   "col": 5,
    "row": 1,
    "acronym": "MMTel",
    "name": [
@@ -1913,11 +1922,11 @@
   {
    "id": "smsrtr",
    "area": "r19-ims",
-   "col": 1,
+   "col": 3,
    "row": 1,
    "acronym": "SMS-R",
    "name": [
-    "SMS router · IP-SM-GW"
+    "router · IP-SM-GW"
    ],
    "ts": [
     "TS 29.577"
@@ -1932,30 +1941,31 @@
   {
    "id": "iwkmsc",
    "area": "r19-ims",
-   "col": 2,
+   "col": 1,
    "row": 1,
-   "acronym": "IWK-MSC",
+   "acronym": "SMSC",
    "name": [
-    "SMS interworking MSC"
+    "SMS-IWMSC · GMSC"
    ],
    "ts": [
-    "TS 29.579"
+    "TS 29.579 · 23.040"
    ],
    "svc": [
     "Niwmsc_SMService"
    ],
    "glyph": "swap",
    "color": "#be185d",
-   "planned": true
+   "chip": "1 svc",
+   "source": "nfs/smsc"
   },
   {
    "id": "msgin5g",
    "area": "r19-ims",
-   "col": 3,
+   "col": 6,
    "row": 1,
    "acronym": "MSGin5G",
    "name": [
-    "Messaging server/GW"
+    "Messaging server"
    ],
    "ts": [
     "TS 29.538"
@@ -1977,14 +1987,15 @@
     "ProSe discovery"
    ],
    "ts": [
-    "TS 29.555"
+    "TS 24.554 · TS 23.304"
    ],
    "svc": [
-    "N5g-ddnmf_Discovery"
+    "open discovery, model A",
+    "TS 29.555 in pipeline"
    ],
    "glyph": "eye",
    "color": "#0891b2",
-   "planned": true
+   "source": "nfs/ddnmf"
   },
   {
    "id": "prose-af",
@@ -2113,16 +2124,18 @@
     "TS 29.673 · 29.675"
    ],
    "svc": [
-    "Nucmf_*"
+    "Nucmf_UECM",
+    "Nucmf_Provisioning"
    ],
    "glyph": "doc",
    "color": "#0891b2",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/ucmf"
   },
   {
    "id": "misc5gc",
    "area": "r19-other",
-   "col": 1,
+   "col": 3,
    "row": 0,
    "acronym": "SoR·MNPF·EIF",
    "name": [
@@ -2141,7 +2154,7 @@
   {
    "id": "oam",
    "area": "r19-other",
-   "col": 2,
+   "col": 4,
    "row": 0,
    "acronym": "OAM / media",
    "name": [
@@ -2151,11 +2164,224 @@
     "TS 28.xxx · TS 26.xxx"
    ],
    "svc": [
-    "39 + 99 REL-19 APIs"
+    "39 + 99 REL-19 APIs",
+    "slices: see NSMF, NSSMF"
    ],
    "glyph": "gauge",
    "color": "#475569",
    "planned": true
+  },
+  {
+   "id": "wifi-gw",
+   "area": "access",
+   "col": 0,
+   "row": 2,
+   "acronym": "N3IWF · TNGF",
+   "name": [
+    "Wi-Fi gateways"
+   ],
+   "ts": [
+    "TS 24.502 · TS 29.413"
+   ],
+   "svc": [
+    "NWu / NWt · IPsec",
+    "N2 and N3 to the core"
+   ],
+   "glyph": "antenna",
+   "color": "#7c3aed",
+   "source": "nfs/n3iwf"
+  },
+  {
+   "id": "nsms",
+   "area": "bss",
+   "col": 2,
+   "row": 1,
+   "acronym": "NSMF",
+   "name": [
+    "slice management"
+   ],
+   "ts": [
+    "TS 28.531 · 28.541"
+   ],
+   "svc": [
+    "network slices",
+    "order = TMF640 service"
+   ],
+   "glyph": "sliders",
+   "color": "#0f766e",
+   "source": "nfs/nsms"
+  },
+  {
+   "id": "nssms",
+   "area": "bss",
+   "col": 3,
+   "row": 1,
+   "acronym": "NSSMF",
+   "name": [
+    "slice subnets of the core"
+   ],
+   "ts": [
+    "TS 28.531 · 28.541"
+   ],
+   "svc": [
+    "sets up NSSF, NSACF",
+    "and AMF"
+   ],
+   "glyph": "tree",
+   "color": "#0f766e",
+   "source": "nfs/nssms"
+  },
+  {
+   "id": "cbcf",
+   "area": "r19-other",
+   "col": 1,
+   "row": 0,
+   "acronym": "CBCF",
+   "name": [
+    "Public warnings"
+   ],
+   "ts": [
+    "TS 23.041"
+   ],
+   "svc": [
+    "Namf_Communication (N50)"
+   ],
+   "glyph": "antenna",
+   "color": "#0891b2",
+   "source": "nfs/cbcf"
+  },
+  {
+   "id": "nswof",
+   "area": "r19-other",
+   "col": 2,
+   "row": 0,
+   "acronym": "NSWOF",
+   "name": [
+    "WLAN login with the SIM"
+   ],
+   "ts": [
+    "TS 33.501 · TS 29.273"
+   ],
+   "svc": [
+    "Nausf (N60) · SWa'"
+   ],
+   "glyph": "key",
+   "color": "#0891b2",
+   "source": "nfs/nswof"
+  },
+  {
+   "id": "pcscf",
+   "area": "r19-ims",
+   "col": 0,
+   "row": 0,
+   "acronym": "P-CSCF",
+   "name": [
+    "IMS entry · IPsec"
+   ],
+   "ts": [
+    "TS 24.229 · 33.203"
+   ],
+   "svc": [
+    "Gm · N5 (call QoS)"
+   ],
+   "glyph": "shield",
+   "color": "#be185d",
+   "source": "nfs/pcscf"
+  },
+  {
+   "id": "icscf",
+   "area": "r19-ims",
+   "col": 1,
+   "row": 0,
+   "acronym": "I-CSCF",
+   "name": [
+    "finds the S-CSCF"
+   ],
+   "ts": [
+    "TS 24.229"
+   ],
+   "svc": [
+    "Mw · N70"
+   ],
+   "glyph": "route",
+   "color": "#be185d",
+   "source": "nfs/icscf"
+  },
+  {
+   "id": "scscf",
+   "area": "r19-ims",
+   "col": 2,
+   "row": 0,
+   "acronym": "S-CSCF",
+   "name": [
+    "registrar · calls"
+   ],
+   "ts": [
+    "TS 24.229"
+   ],
+   "svc": [
+    "Mw · ISC · N70"
+   ],
+   "glyph": "handset",
+   "color": "#be185d",
+   "source": "nfs/scscf"
+  },
+  {
+   "id": "dcsf",
+   "area": "r19-ims",
+   "col": 5,
+   "row": 0,
+   "acronym": "DCSF",
+   "name": [
+    "data channel control"
+   ],
+   "ts": [
+    "TS 23.228"
+   ],
+   "svc": [
+    "Nhss (N72) · Nimsas"
+   ],
+   "glyph": "sliders",
+   "color": "#be185d",
+   "source": "nfs/dcsf"
+  },
+  {
+   "id": "imsgwf",
+   "area": "r19-ims",
+   "col": 0,
+   "row": 1,
+   "acronym": "IMS-GWF",
+   "name": [
+    "IMS call charging"
+   ],
+   "ts": [
+    "TS 32.260"
+   ],
+   "svc": [
+    "Ro · Nchf (N45)"
+   ],
+   "glyph": "coin",
+   "color": "#be185d",
+   "source": "nfs/imsgwf"
+  },
+  {
+   "id": "mmsc",
+   "area": "r19-ims",
+   "col": 2,
+   "row": 1,
+   "acronym": "MMSC",
+   "name": [
+    "multimedia messages"
+   ],
+   "ts": [
+    "TS 32.270"
+   ],
+   "svc": [
+    "MM1 · Nchf (N100)"
+   ],
+   "glyph": "card",
+   "color": "#be185d",
+   "source": "nfs/mmsc"
   }
  ],
  "edges": [
@@ -2348,37 +2574,10 @@
    "to_side": "right",
    "to_off": 14,
    "label": [
-    "N36 · Nudr_DataRepository · policy data · TS 29.519"
+    "N36 · Nudr_DataRepository · policy + influence data · TS 29.519"
    ],
    "label_at": 0.55,
    "label_dy": -5
-  },
-  {
-   "from": "smf",
-   "to": "udr",
-   "via": [
-    [
-     470,
-     388
-    ],
-    [
-     1254,
-     388
-    ],
-    [
-     1254,
-     188
-    ]
-   ],
-   "from_side": "bottom",
-   "from_off": 14,
-   "to_side": "right",
-   "to_off": -14,
-   "label": [
-    "Nudr_DataRepository · influenceData (ADR-0320 shortcut)"
-   ],
-   "label_at": 0.6,
-   "label_dy": 12
   },
   {
    "from": "nef",
@@ -2805,6 +3004,79 @@
    "label_at": 0.0,
    "label_dx": -70,
    "label_dy": 2
+  },
+  {
+   "from": "nsms",
+   "to": "nssms",
+   "route": "s",
+   "label": [
+    "SliceProfile"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "pcscf",
+   "to": "icscf",
+   "route": "s",
+   "label": [
+    "Mw"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "icscf",
+   "to": "scscf",
+   "route": "s",
+   "label": [
+    "Mw"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "scscf",
+   "to": "hss",
+   "route": "s",
+   "label": [
+    "N70"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "imsas",
+   "to": "hss",
+   "route": "s",
+   "label": [
+    "N71"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "dcsf",
+   "to": "imsas",
+   "route": "s",
+   "label": [
+    "DC"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "ue",
+   "to": "wifi-gw",
+   "route": "s",
+   "label": [
+    "NWu / NWt"
+   ],
+   "label_at": 0.9,
+   "label_dx": 8
+  },
+  {
+   "from": "prov",
+   "to": "nsms",
+   "route": "s",
+   "label": [
+    "the customer’s slice order"
+   ],
+   "label_at": 0.5
   }
  ]
 }
