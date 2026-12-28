@@ -67,6 +67,7 @@ struct NetworkDeregistrationAction {
     bool re_register = false;
     bool release_sessions = false; // not when another AMF or the EPS goes on with them
 };
+inline constexpr const char* kSilentPhone = "not reachable for too long"; // ADR-0960
 NetworkDeregistrationAction network_deregistration_action(std::string_view reason);
 
 class UdmRegistration {

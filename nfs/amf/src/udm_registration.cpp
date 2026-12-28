@@ -145,6 +145,9 @@ NetworkDeregistrationAction network_deregistration_action(std::string_view reaso
     if (reason == "UE_REGISTRATION_AREA_CHANGE" || reason == "5GS_TO_EPS_MOBILITY") {
         return {.tell_ue = false, .re_register = false, .release_sessions = false};
     }
+    if (reason == kSilentPhone) { // TS 24.501 5.3.7: implicitly, there is no one to tell
+        return {.tell_ue = false, .re_register = false, .release_sessions = true};
+    }
     // 4.2.2.3.3: SUBSCRIPTION_WITHDRAWN and the other decisions of the operator.
     return {.tell_ue = true,
             .re_register = reason == "REREGISTRATION_REQUIRED",

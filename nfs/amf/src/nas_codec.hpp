@@ -99,6 +99,27 @@ struct GutiRegistrationPeek {
 std::optional<GutiRegistrationPeek>
 peek_guti_registration_request(const std::vector<std::uint8_t>& nas_pdu);
 
+// ADR-0960: a REGISTRATION REQUEST that names its UE by a 5G-GUTI only, and that no security
+// context can vouch for: one without security protection, or an initial registration. The message
+// without its protection.
+struct UnnamedRegistration {
+    GutiRegistrationPeek cleartext;
+    bool was_protected = false;
+    std::vector<std::uint8_t> message;
+};
+std::optional<UnnamedRegistration>
+peek_unnamed_registration(const std::vector<std::uint8_t>& nas_pdu);
+
+// IDENTITY REQUEST for the SUCI (TS 24.501 V19.8.0 8.2.21).
+std::vector<std::uint8_t> encode_identity_request();
+
+// The registration request with the 5GS mobile identity of an IDENTITY RESPONSE (8.2.22) in place
+// of its 5G-GUTI. An integrity protected response is taken without a check (4.4.4.3). Nothing when
+// `nas_pdu` is not an IDENTITY RESPONSE.
+std::optional<std::vector<std::uint8_t>>
+name_registration(const std::vector<std::uint8_t>& unnamed_message,
+                  const std::vector<std::uint8_t>& nas_pdu);
+
 struct GutiRegistrationRequestInfo {
     bool mac_valid = false;
     // The uplink NAS COUNT estimated from the sequence number (TS 24.501 4.4.3.1), used for the
@@ -172,6 +193,8 @@ struct RegistrationAcceptExtras {
     // PDU session reactivation result, IEI 0x26 (9.11.3.42): bit PSI(N)=1 means the UE asked for
     // the user plane of PDU session N in its Uplink data status and it was not re-established.
     std::optional<std::uint16_t> pdu_session_reactivation_result;
+    // ADR-0960: T3512 value, IEI 0x5E (9.11.2.5), only over 3GPP access (8.2.7.16).
+    std::optional<std::uint8_t> t3512;
     // ADR-0871: IEI 0x15, 0x11 and 0x31 (9.11.3.37, 9.11.3.46). An empty one is left out.
     Nssai allowed_nssai;
     Nssai rejected_nssai;
@@ -622,6 +645,18 @@ struct DeregistrationRequestOutcome {
     bool switch_off = false;
 };
 
+// ADR-0960: as the first message of a connection it is integrity protected and not ciphered (TS
+// 24.501 V19.8.0 4.4.6), so the 5G-GUTI in it names the security context to check it with.
+struct InitialDeregistration {
+    std::uint32_t tmsi = 0;
+    std::uint8_t amf_region_id = 0;
+    std::uint16_t amf_set_id = 0;
+    std::uint8_t amf_pointer = 0;
+};
+std::optional<InitialDeregistration>
+peek_deregistration_request(const std::vector<std::uint8_t>& nas_pdu);
+
+// Takes it ciphered or, as a first message, not ciphered.
 std::optional<DeregistrationRequestOutcome>
 decode_deregistration_request(const aka_crypto::NasIntKey& knas_int,
                               const aka_crypto::NasEncKey& knas_enc,

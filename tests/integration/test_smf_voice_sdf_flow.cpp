@@ -752,6 +752,8 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     EXPECT_EQ(updates.all().size(), 1U);
 
     // The PDU session ends: its Release has the ended call's octets too.
+    // The first tries, before the UPF was there, were released when the next one came (ADR-0962).
+    const auto earlier = releases.all().size();
     sbi_core::http2::ClientRequest release;
     release.method = "POST";
     release.url = context + "/release";
@@ -761,11 +763,11 @@ TEST(SmfVoiceSdfFlow, ARemovedPccRuleTakesItsFlowOffTheUpfTheUeAndTheAnAndIsChar
     const auto released = client.send(release);
     ASSERT_TRUE(released.has_value());
     EXPECT_EQ(released->status, 204);
-    ASSERT_TRUE(eventually([&] { return !releases.all().empty(); }));
-    EXPECT_EQ(voice_octets(releases.all().front()), std::optional<std::int64_t>(kEndedFlowOctets))
-        << releases.all().front();
-    EXPECT_EQ(voice_seconds(releases.all().front()), std::optional<std::int64_t>(kEndedFlowSeconds))
-        << releases.all().front();
+    ASSERT_TRUE(eventually([&] { return releases.all().size() == earlier + 1; }));
+    EXPECT_EQ(voice_octets(releases.all().back()), std::optional<std::int64_t>(kEndedFlowOctets))
+        << releases.all().back();
+    EXPECT_EQ(voice_seconds(releases.all().back()), std::optional<std::int64_t>(kEndedFlowSeconds))
+        << releases.all().back();
 }
 
 // ADR-0953: the CHF's first grant takes a policy counter over a step, so the PCF's new decision (TS

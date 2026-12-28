@@ -75,6 +75,9 @@ public:
 
     explicit NgapUeRegistry(Reserve reserve = {}) : reserve_(std::move(reserve)) {}
 
+    // ADR-0960: hears of each UE that gets a connection or has none any more. Set before use.
+    void watch_idle(std::shared_ptr<IdlePhones> idle) { idle_ = std::move(idle); }
+
     // A UE that is still known on another connection has come back on this one: the old one is
     // released (ADR-0884, TS 23.501 5.3.3.3.2). A handover keeps the AMF-UE-NGAP-ID and releases
     // its source itself.
@@ -189,9 +192,11 @@ private:
     // Ends and forgets the connection of a UE that has another AMF-UE-NGAP-ID; mutex_ is held.
     void release_unless(const std::string& supi, std::uint32_t amf_ue_id);
     void used_downlink_count(Entry& entry);
+    void forget(std::unordered_map<std::string, Entry>::iterator it);
     void reserve_downlink_counts(Entry& entry);
 
     Reserve reserve_;
+    std::shared_ptr<IdlePhones> idle_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
     std::unordered_map<std::string, std::uint32_t> new_registrations_; // by SUPI
@@ -261,6 +266,12 @@ bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoke
 // ADR-0903: another AMF has the UE now, with all its PDU sessions but those still in its entry of
 // the UeContextStore, which are released.
 void registration_moved(const std::string& supi, const std::string& registration_id);
+
+// Nsmf_PDUSession_ReleaseSMContext, one try (ADR-0962).
+amf::SessionReleases::Answer send_sm_context_release(sbi_core::http2::Client& smf_client,
+                                                     sbi_core::OAuth2Client& smf_oauth,
+                                                     const std::string& sm_context_uri,
+                                                     bool i_smf_only);
 
 // The process's LI IRI-POI as published by run_ngap_lifecycle (nullptr when LI is disabled), for
 // the NGAP handlers outside ngap_task.cpp that host an LI hook (ngap_handover.cpp's

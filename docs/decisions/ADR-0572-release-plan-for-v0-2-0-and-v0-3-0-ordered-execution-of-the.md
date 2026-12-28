@@ -608,3 +608,8 @@ Update 2026-12-28: ADR-0955 (a charging session that nobody ends is closed and i
 Update 2026-12-28: ADR-0956 (a store connection that was idle is opened again before its next use) goes into v0.4.0.
 Update 2026-12-28: ADR-0957 (Valkey forgets an ended charging session after an hour) goes into v0.4.0.
 Update 2026-12-28: ADR-0958 (a reservation that no session counts is given back) goes into v0.4.0.
+Update 2026-12-28: ADR-0959 (a PDU session gives its place in the slice back when it ends) goes into v0.4.0.
+Update 2026-12-28: ADR-0960 (phones that leave without a connection are deregistered; one that comes back with its 5G-GUTI is asked for its SUCI) goes into v0.4.0.
+Update 2026-12-28: ADR-0961 (the CDR journal is on disk every second whatever the Doris interval is) goes into v0.4.0.
+Update 2026-12-28: ADR-0962 (a PDU session release is repeated until the SMF answers; a session set up anew replaces the old one) goes into v0.4.0.
+Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging sessions until the CHF answers) goes into v0.4.0.

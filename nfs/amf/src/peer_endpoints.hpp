@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "equipment_check.hpp"
@@ -9,7 +10,9 @@
 #include "n26.hpp"
 #include "nas_algorithm_selection.hpp"
 #include "radio_capability.hpp"
+#include "reachability.hpp"
 #include "registration_charging.hpp"
+#include "session_releases.hpp"
 #include "slice_admission.hpp"
 #include "slice_authentication.hpp"
 #include "smf_selection.hpp"
@@ -99,6 +102,13 @@ struct PeerEndpoints {
 
     // ADR-0896: the AMF's registration at the UDM. Null: the UDM is not told.
     std::shared_ptr<amf::UdmRegistration> udm_registration;
+
+    // ADR-0960: null when `reachability` is off.
+    std::shared_ptr<amf::IdlePhones> idle_phones;
+    std::optional<std::uint8_t> t3512; // for the REGISTRATION ACCEPT
+
+    // ADR-0962: null only in tests.
+    std::shared_ptr<amf::SessionReleases> session_releases;
 
     // ADR-0903: null when `context_transfer` is off.
     std::shared_ptr<amf::OldAmf> old_amf;

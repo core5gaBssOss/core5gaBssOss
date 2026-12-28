@@ -325,6 +325,39 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "reachability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Deregister phones that have fallen silent",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Tell phones when to report, and deregister those that do not"
+        },
+        "t3512_s": {
+          "type": "integer",
+          "title": "T3512: a phone without a connection reports after this time (s); 1 to 31 times 2 s, 30 s, 1 min, 10 min, 1 h, 10 h or 320 h",
+          "minimum": 2
+        },
+        "mobile_reachable_extra_s": {
+          "type": "integer",
+          "title": "How much longer than T3512 the AMF waits for the report (s)",
+          "minimum": 1
+        },
+        "implicit_deregistration_s": {
+          "type": "integer",
+          "title": "After that wait, the time until the phone is deregistered (s)",
+          "minimum": 1
+        },
+        "non_3gpp_implicit_deregistration_s": {
+          "type": "integer",
+          "title": "Over Wi-Fi (non-3GPP access): time without a connection until the phone is deregistered (s); longer than the 54 minutes of the phone",
+          "minimum": 1
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "context_backup": {
       "type": "object",
       "additionalProperties": false,
