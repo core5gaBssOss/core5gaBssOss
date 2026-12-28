@@ -612,3 +612,4 @@ Update 2026-12-28: ADR-0959 (a PDU session gives its place in the slice back whe
 Update 2026-12-28: ADR-0960 (phones that leave without a connection are deregistered; one that comes back with its 5G-GUTI is asked for its SUCI) goes into v0.4.0.
 Update 2026-12-28: ADR-0961 (the CDR journal is on disk every second whatever the Doris interval is) goes into v0.4.0.
 Update 2026-12-28: ADR-0962 (a PDU session release is repeated until the SMF answers; a session set up anew replaces the old one) goes into v0.4.0.
+Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging sessions until the CHF answers) goes into v0.4.0.

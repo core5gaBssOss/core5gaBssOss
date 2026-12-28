@@ -117,6 +117,25 @@ TEST(AmfSessionReleases, ARestartedAmfGoesOn) {
     EXPECT_EQ(smf.asked().size(), 2U);
 }
 
+// A phone's sessions are released one after the other. An AMF that is killed while the SMF does not
+// answer the first one still releases the second.
+TEST(AmfSessionReleases, AllOfAPhoneAreNotedBeforeTheFirstIsSent) {
+    Smf smf;
+    Saved saved;
+    {
+        SessionReleases releases(smf.send(), &saved, {.first = 1h, .longest = 1h, .give_up = 24h});
+        releases.begin({kOne, kTwo});
+        const auto noted = saved.load();
+        EXPECT_EQ(noted.size(), 2U);
+        releases.begin(kOne, false); // its turn
+        EXPECT_EQ(saved.load(), noted);
+    }
+    smf.up = true;
+    SessionReleases releases(smf.send(), &saved, kShort);
+    ASSERT_TRUE(within(5s, [&] { return releases.open() == 0; }));
+    EXPECT_EQ(smf.asked().size(), 2U);
+}
+
 TEST(AmfSessionReleases, OneDeadSmfDoesNotHoldUpTheOthers) {
     std::atomic<int> at_dead = 0;
     std::atomic<int> at_other = 0;

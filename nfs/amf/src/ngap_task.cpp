@@ -1130,6 +1130,19 @@ void release_sm_context(const PeerEndpoints& peers,
     }
 }
 
+// ADR-0962: before the first of these releases is sent, and before the UE's context forgets them.
+void note_releases(const PeerEndpoints& peers, const std::vector<std::string>& sm_context_refs) {
+    if (peers.session_releases == nullptr) {
+        return;
+    }
+    std::vector<std::string> uris;
+    uris.reserve(sm_context_refs.size());
+    for (const auto& ref : sm_context_refs) {
+        uris.push_back(sm_context_uri(peers, ref));
+    }
+    peers.session_releases->begin(uris);
+}
+
 // ADR-0873, TS 24.501 5.5.1.3.4 and 5.6.1.4: the PDU sessions the UE no longer has are released
 // here and at the SMF. Returns those this AMF has, for the Accept: the UE then releases the others,
 // such as a session that ended while the UE or the network was away.
@@ -1158,6 +1171,11 @@ std::uint16_t synchronize_pdu_sessions(const PeerEndpoints& peers,
             "amf-ngap: SUPI {} no longer has PDU session {} ({}), releasing it", supi, psi, ref);
     }
     if (!gone.empty()) {
+        std::vector<std::string> refs;
+        for (const auto& [psi, ref] : gone) {
+            refs.push_back(ref);
+        }
+        note_releases(peers, refs);
         ue_contexts.change(supi, [&gone](nlohmann::json& c) {
             for (const auto& [psi, ref] : gone) {
                 c["smContextRefs"].erase(psi);
@@ -3771,8 +3789,13 @@ void end_sessions_and_policy(const PeerEndpoints& peers,
                              const nlohmann::json& ue_context,
                              bool sessions) {
     if (sessions && ue_context.contains("smContextRefs")) {
-        for (const auto& [psi, ref] : ue_context.at("smContextRefs").items()) {
-            release_sm_context(peers, clients.smf, clients.smf_oauth, ref.get<std::string>());
+        std::vector<std::string> refs;
+        for (const auto& ref : ue_context.at("smContextRefs")) {
+            refs.push_back(ref.get<std::string>());
+        }
+        note_releases(peers, refs);
+        for (const auto& ref : refs) {
+            release_sm_context(peers, clients.smf, clients.smf_oauth, ref);
         }
     }
     const auto registration = ue_context.value("registration", nlohmann::json::object());
@@ -4802,6 +4825,7 @@ bool is_additional_pdu_session_request(const PeerEndpoints& peers,
                  auth_state.supi,
                  psi,
                  old_ref);
+    note_releases(peers, {old_ref});
     ue_contexts.change(auth_state.supi,
                        [&psi](nlohmann::json& c) { c["smContextRefs"].erase(psi); });
     release_sm_context(peers, smf_client, smf_oauth, old_ref);

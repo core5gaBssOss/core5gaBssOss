@@ -9,6 +9,7 @@
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "nf_config/state_map.hpp"
 
@@ -38,6 +39,9 @@ public:
 
     // Before the first try, which the caller makes itself.
     void begin(const std::string& sm_context_uri, bool i_smf_only) noexcept;
+    // The same for several that are sent one after the other: an AMF that dies while the SMF does
+    // not answer the first one still knows the others.
+    void begin(const std::vector<std::string>& sm_context_uris) noexcept;
     // After it.
     void end(const std::string& sm_context_uri, Answer answer) noexcept;
 
@@ -52,6 +56,7 @@ private:
     };
 
     void run(const std::stop_token& stop);
+    void begin_locked(const std::string& uri, bool i_smf_only);
     void answered_locked(const std::string& uri, Answer answer);
 
     Send send_;

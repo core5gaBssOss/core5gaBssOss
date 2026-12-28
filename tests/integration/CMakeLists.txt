@@ -1237,9 +1237,11 @@ target_link_libraries(cdr_doris_outage_tests PRIVATE
 target_link_options(cdr_doris_outage_tests PRIVATE -Wl,--wrap=mysql_real_query)
 gtest_discover_tests(cdr_doris_outage_tests PROPERTIES TIMEOUT 120)
 # ADR-0826: an Update the CHF grants nothing on; real nrf, smf and pcf, scripted UPF and CHF.
-add_executable(smf_no_grant_tests test_smf_no_grant.cpp)
+add_executable(smf_no_grant_tests test_smf_no_grant.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/chf_requests.cpp)
+target_include_directories(smf_no_grant_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(smf_no_grant_tests PRIVATE
-    pfcp_core sbi_core GTest::gtest GTest::gtest_main)
+    pfcp_core sbi_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(smf_no_grant_tests nrf smf pcf)
 target_compile_definitions(smf_no_grant_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"

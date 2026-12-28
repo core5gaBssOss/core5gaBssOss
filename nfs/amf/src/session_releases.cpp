@@ -45,19 +45,33 @@ SessionReleases::SessionReleases(Send send, nf_config::StateMap* state, Pauses p
     worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
+void SessionReleases::begin_locked(const std::string& uri, bool i_smf_only) {
+    if (const auto known = releases_.find(uri);
+        known != releases_.end() && known->second.i_smf_only == i_smf_only) {
+        known->second.due.reset();
+        return;
+    }
+    const Release release{
+        .i_smf_only = i_smf_only, .since = unix_now(), .due = std::nullopt, .pause = {}};
+    releases_.insert_or_assign(uri, release);
+    if (state_ != nullptr) {
+        state_->put(uri, nlohmann::json{{"iSmfOnly", i_smf_only}, {"since", release.since}}.dump());
+    }
+}
+
 void SessionReleases::begin(const std::string& sm_context_uri, bool i_smf_only) noexcept {
     try {
         const std::lock_guard lock(mutex_);
-        const Release release{
-            .i_smf_only = i_smf_only, .since = unix_now(), .due = std::nullopt, .pause = {}};
-        releases_.insert_or_assign(sm_context_uri, release);
-        if (state_ != nullptr) {
-            state_->put(sm_context_uri,
-                        nlohmann::json{{"iSmfOnly", i_smf_only}, {"since", release.since}}.dump());
-        }
+        begin_locked(sm_context_uri, i_smf_only);
     } catch (const std::exception& e) {
         spdlog::warn(
             "amf: the release of {} would not survive a restart: {}", sm_context_uri, e.what());
+    }
+}
+
+void SessionReleases::begin(const std::vector<std::string>& sm_context_uris) noexcept {
+    for (const auto& uri : sm_context_uris) {
+        begin(uri, /*i_smf_only=*/false);
     }
 }
 

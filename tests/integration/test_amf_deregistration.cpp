@@ -2399,3 +2399,43 @@ TEST(AmfSessionRelease, ASessionWhoseSmfWasAwayIsReleasedLater) {
                                           std::chrono::seconds(30)))
         << "the SMF keeps the session";
 }
+
+// The AMF is killed while the SMF does not answer the release of the phone's first session.
+TEST(AmfSessionRelease, AKilledAmfStillReleasesEverySessionOfThePhone) {
+    const struct Kept {
+        Kept() {
+            ::setenv("AMF_KEEP_UE_CONTEXTS", "true", 1);
+            ::setenv("AMF_STATE_NAME", ("amf-killed-" + std::to_string(::getpid())).c_str(), 1);
+        }
+        ~Kept() {
+            ::unsetenv("AMF_KEEP_UE_CONTEXTS");
+            ::unsetenv("AMF_STATE_NAME");
+        }
+    } kept;
+    Lab lab;
+    RegisteredPhone phone;
+    ASSERT_NO_FATAL_FAILURE(phone.register_and_start_session());
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        phone.ran_id,
+        nf_test::build_pdu_session_establishment_request(
+            phone.ue.keys, /*uplink_count=*/3, /*pdu_session_id=*/6, /*pti=*/2, kDnn, kSst, kSd)));
+    ASSERT_FALSE(phone.gnb.receive_raw().empty());
+    // The phone may have its session a moment before the AMF has the SMF's answer.
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    const auto released = released_sessions();
+
+    ::kill(lab.smf.pid(), SIGSTOP);
+    phone.gnb.send_raw(phone.gnb.build_uplink_nas_transport(
+        phone.ue.amf_ue_id,
+        phone.ran_id,
+        nf_test::build_deregistration_request(phone.ue.keys, 4, phone.ue.guti_value)));
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    ::kill(lab.amf.pid(), SIGKILL);
+    lab.amf.wait_for_exit();
+    ::kill(lab.smf.pid(), SIGCONT);
+    lab.amf = nf_test::SpawnedProcess(AMF_PATH);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return released_sessions() == released + 2; },
+                                          std::chrono::seconds(30)))
+        << "released: " << released_sessions() - released << " of 2";
+}

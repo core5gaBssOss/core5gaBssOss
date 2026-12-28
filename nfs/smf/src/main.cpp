@@ -150,6 +150,7 @@
 #include "ambr.hpp"
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
+#include "chf_requests.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
 #include "edge_dns.hpp"
@@ -1123,6 +1124,7 @@ using FinalUsage = smf::UsageFigure;
 
 // The one of main(), for the N40 requests below.
 smf::ChargingSessions* g_charging_sessions = nullptr;
+smf::ChfRequests* g_chf_requests = nullptr;    // ADR-0963
 smf::roaming::HomeChfs* g_home_chfs = nullptr; // N47, ADR-0919
 
 // ADR-0745: one Usage Report per URR (TS 29.244 Table 7.5.7.1-1, the IE may repeat).
@@ -1922,7 +1924,7 @@ send_to_chf(sbi_core::http2::Client& client,
             const std::string& chf_base,
             const std::string& network,
             const std::string& path,
-            const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& charging_data,
+            const json& charging_data,
             const std::string& idempotency_key,
             bool* never_sent = nullptr) {
     constexpr int kAsksAgain = 15;
@@ -1933,7 +1935,7 @@ send_to_chf(sbi_core::http2::Client& client,
     request.headers.emplace("content-type", "application/json");
     request.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
                             "idempotency-key=" + idempotency_key);
-    request.body = json(charging_data).dump();
+    request.body = charging_data.dump();
 
     std::function<Answer()> send;
     if (network.empty()) {
@@ -1970,6 +1972,33 @@ send_to_chf(sbi_core::http2::Client& client,
         }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
+}
+
+// ADR-0963: a Create or a Release, which is sent again later when the CHF does not answer.
+tl::expected<sbi_core::http2::ClientResponse, std::string>
+send_to_chf_until_answered(sbi_core::http2::Client& client,
+                           sbi_core::OAuth2Client& oauth,
+                           const std::string& chf_base,
+                           const smf::ChfRequests::Request& request,
+                           const std::string& idempotency_key) {
+    g_chf_requests->begin(idempotency_key, request);
+    bool never_sent = false;
+    auto response = send_to_chf(client,
+                                oauth,
+                                chf_base,
+                                request.network,
+                                request.path,
+                                request.body,
+                                idempotency_key,
+                                &never_sent);
+    // A Create that no CHF can have got opened no session.
+    if (response.has_value() ? smf::ChfRequests::decided(response->status)
+                             : never_sent && request.path.empty()) {
+        g_chf_requests->answered(idempotency_key);
+    } else {
+        g_chf_requests->not_answered(idempotency_key);
+    }
+    return response;
 }
 
 std::string charging_request_key(const std::string& smf_instance_id,
@@ -2032,8 +2061,11 @@ perform_n40_charging_data_create(sbi_core::http2::Client& chf_client,
         chf_req.multipleUnitUsage->push_back(extra);
     }
 
-    auto chf_resp = send_to_chf(
-        chf_client, chf_oauth, chf_base, network, "", chf_req, sbi_core::generate_uuid_v4());
+    auto chf_resp = send_to_chf_until_answered(chf_client,
+                                               chf_oauth,
+                                               chf_base,
+                                               {.network = network, .path = "", .body = chf_req},
+                                               sbi_core::generate_uuid_v4());
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Create, pduSessionId "
                      "{}: {}",
@@ -2190,13 +2222,11 @@ bool perform_n40_charging_data_release(
     }
 
     const auto where = smf::roaming::charging_ref(charging_data_ref);
-    auto chf_resp = send_to_chf(
+    auto chf_resp = send_to_chf_until_answered(
         chf_client,
         chf_oauth,
         chf_base,
-        where.network,
-        "/" + where.at_chf + "/release",
-        chf_req,
+        {.network = where.network, .path = "/" + where.at_chf + "/release", .body = chf_req},
         charging_request_key(smf_instance_id, charging_data_ref, invocation_sequence_number));
     if (!chf_resp.has_value()) {
         spdlog::warn("smf: could not reach CHF for Nchf_ConvergedCharging_Release, "
@@ -6490,6 +6520,39 @@ int main() {
              .scope = "nchf-convergedcharging"},
             [&partner_http](const auto& request) { return partner_http.send(request); })};
     g_home_chfs = &home_chfs;
+    // ADR-0963: a client of its own, for its own thread.
+    sbi_core::http2::Client chf_again_client(
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/smf/cert.pem",
+                                   .key_path = CERTS_DIR "/smf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt"});
+    sbi_core::OAuth2Client chf_again_oauth(chf_again_client,
+                                           nrf_base_url + "/oauth2/token",
+                                           smf_instance_id,
+                                           "nchf-convergedcharging",
+                                           "CHF");
+    smf::ChfRequests chf_requests(
+        [&](const std::string& key,
+            const smf::ChfRequests::Request& request) -> std::optional<smf::ChfRequests::Answer> {
+            auto body = request.body;
+            body["retransmissionIndicator"] = true;
+            const auto response = send_to_chf(chf_again_client,
+                                              chf_again_oauth,
+                                              chf_base_url,
+                                              request.network,
+                                              request.path,
+                                              body,
+                                              key);
+            if (!response.has_value()) {
+                return std::nullopt;
+            }
+            smf::ChfRequests::Answer answer{.status = response->status, .ref = {}};
+            if (const auto at = response->headers.find("location"); at != response->headers.end()) {
+                answer.ref = at->second.substr(at->second.find_last_of('/') + 1);
+            }
+            return answer;
+        },
+        state.map("chf-requests"));
+    g_chf_requests = &chf_requests;
     // N16 and N16a (ADR-0922): the other SMFs. Those of another network reach this one by a name
     // that their SEPP can send to this network's.
     const std::string inter_plmn_api_root = [&] {

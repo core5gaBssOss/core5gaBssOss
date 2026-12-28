@@ -841,7 +841,8 @@
   "ADR-0959-a-pdu-session-gives-its-place-in-the-slice-back-when-it-ends.md",
   "ADR-0960-a-phone-can-sign-off-without-a-connection-and-a-silent.md",
   "ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md",
-  "ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md"
+  "ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md",
+  "ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md"
  ],
  "split_commit": "0530e4f"
 }
