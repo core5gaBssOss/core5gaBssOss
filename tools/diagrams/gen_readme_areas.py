@@ -20,9 +20,9 @@ END = "<!-- r19-areas:end -->"
 # (area, diagram areas, extra tile ids, ADRs, status override or None)
 # A tile id listed under "extra" is taken out of its diagram area and counted here instead.
 AREAS = [
-    ("Access", ["access"], [], "ADR-0550",
-     "✅ Built (gNB/UE test harness) + 🕒 N3IWF/TNGF Already in Pipeline (ADR-0550, not yet tiled). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) and through our own (ADR-0887)"),
-    ("5GC control plane", ["cp"], ["ucmf", "misc5gc"], "ADR-0546", None),
+    ("Access", ["access"], ["nswof"], "ADR-0550",
+     "✅ Built (gNB/UE test harness) + N3IWF/TNGF built in part (ADR-0550, tiled since 2026-12-28). Update 2026-12-24: phones on Wi-Fi register and have traffic through another vendor's N3IWF (ADR-0884) and through our own (ADR-0887)"),
+    ("5GC control plane", ["cp"], ["ucmf", "cbcf", "misc5gc"], "ADR-0546", None),
     ("SBI framework", [], ["nrf", "scp", "bsf"], "—", None),
     ("Interconnect and data network (N32 · N6)", [], ["sepp", "roam"], "—", None),
     ("Charging (CHF · Gy · CAP)", ["chg"], [], "—", None),
@@ -38,12 +38,12 @@ AREAS = [
      "🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798)"),
     ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", 
      "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797)"),
-    ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544", None),
+    ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544",
+     "✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927) + 🕒 the ECS and the rest Already in Pipeline"),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544", None),
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
-    # An area with no diagram tile of its own (ADR-0795): its whole row is fixed here.
-    ("Network slice management (NSMF · NSSMF)", None, [], "ADR-0795",
-     "| Network slice management (NSMF · NSSMF) | 0 | 0 — inside the OAM / media tile | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |"),
+    ("Network slice management (NSMF · NSSMF)", [], ["nsms", "nssms"], "ADR-0795",
+     "✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546)"),
     ("ProSe · 5MBS · positioning", ["r19-prose"], ["lmf", "gmlc"], "ADR-0546", None),
 ]
 
@@ -63,9 +63,6 @@ def table() -> str:
     seen: dict[str, str] = {}
     rows = []
     for name, areas, extra, adrs, override in AREAS:
-        if areas is None:
-            rows.append(override)
-            continue
         mine = [n for n in nodes if (n["area"] in areas and n["id"] not in extras) or n["id"] in extra]
         for n in mine:
             if n["id"] in seen:
