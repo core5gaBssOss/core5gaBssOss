@@ -8,6 +8,7 @@
   "sbi_alternatives": [],
   "database_url": "postgresql://udr:udr@localhost:5437/udr",
   "db_pool_size": 8,
+  "test_data": true,
   "oam_provisioning_allowed_clients": [
     "provisioning"
   ],

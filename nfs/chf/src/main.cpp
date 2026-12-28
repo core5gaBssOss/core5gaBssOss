@@ -152,6 +152,7 @@
 #include "cdr.hpp"
 #include "charging_engine.hpp"
 #include "charging_information.hpp"
+#include "credit_sessions.hpp"
 #include "diameter_core/header.hpp"
 #include "diameter_server.hpp"
 #include "li_poi.hpp"
@@ -598,7 +599,8 @@ int main() {
             chf_redis_url, "chf", nf_config::redis_auth(config, "CHF")));
     }
     nf_config::RedisRouter& redis = *chf_redis_router_opt;
-    chf::ChargingDataStore charging_data_store(redis);
+    chf::ChargingDataStore charging_data_store(
+        redis, std::chrono::seconds(std::max(3600, idempotency_key_ttl_seconds)));
     // ADR-0804 (ADR-0793 option B, stage 2): what Release settles on. Flips together with the
     // SMF/UPF `usage_reporting_mode` (ADR-0803): "cumulative" pairs with "release_figure",
     // "since_last_report" with "sum_of_intervals". See usage_settlement.hpp.
@@ -615,6 +617,14 @@ int main() {
     }
     const chf::UsageSettlementMode usage_settlement_mode = *parsed_usage_settlement_mode;
     chf::UsageIntervalLedger usage_ledger(redis);
+    // ADR-0955: how long units granted over Diameter are valid; a Diameter or CAP session without a
+    // request for twice that is closed.
+    chf::CreditSessions credit_sessions(
+        redis,
+        std::chrono::seconds(nf_config::optional<int>(config,
+                                                      "credit_session_validity_seconds",
+                                                      "CHF_CREDIT_SESSION_VALIDITY_SECONDS")
+                                 .value_or(900)));
     spdlog::info("chf: usage_settlement_mode = {} (ADR-0804)", usage_settlement_mode_value);
     // ADR-0848: the rating group of a single SMS, whose request carries none (one_time_event.hpp).
     const auto sms_rating_group =
@@ -953,6 +963,9 @@ int main() {
         "chf_diameter_ccr_initial_total", "Total real Diameter Gy CCR-Initial requests handled");
     auto ccr_update_counter = meter->CreateUInt64Counter(
         "chf_diameter_ccr_update_total", "Total real Diameter Gy CCR-Update requests handled");
+    auto credit_session_timeout_counter = meter->CreateUInt64Counter(
+        "chf_credit_session_timeout_total",
+        "Diameter and CAP sessions closed because no request came any more (ADR-0955)");
     auto ccr_termination_counter =
         meter->CreateUInt64Counter("chf_diameter_ccr_termination_total",
                                    "Total real Diameter Gy CCR-Termination requests handled");
@@ -1055,6 +1068,7 @@ int main() {
                                         kDiameterOriginRealm,
                                         std::move(diameter_client_tls),
                                         charging_data_store,
+                                        credit_sessions,
                                         cdr_writer,
                                         rating_decision_store,
                                         offline_charging_data_store,
@@ -1120,6 +1134,7 @@ int main() {
     chf::CapServer cap_server(cap_port,
                               std::move(cap_client_tls),
                               charging_data_store,
+                              credit_sessions,
                               cdr_writer,
                               rating_decision_store,
                               catalog_snapshot,
@@ -1359,7 +1374,9 @@ int main() {
         },
         std::chrono::seconds(nf_config::optional<int>(
                                  config, "settlement_retry_seconds", "CHF_SETTLEMENT_RETRY_SECONDS")
-                                 .value_or(10)));
+                                 .value_or(10)),
+        // ADR-0958: the claim of a dead CHF ends, and the one that takes over does the request.
+        2 * std::chrono::seconds(config.value("idempotency_claim_seconds", 10)));
     chf::set_settlement_outbox(&settlement_outbox);
 
     // ADR-0862: an SMS whose outcome never came. The SMSF repeats an outcome until it is taken, so
@@ -1418,6 +1435,33 @@ int main() {
                     }
                 } catch (const std::exception& e) {
                     spdlog::warn("chf: open SMS sessions not checked: {}", e.what());
+                }
+            }
+        });
+    }
+
+    // ADR-0955: its own connection to the balance system, a round can take long when that is slow.
+    std::jthread credit_session_reaper;
+    if (credit_sessions.validity().count() > 0) {
+        credit_session_reaper = std::jthread([&](const std::stop_token& stop) {
+            sbi_core::http2::Client balance(sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/chf/cert.pem",
+                .key_path = CERTS_DIR "/chf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+            const auto pause = std::clamp(
+                credit_sessions.validity() / 4, std::chrono::seconds(1), std::chrono::seconds(30));
+            while (sbi_core::nrf::sleep_unless_stopped(stop, pause)) {
+                try {
+                    credit_session_timeout_counter->Add(
+                        chf::close_expired_sessions(credit_sessions,
+                                                    balance,
+                                                    charging_data_store,
+                                                    cdr_writer,
+                                                    rating_decision_store,
+                                                    stop));
+                } catch (const std::exception& e) {
+                    spdlog::warn("chf: open credit sessions not checked: {}", e.what());
                 }
             }
         });
@@ -1825,9 +1869,7 @@ int main() {
             const auto ref = req.path_params.at("ChargingDataRef");
             // ADR-0057: finalize (real permanent debit + unreserve) whatever this session
             // reserved, BEFORE releasing the ref -- get_supi/get_reserved_total read
-            // chf:cdr:content:{ref}, which release() deliberately does not erase (see
-            // ChargingDataStore::release's own comment), but reading before releasing keeps the
-            // real order-of-operations obviously correct rather than relying on that.
+            // chf:cdr:content:{ref}, which release() keeps only for a while (ADR-0957).
             const auto supi = charging_data_store.get_supi(ref);
             const auto reserved_total = charging_data_store.get_reserved_total(ref);
             // ADR-0297: what was granted across this session, to proportion the debit against.

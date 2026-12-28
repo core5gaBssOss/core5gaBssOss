@@ -152,6 +152,7 @@ void send_tcap(ss7_core::SctpSocket& sock, const std::vector<std::uint8_t>& tcap
 CapServer::CapServer(std::uint16_t port,
                      sbi_core::http2::TlsConfig client_tls,
                      ChargingDataStore& charging_data_store,
+                     CreditSessions& credit_sessions,
                      CdrWriter& cdr_writer,
                      RatingDecisionStore& rating_decision_store,
                      CatalogSnapshot& catalog_snapshot,
@@ -160,10 +161,10 @@ CapServer::CapServer(std::uint16_t port,
                      opentelemetry::metrics::Counter<std::uint64_t>* initial_dp_counter,
                      opentelemetry::metrics::Counter<std::uint64_t>* apply_charging_counter)
     : client_tls_(std::move(client_tls)), charging_data_store_(charging_data_store),
-      cdr_writer_(cdr_writer), rating_decision_store_(rating_decision_store),
-      catalog_snapshot_(catalog_snapshot), grant_counter_(grant_counter),
-      reserve_rejected_counter_(reserve_rejected_counter), initial_dp_counter_(initial_dp_counter),
-      apply_charging_counter_(apply_charging_counter) {
+      credit_sessions_(credit_sessions), cdr_writer_(cdr_writer),
+      rating_decision_store_(rating_decision_store), catalog_snapshot_(catalog_snapshot),
+      grant_counter_(grant_counter), reserve_rejected_counter_(reserve_rejected_counter),
+      initial_dp_counter_(initial_dp_counter), apply_charging_counter_(apply_charging_counter) {
     listener_.bind_and_listen("0.0.0.0", port);
     accept_thread_ = std::thread(&CapServer::accept_loop, this);
 }
@@ -243,6 +244,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
     // ADR-0298: remembered so a mid-call re-authorization rates against the SAME rating group the
     // InitialDP did, rather than re-deriving it from a serviceKey no later message carries.
     std::optional<std::int64_t> current_rating_group;
+    std::int64_t reported_seconds = 0; // of the call, the periodic reports so far (ADR-0955)
     std::int64_t current_sequence = 0; // of the CDR rows of this call; an invoke ID can come again
     // ADR-0351: and for the same reason, the InitialDP's own scopable attributes -- an
     // ApplyChargingReport carries no serviceKey or party numbers, so a renewal that rebuilt them
@@ -327,6 +329,21 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     // than one charging period was finalized while it was still running and then
                     // carried on unmonitored and unbilled.
                     if (report->leg_active && current_rating_group.has_value()) {
+                        // ADR-0955: a call that was closed gets no further period, and what it
+                        // reported is what it costs when no more reports come. A report counts
+                        // from the call's start.
+                        if (!credit_sessions_.refresh(*current_ref, current_sequence + 1)) {
+                            spdlog::warn("chf: CAP report for {}, which was closed before: no "
+                                         "further charging period granted",
+                                         *current_ref);
+                            continue;
+                        }
+                        chf::UsedUnits period;
+                        period.time = std::max<std::int64_t>(0, elapsed_seconds - reported_seconds);
+                        period.groups[*current_rating_group].time = period.time;
+                        credit_sessions_.usage().add_interval(
+                            *current_ref, current_sequence + 1, period);
+                        reported_seconds += period.time;
                         // Rate a fresh period against the same rating group, exactly as the
                         // InitialDP did: the same charge_one_usage shared code path, so the
                         // reservation, CDR row and RatingDecision audit all happen for the renewal
@@ -374,6 +391,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                             continue;
                         }
 
+                        credit_sessions_.refresh(
+                            *current_ref, current_sequence, renewed_duration / 10);
                         cap_core::ApplyChargingArg renewed_ac;
                         renewed_ac.max_call_period_duration = renewed_duration;
                         renewed_ac.release_if_duration_exceeded = true;
@@ -413,44 +432,6 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     // mismatch is real and unchanged, and the full reservation is still finalized
                     // -- so the honest behaviour is preserved for exactly the case that used to be
                     // the only case.
-                    const auto reserved_total =
-                        charging_data_store_.get_reserved_total(*current_ref);
-                    const auto granted_time =
-                        charging_data_store_.get_grants(*current_ref).total.granted_time;
-                    // Without a time grant nothing is proportioned: all that is held is charged.
-                    const chf::SettlementInputs settlement{
-                        .reserved = reserved_total,
-                        .granted_time = granted_time,
-                        .used_time = static_cast<double>(elapsed_seconds)};
-                    const auto amount_to_debit = chf::settlement_amount(settlement);
-                    spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used {}s "
-                                 "of {}s granted)",
-                                 *current_ref,
-                                 reserved_total,
-                                 amount_to_debit,
-                                 elapsed_seconds,
-                                 granted_time);
-                    chf::finalize_subscriber_balance(
-                        balance_client,
-                        *current_supi,
-                        reserved_total,
-                        amount_to_debit,
-                        "CAP-gsmSSF ApplyChargingReport " + *current_ref,
-                        *current_ref,
-                        charging_data_store_.is_postpaid(*current_ref),
-                        charging_data_store_.get_counted(*current_ref));
-                    if (reserved_total > 0.0) { // ADR-0867
-                        rating_decision_store_.record(chf::settlement_decision(
-                            *current_ref,
-                            *current_supi,
-                            std::vector{settlement},
-                            amount_to_debit,
-                            charging_data_store_.get_reserved_currency(*current_ref)));
-                    }
-                    charging_data_store_.release(*current_ref); // settlement safe (ADR-0862)
-
-                    // ADR-0853: the final record, which the bill is made from. The call's seconds
-                    // have no column of their own.
                     chf::CdrRecord cdr{};
                     cdr.charging_data_ref = *current_ref;
                     cdr.invocation_sequence_number = ++current_sequence;
@@ -460,14 +441,39 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     cdr.nf_consumer_node_functionality = "CAP-gsmSSF";
                     cdr.charging_information_type = "CAP";
                     cdr.rating_group = current_rating_group;
-                    if (amount_to_debit > 0.0) {
-                        cdr.reserved_cost = amount_to_debit;
-                        cdr.reserved_cost_currency =
-                            charging_data_store_.get_reserved_currency(*current_ref);
-                    }
                     cdr.invocation_time_stamp =
                         std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-                    cdr_writer_.write(cdr);
+                    if (credit_sessions_.claim(*current_ref, /*expired_only=*/false)) {
+                        const auto grants = charging_data_store_.get_grants(*current_ref);
+                        // Without a time grant nothing is proportioned: all that is held is
+                        // charged.
+                        const chf::SettlementInputs settlement{
+                            .reserved = grants.total.reserved,
+                            .granted_time = grants.total.granted_time,
+                            .used_time = static_cast<double>(elapsed_seconds)};
+                        const auto debit = chf::settle_credit_session(
+                            balance_client,
+                            charging_data_store_,
+                            cdr_writer_,
+                            rating_decision_store_,
+                            {settlement},
+                            {},
+                            "CAP-gsmSSF ApplyChargingReport " + *current_ref,
+                            std::move(cdr));
+                        spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used "
+                                     "{}s of {}s granted)",
+                                     *current_ref,
+                                     grants.total.reserved,
+                                     debit,
+                                     elapsed_seconds,
+                                     grants.total.granted_time);
+                        credit_sessions_.usage().erase(*current_ref);
+                        credit_sessions_.closed(*current_ref);
+                    } else {
+                        spdlog::warn("chf: CAP final report for {}, which was closed before: its "
+                                     "time was over",
+                                     *current_ref);
+                    }
 
                     // Real Q.773/TS 29.078 fact: applyChargingReport's real operation definition
                     // is "RESULT FALSE" (Class 2, only ERROR is defined) -- there is no real
@@ -557,7 +563,15 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
 
         peer_transaction_id = begin->originating_transaction_id;
         const auto ref = charging_data_store_.create(supi);
+        credit_sessions_.open(
+            ref,
+            {.node = "CAP-gsmSSF",
+             .charging_information_type = "CAP",
+             .attributes = chf::cap_attributes(
+                 arg->service_key, arg->called_party_number, arg->calling_party_number, supi),
+             .sequence = 1});
         current_ref = ref;
+        reported_seconds = 0;
         current_supi = supi;
         current_sequence = 1;
         current_rating_group = static_cast<std::int64_t>(arg->service_key);
@@ -606,6 +620,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
             charged.rating.grant->time.has_value()) {
             max_call_period_duration = static_cast<std::int32_t>(*charged.rating.grant->time) * 10;
         }
+
+        credit_sessions_.refresh(ref, current_sequence, max_call_period_duration / 10);
 
         cap_core::RequestReportBcsmEventArg rrbe;
         cap_core::BcsmEvent answer_evt;

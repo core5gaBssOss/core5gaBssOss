@@ -72,6 +72,9 @@ def render(nf):
     if 'sip_trusted_networks' in cfg:
         # ADR-0824: the pod network is the cluster's; until configOverrides names it, SIP is refused.
         cfg['sip_trusted_networks'] = []
+    if 'test_data' in cfg:
+        # ADR-0952: a cluster has customers of its own.
+        cfg['test_data'] = False
     for key, value in compose_env(nf).items():
         # A top-level key, or <SECTION>_<KEY> for a key of a config section, as the NWDAF reads
         # training.python from NWDAF_TRAINING_PYTHON (ADR-0517).

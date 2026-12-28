@@ -272,6 +272,23 @@ TEST_F(ImsGwf, QuotaIsRenewedBeforeItRunsOut) {
     EXPECT_TRUE(sent.empty()) << "the call goes on";
 }
 
+// ADR-0955, RFC 8506 8.33: units that are valid for a shorter time than they last.
+TEST_F(ImsGwf, UnitsAreRenewedBeforeTheirValidityEnds) {
+    auto valid_for_20 = FakeRo::granted(300);
+    valid_for_20.validity_s = 20;
+    ro.answers = {valid_for_20, valid_for_20, FakeRo::granted(300)};
+    answered_call();
+    tick_at(14s);
+    EXPECT_EQ(ro.requests.size(), 1U);
+    tick_at(15s);
+    ASSERT_EQ(ro.requests.size(), 2U);
+    EXPECT_EQ(ro.requests[1].used_s, std::optional<std::uint32_t>(15));
+    tick_at(30s);
+    ASSERT_EQ(ro.requests.size(), 3U);
+    tick_at(120s);
+    EXPECT_EQ(ro.requests.size(), 3U) << "the last grant came without a validity";
+}
+
 TEST_F(ImsGwf, ARefusedUpdateReleasesTheCallWhenItsUnitsAreUsed) {
     ro.answers = {FakeRo::granted(60),
                   FakeRo::refused(dict::ResultCode::kDiameterCreditLimitReached),
@@ -397,12 +414,14 @@ TEST(ImsGwfRo, AnAnswerIsReadForItsRatingGroup) {
                    avp(dict::Avp::kResultCode, diameter_core::encode_unsigned32(2001)),
                    avp(dict::Dcc::kGrantedServiceUnit,
                        group({avp(dict::Dcc::kCcTime, diameter_core::encode_unsigned32(300))})),
+                   avp(dict::Dcc::kValidityTime, diameter_core::encode_unsigned32(900)),
                    avp(dict::Dcc::kFinalUnitIndication, {})}))};
     const auto a = imsgwf::charging_answer(*imsgwf::decode(imsgwf::encode(cca)), 2);
     ASSERT_TRUE(a.has_value());
     EXPECT_EQ(a->result, 2001);
     EXPECT_EQ(a->unit_result, 2001) << "the other rating group's 4012 is not this call's";
     EXPECT_EQ(a->granted_s, std::optional<std::uint32_t>(300));
+    EXPECT_EQ(a->validity_s, 900U);
     EXPECT_TRUE(a->final_units);
 }
 
@@ -446,12 +465,13 @@ TEST(ImsGwfNchf, AnAnswerIsReadForItsRatingGroup) {
     };
     const auto last = imsgwf::read_charging_data_response(
         answer(R"({"ratingGroup":9,"resultCode":"QUOTA_LIMIT_REACHED"},)"
-               R"({"ratingGroup":12,"grantedUnit":{"time":300},)"
+               R"({"ratingGroup":12,"grantedUnit":{"time":300},"validityTime":900,)"
                R"("finalUnitIndication":{"finalUnitAction":"TERMINATE"}})"),
         12);
     ASSERT_TRUE(last.has_value());
     EXPECT_EQ(last->granted_s, std::optional<std::uint32_t>(300));
     EXPECT_EQ(last->unit_result, 0);
+    EXPECT_EQ(last->validity_s, 900U);
     EXPECT_TRUE(last->final_units);
     const auto refused = [&](const char* code) {
         return imsgwf::read_charging_data_response(

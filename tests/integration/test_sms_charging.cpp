@@ -23,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sw/redis++/redis++.h>
 #include <thread>
 #include <vector>
 
@@ -319,6 +320,10 @@ protected:
         nf_test::wait_tcp_listening(7777);
         // The NRF issues namf-* tokens only while an AMF is registered.
         nf_test::register_test_nf("00000000-0000-4000-8000-000000000848", "AMF");
+        // What a CHF that a test before killed was at: the CHF of this one would settle it.
+        const char* store = std::getenv("CHF_REDIS_URL");
+        sw::redis::Redis(store != nullptr ? store : "tcp://127.0.0.1:6379")
+            .del("chf:settlement:open");
         start_chf();
         start_smsf();
         nf_test::attach_test_tokens(client);

@@ -24,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sw/redis++/redis++.h>
 #include <thread>
 #include <vector>
 
@@ -165,6 +166,10 @@ private:
 class ChfFailover : public ::testing::Test {
 protected:
     void SetUp() override {
+        // What a CHF that a test before killed was at: the CHFs of this one would settle it.
+        const char* store = std::getenv("CHF_REDIS_URL");
+        sw::redis::Redis(store != nullptr ? store : "tcp://127.0.0.1:6379")
+            .del("chf:settlement:open");
         // Read once by the client of this process; every test is a process of its own (ctest).
         ::setenv(
             "SBI_ALTERNATIVES",

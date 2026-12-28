@@ -43,6 +43,19 @@ bool SmContextStore::update(const std::string& sm_context_ref, nlohmann::json co
     return true;
 }
 
+bool SmContextStore::merge(const std::string& sm_context_ref, const nlohmann::json& changes) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = contexts_.find(sm_context_ref);
+    if (it == contexts_.end()) {
+        return false;
+    }
+    it->second.update(changes);
+    if (state_ != nullptr) {
+        state_->put(sm_context_ref, it->second.dump());
+    }
+    return true;
+}
+
 bool SmContextStore::remove(const std::string& sm_context_ref) {
     std::lock_guard<std::mutex> lock(mutex_);
     const bool known = contexts_.erase(sm_context_ref) > 0;

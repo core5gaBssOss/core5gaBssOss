@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "charging_engine.hpp"
+#include "credit_sessions.hpp"
 #include "ss7_core/sctp_socket.hpp"
 
 // Private to nfs/chf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
@@ -69,6 +70,7 @@ public:
     CapServer(std::uint16_t port,
               sbi_core::http2::TlsConfig client_tls,
               ChargingDataStore& charging_data_store,
+              CreditSessions& credit_sessions, // ADR-0955
               CdrWriter& cdr_writer,
               RatingDecisionStore& rating_decision_store,
               // ADR-0446: the same CatalogSnapshot instance main() passes to the HTTP handlers --
@@ -98,6 +100,7 @@ private:
     std::atomic<sbi_core::TokenBucket*> rate_limit_{nullptr};
     sbi_core::http2::TlsConfig client_tls_;
     ChargingDataStore& charging_data_store_;
+    CreditSessions& credit_sessions_;
     CdrWriter& cdr_writer_;
     RatingDecisionStore& rating_decision_store_;
     CatalogSnapshot& catalog_snapshot_;

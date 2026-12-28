@@ -830,7 +830,14 @@
   "ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md",
   "ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md",
   "ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md",
-  "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md"
+  "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md",
+  "ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md",
+  "ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md",
+  "ADR-0954-background-work-goes-on-after-a-store-restarted.md",
+  "ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md",
+  "ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md",
+  "ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md",
+  "ADR-0958-a-reservation-that-no-session-counts-is-given-back.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -5829,3 +5829,10 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0949 | Each service of a session has its own final charging record: CHF (Nchf, Gy, Ro), usage and feature extract, bill line ids; tests `ReleaseCdrAmount`, `RatingEvidence`, `NwdafUsagePipeline` |
 | ADR-0950 | What is left of a grant is not counted as spent: CHF spending counters (N28); tests `N28SpendingCounters` |
 | ADR-0951 | The UPF sends its reports to the address of the CP F-SEID (TS 29.244 4.3.2); tests `UpfReportSender` |
+| ADR-0952 | The UDR writes test data only when `test_data` is true; test `UdrOamProvisioningIntegration.AStartWithoutTestDataLeavesTheCustomersAsTheyAre` |
+| ADR-0953 | The PCF's updated decisions wait while a session is set up and are applied then; test `SmfVoiceSdfFlow.ADecisionThatComesDuringTheSetUpIsApplied` |
+| ADR-0954 | Background loops of the ADRF and the NWDAF start again after an error of a store; tests `KeepRunning.*`, `StoreRestart.TheAdrfSurvivesARestartOfValkey` |
+| ADR-0955 | Diameter and CAP charging sessions are supervised (RFC 8506 Tcc and Validity-Time); tests `ChfCreditSession.*`, `ImsGwf.UnitsAreRenewedBeforeTheirValidityEnds` |
+| ADR-0956 | Pooled Valkey connections have an idle limit in `libs/nf-config`; test `StoreRestart.AConnectionThatDiedWhileIdleDoesNotFailTheNextCommand` |
+| ADR-0957 | TS 32.290 charging sessions at the CHF: what Valkey has of an ended session expires after an hour, nfs/chf/src/stores.cpp, tests/integration/test_chf_ro_charging.cpp |
+| ADR-0958 | TS 32.290 reservation of units at the CHF: a reservation that no session counts is undone, nfs/chf/src/settlement.cpp, nfs/chf/src/charging_engine.cpp, tests/integration/test_chf_ro_charging.cpp |

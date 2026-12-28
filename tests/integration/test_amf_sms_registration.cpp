@@ -94,7 +94,8 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls, int max_attempts =
         }
         ASSERT_TRUE(reachable) << "NF never became reachable: " << url;
     }
-    ASSERT_TRUE(nf_test::wait_amf_registered()) << "the AMF never registered at the NRF";
+    ASSERT_TRUE(nf_test::wait_ue_can_register())
+        << "the AMF or the UDM never registered at the NRF";
 }
 
 // ADR-0890: "SMS requested" is no cleartext IE (TS 24.501 4.4.6), so the UE sends it only in the

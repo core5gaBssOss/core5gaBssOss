@@ -30,6 +30,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <thread>
 #include <utility>
 
@@ -449,6 +450,40 @@ TEST(UdrOamProvisioningIntegration, NetworkDataAndCredentialsTravelSeparately) {
         get_json(other_nf, ue + "/authentication-data/authentication-subscription", token);
     EXPECT_EQ(auth["encPermanentKey"], kTestK);
     EXPECT_EQ(auth["sequenceNumber"]["sqn"], "00000000002a");
+}
+
+// ADR-0952: a customer with the number of a test subscriber keeps their keys over a start.
+TEST(UdrOamProvisioningIntegration, AStartWithoutTestDataLeavesTheCustomersAsTheyAre) {
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    auto client = client_as("hello-nf");
+    const std::string supi = "imsi-999700000000002";
+    // Starts a UDR, does `then`, and returns the customer's keys.
+    const auto with_udr = [&](const char* test_data, const std::function<void()>& then) {
+        ::setenv("UDR_TEST_DATA", test_data, 1);
+        const nf_test::SpawnedProcess udr(UDR_PATH);
+        ::unsetenv("UDR_TEST_DATA");
+        EXPECT_TRUE(nf_test::wait_tcp_listening(7781));
+        EXPECT_TRUE(nf_test::wait_registered("UDR", "nudr-dr"));
+        then();
+        return get_json(client,
+                        "/subscription-data/" + supi +
+                            "/authentication-data/authentication-subscription",
+                        fetch_token(client));
+    };
+    const auto customer = with_udr("false", [&] {
+        const auto keys = make_adapter().provision_credentials(
+            supi, provisioning::SimCredentials{kTestK, kTestOpc, "00000000002a"});
+        EXPECT_TRUE(keys.has_value()) << keys.error().message;
+    });
+    EXPECT_EQ(customer.value("encPermanentKey", ""), kTestK);
+
+    EXPECT_EQ(with_udr("false", [] {}), customer);
+
+    // The setting on: the test subscriber is back, as the other tests need them.
+    const auto tester = with_udr("true", [] {});
+    EXPECT_EQ(tester.value("authenticationMethod", ""), "EAP_AKA_PRIME");
+    EXPECT_EQ(tester.value("authenticationManagementField", ""), "b9b9");
 }
 
 TEST(UdrOamProvisioningIntegration, Tmf640ActivationWritesNetworkDataOnlyAndStoresTheService) {

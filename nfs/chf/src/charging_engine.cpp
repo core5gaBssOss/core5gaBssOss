@@ -639,29 +639,41 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     req.headers.emplace("idempotency-key", key + ":reserve");
     req.body = json(reserve_req).dump();
 
-    auto resp = balance_client.send(req);
-    // ADR-0862: without an answer the money may be held all the same, and the session does not
-    // count it, so nothing would give it back.
-    if (!resp.has_value() || resp->status >= 500) {
-        if (auto* outbox = settlement_outbox()) {
-            outbox->undo(Settlement{.charging_data_ref = charging_data_ref,
-                                    .supi = supi,
-                                    .reserved = *cost.value,
-                                    .debit = 0.0,
-                                    .description = description,
-                                    .key = key,
-                                    .undo_in_bucket = *bucket_id,
-                                    .unit = cost.unit.value_or("")});
-        }
+    // ADR-0862, ADR-0958: from here on the money may be held although the session does not count
+    // it: without an answer, or if this CHF or Valkey goes away before it is counted. Then the
+    // outbox gives it back. Without the note the balance is not asked.
+    auto* outbox = settlement_outbox();
+    const Settlement undoing{.charging_data_ref = charging_data_ref,
+                             .supi = supi,
+                             .reserved = *cost.value,
+                             .debit = 0.0,
+                             .description = description,
+                             .key = key,
+                             .undo_in_bucket = *bucket_id,
+                             .unit = cost.unit.value_or("")};
+    if (outbox != nullptr) {
+        outbox->undo(undoing, outbox->repeat_window());
     }
+
+    auto resp = balance_client.send(req);
     if (!resp.has_value() || resp->status != 201) {
+        if (outbox != nullptr && resp.has_value() && resp->status < 500) {
+            outbox->forget_undo(key); // refused as a request: nothing is held
+        } else if (outbox != nullptr) {
+            outbox->undo(undoing); // the next try has another key: no reason to wait
+        }
         spdlog::warn("chf: reserveBalance call to bss/balance-management failed (SUPI={})", supi);
         return ReserveOutcome::Failed;
     }
     try {
         const auto result = json::parse(resp->body).get<bss_sid::ReserveBalance>();
-        return result.status.value_or("") == "completed" ? ReserveOutcome::Reserved
-                                                         : ReserveOutcome::Refused;
+        if (result.status.value_or("") == "completed") {
+            return ReserveOutcome::Reserved;
+        }
+        if (outbox != nullptr) {
+            outbox->forget_undo(key);
+        }
+        return ReserveOutcome::Refused;
     } catch (const json::exception& e) {
         spdlog::warn("chf: malformed ReserveBalance response: {}", e.what());
         return ReserveOutcome::Failed;
@@ -1148,10 +1160,20 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             }
             grant.used_is_interval = used_is_interval;
             grant.upf = usage.uPFID.value_or("");
-            if (const auto spent = charging_data_store.add_grant(ref, reservation, grant)) {
-                report_spending(supi, *spent);
+            const auto added = charging_data_store.add_grant(ref, reservation, grant);
+            if (added.spent.has_value()) {
+                report_spending(supi, *added.spent);
             }
-        } else if (reserve_rejected_counter != nullptr) {
+            if (added.undone) { // ADR-0958: this took so long that the money went back
+                spdlog::warn("chf: the reservation of {} for {} was undone before it was counted",
+                             supi,
+                             ref);
+                result.reserved = false;
+            } else if (auto* outbox = settlement_outbox(); outbox != nullptr && !postpaid) {
+                outbox->forget_undo(reservation);
+            }
+        }
+        if (!result.reserved && reserve_rejected_counter != nullptr) {
             reserve_rejected_counter->Add(1);
         }
     }

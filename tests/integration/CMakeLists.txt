@@ -116,7 +116,6 @@ add_executable(integration_tests
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
-    test_smf_voice_sdf_flow.cpp
     test_smf_upf_pool.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/upf_pool.cpp
     test_amf_ngap_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/handover.cpp test_smf_handover.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/smf_selection.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
@@ -137,7 +136,6 @@ add_executable(integration_tests
     test_udm_map_insert_subscriber_data.cpp
     test_chf_protocol_ceilings.cpp
     test_cap_scoped_charging.cpp
-    test_chf_ro_charging.cpp
     test_cdr_event_bus.cpp
     test_nwdaf_phase_a.cpp
     test_mfaf.cpp
@@ -577,7 +575,8 @@ add_executable(sms_charging_integration_tests test_sms_charging.cpp
 target_include_directories(sms_charging_integration_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/nfs/smsf/src ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(sms_charging_integration_tests PRIVATE
-    event_charging sms_core sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+    event_charging sms_core sbi_core sbi_generated redis++::redis++_static GTest::gtest
+    GTest::gtest_main)
 add_dependencies(sms_charging_integration_tests nrf smsf chf)
 target_compile_definitions(sms_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -692,7 +691,7 @@ gtest_discover_tests(chf_repeated_requests_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0888: a second CHF takes over in the middle of a request.
 add_executable(chf_failover_tests test_chf_failover.cpp)
-target_link_libraries(chf_failover_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
+target_link_libraries(chf_failover_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(chf_failover_tests nrf chf)
 target_compile_definitions(chf_failover_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
@@ -1005,6 +1004,44 @@ target_compile_definitions(nswo_e2e_integration_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nswo_e2e_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0745, ADR-0953: the PCF's rules and rates at the SMF -- real NRF, SMF, PCF; scripted UPF, CHF.
+add_executable(smf_policy_integration_tests test_smf_voice_sdf_flow.cpp)
+target_link_libraries(smf_policy_integration_tests PRIVATE
+    sbi_core pfcp_core GTest::gtest GTest::gtest_main)
+add_dependencies(smf_policy_integration_tests nrf pcf smf)
+target_compile_definitions(smf_policy_integration_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(smf_policy_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0839, ADR-0955: calls over Ro, Nchf and CAP -- real NRF, CHF, product-catalog, balance.
+add_executable(chf_calls_integration_tests test_chf_ro_charging.cpp)
+target_link_libraries(chf_calls_integration_tests PRIVATE
+    imsgwf_core product_catalog_store diameter_core ss7_core tcap_core cap_core tbcd_core sbi_core
+    sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
+add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
+target_compile_definitions(chf_calls_integration_tests PRIVATE
+    CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
+    BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
+add_executable(store_restart_tests test_store_restart.cpp)
+target_link_libraries(store_restart_tests PRIVATE sbi_core nf_config redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(store_restart_tests nrf adrf)
+target_compile_definitions(store_restart_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADRF_PATH="$<TARGET_FILE:adrf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(store_restart_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0913: DNS for phones at the edge -- real NRF, EASDF.
 add_executable(easdf_e2e_integration_tests test_easdf_e2e.cpp)

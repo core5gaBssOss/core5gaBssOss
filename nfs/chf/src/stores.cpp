@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <iterator>
@@ -113,16 +114,15 @@ std::string ChargingDataStore::create(const std::string& supi, const std::string
 }
 
 bool ChargingDataStore::release(const std::string& ref, const std::string& request_key) {
-    // Content (chf:cdr:content:{ref}) is deliberately left behind after release -- a real,
-    // disclosed audit trail (which SUPI/how much was reserved for this now-closed session) that
-    // the balance-management side's own AdjustBalance/ReserveBalance ledger rows independently
-    // corroborate. Only the active-set membership is removed, matching this method's own existing
-    // "no longer active" contract.
+    const auto key = charging_data_content_key(redis_, ref);
     if (!request_key.empty()) {
-        const auto key = charging_data_content_key(redis_, ref);
         redis_.with([&](auto& r) { r.hset(key, "ended_by", request_key); });
     }
-    return redis_.with([&](auto& r) { return r.srem(kChargingDataActiveSet, ref); }) > 0;
+    const bool ended =
+        redis_.with([&](auto& r) { return r.srem(kChargingDataActiveSet, ref); }) > 0;
+    // ADR-0957: last, so that the data of a session that is still active never goes away.
+    redis_.with([&](auto& r) { r.expire(key, keep_ended_); });
+    return ended;
 }
 
 bool ChargingDataStore::ended_by(const std::string& ref, const std::string& request_key) {
@@ -199,12 +199,15 @@ std::optional<std::string> ChargingDataStore::visited_network(const std::string&
     return value ? std::optional<std::string>(*value) : std::nullopt;
 }
 
-std::optional<double> ChargingDataStore::add_grant(const std::string& ref,
-                                                   const std::string& reservation_key,
-                                                   const Grant& grant) {
+ChargingDataStore::Added ChargingDataStore::add_grant(const std::string& ref,
+                                                      const std::string& reservation_key,
+                                                      const Grant& grant) {
     // One script: the mark and the figures belong together. One key, so it runs on a cluster too.
     static const std::string kScript = R"(
-if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then return false end
+if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then
+  if redis.call('HGET', KEYS[1], 'added:' .. ARGV[1]) == 'undone' then return 'undone' end
+  return false
+end
 redis.call('HSETNX', KEYS[1], 'counted', redis.call('HGET', KEYS[1], 'reserved_total') or '0')
 local last = 'last:' .. ARGV[7] .. ':' .. ARGV[12] .. ':'
 local before = redis.call('HMGET', KEYS[1], last .. 'amount', last .. 'units', last .. 'until', last .. 'used')
@@ -253,7 +256,13 @@ return spent)";
         return r.template eval<sw::redis::OptionalString>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
     });
-    return spent ? std::optional(std::stod(*spent)) : std::nullopt;
+    if (!spent) {
+        return {};
+    }
+    if (*spent == "undone") {
+        return {.undone = true, .spent = std::nullopt};
+    }
+    return {.undone = false, .spent = std::stod(*spent)};
 }
 
 double ChargingDataStore::get_counted(const std::string& ref) {
@@ -263,11 +272,16 @@ double ChargingDataStore::get_counted(const std::string& ref) {
 }
 
 std::string ChargingDataStore::reservation_key(const std::string& ref, const std::string& which) {
-    const auto key = charging_data_content_key(redis_, ref);
-    const auto field = "reservation:" + which;
+    static const std::string kScript = R"(
+local key = redis.call('HGET', KEYS[1], ARGV[1])
+if key and redis.call('HGET', KEYS[1], 'added:' .. key) ~= 'undone' then return key end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+return ARGV[2])";
+    const std::array<std::string, 1> keys{charging_data_content_key(redis_, ref)};
+    const std::array<std::string, 2> args{"reservation:" + which, sbi_core::generate_uuid_v4()};
     return redis_.with([&](auto& r) {
-        r.hsetnx(key, field, sbi_core::generate_uuid_v4());
-        return r.hget(key, field).value();
+        return r.template eval<std::string>(
+            kScript, keys.begin(), keys.end(), args.begin(), args.end());
     });
 }
 

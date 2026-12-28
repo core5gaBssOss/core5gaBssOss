@@ -178,6 +178,7 @@ protected:
         for (const unsigned short port : {7777, 7781, 7780, 7782, 5658}) {
             ASSERT_TRUE(nf_test::wait_tcp_listening(port)) << port;
         }
+        ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau"));
         allow(true); // of an earlier run, and waits for the UDR
     }
     // nswoAllowed of the first subscriber, as the operator sets it at the UDR.

@@ -38,6 +38,10 @@ public:
     // Replaces the stored context for an existing ref. Returns false if the ref doesn't exist.
     bool update(const std::string& sm_context_ref, nlohmann::json context);
 
+    // Sets the members of `changes` in the stored context and leaves the others as they are now
+    // (ADR-0953): for a caller whose own copy may be older. Returns false if the ref doesn't exist.
+    bool merge(const std::string& sm_context_ref, const nlohmann::json& changes);
+
     bool remove(const std::string& sm_context_ref);
 
     // A copy of every live SM context, for the QOS_MON producer to iterate (ADR-0379).

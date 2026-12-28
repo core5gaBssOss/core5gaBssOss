@@ -28,6 +28,7 @@
   "idempotency_key_ttl_seconds": 3600,
   "settlement_retry_seconds": 10,
   "sms_session_timeout_seconds": 3600,
+  "credit_session_validity_seconds": 900,
   "idempotency_wait_poll_ms": 20,
   "idempotency_wait_max_ms": 2000,
   "idempotency_claim_seconds": 10,

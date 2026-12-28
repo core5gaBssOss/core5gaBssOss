@@ -832,6 +832,13 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0949](decisions/ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md) Each service of a session has its own final charging record
 - [0950](decisions/ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md) What is left of a grant is not counted as spent
 - [0951](decisions/ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md) The UPF sends its reports to the address of the CP F-SEID
+- [0952](decisions/ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md) The test subscribers of the UDR are a setting
+- [0953](decisions/ADR-0953-a-policy-update-during-the-set-up-of-a-session-waits-and-is.md) A policy update during the set-up of a session waits and is applied
+- [0954](decisions/ADR-0954-background-work-goes-on-after-a-store-restarted.md) Background work goes on after a store restarted
+- [0955](decisions/ADR-0955-a-charging-session-that-nobody-ends-is-closed-and-its-money.md) A charging session that nobody ends is closed and its money given back
+- [0956](decisions/ADR-0956-a-store-connection-that-was-idle-is-opened-again-before-its.md) A store connection that was idle is opened again before its next use
+- [0957](decisions/ADR-0957-valkey-forgets-an-ended-charging-session-after-an-hour.md) Valkey forgets an ended charging session after an hour
+- [0958](decisions/ADR-0958-a-reservation-that-no-session-counts-is-given-back.md) A reservation that no session counts is given back
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -245,6 +245,9 @@ std::optional<ChargingAnswer> charging_answer(const Message& answer, std::uint32
         if (const auto* granted = find(*inner, dict::Dcc::kGrantedServiceUnit)) {
             out.granted_s = cc_time(*granted);
         }
+        if (const auto* validity = find(*inner, dict::Dcc::kValidityTime)) {
+            out.validity_s = diameter_core::decode_unsigned32(validity->data).value_or(0);
+        }
         out.final_units = find(*inner, dict::Dcc::kFinalUnitIndication) != nullptr;
     }
     return out;
