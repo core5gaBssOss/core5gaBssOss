@@ -46,8 +46,9 @@
 // turn (ADR-0025) never implemented (UDR's provisioned-data group is GET-only with nothing to
 // provision anyway). So PCF's policy responses here are schema-valid, real objects built from the
 // request plus a small fixed default policy (5QI 9 non-GBR, a placeholder ARP priority level not
-// sourced from any TS 23.501 table, a fixed 1 Gbps/1 Gbps session AMBR when the request doesn't
-// supply one) -- not real subscriber-specific decisioning. Same category of gap as UDM's SDM stub.
+// sourced from any TS 23.501 table, the session AMBR of the setting `default_session_ambr` when the
+// request doesn't supply one, ADR-0947) -- not real subscriber-specific decisioning. Same category
+// of gap as UDM's SDM stub.
 //
 // UPDATE (ADR-0072, gap-closure: real N28 end-to-end): CreateSMPolicy now does one real piece of
 // subscriber-specific decisioning -- fetches the subscriber's real SmPolicyData from UDR
@@ -230,7 +231,7 @@ sbi_gen::AuthorizedDefaultQos default_authorized_qos() {
     return qos;
 }
 
-sbi_gen::Ambr default_session_ambr() {
+sbi_gen::Ambr default_ue_ambr() {
     sbi_gen::Ambr ambr{};
     ambr.uplink = "1 Gbps";
     ambr.downlink = "1 Gbps";
@@ -241,10 +242,11 @@ sbi_gen::Ambr default_session_ambr() {
 // default SessionRule, using the request's own subsSessAmbr/subsDefQos when supplied so the
 // decision at least reflects what the request actually said, falling back to the fixed defaults
 // above otherwise. See file header for the disclosed simplification this represents.
-sbi_gen::SmPolicyDecision build_default_decision(const sbi_gen::SmPolicyContextData& context) {
+sbi_gen::SmPolicyDecision build_default_decision(const sbi_gen::SmPolicyContextData& context,
+                                                 const sbi_gen::Ambr& session_ambr) {
     sbi_gen::SessionRule rule{};
     rule.sessRuleId = "default";
-    rule.authSessAmbr = context.subsSessAmbr.value_or(default_session_ambr());
+    rule.authSessAmbr = context.subsSessAmbr.value_or(session_ambr);
     if (context.subsDefQos.has_value()) {
         sbi_gen::AuthorizedDefaultQos qos{};
         qos.n5qi = context.subsDefQos->n5qi;
@@ -752,6 +754,11 @@ int main() {
         spdlog::info("pcf: DNN '{}' gets {} PCC rule(s) at SM policy creation (ADR-0745)",
                      dnn,
                      d.pcc_rules.size());
+    }
+    const auto session_ambr = pcf::dnn_policy::default_session_ambr(config); // ADR-0947
+    if (!session_ambr) {
+        spdlog::critical("pcf: {}", session_ambr.error());
+        return 1;
     }
     // ADR-0745 phase 2: the operator's media-to-PCC templates for N5 AF sessions.
     const auto media_templates = pcf::media_policy::parse(config);
@@ -1411,7 +1418,7 @@ int main() {
 
             sbi_gen::PolicyAssociation_Npcf_AMPolicyControl association{};
             association.request = *body;
-            association.ueAmbr = body->ueAmbr.value_or(default_session_ambr());
+            association.ueAmbr = body->ueAmbr.value_or(default_ue_ambr());
             const bool sessions = pcf::has_feature(body->suppFeat, pcf::kAmInfluence);
             const bool time = pcf::has_feature(body->suppFeat, pcf::kAccessStratumTime);
             association.suppFeat = time ? (sessions ? "1200" : "1000") : (sessions ? "200" : "0");
@@ -1593,14 +1600,15 @@ int main() {
          &analytics,
          &notifier,
          &own_address,
-         &dnn_decisions](const sbi_core::http2::Request& req) {
+         &dnn_decisions,
+         &session_ambr](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::SmPolicyContextData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
 
-            auto decision = build_default_decision(*body);
+            auto decision = build_default_decision(*body, *session_ambr);
             pcf::dnn_policy::apply(*dnn_decisions, body->dnn, decision);
             sbi_gen::SmPolicyControl control{};
             control.context = *body;
@@ -1707,7 +1715,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/update",
-        [&sm_policies, &sm_update_counter, &dnn_decisions, &analytics](
+        [&sm_policies, &sm_update_counter, &dnn_decisions, &session_ambr, &analytics](
             const sbi_core::http2::Request& req) {
             // SmPolicyUpdateContextData is an opaque fallback in the generated DTOs
             // (an `allOf` shape tools/sbi-codegen doesn't model -- see
@@ -1735,7 +1743,7 @@ int main() {
             // from the stored context rather than reading the report itself.
             // Disclosed, not silently assumed: matches the file header's stated
             // simplification.
-            control.policy = build_default_decision(control.context);
+            control.policy = build_default_decision(control.context, *session_ambr);
             pcf::dnn_policy::apply(*dnn_decisions, control.context.dnn, control.policy);
             sm_policies.put(sm_policy_id, json(control));
             sm_update_counter->Add(1);

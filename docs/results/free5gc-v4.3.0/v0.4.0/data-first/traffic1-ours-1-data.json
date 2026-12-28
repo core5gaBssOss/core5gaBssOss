@@ -1,0 +1,24 @@
+{
+ "tcp-down": {
+  "mbit_s": 978.8,
+  "user_plane_cpu_s_per_gb": 6.23,
+  "machine_cpu_s_per_gb": 40.75
+ },
+ "tcp-up": {
+  "mbit_s": 977.4,
+  "user_plane_cpu_s_per_gb": 6.64,
+  "machine_cpu_s_per_gb": 33.51
+ },
+ "udp-down": {
+  "mbit_s": 300.0,
+  "user_plane_cpu_s_per_gb": 3.19,
+  "machine_cpu_s_per_gb": 30.42,
+  "loss_percent": 0.0
+ },
+ "udp-up": {
+  "mbit_s": 300.0,
+  "user_plane_cpu_s_per_gb": 3.18,
+  "machine_cpu_s_per_gb": 39.26,
+  "loss_percent": 0.004
+ }
+}

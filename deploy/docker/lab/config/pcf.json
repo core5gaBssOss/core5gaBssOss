@@ -86,6 +86,10 @@
     "mcc": "999",
     "mnc": "70"
   },
+  "default_session_ambr": {
+    "uplink": "1 Gbps",
+    "downlink": "1 Gbps"
+  },
   "dnn_policy_decisions": [
     {
       "dnn": "ims",

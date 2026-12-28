@@ -130,6 +130,17 @@ online charging:
 
 One phone's log was also not read, as it has no phone number in its lines (`figures.py`); a flow now ends after its time plus 10 s.
 
+## Changed on 2026-12-28, after the first data runs
+
+The first 18 data runs are published too ([`v0.4.0/data-first`](results/free5gc-v4.3.0/v0.4.0/data-first)). They broke two of the rules above, and all were done again:
+
+- **free5GC sent a usage report for nearly every packet.** Its shipped `urrThreshold` is 1000 bytes; ours reports each 80 MB. "Usage reports at the
+  same volume" was the rule, so it has 80 MB now. That is in its favour: its programs, the kernel module and Docker's log no longer work on reports.
+- **One phone of ours stopped at 978 Mbit/s**, a speed limit of 1 Gbit/s that was written in the code of our PCF. "One rate limit that is not reached"
+  was the rule. It is a setting now (ADR-0947) and is 100 Gbit/s in the test, as free5GC's. The product still ships with 1 Gbit/s.
+
+The registrations and sessions were not done again: no phone sends data in them.
+
 ## How cases 3 and 4 are run
 
 - UDP is offered at 300 Mbit/s for all phones together, in packets of 1300 bytes. TCP takes what it gets.

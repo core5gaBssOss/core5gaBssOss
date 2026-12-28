@@ -5824,3 +5824,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0934 | TS 29.531 5.2.2.2, 5.3.2.2, 6.2.6.2; TS 23.501 5.15.6, 5.15.12, 5.15.14 | Slice mapping for visitors, restrictions, NSSRG, NSAG | NssfSelection.*, NssfRestrictions.*, NssfNsag.*, NrfOtherNetworks.TheVisitedNssf*, AmfSliceAdmission.* |
 | ADR-0935 | TS 28.531 7.3, 7.5, 7.7, 7.8, 7.11, 7.14, 7.20, 7.21; TS 28.532 11.1.1; TS 28.541 5.3, 6.3; TS 38.413 8.7.3 | Slice subnets of the 5G core: order, change, end, feasibility, notifications | `slice_management_tests`, `slice_management_integration_tests` |
 | ADR-0936 | TS 28.531 7.2, 7.4, 7.6, 7.13, 7.18, 7.19; TS 28.541 6.3; TMF640 v4 | Network slices from the customer's order to the core | `NetworkSlices.*`, `NetworkSliceOrder.*` |
+| ADR-0947 | TS 29.512 (`authSessAmbr`), TS 29.571 (BitRate) | The Session-AMBR without a subscribed one is a PCF setting | `PcfDnnPolicy.TheSessionLimitWithoutASubscribedOneIsASetting` |
