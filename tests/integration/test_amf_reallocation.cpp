@@ -246,6 +246,8 @@ protected:
         }
         ASSERT_TRUE(nf_test::wait_registered("NSSF", "nnssf-nsselection"));
         ASSERT_TRUE(nf_test::wait_registered("AMF", "namf-comm"));
+        ASSERT_TRUE(nf_test::wait_registered("AUSF", "nausf-auth"));
+        ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the AUSF asks it
         nf_test::attach_test_tokens(client_);
         for (int i = 0; amfs() < 2 && i < 100; ++i) {
             std::this_thread::sleep_for(100ms);

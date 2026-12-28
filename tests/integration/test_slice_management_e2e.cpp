@@ -156,6 +156,8 @@ protected:
         ASSERT_TRUE(nf_test::wait_registered("AMF", "namf-comm"));
         ASSERT_TRUE(nf_test::wait_registered("NSACF", "nnsacf-nsac"));
         ASSERT_TRUE(nf_test::wait_registered("AUSF", "nausf-auth"));
+        // The AUSF gets a token for the UDM only then.
+        ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau"));
     }
     void start_manager() {
         const Config config("nssms",
