@@ -203,7 +203,15 @@ public:
         return json::parse(resp->body);
     }
 
-    std::string charge(const std::string& url, const std::string& supi, int sequence) {
+    std::string charge(const std::string& url,
+                       const std::string& supi,
+                       int sequence,
+                       std::optional<int> used = std::nullopt) {
+        json usage{{"ratingGroup", 10}};
+        if (used) {
+            usage["usedUnitContainer"] =
+                json::array({{{"localSequenceNumber", sequence}, {"totalVolume", *used}}});
+        }
         const auto resp = send(
             "POST",
             url,
@@ -211,7 +219,7 @@ public:
              {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
              {"invocationSequenceNumber", sequence},
              {"subscriberIdentifier", supi},
-             {"multipleUnitUsage", json::array({{{"ratingGroup", 10}}})}});
+             {"multipleUnitUsage", json::array({usage})}});
         if (!resp || resp->status / 100 != 2) {
             ADD_FAILURE() << (resp ? resp->body : "no answer");
             return {};
@@ -411,4 +419,46 @@ TEST(N28SpendingCounters, AThrottledBundleStepsDownThroughTheShippedSpeedLevels)
         EXPECT_NE(now, full_speed);
     }
     EXPECT_EQ(ambr(session.sm_policy(supi)).at("downlink"), "1 Mbps");
+}
+
+// ADR-0950, found in the v0.4.0 pilot: the SMF asks again when 80 % of a grant is used, and the
+// rest of it was counted as spent all the same, more with every report. A customer was at the limit
+// of 1 GB with 0.72 GB used.
+TEST(N28SpendingCounters, WhatIsLeftOfAGrantIsNotSpent) {
+    // Totals of the session (the shipped mode), or what came since the last report.
+    for (const bool intervals : {false, true}) {
+        const auto path = chf_config();
+        if (intervals) {
+            auto config = json::parse(std::ifstream(path));
+            config["usage_settlement_mode"] = "sum_of_intervals";
+            std::ofstream(path) << config.dump();
+        }
+        Peers peers(kCounter);
+        Lab lab(path);
+        Session session;
+        ASSERT_NO_FATAL_FAILURE(lab.wait_ready(session));
+        const auto run = std::to_string(::getpid());
+        const std::string supi =
+            (intervals ? "imsi-99975" : "imsi-99976") + std::string(10 - run.size(), '0') + run;
+        const auto base = session.status(supi);
+
+        // Every grant is 1,000,000 octets for 1.0; the limits are 2.0 and 3.0.
+        const auto ref = session.charge(kCharging, supi, 1);
+        const auto update = kCharging + "/" + ref + "/update";
+        session.charge(update, supi, 2, 800'000); // 0.8 used + 1.0 granted
+        EXPECT_EQ(session.status(supi), base) << intervals;
+        session.charge(update, supi, 3, intervals ? 800'000 : 1'600'000); // 1.6 + 1.0
+        EXPECT_EQ(session.status(supi), "near-limit") << intervals;
+        session.charge(update, supi, 4, intervals ? 300'000 : 1'900'000); // 1.9 + 1.0
+        EXPECT_EQ(session.status(supi), "near-limit") << intervals;
+        session.charge(update, supi, 5, intervals ? 200'000 : 2'100'000); // 2.1 + 1.0
+        EXPECT_EQ(session.status(supi), "terminate") << intervals;
+        // The end: what was used, 2.1. Then a session of 0.8 more, 2.9, which is below the limit.
+        session.charge(kCharging + "/" + ref + "/release", supi, 6, intervals ? 0 : 2'100'000);
+        EXPECT_EQ(session.status(supi), "near-limit") << intervals;
+        const auto second = session.charge(kCharging, supi, 1);
+        EXPECT_EQ(session.status(supi), "terminate") << intervals; // 2.1 + 1.0
+        session.charge(kCharging + "/" + second + "/release", supi, 2, 800'000);
+        EXPECT_EQ(session.status(supi), "near-limit") << intervals;
+    }
 }

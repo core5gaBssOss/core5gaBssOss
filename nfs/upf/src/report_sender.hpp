@@ -17,6 +17,13 @@
 // charged when it is back.
 namespace upf {
 
+// ADR-0951: where the reports of a session go. TS 29.244 4.3.2: to the address that the CP function
+// gave for it, in its F-SEID, which need not be the one its request came from. The port stays that
+// of the request (8805 by the same clause; our SMF has another one, to run beside a UPF). An F-SEID
+// address that cannot be the peer's (0.0.0.0, or loopback from another machine): the request's.
+boost::asio::ip::udp::endpoint report_target(const boost::asio::ip::udp::endpoint& sender,
+                                             const boost::asio::ip::address_v4& cp_f_seid);
+
 class ReportSender {
 public:
     using Endpoint = boost::asio::ip::udp::endpoint;

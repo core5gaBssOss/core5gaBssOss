@@ -199,12 +199,32 @@ std::optional<std::string> ChargingDataStore::visited_network(const std::string&
     return value ? std::optional<std::string>(*value) : std::nullopt;
 }
 
-bool ChargingDataStore::add_grant(const std::string& ref,
-                                  const std::string& reservation_key,
-                                  const Grant& grant) {
+std::optional<double> ChargingDataStore::add_grant(const std::string& ref,
+                                                   const std::string& reservation_key,
+                                                   const Grant& grant) {
     // One script: the mark and the figures belong together. One key, so it runs on a cluster too.
     static const std::string kScript = R"(
-if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then return 0 end
+if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then return false end
+redis.call('HSETNX', KEYS[1], 'counted', redis.call('HGET', KEYS[1], 'reserved_total') or '0')
+local last = 'last:' .. ARGV[7] .. ':' .. ARGV[12] .. ':'
+local before = redis.call('HMGET', KEYS[1], last .. 'amount', last .. 'units', last .. 'until', last .. 'used')
+local units = tonumber(ARGV[4])
+if units == 0 then units = tonumber(ARGV[6]) end
+if units == 0 then units = tonumber(ARGV[5]) end
+local used = tonumber(ARGV[10] ~= '' and ARGV[10] or '0')
+local rest = 0
+if ARGV[10] ~= '' and before[1] and tonumber(before[2]) > 0 then
+  if ARGV[11] == '1' then
+    rest = tonumber(before[2]) - used
+  elseif used >= tonumber(before[4]) then
+    rest = tonumber(before[3]) - used
+  end
+  rest = math.max(0, math.min(rest, tonumber(before[2]))) / tonumber(before[2])
+end
+local spent = string.format('%.6f', tonumber(ARGV[2]) - rest * tonumber(before[1] or '0'))
+redis.call('HINCRBYFLOAT', KEYS[1], 'counted', spent)
+redis.call('HSET', KEYS[1], last .. 'amount', ARGV[2], last .. 'units', tostring(units),
+           last .. 'until', string.format('%.0f', used + units), last .. 'used', string.format('%.0f', used))
 if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], 'reserved_currency', ARGV[3]) end
 for _, of in ipairs({'', 'rg:' .. ARGV[7] .. ':'}) do
   redis.call('HINCRBYFLOAT', KEYS[1], of .. 'reserved_total', ARGV[2])
@@ -214,7 +234,7 @@ for _, of in ipairs({'', 'rg:' .. ARGV[7] .. ':'}) do
   if ARGV[8] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_second', ARGV[8]) end
   if ARGV[9] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_service_unit', ARGV[9]) end
 end
-return 1)";
+return spent)";
     const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
     const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
     const std::vector<std::string> args{reservation_key,
@@ -225,11 +245,21 @@ return 1)";
                                         number(grant.seconds),
                                         std::to_string(grant.rating_group),
                                         number(grant.pool_octets_per_second),
-                                        number(grant.pool_octets_per_service_unit)};
-    return redis_.with([&](auto& r) {
-        return r.template eval<long long>(
+                                        number(grant.pool_octets_per_service_unit),
+                                        grant.used ? number(*grant.used) : "",
+                                        grant.used_is_interval ? "1" : "0",
+                                        grant.upf};
+    const auto spent = redis_.with([&](auto& r) {
+        return r.template eval<sw::redis::OptionalString>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
-    }) == 1;
+    });
+    return spent ? std::optional(std::stod(*spent)) : std::nullopt;
+}
+
+double ChargingDataStore::get_counted(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto value = redis_.with([&](auto& r) { return r.hget(key, "counted"); });
+    return value ? std::stod(*value) : get_reserved_total(ref);
 }
 
 std::string ChargingDataStore::reservation_key(const std::string& ref, const std::string& which) {

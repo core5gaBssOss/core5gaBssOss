@@ -29,7 +29,7 @@ final CDRs and two lines on the bill, each with its own amount. `RatingEvidence.
 `RatingEvidence.ThePoolingGroupsFinalCdrHasTheMoney` cover the division, sessions that cannot be divided and pooling.
 `NwdafUsagePipeline.ChargingRecordsBecomeAModelAndAModelAPolicy` also has a session with two final records; on the same records the old
 queries counted 1.2 MB instead of 1.7 MB. The other CHF test programs pass; `ChfFailover.ACreateIsDoneOnceAndTheSessionGoesOnAtTheOther`
-failed once in four runs on a busy machine because a reservation was undone and made again, with the right amount held. Not tested: Gy and Ro with
+failed once: the CHF also settled an entry that another test program had left in the shared Valkey. Alone it passes. Not tested: Gy and Ro with
 two rating groups through a real peer, and a real voice call; the pilot of the v0.4.0 run repeats the latter.
 
 **Rejected alternatives.** Let the check of the run ignore records without a rating group: the bill has the same gap. Put the amount on the only

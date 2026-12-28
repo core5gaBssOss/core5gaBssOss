@@ -100,9 +100,20 @@ public:
         // ADR-0330: the operator's unit-pooling rates, 0 = not pooled. Kept with the grant so that
         // Release converts usage at the rate the product was SOLD at.
         double pool_octets_per_second = 0.0, pool_octets_per_service_unit = 0.0;
+        // ADR-0950: what the request reported used, in the grant's unit, and whether that is the
+        // session's running total or only what came since the last report. `upf` keeps two UPFs of
+        // one rating group apart.
+        std::optional<double> used;
+        bool used_is_interval = false;
+        std::string upf;
     };
-    // False: it was added before.
-    bool add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
+    // What the grant adds to the subscriber's spending: its cost without the part of the last grant
+    // that was not used, which the consumer gives up for the new one (ADR-0950). nullopt: the
+    // grant was added before.
+    std::optional<double>
+    add_grant(const std::string& ref, const std::string& reservation_key, const Grant& grant);
+    // The sum of what add_grant returned; for a session from before ADR-0950 all that is held.
+    double get_counted(const std::string& ref);
 
     // ADR-0888: the key of one reservation of the session at the balance system, the same whenever
     // and wherever it is asked for. `which` names it within the session.

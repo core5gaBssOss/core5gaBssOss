@@ -1667,7 +1667,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                           // match an unscoped offering, so 4G voice, data, SMS and
                                           // content were unproductisable.
                                           attributes,
-                                          &catalog_snapshot_);
+                                          &catalog_snapshot_,
+                                          std::nullopt,
+                                          /*used_is_interval=*/true);
                 granted.emplace_back(mscc.rating_group,
                                      charged.reserved ? charged.rating.grant : std::nullopt);
                 if (charged.balance_refused) {
@@ -1747,7 +1749,8 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
                                                  amount_to_debit,
                                                  node_name + " CCR-Termination " + ref,
                                                  ref,
-                                                 charging_data_store_.is_postpaid(ref));
+                                                 charging_data_store_.is_postpaid(ref),
+                                                 charging_data_store_.get_counted(ref));
             }
             if (reserved_total > 0.0) { // ADR-0867
                 rating_decision_store_.record(

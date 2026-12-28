@@ -693,13 +693,14 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double amount_to_debit,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
-                                 bool postpaid) {
+                                 bool postpaid,
+                                 double counted) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
     if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
-        report_spending(supi, amount_to_debit - total_reserved);
+        report_spending(supi, amount_to_debit - counted);
         return;
     }
 
@@ -708,7 +709,10 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                           .reserved = total_reserved,
                           .debit = amount_to_debit,
                           .description = description,
-                          .key = {}};
+                          .key = {},
+                          .undo_in_bucket = {},
+                          .unit = {},
+                          .counted = counted};
     const auto send = [&balance_client](const Settlement& s) {
         return send_settlement(balance_client, s);
     };
@@ -813,8 +817,9 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         return true; // it was never counted as spending
     }
     if (!unreserved->replayed) {
-        // What was not used goes back.
-        report_spending(settlement.supi, settlement.debit - settlement.reserved);
+        // From what was counted during the session to what it cost.
+        report_spending(settlement.supi,
+                        settlement.debit - settlement.counted.value_or(settlement.reserved));
     }
 
     // ADR-0297: the reservation was released in FULL above; only the consumed part is debited.
@@ -1066,7 +1071,8 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  std::optional<std::time_t> invocation_time_stamp,
                  const nlohmann::json& attributes,
                  chf::CatalogSnapshot* catalog_snapshot,
-                 std::optional<std::uint64_t> exact_service_units) {
+                 std::optional<std::uint64_t> exact_service_units,
+                 bool used_is_interval) {
     ChargeUsageResult result;
     // ADR-0850: rate from what this customer bought.
     const bool by_customer = customer_products() != nullptr && !supi.empty();
@@ -1131,8 +1137,19 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                 grant.service_units = static_cast<double>(units->serviceSpecificUnits.value_or(0));
                 grant.seconds = static_cast<double>(units->time.value_or(0));
             }
-            if (charging_data_store.add_grant(ref, reservation, grant)) {
-                report_spending(supi, grant.amount);
+            if (usage.usedUnitContainer.has_value()) { // ADR-0950
+                grant.used = 0.0;
+                for (const auto& used : *usage.usedUnitContainer) {
+                    *grant.used += static_cast<double>(
+                        grant.octets > 0    ? used.totalVolume.value_or(0)
+                        : grant.seconds > 0 ? static_cast<std::int64_t>(used.time.value_or(0))
+                                            : used.serviceSpecificUnits.value_or(0));
+                }
+            }
+            grant.used_is_interval = used_is_interval;
+            grant.upf = usage.uPFID.value_or("");
+            if (const auto spent = charging_data_store.add_grant(ref, reservation, grant)) {
+                report_spending(supi, *spent);
             }
         } else if (reserve_rejected_counter != nullptr) {
             reserve_rejected_counter->Add(1);

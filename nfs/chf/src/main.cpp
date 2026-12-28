@@ -1400,7 +1400,8 @@ int main() {
                             0.0,
                             "SMS session timeout " + ref,
                             ref,
-                            charging_data_store.is_postpaid(ref));
+                            charging_data_store.is_postpaid(ref),
+                            charging_data_store.get_counted(ref));
                         chf::CdrRecord cdr{};
                         cdr.charging_data_ref = ref;
                         cdr.invocation_sequence_number = 2; // after the Initial
@@ -1581,7 +1582,8 @@ int main() {
                                                  deny ? 0.0 : reserved_total,
                                                  "Nchf_ConvergedCharging_Event " + ref,
                                                  ref,
-                                                 charging_data_store.is_postpaid(ref));
+                                                 charging_data_store.is_postpaid(ref),
+                                                 charging_data_store.get_counted(ref));
                 charging_data_store.release(ref);
                 if (single_sms && !one_time) {
                     charging_data_store.remove_open_sms(ref);
@@ -1743,7 +1745,9 @@ int main() {
                         // slice, a UPF, a DNN or a visited PLMN can be matched or skipped.
                         chf::collect_charging_attributes(*body, usage),
                         &catalog_snapshot,
-                        chf::asked_service_units(usage));
+                        chf::asked_service_units(usage),
+                        chf::settlement_mode_of(usage_settlement_mode, *body) ==
+                            chf::UsageSettlementMode::kSumOfIntervals);
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
                         // ADR-0072 (gap-closure: real N40 product-configurability): real
@@ -1879,7 +1883,8 @@ int main() {
                                                  amount_to_debit,
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref,
-                                                 charging_data_store.is_postpaid(ref));
+                                                 charging_data_store.is_postpaid(ref),
+                                                 charging_data_store.get_counted(ref));
             }
             if (reserved_total > 0.0) { // ADR-0867
                 rating_decision_store.record(
