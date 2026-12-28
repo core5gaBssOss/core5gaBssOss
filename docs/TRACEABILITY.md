@@ -5841,3 +5841,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0961 | ADR-0861, ADR-0889: durability of the CDR journal, nfs/chf/src/cdr.cpp; tests CdrDorisOutage.TheJournalIsOnDiskLongBeforeDorisIsWrittenTo, CdrDorisOutage.UnderTrafficTheIntervalHolds |
 | ADR-0962 | TS 29.502 5.2.2.2.1 (a request that collides with an existing SM context), 5.2.2.4; TS 24.501 V19.8.0 6.4.1.7 c, nfs/amf/src/session_releases.cpp, nfs/smf/src/main.cpp; tests AmfSessionReleases.*, AmfSessionRelease.*, SmfSlicePlaces.* |
 | ADR-0963 | TS 29.500 5.2.8, TS 32.291 (Create, Release, retransmissionIndicator): `nfs/smf/src/chf_requests.{hpp,cpp}`; tests `SmfLostChargingAnswer.*`, `SmfChfRequests.*` |
+| ADR-0964 | TS 29.244 5.2.1, 5.2.2 (PDR with its QER and URR), nfs/upf/src/sdf_classifier.cpp; test `UpfSdf.APacketNeverFindsAFlowWithoutItsUrrAndGate` |

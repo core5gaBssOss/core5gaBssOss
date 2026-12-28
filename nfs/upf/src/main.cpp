@@ -1125,6 +1125,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
     if (classifier != nullptr && session_pdr.has_value()) {
         classifier->set_default_precedence(teid, session_pdr->precedence);
     }
+    upf::sdf::NewFlows flows; // ADR-0964: installed at once, below
     for (const auto& pdr : plan.pdrs) {
         const auto rule = upf::sdf::rule_from(pdr);
         if (!rule.has_value()) {
@@ -1164,9 +1165,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
                                      created_pdr);
             }
         }
-        if (classifier != nullptr) {
-            classifier->add_rule(teid, *rule);
-        }
+        flows.rules.push_back(*rule);
         spdlog::info("upf: SDF PDR {} ({}, precedence {}, {} filter(s), URR {}, QER {}) on TEID "
                      "{:#x}",
                      pdr.pdr_id,
@@ -1198,7 +1197,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
             closed.gate = pfcp_core::GateStatus{true, true};
             qer = closed;
         }
-        classifier->set_qer(teid, *qer);
+        flows.qers.push_back(*qer);
         const auto mbr = qer->mbr.value_or(pfcp_core::Mbr{});
         spdlog::info("upf: SDF QER {} on TEID {:#x}: ul_gate={} dl_gate={} mbr_ul_kbps={} "
                      "mbr_dl_kbps={}",
@@ -1215,7 +1214,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
             continue;
         }
         if (const auto limits = upf::sdf::parse_urr_limits(ie->value); limits.has_value()) {
-            classifier->add_urr(teid, *limits);
+            flows.urrs.push_back(*limits);
             spdlog::info("upf: SDF URR {} on TEID {:#x}: threshold={} quota={} octets",
                          limits->urr_id,
                          teid,
@@ -1228,6 +1227,7 @@ std::size_t install_sdf_pdrs(const std::vector<pfcp_core::Ie>& ies,
                 *id);
         }
     }
+    classifier->install(teid, std::move(flows));
     return skipped;
 }
 
