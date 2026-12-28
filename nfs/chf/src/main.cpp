@@ -599,7 +599,8 @@ int main() {
             chf_redis_url, "chf", nf_config::redis_auth(config, "CHF")));
     }
     nf_config::RedisRouter& redis = *chf_redis_router_opt;
-    chf::ChargingDataStore charging_data_store(redis);
+    chf::ChargingDataStore charging_data_store(
+        redis, std::chrono::seconds(std::max(3600, idempotency_key_ttl_seconds)));
     // ADR-0804 (ADR-0793 option B, stage 2): what Release settles on. Flips together with the
     // SMF/UPF `usage_reporting_mode` (ADR-0803): "cumulative" pairs with "release_figure",
     // "since_last_report" with "sum_of_intervals". See usage_settlement.hpp.
@@ -1866,9 +1867,7 @@ int main() {
             const auto ref = req.path_params.at("ChargingDataRef");
             // ADR-0057: finalize (real permanent debit + unreserve) whatever this session
             // reserved, BEFORE releasing the ref -- get_supi/get_reserved_total read
-            // chf:cdr:content:{ref}, which release() deliberately does not erase (see
-            // ChargingDataStore::release's own comment), but reading before releasing keeps the
-            // real order-of-operations obviously correct rather than relying on that.
+            // chf:cdr:content:{ref}, which release() keeps only for a while (ADR-0957).
             const auto supi = charging_data_store.get_supi(ref);
             const auto reserved_total = charging_data_store.get_reserved_total(ref);
             // ADR-0297: what was granted across this session, to proportion the debit against.

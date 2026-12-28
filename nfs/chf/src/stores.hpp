@@ -45,7 +45,11 @@ namespace chf {
 // RedisRouter::with(f) is used throughout, never with(hash_tag, f)/transaction(...).
 class ChargingDataStore {
 public:
-    explicit ChargingDataStore(nf_config::RedisRouter redis) : redis_(std::move(redis)) {}
+    // `keep_ended`: how long the data of an ended session stays, for a request that comes again
+    // (ADR-0888). Longer than anyone waits with a repeat; the CDRs and the ledger stay (ADR-0957).
+    explicit ChargingDataStore(nf_config::RedisRouter redis,
+                               std::chrono::seconds keep_ended = std::chrono::hours(1))
+        : redis_(std::move(redis)), keep_ended_(keep_ended) {}
 
     // Allocates a new ChargingDataRef, marks it active, and records the real per-session content
     // P4.3's real ABMF integration needs (nfs/chf/src/main.cpp's own header comment): which
@@ -136,6 +140,7 @@ public:
 
 private:
     nf_config::RedisRouter redis_;
+    std::chrono::seconds keep_ended_;
 };
 
 // P4.2 (ADR-0055): Nchf_OfflineOnlyCharging's own OfflineChargingDataRef resource collection --

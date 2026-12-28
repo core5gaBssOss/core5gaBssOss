@@ -5834,3 +5834,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0954 | Background loops of the ADRF and the NWDAF start again after an error of a store; tests `KeepRunning.*`, `StoreRestart.TheAdrfSurvivesARestartOfValkey` |
 | ADR-0955 | Diameter and CAP charging sessions are supervised (RFC 8506 Tcc and Validity-Time); tests `ChfCreditSession.*`, `ImsGwf.UnitsAreRenewedBeforeTheirValidityEnds` |
 | ADR-0956 | Pooled Valkey connections have an idle limit in `libs/nf-config`; test `StoreRestart.AConnectionThatDiedWhileIdleDoesNotFailTheNextCommand` |
+| ADR-0957 | TS 32.290 charging sessions at the CHF: what Valkey has of an ended session expires after an hour, nfs/chf/src/stores.cpp, tests/integration/test_chf_ro_charging.cpp |

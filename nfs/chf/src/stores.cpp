@@ -113,16 +113,15 @@ std::string ChargingDataStore::create(const std::string& supi, const std::string
 }
 
 bool ChargingDataStore::release(const std::string& ref, const std::string& request_key) {
-    // Content (chf:cdr:content:{ref}) is deliberately left behind after release -- a real,
-    // disclosed audit trail (which SUPI/how much was reserved for this now-closed session) that
-    // the balance-management side's own AdjustBalance/ReserveBalance ledger rows independently
-    // corroborate. Only the active-set membership is removed, matching this method's own existing
-    // "no longer active" contract.
+    const auto key = charging_data_content_key(redis_, ref);
     if (!request_key.empty()) {
-        const auto key = charging_data_content_key(redis_, ref);
         redis_.with([&](auto& r) { r.hset(key, "ended_by", request_key); });
     }
-    return redis_.with([&](auto& r) { return r.srem(kChargingDataActiveSet, ref); }) > 0;
+    const bool ended =
+        redis_.with([&](auto& r) { return r.srem(kChargingDataActiveSet, ref); }) > 0;
+    // ADR-0957: last, so that the data of a session that is still active never goes away.
+    redis_.with([&](auto& r) { r.expire(key, keep_ended_); });
+    return ended;
 }
 
 bool ChargingDataStore::ended_by(const std::string& ref, const std::string& request_key) {

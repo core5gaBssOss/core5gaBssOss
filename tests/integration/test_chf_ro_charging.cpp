@@ -744,10 +744,20 @@ TEST(ChfCreditSession, ACallThatNobodyEndsIsClosedOnWhatItReportedAlsoAfterTheCh
                   dict::ResultCode::kDiameterUnknownSessionId);
     }
     EXPECT_NEAR(before - remaining(account), 240.0 / 600.0 * 2.0, 0.01);
+    // ADR-0957: what Valkey has of a session goes away some time after its end, not before.
+    auto valkey = chf_store();
+    std::vector<std::string> open;
+    valkey.zrange(kDeadlines, 0, -1, std::back_inserter(open));
+    ASSERT_EQ(open.size(), 1U) << "the call that goes on";
+    const auto data = "chf:cdr:content:" + open.front();
+    EXPECT_EQ(valkey.ttl(data), -1);
     EXPECT_EQ(transact(sock, ccr(talking, kTalkingImsi, type::kTermination, 9, std::nullopt, 1))
                   .result_code,
               dict::ResultCode::kDiameterSuccess);
     EXPECT_TRUE(wait_for_line(chf_log, "9 of 2700 s", 5s));
+    EXPECT_GT(valkey.ttl(data), 3500);
+    EXPECT_LE(valkey.ttl(data), 3600);
+    EXPECT_EQ(valkey.zcard(kDeadlines), 0);
 
     json items;
     ASSERT_TRUE(nf_test::wait_until_ready(

@@ -606,3 +606,4 @@ Update 2026-12-28: ADR-0953 (a policy update during the set-up of a session wait
 Update 2026-12-28: ADR-0954 (background work goes on after a store restarted) goes into v0.4.0.
 Update 2026-12-28: ADR-0955 (a charging session that nobody ends is closed and its money given back) goes into v0.4.0.
 Update 2026-12-28: ADR-0956 (a store connection that was idle is opened again before its next use) goes into v0.4.0.
+Update 2026-12-28: ADR-0957 (Valkey forgets an ended charging session after an hour) goes into v0.4.0.
