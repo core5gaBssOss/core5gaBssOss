@@ -49,12 +49,13 @@ WITH cdr_rows AS (
 ), octets AS (
     SELECT summed.*,
            CASE WHEN operation = 'Release'
-                THEN CASE WHEN first_n > 2 THEN 0 ELSE GREATEST(used - steps, 0) END
+                THEN CASE WHEN first_n > 2 OR total = 0 THEN 0
+                          ELSE GREATEST(total - steps, 0) * (used / total) END
                 WHEN total < steps AND first_n <= 2 THEN step * (total / steps)
                 ELSE step END AS used_now
     FROM (SELECT updates.*,
                  SUM(step) OVER (PARTITION BY charging_data_ref) AS steps,
-                 MAX(CASE WHEN operation = 'Release' THEN used END)
+                 SUM(CASE WHEN operation = 'Release' THEN used END)
                      OVER (PARTITION BY charging_data_ref) AS total
           FROM updates) summed
 ), sessions_of_day AS (

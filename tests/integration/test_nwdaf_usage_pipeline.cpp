@@ -232,6 +232,18 @@ TEST(NwdafUsagePipeline, ChargingRecordsBecomeAModelAndAModelAPolicy) {
         }
     }
     doris.run(kInsert + rows);
+    // ADR-0949: a session that ended with two services, one final record for each. The first had
+    // 1,000,000 of its octets in an Update.
+    const auto ended = [&](int n, int rating_group, double used, const char* operation) {
+        auto out = row(run, kSubscribers, n, used, now - (10 - n) * kWindow);
+        const std::string as_update = "'Update',1,";
+        return out.replace(out.find(as_update),
+                           as_update.size(),
+                           "'" + std::string(operation) + "'," + std::to_string(rating_group) +
+                               ",");
+    };
+    doris.run(kInsert + ended(2, 1, 1'000'000, "Update") + "," + ended(3, 1, 1'200'000, "Release") +
+              "," + ended(3, 2, 500'000, "Release"));
 
     const auto dir = std::filesystem::temp_directory_path() / ("adv01-" + run);
     std::filesystem::create_directories(dir);
@@ -339,6 +351,11 @@ TEST(NwdafUsagePipeline, ChargingRecordsBecomeAModelAndAModelAPolicy) {
                              "window_seconds = 10 AND subscriber_identifier = '" +
                              supi(5) + "'"),
                 totals[5],
+                1);
+    EXPECT_NEAR(doris.number("SELECT SUM(used_octets) FROM chf_features.subscriber_usage WHERE "
+                             "window_seconds = 10 AND subscriber_identifier = '" +
+                             supi(kSubscribers) + "'"),
+                1'700'000,
                 1);
     EXPECT_TRUE(smf.uplinks().empty());
 

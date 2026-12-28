@@ -1798,7 +1798,9 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             // write_converged_charging_cdr's own header comment.
             cdr.invocation_time_stamp =
                 std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-            cdr_writer_.write(cdr);
+            for (const auto& each : chf::closing_cdrs(cdr, chf::closing_shares(parts, used))) {
+                cdr_writer_.write(each); // ADR-0949: one for each service, as on Nchf
+            }
             session_to_ref.erase(it);
             // ADR-0447: a terminated session can no longer be the target of a real RAR -- erased
             // proactively here rather than left for connection teardown, since the connection

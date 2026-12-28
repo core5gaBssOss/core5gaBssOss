@@ -186,12 +186,12 @@ lost=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["lost"])
 servers=$(($(seen dn) + $(seen local) - lost * (octets + 28))) # with the IP and UDP headers
 echo "near UPF, last flow: $(at_near_upf) octets; both servers, without the $lost lost packets: $servers octets"
 for _ in $(seq 50); do
-    read -r charged rows < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0), COUNT(*) FROM chf_cdr.cdr
+    read -r charged < <(cdrs "SELECT COALESCE(SUM(used_total_volume), 0) FROM chf_cdr.cdr
         WHERE subscriber_identifier = 'imsi-999700000000001' AND recorded_at >= '$started' AND operation = 'Release'")
-    [ "$rows" -gt 0 ] && break
+    [ "$charged" = "$servers" ] && break
     sleep 0.2
 done
-echo "Release charging record: $charged octets"
+echo "Release charging records: $charged octets"
 [ "$charged" = "$servers" ] || fail "charged is not what the servers saw"
 
 echo "== a new session has the near way from the start"

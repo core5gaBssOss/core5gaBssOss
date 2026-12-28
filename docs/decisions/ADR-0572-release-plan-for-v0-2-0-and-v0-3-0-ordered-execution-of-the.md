@@ -598,3 +598,4 @@ Update 2026-12-28: ADR-0947 (the default speed limit of a session is a setting o
 (ADR-0889), so PERF-01, the last open gap of ADR-0860, is closed. What is left before the tag is the run on TESTMASTER.
 Update 2026-12-27: `carry_settings.py` names each new setting with a port (found by the set-up of the v0.4.0 run, whose machine uses other ports).
 Update 2026-12-28: ADR-0948 (the NWDAF stops in seconds although a peer or a query does not answer; found by the set-up of the run on TESTMASTER, whose build does not have it) goes into v0.4.0.
+Update 2026-12-28: ADR-0949 (each service of a session has its own final charging record) goes into v0.4.0.

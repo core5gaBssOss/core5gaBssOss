@@ -5826,3 +5826,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0936 | TS 28.531 7.2, 7.4, 7.6, 7.13, 7.18, 7.19; TS 28.541 6.3; TMF640 v4 | Network slices from the customer's order to the core | `NetworkSlices.*`, `NetworkSliceOrder.*` |
 | ADR-0947 | TS 29.512 (`authSessAmbr`), TS 29.571 (BitRate) | The Session-AMBR without a subscribed one is a PCF setting | `PcfDnnPolicy.TheSessionLimitWithoutASubscribedOneIsASetting` |
 | ADR-0948 | ADR-0353 (orderly stop); TS 29.500 (SBI) | The NWDAF stops although a peer or Doris does not answer | `NwdafShutdown.SigtermDoesNotWaitForAPeerThatNeverAnswers`, `NwdafUsagePipeline.AQueryWithoutAnEndDoesNotHoldUpTheStop` |
+| ADR-0949 | Each service of a session has its own final charging record: CHF (Nchf, Gy, Ro), usage and feature extract, bill line ids; tests `ReleaseCdrAmount`, `RatingEvidence`, `NwdafUsagePipeline` |

@@ -829,6 +829,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
 - [0947](decisions/ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md) The speed limit of a session without a subscribed one is a setting of the PCF
 - [0948](decisions/ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md) The NWDAF stops in seconds although a peer or a query does not answer
+- [0949](decisions/ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md) Each service of a session has its own final charging record
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
