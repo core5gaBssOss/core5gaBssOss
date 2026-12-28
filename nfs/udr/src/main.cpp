@@ -1195,6 +1195,8 @@ int main() {
     const auto db_pool_size =
         nf_config::optional<std::size_t>(config, "db_pool_size", "UDR_DB_POOL_SIZE").value_or(8);
     // ADR-0382: mTLS identities (cert CN or dNSName SAN) admitted to the OAM provisioning API.
+    const bool write_test_data =
+        nf_config::optional<bool>(config, "test_data", "UDR_TEST_DATA").value_or(false);
     const auto oam_provisioning_allowed_clients = nf_config::require<std::vector<std::string>>(
         config, "oam_provisioning_allowed_clients", "UDR_OAM_PROVISIONING_ALLOWED_CLIENTS");
     // ADR-0564 (REVIEW-5ae0ef1 SUS-02): bounds on the subscription tables, and the longest
@@ -1417,456 +1419,473 @@ int main() {
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0162).
     udr::PdtqDataStore pdtq_data(db_pool);
 
-    // Real seed data (ADR-0069, gap-closure Tier 1b) -- the real provisioned-data group is
-    // GET-only per spec (no create/update operation exists at all, see schema.postgres.sql's own
-    // header), so there is no live provisioning path yet; seeded here for the same two real test
-    // SUPIs nfs/udm/src/main.cpp's own AuthenticationSubscriptionStore already seeds
-    // ("imsi-999700000000001"/"...002", UERANSIM's own real test values), so a real end-to-end
-    // AUSF->UDM->UDR chain has real, non-empty data to return for at least these subscribers.
-    // servingPlmnId "99970" = this project's own real lab PLMN, mcc=999/mnc=70 (ADR-0016),
-    // VarPlmnId's real format per TS29505_Subscription_Data.yaml (mcc+mnc concatenated).
-    // sst=1/sd="000001" matches that same ADR-0016 lab S-NSSAI. dnn="internet" is the real,
-    // standard default DNN/APN name used industry-wide (free5gc/open5gs both default to it too),
-    // not invented for this project. SmfSelectionSubscriptionData.subscribedSnssaiInfos and
-    // SessionManagementSubscriptionData.dnnConfigurations are real, cited, opaque-JSON fields this
-    // codegen couldn't strongly type (OPAQUE FALLBACK) -- left unpopulated here, a real, disclosed
-    // gap rather than a guessed nested shape. lcs_bca_data.locationAssistanceType is a real `Bytes`
-    // field (TS29571_CommonData.yaml, base64) -- "dGVzdA==" (base64 of "test") is this project's
-    // own arbitrary representative test payload, not real 3GPP assistance-data content (ADR-0106,
-    // gap-closure task #106). sms_mng_data.mtSmsSubscribed is a real optional boolean field
-    // (TS29503_Nudm_SDM.yaml's SmsManagementSubscriptionData) -- true is this project's own
-    // representative test choice (ADR-0125, gap-closure task #106). sms_data.smsSubscribed is a
-    // real optional boolean field (TS29503_Nudm_SDM.yaml's SmsSubscriptionData, genuinely
-    // distinct from SmsManagementSubscriptionData's own mtSmsSubscribed above) -- true is this
-    // project's own representative test choice (ADR-0126, gap-closure task #106).
-    // trace_data.traceRef/traceDepth are real fields (TS29571_CommonData.yaml's TraceData) --
-    // "99970-A1B2C3" matches the real cited traceRef pattern (MCC+MNC + "-" + 3-octet hex Trace
-    // ID per TS 32.422) for this project's own real lab PLMN, and "MEDIUM" is a real TraceDepth
-    // enum value, this project's own representative test choice (ADR-0127, gap-closure task
-    // #106).
-    // gpsis (ADR-0236, gap-closure task #169): real field on AccessAndMobilitySubscriptionData
-    // (TS29503_Nudm_SDM.yaml) -- the real, spec-correct home for a subscriber's GPSI, not a new
-    // invented location. "msisdn-9997000001"/"...002" are this project's own representative test
-    // MSISDNs (real Gpsi pattern `msisdn-[0-9]{5,15}`), one per seeded SUPI so GetSupiOrGpsi/
-    // GetMultipleIdentifiers have real, non-degenerate SUPI->GPSI data to return.
-    const std::unordered_map<std::string, std::string> test_gpsi_by_supi = {
-        {"imsi-999700000000001", "msisdn-9997000001"},
-        {"imsi-999700000000002", "msisdn-9997000002"},
-    };
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json am_data;
-        am_data["nssai"]["defaultSingleNssais"] = json::array({json{{"sst", 1}, {"sd", "000001"}}});
-        am_data["gpsis"] = json::array({test_gpsi_by_supi.at(supi)});
-        json sm_data;
-        sm_data["singleNssai"] = json{{"sst", 1}, {"sd", "000001"}};
-        json lcs_bca_data;
-        lcs_bca_data["locationAssistanceType"] = "dGVzdA==";
-        json sms_mng_data;
-        sms_mng_data["mtSmsSubscribed"] = true;
-        json sms_data;
-        sms_data["smsSubscribed"] = true;
-        json trace_data;
-        trace_data["traceRef"] = "99970-A1B2C3";
-        trace_data["traceDepth"] = "MEDIUM";
-        provisioned_data.seed(supi,
-                              "99970",
-                              std::make_optional(am_data),
-                              std::make_optional(json::object()),
-                              std::make_optional(sm_data),
-                              std::make_optional(lcs_bca_data),
-                              std::make_optional(sms_mng_data),
-                              std::make_optional(sms_data),
-                              std::make_optional(trace_data));
-    }
-
-    // ADR-0383: the two fixed AKA test subscribers, moved here from the UDM's former in-memory
-    // store unchanged -- the UDM now reads authentication data from this table over Nudr. K/OP and
-    // SQN/AMF are the real 3GPP TS 35.207 Test Set 1 values (the ones
-    // tests/conformance/test_milenage.cpp cross-checks libs/aka-crypto against), so a UE-role test
-    // client can independently recompute CK/IK/RES. OPc is stored DERIVED from OP, as the UDM held
-    // it. Re-seeded on every UDR start, so each start resets both SQNs (previously each UDM start).
-    {
-        const auto k = *aka_crypto::from_hex<16>("465b5ce8b199b49faa5f0a2ee238a6bc");
-        const auto op = *aka_crypto::from_hex<16>("cdc202d5123e20f62b6d676ac72cb318");
-        const std::string opc = aka_crypto::to_hex(aka_crypto::derive_opc(k, op));
-        const auto seed_auth = [&](const std::string& supi, const char* method, const char* sqn) {
-            auth_subscription_data.seed(supi,
-                                        json{{"authenticationMethod", method},
-                                             {"encPermanentKey", aka_crypto::to_hex(k)},
-                                             {"encOpcKey", opc},
-                                             {"authenticationManagementField", "b9b9"},
-                                             {"sequenceNumber", {{"sqn", sqn}}},
-                                             {"nswoAllowed", true}, // ADR-0912
-                                             {"supi", supi}});
+    // ADR-0952: only a lab or a test has them; they replace the rows of customers of the same
+    // number.
+    if (write_test_data) {
+        spdlog::warn("udr: test_data is on: the test data of imsi-999700000000001 and ...002 "
+                     "replaces what is stored for these two");
+        // Real seed data (ADR-0069, gap-closure Tier 1b) -- the real provisioned-data group is
+        // GET-only per spec (no create/update operation exists at all, see schema.postgres.sql's
+        // own header), so there is no live provisioning path yet; seeded here for the same two real
+        // test SUPIs nfs/udm/src/main.cpp's own AuthenticationSubscriptionStore already seeds
+        // ("imsi-999700000000001"/"...002", UERANSIM's own real test values), so a real end-to-end
+        // AUSF->UDM->UDR chain has real, non-empty data to return for at least these subscribers.
+        // servingPlmnId "99970" = this project's own real lab PLMN, mcc=999/mnc=70 (ADR-0016),
+        // VarPlmnId's real format per TS29505_Subscription_Data.yaml (mcc+mnc concatenated).
+        // sst=1/sd="000001" matches that same ADR-0016 lab S-NSSAI. dnn="internet" is the real,
+        // standard default DNN/APN name used industry-wide (free5gc/open5gs both default to it
+        // too), not invented for this project. SmfSelectionSubscriptionData.subscribedSnssaiInfos
+        // and SessionManagementSubscriptionData.dnnConfigurations are real, cited, opaque-JSON
+        // fields this codegen couldn't strongly type (OPAQUE FALLBACK) -- left unpopulated here, a
+        // real, disclosed gap rather than a guessed nested shape.
+        // lcs_bca_data.locationAssistanceType is a real `Bytes` field (TS29571_CommonData.yaml,
+        // base64) -- "dGVzdA==" (base64 of "test") is this project's own arbitrary representative
+        // test payload, not real 3GPP assistance-data content (ADR-0106, gap-closure task #106).
+        // sms_mng_data.mtSmsSubscribed is a real optional boolean field (TS29503_Nudm_SDM.yaml's
+        // SmsManagementSubscriptionData) -- true is this project's own representative test choice
+        // (ADR-0125, gap-closure task #106). sms_data.smsSubscribed is a real optional boolean
+        // field (TS29503_Nudm_SDM.yaml's SmsSubscriptionData, genuinely distinct from
+        // SmsManagementSubscriptionData's own mtSmsSubscribed above) -- true is this project's own
+        // representative test choice (ADR-0126, gap-closure task #106).
+        // trace_data.traceRef/traceDepth are real fields (TS29571_CommonData.yaml's TraceData) --
+        // "99970-A1B2C3" matches the real cited traceRef pattern (MCC+MNC + "-" + 3-octet hex Trace
+        // ID per TS 32.422) for this project's own real lab PLMN, and "MEDIUM" is a real TraceDepth
+        // enum value, this project's own representative test choice (ADR-0127, gap-closure task
+        // #106).
+        // gpsis (ADR-0236, gap-closure task #169): real field on AccessAndMobilitySubscriptionData
+        // (TS29503_Nudm_SDM.yaml) -- the real, spec-correct home for a subscriber's GPSI, not a new
+        // invented location. "msisdn-9997000001"/"...002" are this project's own representative
+        // test MSISDNs (real Gpsi pattern `msisdn-[0-9]{5,15}`), one per seeded SUPI so
+        // GetSupiOrGpsi/ GetMultipleIdentifiers have real, non-degenerate SUPI->GPSI data to
+        // return.
+        const std::unordered_map<std::string, std::string> test_gpsi_by_supi = {
+            {"imsi-999700000000001", "msisdn-9997000001"},
+            {"imsi-999700000000002", "msisdn-9997000002"},
         };
-        seed_auth("imsi-999700000000001", "5G_AKA", "ff9bb4d0b607");
-        seed_auth("imsi-999700000000002", "EAP_AKA_PRIME", "000000000000");
-    }
-
-    // Real seed data (ADR-0102, gap-closure task #106) -- the real Enhanced Coverage Restriction
-    // Data resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
-    // as provisioned-data above. Seeded for the same two real test SUPIs, real lab PLMN
-    // (mcc=999/mnc=70, ADR-0016); ecRestrictionDataNb explicitly false is this project's own
-    // representative test value, not a spec default beyond the schema's own documented
-    // `default: false`.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json coverage_data;
-        coverage_data["plmnEcInfoList"] = json::array({json{
-            {"plmnId", json{{"mcc", "999"}, {"mnc", "70"}}}, {"ecRestrictionDataNb", false}}});
-        coverage_restriction_data.seed(supi, coverage_data);
-    }
-
-    // Real seed data (ADR-0103, gap-closure task #106) -- the real LCS Privacy Subscription Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. `locationPrivacyInd` is a real enum value from LocationPrivacyInd
-    // (TS29503_Nudm_SDM.yaml) -- LOCATION_ALLOWED is this project's own representative test
-    // choice, not a spec default.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json lcs_privacy;
-        lcs_privacy["lpi"]["locationPrivacyInd"] = "LOCATION_ALLOWED";
-        lcs_privacy_data.seed(supi, lcs_privacy);
-    }
-
-    // Real seed data (ADR-0104, gap-closure task #106) -- the real LCS Subscription Data resource
-    // is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
-    // `pruInd: "NON_PRU"` is a real enum value from PruInd (TS29503_Nudm_SDM.yaml), this project's
-    // own representative test choice; `userPlanePosIndLmf: false` matches the schema's own
-    // documented `default: false`.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json lcs_subscription;
-        lcs_subscription["pruInd"] = "NON_PRU";
-        lcs_subscription["userPlanePosIndLmf"] = false;
-        lcs_subscription_data.seed(supi, lcs_subscription);
-    }
-
-    // Real seed data (ADR-0105, gap-closure task #106) -- the real LCS Mobile Originated
-    // Subscription Data resource is genuinely GET-only per spec, same "no live provisioning path
-    // yet" reasoning as above. `BASIC_SELF_LOCATION` is a real enum value from LcsMoServiceClass
-    // (TS29503_Nudm_SDM.yaml), this project's own representative test choice for the mandatory
-    // `allowedServiceClasses` field.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json lcs_mo;
-        lcs_mo["allowedServiceClasses"] = json::array({"BASIC_SELF_LOCATION"});
-        lcs_mo_data.seed(supi, lcs_mo);
-    }
-
-    // Real seed data (ADR-0108, gap-closure task #106) -- the real Parameter Provision profile
-    // Data resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
-    // as above. `"ALL"` is a real, documented special key for `allowedMtcProviders` (per this
-    // schema's own description text, not fabricated); `afId: "af1"` is this project's own
-    // arbitrary representative test value.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json pp_profile;
-        pp_profile["allowedMtcProviders"]["ALL"] = json::array({json{{"afId", "af1"}}});
-        pp_profile_data.seed(supi, pp_profile);
-    }
-
-    // Real seed data (ADR-0110, gap-closure task #106) -- the real individual Shared Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. Genuinely NOT per-UE, so seeded once (not looped over the two test SUPIs).
-    // "10000-default" matches SharedDataId's own real pattern (^[0-9]{5,6}-.+$), this project's
-    // own representative test identifier, not fabricated spec content.
-    {
-        json shared;
-        shared["sharedDataId"] = "10000-default";
-        shared_data.seed("10000-default", shared);
-    }
-
-    // Real seed data (ADR-0112, gap-closure task #106) -- the real Event Exposure Data resource
-    // is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
-    // `LOSS_OF_CONNECTIVITY` is a real enum value from EventType (TS29503_Nudm_EE.yaml), this
-    // project's own representative test choice for the optional `restrictedEventTypes` field.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json ee_profile;
-        ee_profile["restrictedEventTypes"] = json::array({"LOSS_OF_CONNECTIVITY"});
-        ee_profile_data.seed(supi, ee_profile);
-    }
-
-    // Real seed data (ADR-0115, gap-closure task #106) -- the real Sponsor Connectivity Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. Genuinely NOT per-UE, so seeded once. "sponsor1" is this project's own arbitrary
-    // representative test sponsorId; `aspIds` is the real mandatory field.
-    {
-        json sponsor;
-        sponsor["aspIds"] = json::array({"asp1"});
-        sponsor_connectivity_data.seed("sponsor1", sponsor);
-    }
-
-    // Real seed data (ADR-0182, gap-closure task #106) -- the real MBS Session Policy Control Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. Real, disclosed: `polSessionId`'s own real schema is a `oneOf` of
-    // `{mbsSessionId}`/`{afAppId}`, where `mbsSessionId` is itself an `anyOf` of `{tmgi}`/`{ssm}`.
-    // ADR-0119's own original deferral already explicitly declined inventing a serialization for
-    // that nested `mbsSessionId` branch (calling it "fabrication, not a disclosed convention
-    // choice," unlike `slice-control-data`'s own disclosed `sst + '-' + sd` convention for the
-    // genuinely flat `Snssai` object) -- that reasoning stands unreversed here. What this ADR
-    // actually implements: the `oneOf`'s own `afAppId` branch is, on its own, just `type: string`
-    // -- already unambiguous, no encoding decision needed. Seeded with one representative key on
-    // that branch only; the `mbsSessionId`/`tmgi`/`ssm` branch remains untouched, not addressed.
-    {
-        json mbs_pol;
-        mbs_pol["5qis"] = json::array({9});
-        mbs_session_pol_data.seed("af-app-1", mbs_pol);
-    }
-
-    // Real seed data (ADR-0146, gap-closure task #106) -- the real Event Exposure Data for a
-    // group resource is genuinely GET-only per spec, same "no live provisioning path yet"
-    // reasoning as above. Genuinely NOT per-UE (keyed by VarUeGroupId, "anyUE" or
-    // "extgroupid-...@..."), so seeded once for this project's own real "anyUE" test case -- every
-    // real field on EeGroupProfileData is optional, so an empty object is a genuine, real,
-    // schema-valid response, not a fabricated placeholder.
-    { group_ee_profile_data.seed("anyUE", json::object()); }
-
-    // Real seed data (ADR-0117, gap-closure task #106) -- the real PLMN UE Policy Set resource is
-    // genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
-    // Genuinely NOT per-UE, so seeded once for this project's own real lab PLMN ("99970",
-    // mcc=999/mnc=70, ADR-0016). `subscCats` is a real optional field (array of strings, no
-    // further-typed enum in the spec); "cat1" is this project's own arbitrary representative test
-    // value, not fabricated spec content.
-    {
-        json plmn_ue_policy;
-        plmn_ue_policy["subscCats"] = json::array({"cat1"});
-        plmn_ue_policy_set.seed("99970", plmn_ue_policy);
-    }
-
-    // Real seed data (ADR-0120, gap-closure task #106) -- the real GetRoutingIDs resource
-    // (Nudr_GroupIDmap, genuinely distinct API from Nudr_DataRepository above) is genuinely
-    // GET-only per spec, same "no live provisioning path yet" reasoning as above. Composite-keyed
-    // by (nf_type, nf_group_id); "UDM" matches this project's own real, already-built NF type
-    // (TS29510_Nnrf_NFManagement.yaml's own NFType enum). "udm-group-1" is this project's own
-    // arbitrary representative test NfGroupId, not fabricated spec content. "0001" is a real
-    // RoutingIndicator per its own documented pattern (^[0-9]{1,4}$).
-    {
-        json routing_id;
-        routing_id["routingIndicators"] = json::array({"0001"});
-        routing_ids.seed("UDM", "udm-group-1", routing_id);
-    }
-
-    // Real seed data (ADR-0164, gap-closure task #106) -- the real GetNfGroupIDs resource
-    // (Nudr_GroupIDmap) is genuinely GET-only, same "no live provisioning path yet" reasoning as
-    // above (its only other write operation, /nf-group-ids/subscriptions, creates a change
-    // notification subscription, not a way to set this mapping). Composite-keyed by
-    // (subscriber_id, nf_type); this project's own two real, already-seeded test SUPIs
-    // (imsi-999700000000001/002) each mapped to a real "AMF"/"SMF" NFType (TS29510's own real
-    // NFType enum), real, arbitrary representative group IDs (NfGroupId is a plain string per its
-    // own schema, no documented format to match).
-    {
-        nf_group_ids.seed("imsi-999700000000001", "AMF", "amf-group-01");
-        nf_group_ids.seed("imsi-999700000000001", "SMF", "smf-group-01");
-        nf_group_ids.seed("imsi-999700000000002", "AMF", "amf-group-02");
-    }
-
-    // Real seed data (ADR-0165, gap-closure task #106) -- the real GetNiddAuData resource is
-    // genuinely GET-only from this project's own in-scope APIs (real provisioning lives in UDM's
-    // Nudm_NIDDAU service, out of scope here), same "no live provisioning path yet" reasoning as
-    // above. Composite-keyed by (ue_id, sst, sd, dnn, mtc_provider_information); sst=1/sd="000001"
-    // is this project's own already-established lab S-NSSAI (ADR-0016), dnn="internet" is this
-    // project's own already-established lab DNN, mtc-provider-information is a real, arbitrary
-    // representative string (MtcProviderInformation has no documented format to match). The
-    // response body is a real, minimal-but-valid AuthorizationData document: one UserIdentifier
-    // (required `supi`) in the required `authorizationData` array.
-    {
-        json nidd_auth_data;
-        nidd_auth_data["authorizationData"] = json::array({json{{"supi", "imsi-999700000000001"}}});
-        nidd_authorization_data.seed(
-            "imsi-999700000000001", 1, "000001", "internet", "mtc-provider-1", nidd_auth_data);
-    }
-
-    // Real seed data (ADR-0169, gap-closure task #106) -- the real Query5GVnGroupPPData/
-    // Query5GmbsGroupPPData resources are genuinely keyless singletons with no
-    // create/update/delete path anywhere in the spec, same "no live provisioning path yet"
-    // reasoning as above. Real, disclosed: seeded with an empty `allowedMtcProviders`/
-    // `allowedMbsInfos` map absent entirely -- every field on both `Pp5gVnGroupProfileData`/
-    // `Pp5gMbsGroupProfileData` is optional, so an empty top-level object is a real, valid
-    // document, not a fabricated placeholder.
-    {
-        five_g_vn_group_pp_profile_data.seed(json::object());
-        mbs_group_pp_profile_data.seed(json::object());
-    }
-
-    // Real seed data (ADR-0256) -- both AIoT resources are genuinely write-less in UDR's own
-    // spec: TS29506_Aiot_Data.yaml gives aiot-device-profile-data GET+PATCH and
-    // af-authorization-data GET only, with no create/replace/delete anywhere, so seeding is the
-    // only way a row can first exist. Same "no live provisioning path yet" reasoning as the
-    // provisioned-data group above.
-    //
-    // Every field below is a real required field from TS29369_Nadm_DM.yaml, not a placeholder:
-    // AiotDevProfileData requires `aiotDevPermId` and `lastKnownAiotfInfo`;
-    // IndividualAfAuthorizationData is keyed in `afAuthData` by the AF id, per that schema's own
-    // "the key of the map is the AF ID" description. The identifier values themselves are this
-    // project's own lab choices, in the same style as the existing lab SUPIs.
-    {
-        json profile;
-        // AiotDevPermId is `Bytes` (`format: byte`) in TS29571_CommonData.yaml, i.e. base64 --
-        // NOT a free-form label. The codegen emits it as an opaque nlohmann::json fallback, so
-        // nothing would have rejected a plain string; this value is base64 ("aiot-dev-1") because
-        // the YAML says so, not because a compiler complained.
-        profile["aiotDevPermId"] = "YWlvdC1kZXYtMQ==";
-        // `lastKnownAiotfInfoInd` is LastKnownAiotfInfo's ONLY required field (a boolean) --
-        // checked against TS29369_Nadm_DM.yaml, not guessed. An earlier draft of this seed
-        // invented an `aiotfInstanceId` field here; the generated from_json rejected it, which is
-        // exactly what generated DTOs are for.
-        profile["lastKnownAiotfInfo"] = json{{"lastKnownAiotfInfoInd", true}};
-        aiot_device_profile_data.seed("YWlvdC1kZXYtMQ==", profile);
-
-        json af_auth;
-        // `afId` is IndividualAfAuthorizationData's ONLY required field. An empty object here
-        // would be a stored document that violates its own schema -- and the GET route returns
-        // this map opaquely, so no round-trip would have caught it.
-        af_auth["afAuthData"] = json{{"af-app-1", json{{"afId", "af-app-1"}}}};
-        aiot_af_authorization_data.seed(af_auth);
-    }
-
-    // Real seed data (ADR-0123, gap-closure task #106) -- the real ODB Data resource is genuinely
-    // GET-only per spec, same "no live provisioning path yet" reasoning as above.
-    // `roamingOdb: "OUTSIDE_HOME_PLMN"` is a real enum value from RoamingOdb
-    // (TS29571_CommonData.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json odb;
-        odb["roamingOdb"] = "OUTSIDE_HOME_PLMN";
-        odb_data.seed(supi, odb);
-    }
-
-    // Real seed data (ADR-0128, gap-closure task #106) -- the real V2X Subscription Data resource
-    // is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
-    // `nrV2xServicesAuth.vehicleUeAuth: "AUTHORIZED"` is a real enum value from UeAuth
-    // (TS29571_CommonData.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json v2x;
-        v2x["nrV2xServicesAuth"]["vehicleUeAuth"] = "AUTHORIZED";
-        v2x_data.seed(supi, v2x);
-    }
-
-    // Real seed data (ADR-0129, gap-closure task #106) -- the real ProSe Service Subscription
-    // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
-    // reasoning as above. `proseServiceAuth.proseDirectDiscoveryAuth: "AUTHORIZED"` is a real
-    // enum value from UeAuth (TS29571_CommonData.yaml), this project's own representative test
-    // choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json prose;
-        prose["proseServiceAuth"]["proseDirectDiscoveryAuth"] = "AUTHORIZED";
-        prose_data.seed(supi, prose);
-    }
-
-    // Real seed data (ADR-0130, gap-closure task #106) -- the real User Consent Subscription Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. `ANALYTICS`/`CONSENT_GIVEN` are real enum values from UcPurpose/UserConsent
-    // (TS29503_Nudm_SDM.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json uc;
-        uc["userConsentPerPurposeList"]["ANALYTICS"] = "CONSENT_GIVEN";
-        uc_data.seed(supi, uc);
-    }
-
-    // Real seed data (ADR-0131, gap-closure task #106) -- the real Time Synchronization
-    // Subscription Data resource is genuinely GET-only per spec, same "no live provisioning path
-    // yet" reasoning as above. Real schema TimeSyncSubscriptionData (TS29503_Nudm_SDM.yaml)
-    // requires both afReqAuthorizations (oneOf gptpAllowedInfoList/astiAllowedInfo) and
-    // serviceIds; the minimal real-shaped seed below uses gptpAllowedInfoList (an array of
-    // GptpAllowedInfo, every field inside optional) or astiAllowedInfo, and a single
-    // TimeSyncServiceId (its own `reference` field is the only required one), this project's own
-    // representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json time_sync;
-        if (supi == "imsi-999700000000002") {
-            time_sync["afReqAuthorizations"]["gptpAllowedInfoList"] =
-                json::array({json{{"dnn", "internet"}, {"gptpAllowed", true}}});
-        } else { // ADR-0921: one that an AF may give the network time over the radio
-            time_sync["afReqAuthorizations"]["astiAllowedInfo"] = {{"astiAllowed", true},
-                                                                   {"uuTimeSyncErrBdgt", 500}};
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json am_data;
+            am_data["nssai"]["defaultSingleNssais"] =
+                json::array({json{{"sst", 1}, {"sd", "000001"}}});
+            am_data["gpsis"] = json::array({test_gpsi_by_supi.at(supi)});
+            json sm_data;
+            sm_data["singleNssai"] = json{{"sst", 1}, {"sd", "000001"}};
+            json lcs_bca_data;
+            lcs_bca_data["locationAssistanceType"] = "dGVzdA==";
+            json sms_mng_data;
+            sms_mng_data["mtSmsSubscribed"] = true;
+            json sms_data;
+            sms_data["smsSubscribed"] = true;
+            json trace_data;
+            trace_data["traceRef"] = "99970-A1B2C3";
+            trace_data["traceDepth"] = "MEDIUM";
+            provisioned_data.seed(supi,
+                                  "99970",
+                                  std::make_optional(am_data),
+                                  std::make_optional(json::object()),
+                                  std::make_optional(sm_data),
+                                  std::make_optional(lcs_bca_data),
+                                  std::make_optional(sms_mng_data),
+                                  std::make_optional(sms_data),
+                                  std::make_optional(trace_data));
         }
-        time_sync["serviceIds"] = json::array({json{{"reference", "ts-service-1"}}});
-        time_sync_data.seed(supi, time_sync);
-    }
 
-    // Real seed data (ADR-0133, gap-closure task #106) -- the real UE's Location Information
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. Real schema LocationInfo (TS29503_Nudm_UECM.yaml) requires a non-empty
-    // registrationLocationInfoList; each RegistrationLocationInfo requires amfInstanceId (a real
-    // UUID-format NfInstanceId) and accessTypeList (real AccessType enum,
-    // TS29571_CommonData.yaml). Synthetic test AMF instance ID and `3GPP_ACCESS`, this project's
-    // own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json location;
-        location["registrationLocationInfoList"] =
-            json::array({json{{"amfInstanceId", "00000000-0000-4000-8000-00000000a001"},
-                              {"accessTypeList", json::array({"3GPP_ACCESS"})}}});
-        location_data.seed(supi, location);
-    }
+        // ADR-0383: the two fixed AKA test subscribers, moved here from the UDM's former in-memory
+        // store unchanged -- the UDM now reads authentication data from this table over Nudr. K/OP
+        // and SQN/AMF are the real 3GPP TS 35.207 Test Set 1 values (the ones
+        // tests/conformance/test_milenage.cpp cross-checks libs/aka-crypto against), so a UE-role
+        // test client can independently recompute CK/IK/RES. OPc is stored DERIVED from OP, as the
+        // UDM held it. Re-seeded on every UDR start, so each start resets both SQNs (previously
+        // each UDM start).
+        {
+            const auto k = *aka_crypto::from_hex<16>("465b5ce8b199b49faa5f0a2ee238a6bc");
+            const auto op = *aka_crypto::from_hex<16>("cdc202d5123e20f62b6d676ac72cb318");
+            const std::string opc = aka_crypto::to_hex(aka_crypto::derive_opc(k, op));
+            const auto seed_auth =
+                [&](const std::string& supi, const char* method, const char* sqn) {
+                    auth_subscription_data.seed(supi,
+                                                json{{"authenticationMethod", method},
+                                                     {"encPermanentKey", aka_crypto::to_hex(k)},
+                                                     {"encOpcKey", opc},
+                                                     {"authenticationManagementField", "b9b9"},
+                                                     {"sequenceNumber", {{"sqn", sqn}}},
+                                                     {"nswoAllowed", true}, // ADR-0912
+                                                     {"supi", supi}});
+                };
+            seed_auth("imsi-999700000000001", "5G_AKA", "ff9bb4d0b607");
+            seed_auth("imsi-999700000000002", "EAP_AKA_PRIME", "000000000000");
+        }
 
-    // Real seed data (ADR-0134, gap-closure task #106) -- the real A2X Subscription Data
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. `nrA2xServicesAuth.uavUeAuth: "AUTHORIZED"` is a real enum value from UeAuth
-    // (TS29571_CommonData.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json a2x;
-        a2x["nrA2xServicesAuth"]["uavUeAuth"] = "AUTHORIZED";
-        a2x_data.seed(supi, a2x);
-    }
+        // Real seed data (ADR-0102, gap-closure task #106) -- the real Enhanced Coverage
+        // Restriction Data resource is genuinely GET-only per spec, same "no live provisioning path
+        // yet" reasoning as provisioned-data above. Seeded for the same two real test SUPIs, real
+        // lab PLMN (mcc=999/mnc=70, ADR-0016); ecRestrictionDataNb explicitly false is this
+        // project's own representative test value, not a spec default beyond the schema's own
+        // documented `default: false`.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json coverage_data;
+            coverage_data["plmnEcInfoList"] = json::array({json{
+                {"plmnId", json{{"mcc", "999"}, {"mnc", "70"}}}, {"ecRestrictionDataNb", false}}});
+            coverage_restriction_data.seed(supi, coverage_data);
+        }
 
-    // Real seed data (ADR-0135, gap-closure task #106) -- the real Ranging and Sidelink
-    // Positioning Privacy Subscription Data resource is genuinely GET-only per spec, same "no
-    // live provisioning path yet" reasoning as above. `rslppi.rangingSlPrivacyInd:
-    // "RANGINGSL_ALLOWED"` is a real enum value from RangingSlPrivacyInd
-    // (TS29503_Nudm_SDM.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json rangingsl_privacy;
-        rangingsl_privacy["rslppi"]["rangingSlPrivacyInd"] = "RANGINGSL_ALLOWED";
-        rangingsl_privacy_data.seed(supi, rangingsl_privacy);
-    }
+        // Real seed data (ADR-0103, gap-closure task #106) -- the real LCS Privacy Subscription
+        // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. `locationPrivacyInd` is a real enum value from LocationPrivacyInd
+        // (TS29503_Nudm_SDM.yaml) -- LOCATION_ALLOWED is this project's own representative test
+        // choice, not a spec default.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json lcs_privacy;
+            lcs_privacy["lpi"]["locationPrivacyInd"] = "LOCATION_ALLOWED";
+            lcs_privacy_data.seed(supi, lcs_privacy);
+        }
 
-    // Real seed data (ADR-0136, gap-closure task #106) -- the real Ranging and Sidelink
-    // Positioning Service Subscription Data resource is genuinely GET-only per spec, same "no
-    // live provisioning path yet" reasoning as above. `rangingSlPosAuth.rgSlPosPc5Auth:
-    // "AUTHORIZED"` is a real enum value from UeAuth (TS29571_CommonData.yaml), this project's
-    // own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json ranging_slpos;
-        ranging_slpos["rangingSlPosAuth"]["rgSlPosPc5Auth"] = "AUTHORIZED";
-        ranging_slpos_data.seed(supi, ranging_slpos);
-    }
+        // Real seed data (ADR-0104, gap-closure task #106) -- the real LCS Subscription Data
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. `pruInd: "NON_PRU"` is a real enum value from PruInd (TS29503_Nudm_SDM.yaml),
+        // this project's own representative test choice; `userPlanePosIndLmf: false` matches the
+        // schema's own documented `default: false`.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json lcs_subscription;
+            lcs_subscription["pruInd"] = "NON_PRU";
+            lcs_subscription["userPlanePosIndLmf"] = false;
+            lcs_subscription_data.seed(supi, lcs_subscription);
+        }
 
-    // Real seed data (ADR-0137, gap-closure task #106) -- the real 5MBS Subscription Data
-    // (Document) resource is genuinely GET-only per spec, same "no live provisioning path yet"
-    // reasoning as above. `mbsAllowed: true` is a real, simple boolean field from
-    // MbsSubscriptionData (TS29503_Nudm_SDM.yaml), this project's own representative test choice.
-    for (const std::string& supi :
-         {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
-        json mbs;
-        mbs["mbsAllowed"] = true;
-        mbs_data.seed(supi, mbs);
-    }
+        // Real seed data (ADR-0105, gap-closure task #106) -- the real LCS Mobile Originated
+        // Subscription Data resource is genuinely GET-only per spec, same "no live provisioning
+        // path yet" reasoning as above. `BASIC_SELF_LOCATION` is a real enum value from
+        // LcsMoServiceClass (TS29503_Nudm_SDM.yaml), this project's own representative test choice
+        // for the mandatory `allowedServiceClasses` field.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json lcs_mo;
+            lcs_mo["allowedServiceClasses"] = json::array({"BASIC_SELF_LOCATION"});
+            lcs_mo_data.seed(supi, lcs_mo);
+        }
 
-    // Real seed data (ADR-0140, gap-closure task #106) -- the real Group Identifiers mapping
-    // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as
-    // above. Real, disclosed test values matching each field's own real pattern:
-    // "extgroupid-group1@example.com" (ExtGroupId, ^extgroupid-[^@]+@[^@]+$),
-    // "A1B2C3D4-001-01-AB" (GroupId/intGroupId,
-    // ^[A-Fa-f0-9]{8}-[0-9]{3}-[0-9]{2,3}-([A-Fa-f0-9][A-Fa-f0-9]){1,10}$). ueIdList uses the same
-    // two real test SUPIs every other seeded resource uses.
-    {
-        json group;
-        group["extGroupId"] = "extgroupid-group1@example.com";
-        group["intGroupId"] = "A1B2C3D4-001-01-AB";
-        group["ueIdList"] = json::array(
-            {json{{"supi", "imsi-999700000000001"}}, json{{"supi", "imsi-999700000000002"}}});
-        group_identifiers.seed("extgroupid-group1@example.com", "A1B2C3D4-001-01-AB", group);
+        // Real seed data (ADR-0108, gap-closure task #106) -- the real Parameter Provision profile
+        // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. `"ALL"` is a real, documented special key for `allowedMtcProviders`
+        // (per this schema's own description text, not fabricated); `afId: "af1"` is this project's
+        // own arbitrary representative test value.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json pp_profile;
+            pp_profile["allowedMtcProviders"]["ALL"] = json::array({json{{"afId", "af1"}}});
+            pp_profile_data.seed(supi, pp_profile);
+        }
+
+        // Real seed data (ADR-0110, gap-closure task #106) -- the real individual Shared Data
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. Genuinely NOT per-UE, so seeded once (not looped over the two test SUPIs).
+        // "10000-default" matches SharedDataId's own real pattern (^[0-9]{5,6}-.+$), this project's
+        // own representative test identifier, not fabricated spec content.
+        {
+            json shared;
+            shared["sharedDataId"] = "10000-default";
+            shared_data.seed("10000-default", shared);
+        }
+
+        // Real seed data (ADR-0112, gap-closure task #106) -- the real Event Exposure Data resource
+        // is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
+        // `LOSS_OF_CONNECTIVITY` is a real enum value from EventType (TS29503_Nudm_EE.yaml), this
+        // project's own representative test choice for the optional `restrictedEventTypes` field.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json ee_profile;
+            ee_profile["restrictedEventTypes"] = json::array({"LOSS_OF_CONNECTIVITY"});
+            ee_profile_data.seed(supi, ee_profile);
+        }
+
+        // Real seed data (ADR-0115, gap-closure task #106) -- the real Sponsor Connectivity Data
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. Genuinely NOT per-UE, so seeded once. "sponsor1" is this project's own
+        // arbitrary representative test sponsorId; `aspIds` is the real mandatory field.
+        {
+            json sponsor;
+            sponsor["aspIds"] = json::array({"asp1"});
+            sponsor_connectivity_data.seed("sponsor1", sponsor);
+        }
+
+        // Real seed data (ADR-0182, gap-closure task #106) -- the real MBS Session Policy Control
+        // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. Real, disclosed: `polSessionId`'s own real schema is a `oneOf` of
+        // `{mbsSessionId}`/`{afAppId}`, where `mbsSessionId` is itself an `anyOf` of
+        // `{tmgi}`/`{ssm}`. ADR-0119's own original deferral already explicitly declined inventing
+        // a serialization for that nested `mbsSessionId` branch (calling it "fabrication, not a
+        // disclosed convention choice," unlike `slice-control-data`'s own disclosed `sst + '-' +
+        // sd` convention for the genuinely flat `Snssai` object) -- that reasoning stands
+        // unreversed here. What this ADR actually implements: the `oneOf`'s own `afAppId` branch
+        // is, on its own, just `type: string`
+        // -- already unambiguous, no encoding decision needed. Seeded with one representative key
+        // on that branch only; the `mbsSessionId`/`tmgi`/`ssm` branch remains untouched, not
+        // addressed.
+        {
+            json mbs_pol;
+            mbs_pol["5qis"] = json::array({9});
+            mbs_session_pol_data.seed("af-app-1", mbs_pol);
+        }
+
+        // Real seed data (ADR-0146, gap-closure task #106) -- the real Event Exposure Data for a
+        // group resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. Genuinely NOT per-UE (keyed by VarUeGroupId, "anyUE" or
+        // "extgroupid-...@..."), so seeded once for this project's own real "anyUE" test case --
+        // every real field on EeGroupProfileData is optional, so an empty object is a genuine,
+        // real, schema-valid response, not a fabricated placeholder.
+        { group_ee_profile_data.seed("anyUE", json::object()); }
+
+        // Real seed data (ADR-0117, gap-closure task #106) -- the real PLMN UE Policy Set resource
+        // is genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
+        // Genuinely NOT per-UE, so seeded once for this project's own real lab PLMN ("99970",
+        // mcc=999/mnc=70, ADR-0016). `subscCats` is a real optional field (array of strings, no
+        // further-typed enum in the spec); "cat1" is this project's own arbitrary representative
+        // test value, not fabricated spec content.
+        {
+            json plmn_ue_policy;
+            plmn_ue_policy["subscCats"] = json::array({"cat1"});
+            plmn_ue_policy_set.seed("99970", plmn_ue_policy);
+        }
+
+        // Real seed data (ADR-0120, gap-closure task #106) -- the real GetRoutingIDs resource
+        // (Nudr_GroupIDmap, genuinely distinct API from Nudr_DataRepository above) is genuinely
+        // GET-only per spec, same "no live provisioning path yet" reasoning as above.
+        // Composite-keyed by (nf_type, nf_group_id); "UDM" matches this project's own real,
+        // already-built NF type (TS29510_Nnrf_NFManagement.yaml's own NFType enum). "udm-group-1"
+        // is this project's own arbitrary representative test NfGroupId, not fabricated spec
+        // content. "0001" is a real RoutingIndicator per its own documented pattern (^[0-9]{1,4}$).
+        {
+            json routing_id;
+            routing_id["routingIndicators"] = json::array({"0001"});
+            routing_ids.seed("UDM", "udm-group-1", routing_id);
+        }
+
+        // Real seed data (ADR-0164, gap-closure task #106) -- the real GetNfGroupIDs resource
+        // (Nudr_GroupIDmap) is genuinely GET-only, same "no live provisioning path yet" reasoning
+        // as above (its only other write operation, /nf-group-ids/subscriptions, creates a change
+        // notification subscription, not a way to set this mapping). Composite-keyed by
+        // (subscriber_id, nf_type); this project's own two real, already-seeded test SUPIs
+        // (imsi-999700000000001/002) each mapped to a real "AMF"/"SMF" NFType (TS29510's own real
+        // NFType enum), real, arbitrary representative group IDs (NfGroupId is a plain string per
+        // its own schema, no documented format to match).
+        {
+            nf_group_ids.seed("imsi-999700000000001", "AMF", "amf-group-01");
+            nf_group_ids.seed("imsi-999700000000001", "SMF", "smf-group-01");
+            nf_group_ids.seed("imsi-999700000000002", "AMF", "amf-group-02");
+        }
+
+        // Real seed data (ADR-0165, gap-closure task #106) -- the real GetNiddAuData resource is
+        // genuinely GET-only from this project's own in-scope APIs (real provisioning lives in
+        // UDM's Nudm_NIDDAU service, out of scope here), same "no live provisioning path yet"
+        // reasoning as above. Composite-keyed by (ue_id, sst, sd, dnn, mtc_provider_information);
+        // sst=1/sd="000001" is this project's own already-established lab S-NSSAI (ADR-0016),
+        // dnn="internet" is this project's own already-established lab DNN,
+        // mtc-provider-information is a real, arbitrary representative string
+        // (MtcProviderInformation has no documented format to match). The response body is a real,
+        // minimal-but-valid AuthorizationData document: one UserIdentifier (required `supi`) in the
+        // required `authorizationData` array.
+        {
+            json nidd_auth_data;
+            nidd_auth_data["authorizationData"] =
+                json::array({json{{"supi", "imsi-999700000000001"}}});
+            nidd_authorization_data.seed(
+                "imsi-999700000000001", 1, "000001", "internet", "mtc-provider-1", nidd_auth_data);
+        }
+
+        // Real seed data (ADR-0169, gap-closure task #106) -- the real Query5GVnGroupPPData/
+        // Query5GmbsGroupPPData resources are genuinely keyless singletons with no
+        // create/update/delete path anywhere in the spec, same "no live provisioning path yet"
+        // reasoning as above. Real, disclosed: seeded with an empty `allowedMtcProviders`/
+        // `allowedMbsInfos` map absent entirely -- every field on both `Pp5gVnGroupProfileData`/
+        // `Pp5gMbsGroupProfileData` is optional, so an empty top-level object is a real, valid
+        // document, not a fabricated placeholder.
+        {
+            five_g_vn_group_pp_profile_data.seed(json::object());
+            mbs_group_pp_profile_data.seed(json::object());
+        }
+
+        // Real seed data (ADR-0256) -- both AIoT resources are genuinely write-less in UDR's own
+        // spec: TS29506_Aiot_Data.yaml gives aiot-device-profile-data GET+PATCH and
+        // af-authorization-data GET only, with no create/replace/delete anywhere, so seeding is the
+        // only way a row can first exist. Same "no live provisioning path yet" reasoning as the
+        // provisioned-data group above.
+        //
+        // Every field below is a real required field from TS29369_Nadm_DM.yaml, not a placeholder:
+        // AiotDevProfileData requires `aiotDevPermId` and `lastKnownAiotfInfo`;
+        // IndividualAfAuthorizationData is keyed in `afAuthData` by the AF id, per that schema's
+        // own "the key of the map is the AF ID" description. The identifier values themselves are
+        // this project's own lab choices, in the same style as the existing lab SUPIs.
+        {
+            json profile;
+            // AiotDevPermId is `Bytes` (`format: byte`) in TS29571_CommonData.yaml, i.e. base64 --
+            // NOT a free-form label. The codegen emits it as an opaque nlohmann::json fallback, so
+            // nothing would have rejected a plain string; this value is base64 ("aiot-dev-1")
+            // because the YAML says so, not because a compiler complained.
+            profile["aiotDevPermId"] = "YWlvdC1kZXYtMQ==";
+            // `lastKnownAiotfInfoInd` is LastKnownAiotfInfo's ONLY required field (a boolean) --
+            // checked against TS29369_Nadm_DM.yaml, not guessed. An earlier draft of this seed
+            // invented an `aiotfInstanceId` field here; the generated from_json rejected it, which
+            // is exactly what generated DTOs are for.
+            profile["lastKnownAiotfInfo"] = json{{"lastKnownAiotfInfoInd", true}};
+            aiot_device_profile_data.seed("YWlvdC1kZXYtMQ==", profile);
+
+            json af_auth;
+            // `afId` is IndividualAfAuthorizationData's ONLY required field. An empty object here
+            // would be a stored document that violates its own schema -- and the GET route returns
+            // this map opaquely, so no round-trip would have caught it.
+            af_auth["afAuthData"] = json{{"af-app-1", json{{"afId", "af-app-1"}}}};
+            aiot_af_authorization_data.seed(af_auth);
+        }
+
+        // Real seed data (ADR-0123, gap-closure task #106) -- the real ODB Data resource is
+        // genuinely GET-only per spec, same "no live provisioning path yet" reasoning as above.
+        // `roamingOdb: "OUTSIDE_HOME_PLMN"` is a real enum value from RoamingOdb
+        // (TS29571_CommonData.yaml), this project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json odb;
+            odb["roamingOdb"] = "OUTSIDE_HOME_PLMN";
+            odb_data.seed(supi, odb);
+        }
+
+        // Real seed data (ADR-0128, gap-closure task #106) -- the real V2X Subscription Data
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. `nrV2xServicesAuth.vehicleUeAuth: "AUTHORIZED"` is a real enum value from
+        // UeAuth (TS29571_CommonData.yaml), this project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json v2x;
+            v2x["nrV2xServicesAuth"]["vehicleUeAuth"] = "AUTHORIZED";
+            v2x_data.seed(supi, v2x);
+        }
+
+        // Real seed data (ADR-0129, gap-closure task #106) -- the real ProSe Service Subscription
+        // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. `proseServiceAuth.proseDirectDiscoveryAuth: "AUTHORIZED"` is a real
+        // enum value from UeAuth (TS29571_CommonData.yaml), this project's own representative test
+        // choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json prose;
+            prose["proseServiceAuth"]["proseDirectDiscoveryAuth"] = "AUTHORIZED";
+            prose_data.seed(supi, prose);
+        }
+
+        // Real seed data (ADR-0130, gap-closure task #106) -- the real User Consent Subscription
+        // Data resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. `ANALYTICS`/`CONSENT_GIVEN` are real enum values from
+        // UcPurpose/UserConsent (TS29503_Nudm_SDM.yaml), this project's own representative test
+        // choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json uc;
+            uc["userConsentPerPurposeList"]["ANALYTICS"] = "CONSENT_GIVEN";
+            uc_data.seed(supi, uc);
+        }
+
+        // Real seed data (ADR-0131, gap-closure task #106) -- the real Time Synchronization
+        // Subscription Data resource is genuinely GET-only per spec, same "no live provisioning
+        // path yet" reasoning as above. Real schema TimeSyncSubscriptionData
+        // (TS29503_Nudm_SDM.yaml) requires both afReqAuthorizations (oneOf
+        // gptpAllowedInfoList/astiAllowedInfo) and serviceIds; the minimal real-shaped seed below
+        // uses gptpAllowedInfoList (an array of GptpAllowedInfo, every field inside optional) or
+        // astiAllowedInfo, and a single TimeSyncServiceId (its own `reference` field is the only
+        // required one), this project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json time_sync;
+            if (supi == "imsi-999700000000002") {
+                time_sync["afReqAuthorizations"]["gptpAllowedInfoList"] =
+                    json::array({json{{"dnn", "internet"}, {"gptpAllowed", true}}});
+            } else { // ADR-0921: one that an AF may give the network time over the radio
+                time_sync["afReqAuthorizations"]["astiAllowedInfo"] = {{"astiAllowed", true},
+                                                                       {"uuTimeSyncErrBdgt", 500}};
+            }
+            time_sync["serviceIds"] = json::array({json{{"reference", "ts-service-1"}}});
+            time_sync_data.seed(supi, time_sync);
+        }
+
+        // Real seed data (ADR-0133, gap-closure task #106) -- the real UE's Location Information
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. Real schema LocationInfo (TS29503_Nudm_UECM.yaml) requires a non-empty
+        // registrationLocationInfoList; each RegistrationLocationInfo requires amfInstanceId (a
+        // real UUID-format NfInstanceId) and accessTypeList (real AccessType enum,
+        // TS29571_CommonData.yaml). Synthetic test AMF instance ID and `3GPP_ACCESS`, this
+        // project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json location;
+            location["registrationLocationInfoList"] =
+                json::array({json{{"amfInstanceId", "00000000-0000-4000-8000-00000000a001"},
+                                  {"accessTypeList", json::array({"3GPP_ACCESS"})}}});
+            location_data.seed(supi, location);
+        }
+
+        // Real seed data (ADR-0134, gap-closure task #106) -- the real A2X Subscription Data
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. `nrA2xServicesAuth.uavUeAuth: "AUTHORIZED"` is a real enum value from UeAuth
+        // (TS29571_CommonData.yaml), this project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json a2x;
+            a2x["nrA2xServicesAuth"]["uavUeAuth"] = "AUTHORIZED";
+            a2x_data.seed(supi, a2x);
+        }
+
+        // Real seed data (ADR-0135, gap-closure task #106) -- the real Ranging and Sidelink
+        // Positioning Privacy Subscription Data resource is genuinely GET-only per spec, same "no
+        // live provisioning path yet" reasoning as above. `rslppi.rangingSlPrivacyInd:
+        // "RANGINGSL_ALLOWED"` is a real enum value from RangingSlPrivacyInd
+        // (TS29503_Nudm_SDM.yaml), this project's own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json rangingsl_privacy;
+            rangingsl_privacy["rslppi"]["rangingSlPrivacyInd"] = "RANGINGSL_ALLOWED";
+            rangingsl_privacy_data.seed(supi, rangingsl_privacy);
+        }
+
+        // Real seed data (ADR-0136, gap-closure task #106) -- the real Ranging and Sidelink
+        // Positioning Service Subscription Data resource is genuinely GET-only per spec, same "no
+        // live provisioning path yet" reasoning as above. `rangingSlPosAuth.rgSlPosPc5Auth:
+        // "AUTHORIZED"` is a real enum value from UeAuth (TS29571_CommonData.yaml), this project's
+        // own representative test choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json ranging_slpos;
+            ranging_slpos["rangingSlPosAuth"]["rgSlPosPc5Auth"] = "AUTHORIZED";
+            ranging_slpos_data.seed(supi, ranging_slpos);
+        }
+
+        // Real seed data (ADR-0137, gap-closure task #106) -- the real 5MBS Subscription Data
+        // (Document) resource is genuinely GET-only per spec, same "no live provisioning path yet"
+        // reasoning as above. `mbsAllowed: true` is a real, simple boolean field from
+        // MbsSubscriptionData (TS29503_Nudm_SDM.yaml), this project's own representative test
+        // choice.
+        for (const std::string& supi :
+             {std::string("imsi-999700000000001"), std::string("imsi-999700000000002")}) {
+            json mbs;
+            mbs["mbsAllowed"] = true;
+            mbs_data.seed(supi, mbs);
+        }
+
+        // Real seed data (ADR-0140, gap-closure task #106) -- the real Group Identifiers mapping
+        // resource is genuinely GET-only per spec, same "no live provisioning path yet" reasoning
+        // as above. Real, disclosed test values matching each field's own real pattern:
+        // "extgroupid-group1@example.com" (ExtGroupId, ^extgroupid-[^@]+@[^@]+$),
+        // "A1B2C3D4-001-01-AB" (GroupId/intGroupId,
+        // ^[A-Fa-f0-9]{8}-[0-9]{3}-[0-9]{2,3}-([A-Fa-f0-9][A-Fa-f0-9]){1,10}$). ueIdList uses the
+        // same two real test SUPIs every other seeded resource uses.
+        {
+            json group;
+            group["extGroupId"] = "extgroupid-group1@example.com";
+            group["intGroupId"] = "A1B2C3D4-001-01-AB";
+            group["ueIdList"] = json::array(
+                {json{{"supi", "imsi-999700000000001"}}, json{{"supi", "imsi-999700000000002"}}});
+            group_identifiers.seed("extgroupid-group1@example.com", "A1B2C3D4-001-01-AB", group);
+        }
     }
 
     auto meter = sbi_core::get_meter("udr");

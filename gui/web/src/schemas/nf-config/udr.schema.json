@@ -75,6 +75,11 @@
       "x-env-override": "UDR_DB_POOL_SIZE",
       "x-cpp-type": "std::size_t"
     },
+    "test_data": {
+      "type": "boolean",
+      "x-env-override": "UDR_TEST_DATA",
+      "x-cpp-type": "bool"
+    },
     "oam_provisioning_allowed_clients": {
       "type": "array",
       "items": {

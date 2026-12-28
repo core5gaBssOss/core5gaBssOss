@@ -601,3 +601,4 @@ Update 2026-12-28: ADR-0948 (the NWDAF stops in seconds although a peer or a que
 Update 2026-12-28: ADR-0949 (each service of a session has its own final charging record) goes into v0.4.0.
 Update 2026-12-28: ADR-0950 (what is left of a grant is not counted as spent) goes into v0.4.0.
 Update 2026-12-28: ADR-0951 (the UPF sends its reports to the address of the CP F-SEID) goes into v0.4.0.
+Update 2026-12-28: ADR-0952 (the UDR's test subscribers are a setting) goes into v0.4.0.

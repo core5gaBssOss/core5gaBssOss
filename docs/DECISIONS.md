@@ -832,6 +832,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0949](decisions/ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md) Each service of a session has its own final charging record
 - [0950](decisions/ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md) What is left of a grant is not counted as spent
 - [0951](decisions/ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md) The UPF sends its reports to the address of the CP F-SEID
+- [0952](decisions/ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md) The test subscribers of the UDR are a setting
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

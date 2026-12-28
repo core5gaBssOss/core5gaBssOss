@@ -58,6 +58,8 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
      python3 scripts/lab/carry_settings.py --old v0.3.3 --machine <the machine's settings folder> --out <new folder>
      ```
 
+   - `udr.json`: set `test_data` to `false` before the customers are loaded. With `true`, as shipped for the lab, each start of the UDR
+     gives customers 1 and 2 the keys and data of the test subscribers (ADR-0952).
    - The SMF and the NRF keep their state in Valkey now and need its passwords: `scripts/gen-lab-pki.sh smf nrf`, then restart Valkey.
    - Doris: apply `nfs/chf/schema.doris.sql` and `schema.features.doris.sql`, then `deploy/db/doris/migrate-cdr-key.sh` (it changes nothing in
      a new table). PostgreSQL: all files of `deploy/db`, as the lab's upgrade does.
@@ -96,6 +98,8 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    service-traffic-gen $RUN/config/service-traffic.json
    python3 scripts/e2e-voice/roaming_sessions.py $ARGS
    ```
+
+   Without `--limit`, `roaming_sessions.py` stops after 500 sessions; give the number of roaming customers for all of them.
 
    **Speed steps:** before other traffic, on one phone with that bundle (IMSI 999700000000071 is the first). Measure its
    speed before any limit; if that is below 100 Mbps, the 100 Mbps step proves nothing and is reported so. Then

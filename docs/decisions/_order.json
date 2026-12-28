@@ -830,7 +830,8 @@
   "ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md",
   "ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md",
   "ADR-0950-what-is-left-of-a-grant-is-not-counted-as-spent.md",
-  "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md"
+  "ADR-0951-the-upf-sends-its-reports-to-the-address-of-the-cp-f-seid.md",
+  "ADR-0952-the-test-subscribers-of-the-udr-are-a-setting.md"
  ],
  "split_commit": "0530e4f"
 }
