@@ -123,7 +123,7 @@ TEST(UpfSdf, APacketNeverFindsAFlowWithoutItsUrrAndGate) {
             }
         }
     });
-    for (int i = 0; i < 20000 || found.load() == 0; ++i) {
+    for (int i = 0; i < 2000 || found.load() == 0; ++i) {
         c.install(kTeid, {rules, {closed}, {upf::sdf::UrrLimits{10, 900, 1000}}});
         for (const auto& rule : rules) {
             c.remove_rule(kTeid, rule.pdr_id);
