@@ -184,14 +184,15 @@ The overview and the core, NWDAF, deployment and charging diagrams show the v0.4
 <p align="center">
   <a href="docs/diagrams/the-road-to-6g-32k.png">
     <img src="docs/diagrams/web/the-road-to-6g-preview.webp"
-         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 217 mapped connections and a register of 98 numbered reference points"
+         alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 220 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
 </p>
 
 [Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
 · [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k.svg)
-(select a connection to highlight its route; 169 nodes and peers, 217 mapped connections, 13 domains)
+(select a connection to highlight its route; 170 nodes and peers, 220 mapped connections, 13 domains)
+· the earlier edition, shown while v0.3.3 was the latest release, stays [in its own folder](docs/diagrams/releases/v0.3.3/) to compare
 
 | Diagram | What it shows | Download |
 |---|---|---|

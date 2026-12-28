@@ -44,9 +44,10 @@ The NWDAF, charging, and coverage views together document the D9 pipeline.
 
 | File | What it is |
 |---|---|
-| [`the-road-to-6g-32k.png`](the-road-to-6g-32k.png) | The Road to 6G, Release 19 architecture and protocol map, expanded edition: 169 nodes and peers, 217 mapped connections, 13 domains, 32,768 × 37,680 px |
+| [`the-road-to-6g-32k.png`](the-road-to-6g-32k.png) | The Road to 6G, Release 19 architecture and protocol map, v0.4.0 edition of 2026-12-28: 170 nodes and peers, 220 mapped connections, 13 domains, 32,768 × 37,680 px |
 | [`the-road-to-6g-32k.svg`](the-road-to-6g-32k.svg) | The same poster as SVG, with the protocol and reference-point register as text; selecting a connection highlights its route (CSS `:target`, no script) |
-| [`the-road-to-6g-preview.png`](the-road-to-6g-preview.png) | 1,600 px preview used in the README |
+| [`the-road-to-6g-preview.png`](the-road-to-6g-preview.png) | 1,600 px preview; the README shows its WebP copy in `web/` |
+| [`releases/`](releases/README.md) | Earlier editions of the poster, by release, and what changed |
 
 The poster is a standards map (TS 23.501/23.502 reference points and their protocols), not a
 status board: its only status mark is the amber "pipeline NF" tab in its legend. The approved
