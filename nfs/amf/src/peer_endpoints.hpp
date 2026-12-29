@@ -16,6 +16,7 @@
 #include "slice_admission.hpp"
 #include "slice_authentication.hpp"
 #include "smf_selection.hpp"
+#include "subscriptions.hpp"
 #include "udm_registration.hpp"
 #include "ue_context_backup.hpp"
 #include "ue_context_transfer.hpp"
@@ -92,6 +93,8 @@ struct PeerEndpoints {
     // ADR-0909: set when `radio_capability_ids` is on; null, there are no UE Radio Capability IDs.
     std::shared_ptr<amf::RadioCapabilities> radio_capabilities;
     amf::WarningRelay* warnings = nullptr; // ADR-0910, N50
+    // N1N2MessageSubscribe (ADR-0976: of the PCF, for UE policies). main() owns it.
+    amf::UeN1N2SubscriptionStore* n1n2_subscriptions = nullptr;
     // ADR-0932: null when `nssf_slices.report_availability` is off. main() owns it.
     amf::SliceAvailability* slice_availability = nullptr;
     // ADR-0933: both null when `nssf_slices.ask_at_registration` is off. main() owns them.

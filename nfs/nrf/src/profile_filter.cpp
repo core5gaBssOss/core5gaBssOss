@@ -571,6 +571,25 @@ bool info_serves(const json& info,
            });
 }
 
+// ADR-0977. What a PCF does not say, it does not support (the default of each member is false).
+bool pcf_supports(const json& profile, const json& wanted) {
+    const auto has = [&](const json& info) {
+        return std::all_of(wanted.items().begin(), wanted.items().end(), [&](const auto& want) {
+            const auto& there = member(info, want.key().c_str());
+            if (want.value().is_boolean()) {
+                return (there == json(true)) == want.value().template get<bool>();
+            }
+            return std::all_of(want.value().items().begin(),
+                               want.value().items().end(),
+                               [&](const auto& capability) {
+                                   return capability.value() != json(true) ||
+                                          member(there, capability.key().c_str()) == json(true);
+                               });
+        });
+    };
+    return any_info_or_none(profile, "pcfInfo", has);
+}
+
 } // namespace
 
 std::optional<json> profile_serving(const json& profile, const ServedQuery& query) {
@@ -592,6 +611,9 @@ std::optional<json> profile_serving(const json& profile, const ServedQuery& quer
             })) {
             return std::nullopt;
         }
+    }
+    if (type == "pcf" && !query.pcf_info.empty() && !pcf_supports(profile, query.pcf_info)) {
+        return std::nullopt;
     }
     const bool smf = type == "smf";
     const bool ok = any_info_or_none(profile, (type + "Info").c_str(), [&](const json& info) {

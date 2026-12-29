@@ -1,5 +1,5 @@
 // ADR-0909, N55 to N57: a phone's radio capabilities get a short ID (TS 23.501 5.4.4.1a). The phone
-// and its gNB are scripted, the core is real.
+// and its gNB are scripted, the core is real. ADR-0976: and V2X over PC5 with the same phone.
 
 #include "sbi_core/http2_client.hpp"
 
@@ -26,6 +26,10 @@
 extern "C" {
 #include <AMF-UE-NGAP-ID.h>
 #include <InitiatingMessage.h>
+#include <NRV2XServicesAuthorized.h>
+#include <PC5QoSFlowItem.h>
+#include <PC5QoSFlowList.h>
+#include <PC5QoSParameters.h>
 #include <RAN-UE-NGAP-ID.h>
 #include <SuccessfulOutcome.h>
 #include <UERadioCapability.h>
@@ -200,7 +204,7 @@ protected:
         EXPECT_TRUE(NgapTestGnb::extract_downlink_nas(gnb.receive_raw(), dl));
         keys = nf_test::derive_nas_keys(*challenge, nf_test::kTestSupi, kNetworkName);
         auto whole = request;
-        const Bytes racs{0x10, 2, 0, 0x80}; // 5GMM capability, octet 4 bit 8
+        const Bytes racs{0x10, 2, 0, can}; // 5GMM capability
         whole.insert(whole.end(), racs.begin(), racs.end());
         if (!id.empty()) {
             const auto element = radio_id::element(id);
@@ -296,6 +300,7 @@ protected:
         return client.send(req).has_value();
     }
 
+    std::uint8_t can = 0x80; // its octet 4: bit 8, RACS
     json amf_config, ucmf_config;
     std::optional<nf_test::SpawnedProcess> nrf, udr, udm, ausf, pcf;
     std::unique_ptr<nf_test::SpawnedProcess> ucmf, amf;
@@ -482,4 +487,142 @@ TEST_F(RadioCapability, TheNefPassesOnWhatAManufacturerGives) {
     EXPECT_TRUE(json::parse(ask("GET", self).body).at("racsConfigs").contains(second));
     EXPECT_EQ(ask("DELETE", self).status, 204);
     EXPECT_EQ(ask("GET", self).status, 404);
+}
+
+// ADR-0976, TS 23.287 6.5. The lab's subscriber may use V2X over NR as a vehicle (seeded by the
+// UDR).
+namespace {
+
+struct Pc5 {
+    std::string message;         // "setup" or "change"
+    std::optional<long> vehicle; // NR V2X Services Authorized: 0 is authorized
+    std::optional<long> pedestrian;
+    std::vector<long> pqis; // of the PC5 QoS Parameters
+    bool lte = false;
+};
+
+Pc5 pc5_in(const Bytes& bytes) {
+    Pc5 out;
+    auto* pdu = ngap::decode_pdu(bytes);
+    if (pdu == nullptr || pdu->present != NGAP_PDU_PR_initiatingMessage) {
+        ADD_FAILURE() << "no NGAP request";
+        return out;
+    }
+    const auto& value = pdu->choice.initiatingMessage->value;
+    const ConcreteProtocolIE_Container_t* ies = nullptr;
+    if (value.present == InitiatingMessage__value_PR_InitialContextSetupRequest) {
+        out.message = "setup";
+        ies = value.choice.InitialContextSetupRequest.protocolIEs;
+    } else if (value.present == InitiatingMessage__value_PR_UEContextModificationRequest) {
+        out.message = "change";
+        ies = value.choice.UEContextModificationRequest.protocolIEs;
+    }
+    if (const auto* found = ngap::find_ie(ies, 216)) {
+        auto* nr = static_cast<NRV2XServicesAuthorized_t*>(
+            ngap::decode_ie_value(&asn_DEF_NRV2XServicesAuthorized, *found));
+        out.vehicle = nr->vehicleUE != nullptr ? std::optional(*nr->vehicleUE) : std::nullopt;
+        out.pedestrian =
+            nr->pedestrianUE != nullptr ? std::optional(*nr->pedestrianUE) : std::nullopt;
+        ASN_STRUCT_FREE(asn_DEF_NRV2XServicesAuthorized, nr);
+    }
+    if (const auto* found = ngap::find_ie(ies, 219)) {
+        auto* qos = static_cast<PC5QoSParameters_t*>(
+            ngap::decode_ie_value(&asn_DEF_PC5QoSParameters, *found));
+        for (int i = 0; i < qos->pc5QoSFlowList->list.count; ++i) {
+            out.pqis.push_back(qos->pc5QoSFlowList->list.array[i]->pQI);
+        }
+        ASN_STRUCT_FREE(asn_DEF_PC5QoSParameters, qos);
+    }
+    out.lte = ngap::find_ie(ies, 215) != nullptr;
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+    return out;
+}
+
+class V2xOverPc5 : public RadioCapability {};
+
+} // namespace
+
+TEST_F(V2xOverPc5, AVehicleIsAuthorizedAtItsGnb) {
+    can = 0x18; // V2XCNPC5 and V2XCEPC5
+    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    register_phone();
+    const auto first = pc5_in(setup);
+    EXPECT_EQ(first.vehicle, 0);
+    EXPECT_EQ(first.pedestrian, 1);
+    EXPECT_FALSE(first.lte) << "the subscription has NR alone";
+    EXPECT_TRUE(first.pqis.empty()) << "the PCF was not asked yet";
+
+    // The PCF hears of the phone after the registration, and sends its PC5 QoS (config/pcf.json).
+    const auto change = pc5_in(gnb.receive_raw());
+    EXPECT_EQ(change.message, "change");
+    EXPECT_EQ(change.vehicle, 0);
+    EXPECT_EQ(change.pqis, std::vector<long>{55});
+
+    const auto back = pc5_in(idle_and_back());
+    EXPECT_EQ(back.message, "setup");
+    EXPECT_EQ(back.vehicle, 0);
+    EXPECT_EQ(back.pqis, std::vector<long>{55}) << "kept by the AMF";
+}
+
+TEST_F(V2xOverPc5, APhoneThatDoesNotSayItGetsNothing) {
+    can = 0;
+    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    register_phone();
+    EXPECT_FALSE(pc5_in(setup).vehicle.has_value());
+    const auto back = pc5_in(idle_and_back()); // the next message there is
+    EXPECT_FALSE(back.vehicle.has_value());
+    EXPECT_TRUE(back.pqis.empty());
+}
+
+// TS 23.287 6.2.2, 6.2.4: the V2X policy of the phone itself, in the UE policy containers of the
+// PCF and the phone, which the AMF carries.
+TEST_F(V2xOverPc5, ThePhoneGetsItsPolicyAndAsksForIt) {
+    can = 0x10; // V2XCNPC5
+    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    const std::string policy =
+        "https://127.0.0.1:7781/nudr-dr/v2/application-data/serviceParamData/v2x-over-pc5-test";
+    const auto put = ask("PUT", policy, {{"supi", nf_test::kTestSupi}, {"paramOverPc5", "VjJY"}});
+    ASSERT_TRUE(put.status == 200 || put.status == 201 || put.status == 204) << put.body;
+    register_phone();
+    EXPECT_EQ(pc5_in(gnb.receive_raw()).message, "change");
+
+    // DL NAS TRANSPORT (0x68) with a UE policy container (5): PTI, MANAGE UE POLICY COMMAND.
+    const auto command = hear();
+    ASSERT_GT(command.size(), 8U);
+    EXPECT_EQ(command[2], 0x68);
+    EXPECT_EQ(command[3], 5);
+    EXPECT_EQ(command[7], 1);
+    EXPECT_TRUE(holds(command, {'V', '2', 'X'}));
+    say({0x7E, 0, 0x67, 5, 0, 2, command[6], 2}); // MANAGE UE POLICY COMPLETE
+
+    // UE POLICY PROVISIONING REQUEST (TS 24.587 7.2.1) for V2X over PC5, with the phone's own PTI.
+    say({0x7E, 0, 0x67, 5, 0, 4, 0x21, 5, 1, 1});
+    const auto answer = hear();
+    ASSERT_GT(answer.size(), 8U);
+    EXPECT_EQ(answer[6], 0x21);
+    EXPECT_EQ(answer[7], 1);
+    EXPECT_TRUE(holds(answer, {'V', '2', 'X'}));
+    EXPECT_EQ(ask("DELETE", policy).status, 204);
+}
+
+// ADR-0977, TS 29.510 table 6.2.3.2.3.1-1.
+TEST_F(V2xOverPc5, ThePcfIsFoundByItsSupport) {
+    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    const auto search = [](const std::string& query) {
+        return ask("GET",
+                   "https://127.0.0.1:7777/nnrf-disc/v1/"
+                   "nf-instances?target-nf-type=PCF&requester-nf-type=AMF&" +
+                       query);
+    };
+    const auto found = [&](const std::string& query) {
+        const auto answer = search(query);
+        EXPECT_EQ(answer.status, 200) << answer.body;
+        return json::parse(answer.body).at("nfInstances").size();
+    };
+    EXPECT_EQ(found("v2x-support-ind=true"), 1U);
+    EXPECT_EQ(found("v2x-support-ind=false"), 0U);
+    EXPECT_EQ(found("v2x-capability=%7B%22nrV2x%22%3Atrue%7D"), 1U);
+    EXPECT_EQ(found("prose-support-ind=true"), 0U);
+    EXPECT_EQ(search("v2x-support-ind=maybe").status, 400);
+    EXPECT_EQ(search("v2x-capability=nr").status, 400);
 }

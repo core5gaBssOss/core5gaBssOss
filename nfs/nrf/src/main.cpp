@@ -977,6 +977,31 @@ int main() {
                 if (const auto it = qs.find("amf-set-id"); it != qs.end()) {
                     served.amf_set_id = it->second;
                 }
+                const auto wrong_pcf_parameter = [&](const char* name, const char* why) {
+                    nfs_disc_fail_input_counter->Add(1);
+                    return problem_response(400,
+                                            "Invalid query parameter",
+                                            std::string(name) + " is " + why,
+                                            "OPTIONAL_QUERY_PARAM_INCORRECT",
+                                            {sbi_core::invalid_query_param(name, why)});
+                };
+                for (const auto& [name, key] : nrf::kPcfSupport) { // ADR-0977
+                    if (const auto it = qs.find(name); it != qs.end()) {
+                        if (it->second != "true" && it->second != "false") {
+                            return wrong_pcf_parameter(name, "not true or false");
+                        }
+                        served.pcf_info[key] = it->second == "true";
+                    }
+                }
+                for (const auto& [name, key] : nrf::kPcfCapabilities) {
+                    if (const auto it = qs.find(name); it != qs.end()) {
+                        auto wanted = json::parse(it->second, nullptr, false);
+                        if (!wanted.is_object()) {
+                            return wrong_pcf_parameter(name, "not a JSON object");
+                        }
+                        served.pcf_info[key] = std::move(wanted);
+                    }
+                }
                 for (const auto& [name, dst, array] :
                      {std::tuple<const char*, json*, bool>{"snssais", &served.snssais, true},
                       std::tuple<const char*, json*, bool>{"tai", &served.tai, false},

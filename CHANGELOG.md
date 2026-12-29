@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The NRF finds a PCF by the V2X, A2X and ProSe support in its profile; our PCF registers V2X and
+  A2X
+  ([ADR-0977](docs/decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md)).
+- The AMF authorizes vehicles for V2X over PC5 at the gNB, asks the PCF for their UE policy and
+  carries it to the phone
+  ([ADR-0976](docs/decisions/ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md)).
 - The UAE server plans flight routes for drones: round the areas the operator has closed and only
   where the planned radio quality is good enough (`flight_routes` in `uae.json`)
   ([ADR-0975](docs/decisions/ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md)).

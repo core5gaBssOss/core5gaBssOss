@@ -90,6 +90,8 @@ public:
         std::string gpsi;
     };
     tl::expected<Aerial, std::string> aerial(const std::string& supi);
+    // ADR-0976: the V2xSubscriptionData (TS 29.503 5.2.2.2.18), empty without one.
+    tl::expected<nlohmann::json, std::string> v2x(const std::string& supi);
     // The SUPI of a GPSI; nullopt when the UDM knows none or does not answer.
     tl::expected<std::optional<std::string>, std::string> supi_of(const std::string& gpsi);
 

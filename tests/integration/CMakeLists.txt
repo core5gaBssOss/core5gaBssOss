@@ -123,7 +123,7 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
-    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
+    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/v2x.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/handover_messages.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp

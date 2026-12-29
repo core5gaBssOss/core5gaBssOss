@@ -911,6 +911,7 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    peers.n1n2_subscriptions = &ue_n1n2_subs;
     // ADR-0932: the slices of the tracking areas, for the NSSF (N22).
     const auto nssf_slices = amf::parse_nssf_slices(config.value("nssf_slices", json::object()));
     if (!nssf_slices.has_value()) {
@@ -1417,6 +1418,24 @@ int main() {
         },
         sbi_core::http2::RouteAuth::None);
 
+    // ADR-0976, TS 29.525 4.2.4.2. What this PCF changes for a UE comes with N1N2MessageTransfer;
+    // the update tells its triggers alone, none of which this AMF reports yet.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/ue-policy-notify/{supi}/update",
+        [&ue_contexts](const sbi_core::http2::Request& req) {
+            const auto& supi = req.path_params.at("supi");
+            const auto context = ue_contexts.get(supi);
+            if (!context.has_value() ||
+                !context->value("registration", json::object()).contains("uePolAssoId")) {
+                return problem_response(
+                    404, "Not Found", "No UE policy association of " + supi, "CONTEXT_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+
     // ADR-0917, TS 29.507 4.2.4.2: the PCF changed the access policy of a UE.
     server.add_route(
         "POST",
@@ -1679,6 +1698,59 @@ int main() {
                 sms_resp.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
                 return sbi_core::http2::Response::json(200, json(sms_resp).dump());
             }
+            // ADR-0976, TS 23.502 4.2.4.3 steps 2 and 3. An idle UE is not paged for its policy.
+            if (body->n1MessageContainer.has_value() &&
+                body->n1MessageContainer->n1MessageClass.value == sbi_gen::N1MessageClass::UPDP) {
+                if (!ue_ngap_registry.send_dl_nas_ue_policy(ue_context_id, *n1_bytes)) {
+                    return problem_response(
+                        504, "Gateway Timeout", "The UE is not connected", "UE_NOT_REACHABLE");
+                }
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData told;
+                told.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
+                return sbi_core::http2::Response::json(200, json(told).dump());
+            }
+            // ADR-0976, TS 23.287 6.5.7: the PC5 QoS parameters of the PCF, kept with the UE and
+            // told to its gNB, now or when the UE connects.
+            if (body->n2InfoContainer.has_value() &&
+                body->n2InfoContainer->n2InformationClass.value ==
+                    sbi_gen::N2InformationClass::V2X) {
+                const auto& v2x = body->n2InfoContainer->v2xInfo;
+                std::vector<std::uint8_t> qos;
+                if (const auto type = req.headers.find("content-type");
+                    type != req.headers.end() && v2x.has_value() && v2x->n2Pc5Pol.has_value()) {
+                    const auto parts = sbi_core::multipart::parse(type->second, req.body);
+                    for (const auto& part :
+                         parts.has_value() ? *parts : std::vector<sbi_core::multipart::Part>{}) {
+                        if (part.content_id == v2x->n2Pc5Pol->ngapData.contentId) {
+                            qos.assign(part.body.begin(), part.body.end());
+                        }
+                    }
+                }
+                if (!amf::ngap::is_pc5_qos(qos)) {
+                    return problem_response(400,
+                                            "Bad Request",
+                                            "n2Pc5Pol has no PC5 QoS parameters of TS 38.413",
+                                            "INVALID_MSG_FORMAT");
+                }
+                std::string hex;
+                for (const auto octet : qos) {
+                    hex += fmt::format("{:02x}", octet);
+                }
+                amf::V2xForGnb now;
+                ue_contexts.change(ue_context_id, [&](json& context) {
+                    context[amf::kV2xPc5Qos] = hex;
+                    now = amf::v2x_of(context);
+                });
+                const bool sent = ue_ngap_registry.send_v2x(ue_context_id, now);
+                spdlog::info("amf: PC5 QoS parameters for SUPI {}{}",
+                             ue_context_id,
+                             sent ? "" : ", its gNB gets them once it is connected");
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData done;
+                done.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
+                return sbi_core::http2::Response::json(200, json(done).dump());
+            }
             if (!body->pduSessionId.has_value()) {
                 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0635): MANDATORY_IE_MISSING carries
                 // invalidParams naming the absent N1N2MessageTransferReqData IE /pduSessionId
@@ -1919,24 +1991,24 @@ int main() {
             return resp;
         });
 
-    server.add_route("DELETE",
-                     std::string(kApiRoot) +
-                         "/ue-contexts/{ueContextId}/n1-n2-messages/subscriptions/{subscriptionId}",
-                     [&ue_n1n2_subs](const sbi_core::http2::Request& req) {
-                         const auto ue_context_id = req.path_params.at("ueContextId");
-                         const auto sub_id = req.path_params.at("subscriptionId");
-                         auto existing = ue_n1n2_subs.get(sub_id);
-                         if (!existing.has_value() || existing->ue_context_id != ue_context_id) {
-                             return problem_response(404,
-                                                     "Not Found",
-                                                     "No such N1N2 subscription",
-                                                     "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         ue_n1n2_subs.remove(sub_id);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kApiRoot) +
+            "/ue-contexts/{ueContextId}/n1-n2-messages/subscriptions/{subscriptionId}",
+        [&ue_n1n2_subs](const sbi_core::http2::Request& req) {
+            const auto ue_context_id = req.path_params.at("ueContextId");
+            const auto sub_id = req.path_params.at("subscriptionId");
+            auto existing = ue_n1n2_subs.get(sub_id);
+            if (!existing.has_value() || existing->ue_context_id != ue_context_id) {
+                return problem_response(
+                    404, "Not Found", "No such N1N2 subscription", "SUBSCRIPTION_NOT_FOUND");
+            }
+            ue_n1n2_subs.remove(sub_id);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
 
     server.add_route(
         "POST",

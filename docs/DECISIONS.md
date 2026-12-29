@@ -854,6 +854,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0972](decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md) The UAE server tells drone systems where their drones are and which are near
 - [0973](decisions/ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md) A drone registers at the UAE server with the key of its SIM
 - [0975](decisions/ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md) The UAE server plans flight routes round closed areas and within good coverage
+- [0976](decisions/ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md) The AMF authorizes V2X over PC5 at the gNB and asks the PCF for its UE policy
+- [0977](decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md) A PCF is found by the V2X, A2X and ProSe support that it registers
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

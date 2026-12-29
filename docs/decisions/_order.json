@@ -852,7 +852,9 @@
   "ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md",
   "ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md",
   "ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md",
-  "ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md"
+  "ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md",
+  "ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md",
+  "ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md"
  ],
  "split_commit": "0530e4f"
 }
