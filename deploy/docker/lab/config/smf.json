@@ -69,6 +69,17 @@
     "ipv4_addresses": []
   },
   "dns": {},
+  "nef_base_url": "https://nef:7790",
+  "uas": {
+    "enabled": false,
+    "services": [
+      {
+        "dnn": "uas"
+      }
+    ],
+    "timeout_ms": 10000,
+    "t3594_ms": 15000
+  },
   "edge_discovery": {
     "easdf_base_url": "",
     "dnns": [

@@ -128,13 +128,16 @@ std::vector<std::uint8_t> build_registration_complete(const NasKeys& keys,
 // The inner 5GSM message is a genuine one, not a header-shaped stub: EPD/pduSessionId/PTI/message
 // type, the mandatory integrityProtectionMaximumDataRate, then pduSessionType=IPv4 and
 // sscMode=SSC-mode-1 -- the combination SMF's own encode_establishment_accept answers with.
-std::vector<std::uint8_t> build_pdu_session_establishment_request(const NasKeys& keys,
-                                                                  std::uint32_t uplink_count,
-                                                                  std::uint8_t pdu_session_id,
-                                                                  std::uint8_t pti,
-                                                                  const std::string& dnn,
-                                                                  std::uint8_t sst,
-                                                                  std::uint32_t sd);
+std::vector<std::uint8_t>
+build_pdu_session_establishment_request(const NasKeys& keys,
+                                        std::uint32_t uplink_count,
+                                        std::uint8_t pdu_session_id,
+                                        std::uint8_t pti,
+                                        const std::string& dnn,
+                                        std::uint8_t sst,
+                                        std::uint32_t sd,
+                                        // more of the 5GSM message
+                                        const std::vector<std::uint8_t>& optional_ies = {});
 
 // Verifies the MAC of a secured DOWNLINK NAS PDU and deciphers it, returning the inner plain
 // message. std::nullopt means the PDU was not security-protected in a form this understands, or

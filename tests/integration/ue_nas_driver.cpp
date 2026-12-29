@@ -347,13 +347,15 @@ std::vector<std::uint8_t> build_registration_complete(const NasKeys& keys,
     return seal_uplink(keys, uplink_count, kShtIntegrityProtectedAndCiphered, inner_plain);
 }
 
-std::vector<std::uint8_t> build_pdu_session_establishment_request(const NasKeys& keys,
-                                                                  std::uint32_t uplink_count,
-                                                                  std::uint8_t pdu_session_id,
-                                                                  std::uint8_t pti,
-                                                                  const std::string& dnn,
-                                                                  std::uint8_t sst,
-                                                                  std::uint32_t sd) {
+std::vector<std::uint8_t>
+build_pdu_session_establishment_request(const NasKeys& keys,
+                                        std::uint32_t uplink_count,
+                                        std::uint8_t pdu_session_id,
+                                        std::uint8_t pti,
+                                        const std::string& dnn,
+                                        std::uint8_t sst,
+                                        std::uint32_t sd,
+                                        const std::vector<std::uint8_t>& optional_ies) {
     // --- The 5GSM message itself (TS 24.501 §8.3.1). AMF never decodes this; it forwards the
     // bytes to SMF as SmContextCreateData.n1SmMsg, and SMF's own nas_5gsm_codec.cpp decodes them.
     std::vector<std::uint8_t> sm;
@@ -371,6 +373,7 @@ std::vector<std::uint8_t> build_pdu_session_establishment_request(const NasKeys&
     // anything else would be asking for a rejection this test is not about.
     sm.push_back(static_cast<std::uint8_t>((kIeiNibblePduSessionType << 4) | kPduSessionTypeIpv4));
     sm.push_back(static_cast<std::uint8_t>((kIeiNibbleSscMode << 4) | kSscMode1));
+    sm.insert(sm.end(), optional_ies.begin(), optional_ies.end());
 
     // --- The 5GMM UlNasTransport that carries it (TS 24.501 §8.2.10).
     std::vector<std::uint8_t> inner;

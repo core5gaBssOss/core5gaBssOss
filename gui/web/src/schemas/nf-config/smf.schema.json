@@ -513,6 +513,76 @@
       },
       "x-parsed-by": "nfs/smf/src/edge_discovery.cpp"
     },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "NEF that asks the USS of a drone (N29)",
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
+    "uas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Authenticate drones when they set up a session (N29)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Authenticate drones"
+        },
+        "services": {
+          "type": "array",
+          "title": "The DNNs for drone services",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dnn"
+            ],
+            "properties": {
+              "dnn": {
+                "type": "string",
+                "minLength": 1,
+                "title": "DNN"
+              },
+              "snssai": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sst"
+                ],
+                "title": "Slice; empty: every slice",
+                "properties": {
+                  "sst": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "title": "SST"
+                  },
+                  "sd": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{6}$",
+                    "title": "SD"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Wait for the USS (ms)"
+        },
+        "t3594_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Ask a silent drone again after (ms), T3594"
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
     "edge_discovery": {
       "type": "object",
       "title": "Servers at the edge (N88, N88a)",
@@ -679,6 +749,7 @@
     "amf_base_url",
     "chf_base_url",
     "metrics_bind_address",
+    "nef_base_url",
     "nrf_base_url",
     "nsacf_base_url",
     "pcf_base_url",
