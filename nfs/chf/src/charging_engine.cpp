@@ -636,6 +636,14 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
     return supi;
 }
 
+// ADR-0987: who uses the balance, for the limits of an employee and a department on a shared one.
+static std::vector<bss_sid::RelatedParty> the_user(const std::string& supi) {
+    bss_sid::RelatedParty party{};
+    party.id = supi;
+    party.role = "user";
+    return {party};
+}
+
 ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
                                           const std::string& supi,
                                           const bss_sid::Money& cost,
@@ -665,6 +673,7 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     reserve_req.bucket = bucket;
     reserve_req.description = description;
     reserve_req.usageType = "monetary";
+    reserve_req.relatedParty = the_user(supi);
 
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
@@ -835,6 +844,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         again.bucket = bucket;
         again.description = settlement.description;
         again.usageType = "monetary";
+        again.relatedParty = the_user(settlement.supi);
         const auto reserved = post("/reserveBalance", ":reserve", json(again).dump());
         if (!reserved.has_value()) {
             return false;
@@ -851,6 +861,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     unreserve_req.bucket = bucket;
     unreserve_req.description = settlement.description + " (unreserve before commit)";
     unreserve_req.usageType = "monetary";
+    unreserve_req.relatedParty = the_user(settlement.supi);
     const auto unreserved = post("/reserveBalance", ":unreserve", json(unreserve_req).dump());
     if (!unreserved.has_value()) {
         return false;
@@ -885,6 +896,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     adjust_req.adjustType = "oneTime";
     adjust_req.description = settlement.description + " (commit)";
     adjust_req.usageType = "monetary";
+    adjust_req.relatedParty = the_user(settlement.supi);
     const auto debited = post("/adjustBalance", ":debit", json(adjust_req).dump());
     if (!debited.has_value()) {
         return false;

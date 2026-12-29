@@ -9,11 +9,13 @@ import { prune, SchemaForm } from './forms/SchemaForm';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
 import changeSchemaJson from './schemas/provisioning-customer-change.schema.json';
+import companyLimitSchemaJson from './schemas/provisioning-company-limit.schema.json';
 import orderSchemaJson from './schemas/provisioning-customer-order.schema.json';
 import tmf620 from './schemas/tmf620.derived.json';
 
 const orderSchema = orderSchemaJson as Schema;
 const changeSchema = changeSchemaJson as Schema;
+const companyLimitSchema = companyLimitSchemaJson as Schema;
 const nfSchemas = import.meta.glob('./schemas/nf-config/*.schema.json', { eager: true, import: 'default' }) as Record<
   string,
   Schema
@@ -130,6 +132,48 @@ export function OnboardingScreen() {
         Get
       </button>
       {orders.length > 0 && <p>Created in this session: {orders.join(', ')}</p>}
+    </section>
+  );
+}
+
+// ---- company limits (ADR-0987) -----------------------------------------------------------------
+
+export function CompanyLimitsScreen() {
+  const [data, setData] = useState<unknown>({});
+  const [company, setCompany] = useState('');
+  const [errors, setErrors] = useState<string[]>([]);
+  const [result, setResult] = useState<ApiResult | null>(null);
+
+  const submit = async () => {
+    const body = prune(data) ?? {};
+    const errs = valid(companyLimitSchema, body);
+    setErrors(errs);
+    if (errs.length) return;
+    setResult(await call('POST', '/api/provisioning/companyLimit', body));
+  };
+
+  return (
+    <section>
+      <h2>Company limits</h2>
+      <p className="note">
+        How much of a company&apos;s shared balance each department and each employee may spend. The company&apos;s own limit
+        is the balance. A new limit works from the next request for quota; what was already used in the period still counts.
+      </p>
+      <SchemaForm schema={companyLimitSchema} data={data} onChange={(d) => setData(d)} />
+      {errors.length > 0 && (
+        <ul className="errors">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <button onClick={() => void submit()}>Set limit</button>
+      <h3>Show a company</h3>
+      <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="id of the shared balance" />
+      <button onClick={() => void call('GET', `/api/provisioning/companyLimit/${encodeURIComponent(company)}`).then(setResult)}>
+        Get
+      </button>
+      <Result r={result} />
     </section>
   );
 }

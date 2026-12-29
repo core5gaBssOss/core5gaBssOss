@@ -217,6 +217,31 @@ int main() {
                          return order_answer(store.change_customer(body), 200);
                      });
 
+    // ADR-0987: the limits of a company's departments and employees.
+    server.add_route(
+        "POST", "/provisioning/v1/companyLimit", [&store](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_object()) {
+                return provisioning::order_api::malformed_body();
+            }
+            const auto result = store.set_company_limit(body);
+            if (result.status == "completed") {
+                return sbi_core::http2::Response::json(
+                    200, store.company_limits(body.at("company"))->dump());
+            }
+            return result.status == "notFound"
+                       ? provisioning::order_api::company_not_found()
+                       : provisioning::order_api::order_rejected(*result.error);
+        });
+    server.add_route("GET",
+                     "/provisioning/v1/companyLimit/{company}",
+                     [&store](const sbi_core::http2::Request& req) {
+                         const auto limits = store.company_limits(req.path_params.at("company"));
+                         return limits.has_value()
+                                    ? sbi_core::http2::Response::json(200, limits->dump())
+                                    : provisioning::order_api::company_not_found();
+                     });
+
     server.add_route("GET",
                      "/provisioning/v1/customerOrder/{id}",
                      [&store](const sbi_core::http2::Request& req) {

@@ -69,6 +69,17 @@ public:
     // others are tried again at the next call.
     std::size_t end_expired_products();
 
+    // ADR-0987: how much of a company's shared balance a department or an employee may spend. Our
+    // own API; writes the whole of it, so a repeat changes nothing:
+    //   { "company": the shared balance, "party": a SUPI or the name of a department,
+    //     "department"? (of an employee), "amount"? (absent: no limit of its own),
+    //     "period"?: month|day|none }
+    // An employee also becomes a member of the balance. status: completed | rejected | notFound.
+    ProvisionResult set_company_limit(const nlohmann::json& request);
+    // Every department and employee with a row, and what each has used in its period; nullopt: no
+    // such shared balance.
+    std::optional<nlohmann::json> company_limits(const std::string& company);
+
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
 

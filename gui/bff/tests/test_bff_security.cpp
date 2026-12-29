@@ -143,7 +143,8 @@ Db make_db() {
           ('u-appr',    'https://127.0.0.1:28742/realm', 'sub-appr',    'approver', 'hq'),
           ('u-both',    'https://127.0.0.1:28742/realm', 'sub-both',    'maker.and.checker', 'hq'),
           ('u-cfg',     'https://127.0.0.1:28742/realm', 'sub-cfg',     'cfg.engineer', 'hq'),
-          ('u-cfgappr', 'https://127.0.0.1:28742/realm', 'sub-cfgappr', 'cfg.approver', 'hq');
+          ('u-cfgappr', 'https://127.0.0.1:28742/realm', 'sub-cfgappr', 'cfg.approver', 'hq'),
+          ('u-bo',      'https://127.0.0.1:28742/realm', 'sub-bo',      'back.office', 'bo');
         INSERT INTO operator_user(id, idp_issuer, idp_subject, username, home_org_unit_id,
                                   last_login_at) VALUES
           ('u-dormant', 'https://127.0.0.1:28742/realm', 'sub-dormant', 'dormant', 'shop-a',
@@ -157,7 +158,8 @@ Db make_db() {
           ('ra6','u-both','product_manager','hq'), ('ra7','u-both','catalog_approver','hq'),
           ('ra8','u-cfg','network_config_engineer','hq'),
           ('ra9','u-cfgappr','network_config_approver','hq'),
-          ('ra10','u-dormant','shop_agent','shop-a');
+          ('ra10','u-dormant','shop_agent','shop-a'),
+          ('ra11','u-bo','back_office_agent','bo');
     )SQL");
     return db;
 }
@@ -292,6 +294,11 @@ protected:
                                        {"status", "completed"},
                                        {"echo", in}}
                                       .dump());
+                     });
+        us.add_route("POST", std::string(kProvisioningRoot) + "/companyLimit",
+                     [rec](const Request& r) {
+                         rec(r);
+                         return Response::json(200, json{{"company", "c-1"}}.dump());
                      });
         us.add_route("POST", std::string(kProvisioningRoot) + "/customerChange",
                      [rec](const Request& r) {
@@ -683,6 +690,29 @@ TEST_F(BffSecurity, AnAgentCannotSeeOrCreateCustomersOutsideTheirShop) {
     EXPECT_EQ(count_audit("user_id = 'u-super' AND action = 'pii:unmask' AND outcome = "
                           "'ALLOWED' AND reason = 'ticket 42'"),
               1u);
+}
+
+// ADR-0987: a company is not a customer of one shop, so its limits are the back office's.
+TEST_F(BffSecurity, OnlyTheBackOfficeSetsTheLimitsOfACompany) {
+    const auto shop = session_for("sub-super", "terminal-shop-a");
+    const auto office = session_for("sub-bo", "terminal-shop-a");
+    const std::string limit =
+        R"({"company":"c-1","party":"imsi-999700000000001","department":"sales","amount":10})";
+    const auto before = seen().size();
+    EXPECT_EQ(call("POST", "/api/provisioning/companyLimit", limit, as(shop, true))->status, 403);
+    EXPECT_EQ(call("GET", "/api/provisioning/companyLimit/c-1", "", as(shop))->status, 403);
+    EXPECT_EQ(call("POST", "/api/provisioning/companyLimit", limit, as(office))->status, 403)
+        << "without the CSRF token";
+    EXPECT_EQ(call("POST", "/api/provisioning/companyLimit", R"({"company":7,"party":"x"})",
+                   as(office, true))
+                  ->status,
+              400);
+    EXPECT_EQ(seen().size(), before) << "a refused call reached the service";
+    EXPECT_EQ(call("POST", "/api/provisioning/companyLimit", limit, as(office, true))->status, 200);
+    EXPECT_EQ(seen().size(), before + 1);
+    EXPECT_EQ(count_audit("user_id = 'u-bo' AND resource_ref = 'companyLimit/c-1' AND outcome = "
+                          "'ALLOWED' AND customer_ref = 'imsi-999700000000001'"),
+              2u); // the decision and the result
 }
 
 TEST_F(BffSecurity, SimKeysNeverAppearInAnyResponseLogAuditRowOrStoredPayload) {

@@ -635,3 +635,4 @@ Update 2026-12-29: ADR-0984 (sensing, ISAC: an analysis only, 3GPP has no archit
 Update 2026-12-29: ADR-0974 (the CHF serves the sessions of one Diameter connection side by side) goes into v0.5.0.
 Update 2026-12-29: ADR-0985 (the CHF speaks CAP the way an MSC does) goes into v0.5.0.
 Update 2026-12-30: ADR-0986 (a day pass with one price) goes into v0.5.0.
+Update 2026-12-30: ADR-0987 (limits of a company's departments and employees) goes into v0.5.0.

@@ -24,6 +24,7 @@ from pathlib import Path
 STORE = "bss/provisioning/src/provisioning_store.cpp"
 SCHEMA = "gui/web/src/schemas/provisioning-customer-order.schema.json"
 CHANGE_SOURCE = "bss/provisioning/src/customer_change.cpp"  # ADR-0876
+LIMIT_SCHEMA = "gui/web/src/schemas/provisioning-company-limit.schema.json"
 CHANGE_SCHEMA = "gui/web/src/schemas/provisioning-customer-change.schema.json"
 SUBSCRIBER_SQL = "deploy/db/charging/20-subscriber.sql"
 
@@ -95,6 +96,20 @@ def check_change(repo: Path) -> int:
     return len(keys)
 
 
+def check_company_limit(repo: Path) -> int:
+    """ADR-0987: the keys and the periods the service takes."""
+    src = (repo / "bss/provisioning/src/company_limits.cpp").read_text()
+    schema = json.loads((repo / LIMIT_SCHEMA).read_text())
+    known = re.search(r"kKnown\{([^}]*)\}", src)
+    keys = re.findall(r'"(\w+)"', known.group(1)) if known else []
+    if sorted(schema["properties"]) != sorted(keys):
+        fail(f"companyLimit: schema {sorted(schema['properties'])} != service reads {sorted(keys)}")
+    periods = re.findall(r'period != "(\w+)"', src)
+    if sorted(schema["properties"]["period"]["enum"]) != sorted(periods):
+        fail(f"companyLimit.period: schema differs from the service {periods}")
+    return len(keys)
+
+
 def main(argv: list[str]) -> int:
     repo = Path(argv[1]) if len(argv) > 1 else Path(".")
     src = (repo / STORE).read_text()
@@ -150,6 +165,7 @@ def main(argv: list[str]) -> int:
         if schema["properties"]["sim"]["properties"][secret].get("writeOnly") is not True:
             fail(f"sim.{secret} must be writeOnly")
 
+    print(f"{LIMIT_SCHEMA}: consistent with its service ({check_company_limit(repo)} keys)")
     print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")
     print(f"{SCHEMA}: consistent with {STORE} and {SUBSCRIBER_SQL} "
           f"({sum(len(v) for v in keys_read(src).values())} keys, {len(patterns)} patterns)")
