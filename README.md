@@ -484,7 +484,7 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Shared / family / group bundle** | **Supported** | a TMF654 `Bucket` with `isShared: true` whose `relatedParty` names its members: every member's usage reserves and debits against that one bucket, so a family genuinely draws down a single allowance (ADR-0307). No new resource and no schema change were needed — `isShared` and `relatedParty` are the standard's own fields and both columns already existed. An expired or suspended shared bucket is refused in the store rather than at each call site, and a subscriber never resolves to a bucket they are not a member of |
 | **Postpaid billing / invoicing** | **Partial — bill generation done, delivery not** | real TS 32.298 BER-encoded CDRs land in Doris with retention and archival (ADR-0283), and `billing::run_bill` aggregates TMF678 `AppliedCustomerBillingRate` line items into a real `CustomerBill` with derived totals, marking items billed so a re-run cannot double-charge (ADR-0310). Line items are produced from real Release CDRs by `chf::cdrs_to_billing_items`, with the amount the session was settled at and its currency (ADR-0849), and the chain is covered end to end by `test_cdr_billing_chain.cpp`. **Still absent**: a bill-cycle scheduler, delivery, dunning and payment. Mixed-currency accounts and zero-activity bills omit the amount rather than stating a wrong or fabricated one |
 | **Slice prices (S-NSSAI)** (e.g. low latency at one price, IoT at another) | **Supported** | the scope `sNSSAI` gives each slice its own price; one price can cover several slices, or one slice together with one data network ([ADR-0303](docs/decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). The SMF sends the slice of every session. A slice without its own price pays the general price of the offering |
-| **Enterprise shared bundle** (e.g. 100 GB, 1,000 minutes and 1,000 SMS for a department) | **Supported for one level** | the employees of a department share one balance for data, calls and SMS; each department has its own, gets its own bill, and one bill can cover the whole company ([ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). Money is shared, not a count of GB or minutes. **Not built:** a limit of the company above its departments, or of one employee inside a department; planned for v0.5.0 |
+| **Enterprise shared bundle** (e.g. data, Wi-Fi data, calls, SMS, MMS, edge services, nearby discovery and API calls for a department) | **Supported for one level** | the employees of a department share one balance for every service that is charged; each department has its own, gets its own bill, and one bill can cover the whole company ([ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). Money is shared, not a count of GB or minutes. **Not built:** a limit of the company above its departments, or of one employee inside a department; planned for v0.5.0 |
 | **4G data** (e.g. 1 GB on 4G at its own price) | **Supported** | a P-GW charges over Diameter Gy (RFC 8506); a price with the scope `protocol` = `Gy` is for 4G only, so one offering has a 4G and a 5G price ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). Tested with a scripted P-GW, no 4G radio |
 | **Wi-Fi data** (e.g. cheaper data at home on Wi-Fi) | **Supported** | a price with the scope `ratType` = `WLAN` or `TRUSTED_WLAN`; the SMF tells the CHF the access of each session ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)), phones come in through the N3IWF or the TNGF ([ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md)) |
 | **MMS** (e.g. 100 picture messages) | **Supported** | the MMSC charges sending, for each recipient, and fetching on N100 ([ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md)) |
@@ -496,6 +496,9 @@ Stated at the honest level of detail — what is really expressible today, and w
 [`bundles.json`](scripts/e2e-voice/bundles.json); [`product_round.py`](scripts/e2e-voice/product_round.py) orders, charges and bills the others and compares
 each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
 charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
+
+**Shared balances pay for every service**, not only data, calls and SMS: Wi-Fi and 4G data, MMS, edge services, nearby discovery and API calls too, for a family and
+for a department. The cases below have one person for each service.
 
 **All products and their tests.** Prices are test prices, not a rate card. Every bundle's customers also call by VoNR, VoLTE, 3G and 2G and send SMS; what a bundle
 does not price is charged at the standard tariff.
@@ -543,8 +546,22 @@ does not price is charged at the standard tariff.
 | company, sales, employee 1: 500 MB | enterprise shared | 0.250 |
 | company, sales, employee 2: 10 minutes | enterprise shared | 0.100 |
 | company, sales, employee 3: 2 SMS | enterprise shared | 0.030 |
-| company, support, employee 4: 500 MB | enterprise shared | 0.250 |
-| company, support, employee 5: 20 minutes | enterprise shared | 0.200 |
+| company, sales, employee 4: 500 MB on Wi-Fi | enterprise shared | 0.100 |
+| company, sales, employee 5: 1 MMS | enterprise shared | 0.030 |
+| company, support, employee 6: 500 MB | enterprise shared | 0.250 |
+| company, support, employee 7: 20 minutes | enterprise shared | 0.200 |
+| company, support, employee 8: edge service | enterprise shared | 0.010 |
+| company, support, employee 9: phone nearby | enterprise shared | 0.020 |
+| company, support, employee 10: API call | enterprise shared | 0.002 |
+| family, member 1: 500 MB | family shared | 0.375 |
+| family, member 2: 500 MB on Wi-Fi | family shared | 0.125 |
+| family, member 3: 500 MB on 4G | family shared | 0.375 |
+| family, member 4: 10 minutes | family shared | 0.200 |
+| family, member 5: 2 SMS | family shared | 0.060 |
+| family, member 6: 1 MMS | family shared | 0.080 |
+| family, member 7: edge service | family shared | 0.020 |
+| family, member 8: phone nearby | family shared | 0.040 |
+| family, member 9: API call | family shared | 0.003 |
 
 **The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs and every product above. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. The run of v0.4.0 began before this rule, with 80,000 consumer
@@ -559,8 +576,8 @@ and 20,000 enterprise customers.
 | v0.4.0 | Own prices abroad, by radio (5G, Wi-Fi) and by UPF | [ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md) |
 | v0.4.0 | Combo of data, VoNR, VoLTE, 2G and 3G calls and SMS, for consumers and business | [ADR-0856](docs/decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md), [ADR-0857](docs/decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md) |
 | v0.4.0 | MMS, Edge services, Nearby discovery, API calls | [ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md), [ADR-0927](docs/decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md), [ADR-0928](docs/decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md), [ADR-0897](docs/decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) |
-| v0.4.0 | Prices for each network slice (S-NSSAI), and enterprise bundles that a department shares | [ADR-0303](docs/decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
-| v0.5.0, planned | Company hierarchy: company, departments and employees share data, minutes and SMS, with a limit at each level | not built yet ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)) |
+| v0.4.0 | Prices for each network slice (S-NSSAI), and bundles that a family or a department shares for every service | [ADR-0303](docs/decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
+| v0.5.0, planned | Company hierarchy: company, departments and employees share every service, with a limit at each level | not built yet ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)) |
 | v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
 
 **Which product applies to which customer** ([ADR-0850](docs/decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with

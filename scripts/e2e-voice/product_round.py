@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The products of the README that the main run of a load run does not have, charged and checked one by one.
 
-  product_round.py shared-balances --first-imsi N      SQL for the balance that each department shares
+  product_round.py shared-balances --first-imsi N      SQL for the balances that a family and each department share
   product_round.py run    --first-imsi N --first-msisdn N --out expected.json
   product_round.py check  --expected expected.json --cdrs cdrs.tsv --balances balances.tsv
   product_round.py bills  --first-imsi N --count N --cdrs bills.tsv --period-start S --period-end S [--bills 100]
@@ -9,7 +9,7 @@
 
 `run` makes the offerings in the product catalogue, orders one prepaid customer for each case, and charges it at the
 CHF: 24-hour pass, price of one data network, price of one UPF, one allowance for data and minutes, 4G data over
-Diameter Gy, prices of network slices (S-NSSAI), a bundle that the employees of each department of a company share, data over Wi-Fi, MMS, edge services, nearby discovery, API calls. It talks to the CHF as the SMF, a P-GW,
+Diameter Gy, prices of network slices (S-NSSAI), bundles that a family or a department of a company shares for every service, data over Wi-Fi, MMS, edge services, nearby discovery, API calls. It talks to the CHF as the SMF, a P-GW,
 the MMSC, the EES, the 5G DDNMF or the NEF does; no phone and no other NF takes part. The last three charge an account
 of a business partner in real use; here a customer stands in for it.
 Run the SQL of `shared-balances` on the charging database first. Take IMSIs and numbers that no customer has. No NF needs new settings or a restart: the CHF reads the catalogue
@@ -27,7 +27,7 @@ and its lines with their CDRs. bills.tsv, from Doris, for the same period:
   WHERE operation IN ('Release', 'Event') AND reserved_cost IS NOT NULL
   AND invocation_time_stamp >= S AND invocation_time_stamp < S GROUP BY subscriber_identifier
 
-`company-bill` makes a bill for each department (the CHF finds its employees by the shared balance) and one for the company.
+`company-bill` makes a bill for the family and for each department (the CHF finds the people by the shared balance) and one for the company.
 
 Exits with 1 when something differs. CERT_DIR, NRF_BASE, CHF_BASE, CATALOG_BASE and PROVISIONING_BASE as in the
 other scripts here; CHF_DIAMETER (default 127.0.0.1:3868).
@@ -53,6 +53,7 @@ HOUR = 3600
 # S-NSSAIs. The slice types 1, 2 and 3 are eMBB, URLLC and MIoT (TS 23.501 table 5.15.2.2-1); the differentiators are the operator's.
 BROADBAND, SECOND, THIRD = ({"sst": 1, "sd": "00000%d" % n} for n in (1, 2, 3))
 LOW_LATENCY, IOT = {"sst": 2}, {"sst": 3}
+WIFI = ["WLAN", "TRUSTED_WLAN"]
 
 
 def price(name, rating_group, amount, unit, eur, scope=None, pooling=None):
@@ -78,12 +79,18 @@ OFFERINGS = {
                               price("other slices", DATA, 1, "GB", 3.0)],
     "slice and data network": [price("company network", DATA, 1, "GB", 0.8, {"sNSSAI": BROADBAND, "dnnId": "internet"}),
                                price("elsewhere", DATA, 1, "GB", 2.4)],
-    "enterprise shared": [price("Data", DATA, 100, "GB", 50.0), price("Calls", VONR, 1000, "MIN", 10.0),
-                          price("SMS", SMS, 1000, "unit", 15.0)],
+    "enterprise shared": [price("Wi-Fi data", DATA, 100, "GB", 20.0, {"ratType": WIFI}), price("Data", DATA, 100, "GB", 50.0),
+                          price("Calls", VONR, 1000, "MIN", 10.0), price("SMS", SMS, 1000, "unit", 15.0),
+                          price("MMS", MMS, 1000, "unit", 30.0), price("Edge services", EDGE, 1000, "unit", 10.0),
+                          price("Nearby discovery", NEARBY, 1000, "unit", 20.0), price("API calls", API, 1000, "unit", 2.0)],
+    "family shared": [price("Wi-Fi data", DATA, 20, "GB", 5.0, {"ratType": WIFI}), price("Data", DATA, 20, "GB", 15.0),
+                      price("Calls", VONR, 100, "MIN", 2.0), price("SMS", SMS, 100, "unit", 3.0),
+                      price("MMS", MMS, 100, "unit", 8.0), price("Edge services", EDGE, 100, "unit", 2.0),
+                      price("Nearby discovery", NEARBY, 100, "unit", 4.0), price("API calls", API, 1000, "unit", 3.0)],
     "one UPF": [price("UPF A", DATA, 100, "MB", 1.0, {"uPFID": UPF_A}), price("other UPFs", DATA, 100, "MB", 3.0)],
     "data and minutes": [price("5 GB", [DATA, VONR], 5, "GB", 10.0, pooling={"octetsPerSecond": 100000})],
     "4G data": [price("4G", DATA, 1, "GB", 3.0, {"protocol": "Gy"}), price("5G", DATA, 1, "GB", 9.0)],
-    "Wi-Fi data": [price("Wi-Fi", DATA, 1, "GB", 0.5, {"ratType": ["WLAN", "TRUSTED_WLAN"]}), price("radio", DATA, 1, "GB", 2.0)],
+    "Wi-Fi data": [price("Wi-Fi", DATA, 1, "GB", 0.5, {"ratType": WIFI}), price("radio", DATA, 1, "GB", 2.0)],
     "MMS": [price("MMS", MMS, 100, "unit", 5.0)],
     "edge services": [price("discovery", EDGE, 1000, "unit", 20.0)],
     "nearby discovery": [price("discovery", NEARBY, 100, "unit", 3.0)],
@@ -135,6 +142,26 @@ def event(node, rating_group, units, information):
 
 def mms(recipients):
     return event("MMS_Node", MMS, recipients, {"mMSChargingInformation": {"messageType": "submission"}})
+
+
+def edge():
+    return event("EES", EDGE, 1, {"directEdgeEnablingServiceChargingInformation": {
+        "aPIName": "eees-easdiscovery", "aPIDirection": "INVOCATION"}})
+
+
+def nearby():
+    return event("5G_DDNMF", NEARBY, 1, {"proSeChargingInformation": {
+        "proseFunctionality": "DIRECT_DISCOVERY", "directDiscoveryModel": "MODEL_A", "proseEventType": "MATCH_REPORT",
+        "announcingUeHplmnIdentifier": rs.HOME}})
+
+
+def api_call():
+    return event("NEF", API, 1, {"nEFChargingInformation": {
+        "aPIName": "3gpp-as-session-with-qos", "aPIDirection": "INVOCATION"}})
+
+
+def sms(messages):
+    return event("SMSF", SMS, messages, {"sMSChargingInformation": {}})
 
 
 def avp(code, data):
@@ -207,13 +234,9 @@ CASES = [
     ("MMS to three phones", "MMS", mms(3), {MMS: 0.15}, None),
     ("data over Wi-Fi", "Wi-Fi data", n40(HALF, rat="TRUSTED_WLAN"), {DATA: 0.25}, None),
     ("the same offering on 5G radio", "Wi-Fi data", n40(HALF, rat="NR"), {DATA: 1.0}, None),
-    ("edge service found", "edge services", event("EES", EDGE, 1, {"directEdgeEnablingServiceChargingInformation": {
-        "aPIName": "eees-easdiscovery", "aPIDirection": "INVOCATION"}}), {EDGE: 0.02}, None),
-    ("phone nearby found", "nearby discovery", event("5G_DDNMF", NEARBY, 1, {"proSeChargingInformation": {
-        "proseFunctionality": "DIRECT_DISCOVERY", "directDiscoveryModel": "MODEL_A", "proseEventType": "MATCH_REPORT",
-        "announcingUeHplmnIdentifier": rs.HOME}}), {NEARBY: 0.03}, None),
-    ("API call of a partner", "API calls", event("NEF", API, 1, {"nEFChargingInformation": {
-        "aPIName": "3gpp-as-session-with-qos", "aPIDirection": "INVOCATION"}}), {API: 0.004}, None),
+    ("edge service found", "edge services", edge(), {EDGE: 0.02}, None),
+    ("phone nearby found", "nearby discovery", nearby(), {NEARBY: 0.03}, None),
+    ("API call of a partner", "API calls", api_call(), {API: 0.004}, None),
     ("broadband slice, 1-000001", "one price per slice", n40(HALF), {DATA: 1.0}, None),
     ("low-latency slice, 2", "one price per slice", n40(HALF, slice_=LOW_LATENCY), {DATA: 5.0}, None),
     ("IoT slice, 3", "one price per slice", n40(HALF, slice_=IOT), {DATA: 0.25}, None),
@@ -224,10 +247,23 @@ CASES = [
     ("the company's slice, another data network", "slice and data network", n40(HALF, dnn="ims"), {DATA: 1.2}, None),
     ("company, sales, employee 1: 500 MB", "enterprise shared", n40(HALF), {DATA: 0.25}, "sales"),
     ("company, sales, employee 2: 10 minutes", "enterprise shared", n40({VONR: {"time": (300, 600)}}), {VONR: 0.1}, "sales"),
-    ("company, sales, employee 3: 2 SMS", "enterprise shared", event("SMSF", SMS, 2, {"sMSChargingInformation": {}}),
-     {SMS: 0.03}, "sales"),
-    ("company, support, employee 4: 500 MB", "enterprise shared", n40(HALF), {DATA: 0.25}, "support"),
-    ("company, support, employee 5: 20 minutes", "enterprise shared", n40({VONR: {"time": (600, 1200)}}), {VONR: 0.2}, "support"),
+    ("company, sales, employee 3: 2 SMS", "enterprise shared", sms(2), {SMS: 0.03}, "sales"),
+    ("company, sales, employee 4: 500 MB on Wi-Fi", "enterprise shared", n40(HALF, rat="WLAN"), {DATA: 0.1}, "sales"),
+    ("company, sales, employee 5: 1 MMS", "enterprise shared", mms(1), {MMS: 0.03}, "sales"),
+    ("company, support, employee 6: 500 MB", "enterprise shared", n40(HALF), {DATA: 0.25}, "support"),
+    ("company, support, employee 7: 20 minutes", "enterprise shared", n40({VONR: {"time": (600, 1200)}}), {VONR: 0.2}, "support"),
+    ("company, support, employee 8: edge service", "enterprise shared", edge(), {EDGE: 0.01}, "support"),
+    ("company, support, employee 9: phone nearby", "enterprise shared", nearby(), {NEARBY: 0.02}, "support"),
+    ("company, support, employee 10: API call", "enterprise shared", api_call(), {API: 0.002}, "support"),
+    ("family, member 1: 500 MB", "family shared", n40(HALF), {DATA: 0.375}, "family"),
+    ("family, member 2: 500 MB on Wi-Fi", "family shared", n40(HALF, rat="TRUSTED_WLAN"), {DATA: 0.125}, "family"),
+    ("family, member 3: 500 MB on 4G", "family shared", gy([200 * MB, 300 * MB]), {DATA: 0.375}, "family"),
+    ("family, member 4: 10 minutes", "family shared", n40({VONR: {"time": (300, 600)}}), {VONR: 0.2}, "family"),
+    ("family, member 5: 2 SMS", "family shared", sms(2), {SMS: 0.06}, "family"),
+    ("family, member 6: 1 MMS", "family shared", mms(1), {MMS: 0.08}, "family"),
+    ("family, member 7: edge service", "family shared", edge(), {EDGE: 0.02}, "family"),
+    ("family, member 8: phone nearby", "family shared", nearby(), {NEARBY: 0.04}, "family"),
+    ("family, member 9: API call", "family shared", api_call(), {API: 0.003}, "family"),
 ]
 
 
@@ -242,7 +278,7 @@ README_PRODUCTS = {
     "Voice + data bundle": ["bundle:combo", "bundle:business-combo", "round:data and minutes"],
     "Roaming bundle": ["bundle:business-roaming"],
     "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass"],
-    "Shared / family / group bundle": ["bundle:family"],
+    "Shared / family / group bundle": ["bundle:family", "round:family shared"],
     "Postpaid billing / invoicing": ["bundle:business-combo", "command:bills"],
     "Slice prices (S-NSSAI)": ["bundle:business-slice", "round:one price per slice", "round:two slices, one price",
                                "round:slice and data network"],
@@ -304,7 +340,7 @@ def cmd_run(args):
         supi = "imsi-%015d" % (args.first_imsi + i)
         # These customers never register, so their SIM has no real key.
         sb.post(sb.ORDERS, {"idempotencyKey": "round-" + supi, "supi": supi, "msisdn": str(args.first_msisdn + i),
-                            "segment": "ENTERPRISE" if pool else "CONSUMER", "chargingMode": "PREPAID", "productOfferingId": ids[offering],
+                            "segment": "ENTERPRISE" if offering == "enterprise shared" else "CONSUMER", "chargingMode": "PREPAID", "productOfferingId": ids[offering],
                             "individual": {"givenName": "Round", "familyName": case},
                             "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": START},
                             "sim": {"k": "0" * 32, "opc": "1" * 32}})
@@ -364,11 +400,12 @@ def cmd_company_bill(args):
     rs.token()
     api, wrong, companies = api_with(token("internal-billing")), 0, collections.defaultdict(list)
     for customer in expected:
-        if customer["bucket"] != customer["supi"]:
+        if customer["bucket"] != customer["supi"]:  # a department or a family
             companies[customer["bucket"]] += customer["eur"].values()
     accounts = [(account, eur, {}) for account, eur in companies.items()]  # the shared balance names the employees
-    accounts.append(("company", [e for eur in companies.values() for e in eur],
-                     {"subscriberIdentifiers": [c["supi"] for c in expected if c["bucket"] in companies]}))
+    company = [c for c in expected if c["case"].startswith("company,")]
+    accounts.append(("company", [e for c in company for e in c["eur"].values()],
+                     {"subscriberIdentifiers": [c["supi"] for c in company]}))
     for account, eur, who in accounts:
         due, lines = make_bill(api, args, account, **who)
         good = abs(due["value"] - sum(eur)) <= TOLERANCE and due["unit"] == "EUR" and len(lines) == len(eur)

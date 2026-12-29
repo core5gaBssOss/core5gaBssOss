@@ -191,8 +191,8 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 | SMS sent and not delivered | 0 |
 | Failed or refused calls | 0, or each one explained |
 | Bills that differ from the CDRs | 0 of 100 |
-| Products and cases of the product round that are charged wrongly | 0 of 30 |
-| Bills of the departments and the company that differ | 0 of 3 |
+| Products and cases of the product round that are charged wrongly | 0 of 44 |
+| Bills of the family, the departments and the company that differ | 0 of 4 |
 | Roaming sessions that fail or are charged wrongly | 0 of 5,000 |
 | NF restarts | 0 |
 | Data beyond the granted amount (UPF usage above the grants of a session) | 0 octets |
