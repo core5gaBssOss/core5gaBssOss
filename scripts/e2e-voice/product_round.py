@@ -77,6 +77,12 @@ WIFI = ["WLAN", "TRUSTED_WLAN"]
 PARTNER, OTHER = rs.VISITED, {"mcc": "001", "mnc": "02"}
 
 
+CHANGES = sb.ORDERS.replace("customerOrder", "customerChange")
+# Bought for a time next to the customer's own product, for one price: {offering: (days, EUR)} (ADR-0986).
+PASSES = {"day pass, one price": (1, 3.0)}
+OWN_PRODUCT = "Data 10 GB"
+
+
 def p(name, rating_group, amount, unit, eur, scope=None, pooling=None):
     return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling,
             **({"scope": scope} if scope else {})}
@@ -126,6 +132,7 @@ OFFERINGS = {
     "vehicle services": [p("request", VEHICLES, 100, "unit", 8.0), gb("data of a vehicle", 3.0, {"sNSSAI": V2X}),
                          gb("other data", 2.0)],
     "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
+    "day pass, one price": [gb("data", 0.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
                      p("MMS", MMS, 100, "unit", 8.0), p("Edge services", EDGE, 100, "unit", 2.0),
@@ -355,6 +362,8 @@ CASES += [
     ("2G, 10 minutes", "2G and 3G calls", old_call(CALL_2G, 600), 0.8),
     ("3G, 1 minute", "2G and 3G calls", old_call(CALL_3G, 60), 0.05),
     ("3G, 10 minutes", "2G and 3G calls", old_call(CALL_3G, 600), 0.5),
+    ("1 MB", "day pass, one price", volume(1), 0.0),
+    ("10 GB", "day pass, one price", volume(10000), 0.0),
 ]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
@@ -368,7 +377,8 @@ README_PRODUCTS = {
     "Tiered / fair-use throttling": ["bundle:speed-steps"],
     "Voice + data bundle": ["bundle:combo", "bundle:business-combo", "round:data, minutes and SMS as one", "round:calls"],
     "Roaming bundle": ["bundle:business-roaming", "round:roaming"],
-    "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass", "round:1-hour pass", "round:7-day pass"],
+    "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass", "round:1-hour pass", "round:7-day pass",
+                          "round:day pass, one price"],
     "Shared / family / group bundle": ["bundle:family", "round:all services", "command:shared-bills"],
     "Postpaid billing / invoicing": ["bundle:business-combo", "command:bills"],
     "Slice prices (S-NSSAI)": ["bundle:business-slice", "round:price per slice", "round:two slices, one price",
@@ -620,6 +630,7 @@ def customers_of(first_imsi, each):
                 name = "family" if segment == CONSUMER else "department"
                 out.append({"supi": supi, "case": number, "segment": segment, "rg": act[1], "eur": eur * FACTOR[segment],
                             "bucket": "round-%s-%015d-%d" % (name, first_imsi, k) if shared else supi, "shared": shared,
+                            "once": PASSES.get(offering, (0, 0.0))[1] * FACTOR[segment],  # the price of a pass
                             "prepaid": shared or segment == CONSUMER})
     return out
 
@@ -658,10 +669,24 @@ def make_offerings():
                     body["prodSpecCharValueUse"].append({"id": "pool", "name": "unitPooling",
                                                          "productSpecCharacteristicValue": [{"value": item["pooling"]}]})
                 made.append({"id": sb.post(sb.CATALOG + "/productOfferingPrice", body)["id"]})
+            term = {}
+            if name in PASSES:
+                days, eur = PASSES[name]
+                once = {"name": "LAB product round: once", "priceType": "oneTime", "lifecycleStatus": "Active",
+                        "price": {"unit": "EUR", "value": eur * FACTOR[segment]}}
+                made.append({"id": sb.post(sb.CATALOG + "/productOfferingPrice", once)["id"]})
+                term = {"productOfferingTerm": [{"name": "duration", "duration": {"amount": days, "units": "day"}}]}
             ids[name, segment] = sb.post(sb.CATALOG + "/productOffering", {
-                "name": "LAB product round: %s, %s" % (name, segment.lower()), "lifecycleStatus": "Active",
+                **term, "name": "LAB product round: %s, %s" % (name, segment.lower()), "lifecycleStatus": "Active",
                 "isSellable": True, "productOfferingPrice": made})["id"]
     return ids
+
+
+def buy(customers, ids):
+    """Those with a pass buy it, next to the product they ordered."""
+    post_many({c["supi"]: (CHANGES, {"idempotencyKey": "pass-" + c["supi"], "supi": c["supi"], "action": "buy",
+                                     "productOfferingId": ids[CASES[c["case"]][1], c["segment"]]})
+               for c in customers if c["once"]}, "200", sb.curl_tls())
 
 
 def step(sequence, last):
@@ -674,7 +699,7 @@ def order(customers, ids, first_msisdn):
     post_many({c["supi"]: (sb.ORDERS, {
         "idempotencyKey": "round-" + c["supi"], "supi": c["supi"], "msisdn": str(first_msisdn + i),
         "segment": c["segment"], "chargingMode": "PREPAID" if c["prepaid"] else "POSTPAID",
-        "productOfferingId": ids[CASES[c["case"]][1], c["segment"]],
+        "productOfferingId": ids[OWN_PRODUCT if c["once"] else CASES[c["case"]][1], c["segment"]],
         "individual": {"givenName": "Round", "familyName": "Customer %d" % i},
         "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": c.get("start", START) if c["prepaid"] else 0},
         "sim": {"k": "0" * 32, "opc": "1" * 32}}) for i, c in enumerate(customers)}, "201", sb.curl_tls())
@@ -714,6 +739,7 @@ def charge(uses, visit, say=print):
 def cmd_run(args):
     began, ids, customers = time.time(), make_offerings(), customers_of(args.first_imsi, args.each)
     order(customers, ids, args.first_msisdn)
+    buy(customers, ids)
     with open(args.out, "w") as f:
         json.dump(customers, f)
     print("%d offerings, %d customers %s to %s in %d s; %d s for the CHF to read the catalogue"
@@ -745,7 +771,7 @@ def cmd_check(args):
             have[bucket] = (float(remaining), float(reserved or 0))
     spent = collections.Counter()
     for c in expected:
-        spent[c["bucket"]] += c["eur"] if c["prepaid"] else 0
+        spent[c["bucket"]] += c["eur"] + c.get("once", 0) if c["prepaid"] else 0
     good, total, wrong = collections.Counter(), collections.Counter(), []
     for c in expected:
         got = charged[c["supi"]]
@@ -759,7 +785,8 @@ def cmd_check(args):
             wrong.append("WRONG %s: charged %s, expected rating group %s EUR %.6f; balance %.6f and %.6f held, expected %.6f and 0"
                          % (c["supi"], got, c["rg"], c["eur"], remaining, reserved, left))
     for number, (case, offering, _, eur) in enumerate(CASES):
-        parts = ["%d of %d %s at EUR %.6f" % (good[number, s], total[number, s], s.lower(), eur * FACTOR[s]) for s in SEGMENTS]
+        price = eur + PASSES.get(offering, (0, 0.0))[1]
+        parts = ["%d of %d %s at EUR %.6f" % (good[number, s], total[number, s], s.lower(), price * FACTOR[s]) for s in SEGMENTS]
         bad = any(good[number, s] != total[number, s] for s in SEGMENTS)
         print("%s %3d %s | %s: %s" % ("WRONG" if bad else "ok   ", number + 1, offering, case, ", ".join(parts)))
     print("\n".join(wrong[:20]))
@@ -808,6 +835,9 @@ def cmd_shared_bills(args):
             members = groups[segment, bucket]
             accounts[bucket], want[bucket] = {}, (sum(c["eur"] for c in members), len(members))
             company += members if segment == ENTERPRISE else []
+    for c in [c for c in read_expected(args.expected) if c.get("once") and c["segment"] == ENTERPRISE][:args.bills]:
+        account = "acc-" + c["supi"]  # a pass is one line, its data costs nothing more
+        accounts[account], want[account] = {"subscriberIdentifier": c["supi"]}, (c["once"], 1)
     accounts["company"] = {"subscriberIdentifiers": [c["supi"] for c in company]}
     want["company"] = (sum(c["eur"] for c in company), len(company))
     return 1 if compare_bills(billing_api(args, accounts), want) or not company else 0

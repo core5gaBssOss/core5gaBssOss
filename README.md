@@ -528,7 +528,8 @@ Stated at the honest level of detail — what is really expressible today, and w
 **Every product is tested in every load run** ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
 [`bundles.json`](scripts/e2e-voice/bundles.json); [`product_round.py`](scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
 each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
-charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
+charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is built for v0.5.0
+([ADR-0986](docs/decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md)): it is bought next to the customer's own product and ends by itself.
 
 **Shared balances pay for every service**, not only data, calls and SMS: Wi-Fi and 4G data, MMS, edge services, nearby discovery and API calls too, for a family and
 for a department. In the cases named *shared* each family and each department has ten people, one for each service.
@@ -549,7 +550,7 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 123: tracking of goods, drones, vehicles, analytics, and 2G and 3G calls are new (cases 108 to 123).
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 125: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, and a day pass with one price are new (cases 108 to 125).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -676,6 +677,8 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 121 | 2G and 3G calls | 2G, 10 minutes | 0.8 | 0.4 |
 | 122 | 2G and 3G calls | 3G, 1 minute | 0.05 | 0.025 |
 | 123 | 2G and 3G calls | 3G, 10 minutes | 0.5 | 0.25 |
+| 124 | day pass, one price | 1 MB | 3 | 1.5 |
+| 125 | day pass, one price | 10 GB | 3 | 1.5 |
 
 **The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
