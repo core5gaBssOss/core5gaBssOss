@@ -8,6 +8,35 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS
+and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow per call, and calls
+are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
+SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
+limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
+the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
+sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
+ask for what was used, not for what was reserved.
+
+**Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
+settings. Prices per customer are off until `customer_products` is enabled in the CHF's configuration.
+Customers onboarded before this version can use SMS once their network data is written again.
+SMS charging is on by default: without a reachable CHF, SMS are refused unless
+`sms_charging.enabled` is false in the SMSF's configuration. CDRs written by earlier versions keep
+the reserved amount.
+
+**Tested before publication, on 29 December 2026.** 100,000 customers and 2,007,731 CDR rows on one laptop: 612,398 calls and SMS, 0 failed; 787,209 charges, 0 wrong;
+the octets of the UPF, the CHF and the CDRs are equal. 107 product cases for 21,400 more customers, 5,000 roaming sessions, 301 bills and the speed steps of 100, 10 and
+1 Mbps are right too. The README has the results.
+
+**What the test does not show.** The target was 2 million CDRs in place of the 30 million planned before, so faults that need days are not shown. Data comes from 250 simulated phones; calls,
+SMS and the product cases are requests to the CHF, without radio. 80 % of the customers of the main run are consumers; half and half begins with v0.5.0. 12.7 % of the calls and SMS started
+more than a second late, cause unknown. The model for abnormal use had too little data to be trained: the analytics judged by the average of the day. That slowed a running session of a bundle with 100 MB quotas from 212 to 4.7 Mbit/s; with the 10 GB
+bundle, one quota, it cannot act before the session ends.
+
+**Not built:** settlement with roaming partners, delivery of bills, a day pass with one fixed price, a company hierarchy with limits, and shared balances in GB or minutes (they share money).
+
 ### Added
 
 - The test plan of v0.5.0: cases and CDRs spread equally over 50,000 consumer and 50,000 enterprise customers ([ADR-0969](docs/decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
@@ -137,33 +166,6 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **No data beyond the granted amount** ([ADR-0891](docs/decisions/ADR-0891-no-data-beyond-the-granted-amount.md)): the UPF stops at the last granted octet or second. A customer whom the CHF refuses, or for whom no CHF answers, gets no more data; a usage report without an answer is kept and sent again. **Upgrade:** `no_quota_action` of the SMF is gone. A customer without a balance or tariff now has no data. A network without a CHF needs `charging_enabled: false`, or its sessions are refused. New: `charging_retry_seconds`, `quota_threshold_percent` (80: when the SMF asks for the next grant).
 - **AMF: a phone that answers at once** ([ADR-0877](CHANGELOG.md)): a phone that used its new 5G-GUTI on another connection right after the REGISTRATION ACCEPT could have its messages handled out of order and lose that connection.
 - **S-CSCF, IMS-GWF, SMF and UDM stop cleanly**: at the end of the process a thread could still use what was already gone (found by ThreadSanitizer).
-
-## [0.4.0] - 2026-12-23
-
-A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS
-and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow per call, and calls
-are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
-SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
-limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
-the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
-sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
-ask for what was used, not for what was reserved.
-
-**Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
-settings. Prices per customer are off until `customer_products` is enabled in the CHF's configuration.
-Customers onboarded before this version can use SMS once their network data is written again.
-SMS charging is on by default: without a reachable CHF, SMS are refused unless
-`sms_charging.enabled` is false in the SMSF's configuration. CDRs written by earlier versions keep
-the reserved amount.
-
-**Not qualified yet.** This version is published before its end-to-end run (100,000 subscribers,
-30 million CDRs) has started; the v0.3.3 run is still going. IMS calls and SMS are tested with
-simulated phones, not with real ones, and neither they nor throttling have been tested at load. The run is to
-test 4G, 3G and 2G at the charging and signalling interfaces only, not with radio. SMS over IMS and roaming SMS charging are
-not built. The results are added here and in the README when it ends.
-
-### Added
-
 - **SMS charging on N46** ([ADR-0848](docs/decisions/ADR-0848-sms-is-charged-on-n46-reserved-first-and-paid-when-delivered.md)). The SMSF asks the CHF before it accepts an SMS and reports the outcome: reserved first and paid when delivered (ECUR, the default), at once (IEC) or afterwards (PEC). A subscriber without credit gets an error and the SMS goes nowhere. The CHF now handles one-time events (`oneTimeEvent`), rates a single SMS on its own rating group, and billing reads event records. New keys: `sms_charging` in `config/smsf.json` (on by default: without a CHF set `enabled` to false), `sms_rating_group` in `config/chf.json`.
 - **Reference points are configured on the operator screens** ([ADR-0847](docs/decisions/ADR-0847-every-reference-point-is-configured-on-the-operator-screens.md)). Settings of 29 of the 31 built reference points have a full data model and can be changed at each node, for example the CHF's spending levels and the PCF's speeds for N28. CI checks it. Interception settings are locked, and keys inside lists are masked.
 - **The UPF limits a session's speed in both directions** ([ADR-0846](docs/decisions/ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md)). The Session-AMBR the PCF decides now holds for downloads and for the userspace uplink, and changes in the session take effect at once. IMS voice media is outside it. Before this only one uplink path was limited.

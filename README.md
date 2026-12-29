@@ -432,6 +432,31 @@ What this run does **not** show:
   subscribers share one test K/OPc; the tariff is zero-rated.
 - **Not a production capacity claim:** this is one laptop, with no redundancy.
 
+**v0.4.0, 29 December 2026, 07:18 to 15:50 Dubai time**: 100,000 customers, 250 phones, calls and SMS at 20 a second, on one laptop
+
+| | Measured |
+|---|---|
+| Customers | 100,000: 80,000 consumer and 20,000 enterprise, on nine products; 99,955 were drawn by the traffic and each of them has CDRs |
+| CDR rows | 2,007,731, of them 787,434 final; 65 a second |
+| Calls and SMS | 612,398 started and completed, 0 failed: VoNR 175,069, VoLTE 175,451, 3G 43,804, 2G 43,538, SMS 174,536 (all delivered) |
+| Charges | 787,209 checked against a price worked out apart from the CHF, 0 wrong; 100 enterprise bills, 0 wrong |
+| Data | 121,160,974,000 octets, equal in the UPF, the CHF and the CDRs |
+| Integrity | 0 stored twice, 0 sequence gaps, 0 sessions left open, 0 restarts |
+| Product cases | 107 cases for 100 consumers and 100 enterprise customers each: 21,400 customers, 0 wrong; 201 bills of families, departments and their company, 0 wrong |
+| Roaming | 5,000 sessions in another network, 0 failed, all at the roaming price |
+| Speed steps, up / down | 203.4 / 201.7 Mbit/s without a limit; 98.3 / 96.3 in the 100 step; 9.6 / 9.6 in the 10 step; 1.0 / 1.0 in the 1 step, also over 60 seconds |
+| Usage by analytics | equal to the CDRs to the octet |
+
+What this run does **not** show:
+
+- **Radio.** Data and voice media come from 250 simulated phones. Calls, SMS and the product cases are the requests that the network functions send the CHF.
+- **Slow faults.** It ran 8.5 hours, not days.
+- **Late starts.** 12.7 % of the calls and SMS started more than a second late. All were completed and charged; the cause is not found.
+- **The model for abnormal use.** It had 151 of the 500 usage windows it needs, so the analytics worked by the average of the day. A burst of 300 MB after 30 sessions of 1 MB brought one session from 212 to 4.7 Mbit/s by the 5 Mbps rule of the PCF, and back after its 600 seconds. With the 10 GB bundle it did **not** act within the session: the whole bundle is one quota, so the analytics saw the use only at the end.
+- **The mix of the later rule.** From v0.5.0 half of the customers are enterprise and all cases are equal ([test plan](docs/RELEASE_TEST_PLAN.md)).
+
+**Since the first release: 1,621,384 customers set up and 85,251,129 CDRs** ([register](docs/RELEASE_TEST_PLAN.md#total-since-the-first-release)).
+
 <h2 align="center">Open-source products</h2>
 
 **With the license each actually ships under** (from the vcpkg port

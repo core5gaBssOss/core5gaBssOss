@@ -34,10 +34,11 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | v0.3.0 with the AMF of v0.3.1, one run | 10 December 2026 | 200,000 | 19,316,168 |
 | v0.3.2 | 14 December 2026 | 200,000 | 21,093,963 |
 | v0.3.3 | 24 December 2026 | 1,000,000 | 32,731,356 |
-| **Total** | | **1,499,984** | **83,150,198** |
+| v0.4.0: main run, product cases, roaming | 29 December 2026 | 121,400 | 2,100,931 |
+| **Total** | | **1,621,384** | **85,251,129** |
 
-- A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. v0.4.0 is still running and not in the total.
-- Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Diagrams say "customers set up" and round to 1.5 million.
+- A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. In v0.4.0 the main run wrote 2,007,731 rows, the product cases 78,200 and roaming 15,000.
+- Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Diagrams say "customers set up" and round to 1.6 million.
 - The first run ordered 99,999 customers; the saved files prove 99,984, because 15 orders of the last batch failed and no second attempt is saved. The 1,000,000 of v0.3.3 are the number ordered; the result of each order is not saved.
 - CDRs are the rows in Doris: those written at the start and during a session too, so they are more than the calls or sessions. Pilots, smoke tests, calibration and rate steps are not counted.
 - The figures come from the evidence saved on the test machine, confirmed on 29 December 2026. The v0.3.3 run had 193 sessions without their last record, which v0.4.0 repairs (ADR-0861, ADR-0880).
@@ -46,7 +47,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 
 | Release | Cases | Customers | Consumer / enterprise | CDRs | State |
 |---|---|---|---|---|---|
-| v0.4.0 | 107 | 121,400 | 90,700 / 30,700 | 2,000,000 in the main run, 21,400 in the cases | running |
+| v0.4.0 | 107 | 121,400 | 90,700 / 30,700 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming | passed; limits in the README |
 | v0.5.0 | 125 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
