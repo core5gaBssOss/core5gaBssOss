@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Six new products** (4G data, Wi-Fi data, MMS, edge services, nearby discovery, API calls), and every product of the README is charged and checked in every load run ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)).
 - **Every diagram shows v0.4.0 and has the release in its file name**; the editions of earlier releases are [kept to compare](docs/diagrams/releases/README.md) ([ADR-0966](docs/decisions/ADR-0966-the-name-of-each-diagram-ends-with-the-release-it-shows.md))
 - The UPF starts a new flow together with its counter and its gate. Before, a packet in the moment between missed the flow's counter; at a UPF near the phone it was on no bill ([ADR-0964](docs/decisions/ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md))
 - The SMF sends the opening and the closing of a charging session again until the CHF has answered, also after a restart. Before, a slow or restarting CHF could keep a refused session open with the customer's money reserved, and could miss the last usage of a session ([ADR-0963](docs/decisions/ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md)).

@@ -5843,3 +5843,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0963 | TS 29.500 5.2.8, TS 32.291 (Create, Release, retransmissionIndicator): `nfs/smf/src/chf_requests.{hpp,cpp}`; tests `SmfLostChargingAnswer.*`, `SmfChfRequests.*` |
 | ADR-0964 | TS 29.244 5.2.1, 5.2.2 (PDR with its QER and URR), nfs/upf/src/sdf_classifier.cpp; test `UpfSdf.APacketNeverFindsAFlowWithoutItsUrrAndGate` |
 | ADR-0966 | docs/diagrams, tools/diagrams/check_readme_sync.py, tools/diagrams/render_architecture.py; check: `check_readme_sync.py` in CI's lint job |
+| ADR-0967 | scripts/e2e-voice/product_round.py, scripts/test/products-in-containers.sh, README product table; check: `test_product_round.py` in CI's lint job |
