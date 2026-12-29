@@ -28,18 +28,19 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 
 **Diagrams and presentations show these totals, never the figures of the latest release alone** (user-directed, 2026-12-29). They say "since the first release".
 
-| Run | Ended | Customers set up | CDRs |
+| Run | Ended | Customers set up | CDR rows |
 |---|---|---|---|
-| before v0.3.0 | 5 December 2026 | 100,000 | 10,008,711 |
-| v0.3.0 and v0.3.1 | 10 December 2026 | 200,000 | 19,316,168 |
+| before v0.3.0 | 5 December 2026 | 99,984 | 10,008,711 |
+| v0.3.0 with the AMF of v0.3.1, one run | 10 December 2026 | 200,000 | 19,316,168 |
 | v0.3.2 | 14 December 2026 | 200,000 | 21,093,963 |
 | v0.3.3 | 24 December 2026 | 1,000,000 | 32,731,356 |
-| **Total** | | **1,500,000** | **83,150,198** |
+| **Total** | | **1,499,984** | **83,150,198** |
 
 - A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. v0.4.0 is still running and not in the total.
-- Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Say "customers set up", not "customers with traffic".
-- CDRs are all records of the main run: those written at the start and during a session too. Pilots, smoke tests and rate steps are not counted.
-- The figures before v0.4.0 come from the reports of the test machine; only the first is in the README. The v0.3.3 run had 193 sessions without their last record, which v0.4.0 repairs (ADR-0861, ADR-0880).
+- Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Diagrams say "customers set up" and round to 1.5 million.
+- The first run ordered 99,999 customers; the saved files prove 99,984, because 15 orders of the last batch failed and no second attempt is saved. The 1,000,000 of v0.3.3 are the number ordered; the result of each order is not saved.
+- CDRs are the rows in Doris: those written at the start and during a session too, so they are more than the calls or sessions. Pilots, smoke tests, calibration and rate steps are not counted.
+- The figures come from the evidence saved on the test machine, confirmed on 29 December 2026. The v0.3.3 run had 193 sessions without their last record, which v0.4.0 repairs (ADR-0861, ADR-0880).
 
 ## Cases by release
 

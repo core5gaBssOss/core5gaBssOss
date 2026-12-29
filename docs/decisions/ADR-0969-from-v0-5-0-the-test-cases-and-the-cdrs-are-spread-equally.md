@@ -15,7 +15,7 @@ The user does not want that again: the cases are to cover all 100,000 customers,
 | 20,000,000 | 400 consumer, 400 enterprise | 80,000 | 200 |
 
 - 125 cases divide 100,000 customers and each of these totals without a remainder. 107 exist; 18 are to be added, among them 2G and 3G calls, the three speed steps, the company hierarchy, analytics and a pass with one fixed price for the day.
-- Counted is the final CDR of a session or event. A long session writes more records, so the rows in Doris are more than the total.
+- Counted are the CDR rows in Doris, as in every run so far, so releases can be compared. A session writes several rows and a message one, so equal rows are not equal sessions: every customer finishes at least one session or event, and a case with long calls gets a larger grant for each request.
 - With another number of cases the counts of two cases differ by one at most. The checks fail when a case has more or fewer.
 - `docs/RELEASE_TEST_PLAN.md` has the rule and one table for each release. It is not static (user-directed): what a release adds brings its cases before the tag, and a release has never fewer cases than the one before.
 - Diagrams and presentations show the customers and CDRs of all runs since the first release (user-directed); the register is in the same file. A run counts once it has ended.
@@ -23,7 +23,7 @@ The user does not want that again: the cases are to cover all 100,000 customers,
 
 **Rejected alternatives.**
 
-- *The same number of requests in place of CDRs.* A call of an hour needs sixty requests, an SMS one: calls would have a few customers' worth of charges only.
+- *The same number of finished sessions in place of rows.* In the v0.4.0 pilots 39 of 100 rows were final records, so 2 million finished sessions would be about 5 million rows: a run more than twice as long, and not comparable with the earlier ones.
 - *107 cases as they are.* 467 or 468 customers in each work too, but the 18 missing cases are products or services that the main traffic had and the product round does not.
 
 **Limits.** Equal shares are for coverage; they are not the mix of a real network, where data and SMS outnumber the rest. The radio side stays simulated: 250 phones at once, so most cases reach the CHF as the network functions' requests, not from a phone.
