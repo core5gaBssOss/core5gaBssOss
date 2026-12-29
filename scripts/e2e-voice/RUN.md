@@ -1,27 +1,34 @@
-# The v0.4.0 load run on TESTMASTER
+# The load run of a release
 
-100,000 customers, 30 million CDRs, consumer and enterprise, every service and bundle of the README (ADR-0744, ADR-0857).
+What each release must test, and how many customers and CDRs each case has: [`RELEASE_TEST_PLAN.md`](../../docs/RELEASE_TEST_PLAN.md), which grows with every release.
+
+100,000 customers, 2 million CDRs, consumer and enterprise, every product of the README (ADR-0744, ADR-0857, ADR-0967).
+The run was planned for 30 million; the user set 2 million on 2026-12-29, while it ran.
 The core is the commit of main that becomes v0.4.0: the run comes first, the tag after it. A fix made after the run is named in the
 release notes, with what was tested again. The tools here come from the branch that has this file.
 
 ## Customers
 
-100,000 customers, IMSI 999700000000001 up, number 99970000000001 up. Which bundle a customer has depends on the position, so each
+100,000 customers, 50,000 consumer and 50,000 enterprise, IMSI 999700000000001 up, number 99970000000001 up. Which bundle a customer has depends on the position, so each
 100 customers in a row have the whole mix; the 250 phones of UERANSIM are the first 250.
 
 | Bundle | Customers | Of the 250 phones | Segment | README product |
 |---|---|---|---|---|
-| Data 10 GB | 20,000 | 60 | consumer, prepaid | Data bundle |
-| Combo voice, SMS and data | 23,000 | 69 | consumer, prepaid | Voice + data bundle |
-| SMS 1000 | 5,000 | 15 | consumer, prepaid | Service-unit bundle |
-| 100 minutes | 10,000 | 22 | consumer, prepaid | Time-based bundle |
-| Family, 4 share one balance | 12,000 (3,000 families) | 24 | consumer, prepaid | Shared / family bundle |
-| Data with speed steps | 10,000 | 20 | consumer, prepaid | Tiered / fair-use throttling |
-| Business Combo | 10,000 | 20 | enterprise, postpaid | Voice + data, postpaid |
-| Business slice | 5,000 | 10 | enterprise, postpaid | Slice-scoped bundle |
-| Business with roaming | 5,000 | 10 | enterprise, postpaid | Roaming bundle |
+| Data 10 GB | 10,000 | 30 | consumer, prepaid | Data bundle |
+| Combo voice, SMS and data | 12,000 | 36 | consumer, prepaid | Voice + data bundle |
+| SMS 1000 | 4,000 | 12 | consumer, prepaid | Service-unit bundle |
+| 100 minutes | 6,000 | 18 | consumer, prepaid | Time-based bundle |
+| Family, one balance for four | 8,000 | 24 | consumer, prepaid | Shared / family bundle |
+| Data with speed steps | 10,000 | 30 | consumer, prepaid | Tiered / fair-use throttling |
+| Business Combo | 16,000 | 32 | enterprise, postpaid | Voice + data, postpaid |
+| Business shared, one balance for ten | 20,000 | 40 | enterprise, prepaid | Enterprise shared bundle |
+| Business slice 1-000001 | 7,000 | 14 | enterprise, postpaid | Slice prices (S-NSSAI) |
+| Business with roaming | 7,000 | 14 | enterprise, postpaid | Roaming bundle |
 
-Prepaid: 80,000 customers with EUR 1,000,000 each, so no one runs out. Postpaid: 20,000.
+Prepaid: 70,000 customers with EUR 1,000,000 each, so no one runs out. Postpaid: 30,000. Four people of a family and ten employees of a department share a balance.
+
+**The run of v0.4.0** began with the mix before this one: 80,000 consumer and 20,000 enterprise customers, without the shared business bundle. Its checks need its own
+`bundles.json`, of commit `dea7918f`: give it with `--bundles`.
 
 ## Traffic
 
@@ -114,10 +121,23 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    Then stop all traffic, wait until no session is open, check the charges and the octets (below). The main run starts only if both are right.
 5. **Rate.** 250 phones, then 10, 20, 30 and 60 calls and SMS a second for 20 minutes each. Take the highest rate without
    failed calls, new CHF timeouts or a growing delay.
-6. **Main run** to 30,000,000 CDRs. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
+6. **Main run** to 2,000,000 CDRs, about 8.5 hours at 65 a second. After the release, if there is time before the next one, 8,000,000 more. Every hour: CDRs, rate, failed and refused calls, SMS delivered, timeouts, restarts,
    memory of each NF, disk.
 7. **After.** Stop the traffic, wait until no session is open, check the charges, make the bills of 100 enterprise customers
    and compare each with its CDRs. Keep the evidence.
+8. **Product round**, in every run, also at a stop in between, with the traffic stopped and the same programs. All roaming customers
+   (`roaming_sessions.py --limit 5000`), the three speed steps on a customer who has used nothing yet, and all product cases, each for 100 consumers and 100 enterprise customers
+   (IMSIs 999700900000001 to 999700900021400, about 4 minutes, measured on another machine):
+
+   ```sh
+   python3 scripts/e2e-voice/product_round.py shared-balances --first-imsi 999700900000001 | psql <charging database> -q -v ON_ERROR_STOP=1
+   python3 scripts/e2e-voice/product_round.py run --first-imsi 999700900000001 --first-msisdn 99971000000001 --out $RUN/expected.json
+   python3 scripts/e2e-voice/product_round.py check --expected $RUN/expected.json --cdrs $RUN/round-cdrs.tsv --balances $RUN/balances.tsv
+   python3 scripts/e2e-voice/product_round.py bills $ARGS --cdrs $RUN/bills.tsv --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
+   python3 scripts/e2e-voice/product_round.py shared-bills --expected $RUN/expected.json --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
+   ```
+
+   `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.
 
 **Check the charges** (steps 4 and 7): `check_charges.py --help` has the two queries.
 
@@ -164,7 +184,7 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 
 | Check | Limit |
 |---|---|
-| CDRs in Doris | 30,000,000 or more |
+| CDRs in Doris | 2,000,000 or more |
 | Customers onboarded | 100,000 |
 | Missing CDRs (`chf_cdr_sequence_gap_total`) and lost rows | 0 |
 | Sessions whose octets differ between UPF, CHF and the last CDR in Doris | 0 |
@@ -174,6 +194,9 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 | SMS sent and not delivered | 0 |
 | Failed or refused calls | 0, or each one explained |
 | Bills that differ from the CDRs | 0 of 100 |
+| Cases of the product round that are charged wrongly | 0 of 107, customers 0 of 21,400 |
+| Bills of 100 families, 100 departments and their company that differ | 0 of 201 |
+| Roaming sessions that fail or are charged wrongly | 0 of 5,000 |
 | NF restarts | 0 |
 | Data beyond the granted amount (UPF usage above the grants of a session) | 0 octets |
 | Speed at each step | not above 100, 10 and 1 Mbps |
@@ -187,5 +210,7 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 
 - 4G, 3G and 2G radio, real phones and SIP calls under load. At most 250 phones are attached at once.
 - Settlement with roaming partners and delivery of bills: not built.
-- Prices by UPF or DNN, day passes, and one allowance shared by data and minutes: tested in CI, not here.
+- The products of the product round under load, and MMS, edge services, nearby discovery, API calls and 4G data through their own network
+  functions: the round sends the CHF what those send. Their own tests are in CI.
+- Faults that need days to show, such as memory that grows slowly.
 - It says nothing about production capacity.

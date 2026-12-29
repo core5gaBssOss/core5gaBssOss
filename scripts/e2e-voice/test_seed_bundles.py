@@ -20,9 +20,10 @@ class Bundles(unittest.TestCase):
         self.args = argparse.Namespace(first_imsi=999700000000001, first_msisdn=99970000000001, count=1000,
                                        balance=100.0)
 
-    def test_a_fifth_are_enterprise_and_only_they_pay_afterwards(self):
+    def test_half_are_enterprise_and_only_they_pay_afterwards(self):
         kinds = collections.Counter((b["segment"], b["charging_mode"]) for b in self.table)
-        self.assertEqual(kinds, {("CONSUMER", "PREPAID"): 80, ("ENTERPRISE", "POSTPAID"): 20})
+        self.assertEqual(kinds, {("CONSUMER", "PREPAID"): 50, ("ENTERPRISE", "PREPAID"): 20,
+                                 ("ENTERPRISE", "POSTPAID"): 30})
 
     def test_the_standard_tariff_prices_every_service_of_the_traffic_generator(self):
         priced = {p["rating_group"] for p in self.doc["standard_tariff"]["prices"]}
@@ -37,11 +38,12 @@ class Bundles(unittest.TestCase):
         self.assertEqual(order["productOfferingId"], "id-" + self.table[99]["key"])
         self.assertEqual(order["initialBalance"]["amount"], 0)
 
-    def test_shared_balances_have_whole_families(self):
+    def test_shared_balances_have_whole_families_and_departments(self):
         groups = sb.shared_groups(self.args, self.table)
-        self.assertEqual(len(groups), 30)
+        self.assertEqual(collections.Counter(len(g) for g in groups), {4: 20, 10: 20})
         for g in groups:
-            self.assertEqual(g, list(range(g[0], g[0] + 4)))
+            self.assertEqual(g, list(range(g[0], g[0] + len(g))))
+            self.assertEqual(len({self.table[i % 100]["key"] for i in g}), 1)
 
     def test_settings_give_the_speed_steps_to_their_bundle_only(self):
         with open(sb.ROOT + "/config/provisioning.json") as f:

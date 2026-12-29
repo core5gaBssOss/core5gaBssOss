@@ -80,7 +80,7 @@
       "name": "LAB Data 10 GB",
       "segment": "CONSUMER",
       "charging_mode": "PREPAID",
-      "share": 20,
+      "share": 10,
       "prices": [
         {
           "name": "Data",
@@ -98,7 +98,7 @@
       "name": "LAB Combo voice, SMS and data",
       "segment": "CONSUMER",
       "charging_mode": "PREPAID",
-      "share": 23,
+      "share": 12,
       "prices": [
         {
           "name": "Data",
@@ -167,7 +167,7 @@
       "name": "LAB SMS 1000",
       "segment": "CONSUMER",
       "charging_mode": "PREPAID",
-      "share": 5,
+      "share": 4,
       "prices": [
         {
           "name": "SMS",
@@ -185,7 +185,7 @@
       "name": "LAB 100 minutes",
       "segment": "CONSUMER",
       "charging_mode": "PREPAID",
-      "share": 10,
+      "share": 6,
       "prices": [
         {
           "name": "VoNR",
@@ -236,7 +236,7 @@
       "name": "LAB Family, one balance for four",
       "segment": "CONSUMER",
       "charging_mode": "PREPAID",
-      "share": 12,
+      "share": 8,
       "shared_by": 4,
       "prices": [
         {
@@ -274,7 +274,7 @@
       "name": "LAB Business Combo",
       "segment": "ENTERPRISE",
       "charging_mode": "POSTPAID",
-      "share": 10,
+      "share": 16,
       "prices": [
         {
           "name": "Data",
@@ -339,11 +339,81 @@
       ]
     },
     {
+      "key": "business-shared",
+      "name": "LAB Business shared, one balance for ten",
+      "segment": "ENTERPRISE",
+      "charging_mode": "PREPAID",
+      "share": 20,
+      "shared_by": 10,
+      "prices": [
+        {
+          "name": "Data",
+          "rating_group": 1,
+          "per": [
+            100,
+            "GB"
+          ],
+          "eur": 50.0
+        },
+        {
+          "name": "VoNR",
+          "rating_group": 12,
+          "per": [
+            1000,
+            "MIN"
+          ],
+          "eur": 10.0,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "VoLTE",
+          "rating_group": 13,
+          "per": [
+            1000,
+            "MIN"
+          ],
+          "eur": 10.0,
+          "scope": {
+            "protocol": "Ro"
+          }
+        },
+        {
+          "name": "3G call",
+          "rating_group": 21,
+          "per": [
+            1000,
+            "MIN"
+          ],
+          "eur": 10.0
+        },
+        {
+          "name": "2G call",
+          "rating_group": 20,
+          "per": [
+            1000,
+            "MIN"
+          ],
+          "eur": 10.0
+        },
+        {
+          "name": "SMS",
+          "rating_group": 5,
+          "per": [
+            1000,
+            "unit"
+          ],
+          "eur": 15.0
+        }
+      ]
+    },
+    {
       "key": "business-slice",
       "name": "LAB Business slice 1-000001",
       "segment": "ENTERPRISE",
       "charging_mode": "POSTPAID",
-      "share": 5,
+      "share": 7,
       "prices": [
         {
           "name": "Data on the slice",
@@ -367,7 +437,7 @@
       "name": "LAB Business with roaming",
       "segment": "ENTERPRISE",
       "charging_mode": "POSTPAID",
-      "share": 5,
+      "share": 7,
       "prices": [
         {
           "name": "Data at home",

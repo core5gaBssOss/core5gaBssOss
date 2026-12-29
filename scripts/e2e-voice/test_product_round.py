@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Tests of product_round.py: every product of the README has a test, and a wrong charge is found."""
+import argparse
+import contextlib
+import io
+import json
+import os
+import re
+import tempfile
+import unittest
+
+import product_round as pr
+import seed_bundles as sb
+
+
+def readme_products():
+    with open(sb.ROOT + "/README.md") as f:
+        table = f.read().split("| Commercial product | Status |", 1)[1].split("\n\n", 1)[0]
+    return re.findall(r"^\| \*\*(.+?)\*\*", table, re.M)
+
+
+class Products(unittest.TestCase):
+    def test_every_product_of_the_readme_has_a_test(self):
+        self.assertEqual(sorted(readme_products()), sorted(pr.README_PRODUCTS))
+
+    def test_the_readme_has_every_case_with_its_charge(self):
+        with open(sb.ROOT + "/README.md") as f:
+            readme = f.read()
+        for number, (case, offering, _, eur) in enumerate(pr.CASES, 1):
+            self.assertIn("| %d | %s | %s | %s | %s |" % (number, offering, case, pr.amount(eur), pr.amount(eur / 2)), readme)
+
+    def test_there_are_at_least_100_cases_for_100_customers_of_each_segment(self):
+        self.assertGreaterEqual(len(pr.CASES), 100)
+        self.assertEqual(len({c[:2] for c in pr.CASES}), len(pr.CASES))
+        customers = pr.customers_of(999700900000001, 100)
+        self.assertEqual({(c["case"], c["segment"]) for c in customers},
+                         {(n, s) for n in range(len(pr.CASES)) for s in pr.SEGMENTS})
+        self.assertEqual(len({c["supi"] for c in customers}), len(pr.CASES) * 200)
+
+    def test_a_shared_balance_has_one_person_for_each_service(self):
+        groups = {}
+        for c in pr.customers_of(1, 100):
+            if c["shared"]:
+                groups.setdefault(c["bucket"], []).append((c["case"], c["segment"]))
+        self.assertEqual(len(groups), 200)
+        for members in groups.values():
+            self.assertEqual([n for n, _ in members], list(range(pr.OWN_CASES, len(pr.CASES))))
+            self.assertEqual(len({s for _, s in members}), 1)
+
+    def test_every_named_test_exists(self):
+        bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
+        tested = {offering for _, offering, _, _ in pr.CASES}
+        self.assertEqual(tested, set(pr.OFFERINGS))
+        known = {"bundle": bundles, "round": tested, "command": {"bills", "shared-bills"}}
+        for product, tests in pr.README_PRODUCTS.items():
+            self.assertTrue(tests, product)
+            for test in tests:
+                kind, name = test.split(":", 1)
+                self.assertIn(name, known[kind], product)
+
+
+class Plan(unittest.TestCase):
+    """docs/RELEASE_TEST_PLAN.md keeps up with the cases (ADR-0969)."""
+    def setUp(self):
+        with open(sb.ROOT + "/docs/RELEASE_TEST_PLAN.md") as f:
+            self.plan = f.read()
+
+    def test_each_product_of_the_round_is_in_the_plan_with_its_cases(self):
+        for offering in pr.OFFERINGS:
+            cases = sum(c[1] == offering for c in pr.CASES)
+            self.assertIn("| %s | %d |" % (offering, cases), self.plan)
+
+    def test_the_cases_are_those_of_a_release_and_no_release_has_fewer_than_the_one_before(self):
+        cases = [int(n) for n in re.findall(r"^\| v[0-9.]+ \| (\d+)", self.plan, re.M)]
+        self.assertIn(len(pr.CASES), cases)
+        self.assertEqual(cases, sorted(cases))
+
+
+    def test_the_total_since_the_first_release_is_the_sum_of_the_runs(self):
+        part = self.plan.split("## Total since the first release")[1].split("## Cases by release")[0]
+        rows = [[int(x.replace(",", "")) for x in re.findall(r"\*{0,2}([0-9][0-9,]*)\*{0,2} \|", line)[-2:]]
+                for line in part.splitlines() if re.search(r"\d,\d{3}.*\|$", line)]
+        self.assertGreater(len(rows), 4)
+        self.assertEqual(rows[-1], [sum(r[i] for r in rows[:-1]) for i in (0, 1)])
+
+
+class Check(unittest.TestCase):
+    def setUp(self):
+        self.customers = pr.customers_of(1, 1)
+        self.cdrs = {c["supi"]: "%s\t%d\t%.9f\tRelease\n" % (c["supi"], c["rg"], c["eur"]) for c in self.customers}
+        self.left = {}
+        for c in self.customers:
+            self.left.setdefault(c["bucket"], pr.START if c["prepaid"] else 0.0)
+            self.left[c["bucket"]] -= c["eur"] if c["prepaid"] else 0
+
+    def result(self, cdr=None, balance=None, held=0):
+        first = self.customers[0]["supi"]
+        cdrs = {**self.cdrs, **({} if cdr is None else {first: cdr})}
+        rows = ["%s\t%.9f\t%g\n" % (b, v if balance is None or b != first else balance, held if b == first else 0)
+                for b, v in self.left.items()]
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {}
+            for name, text in (("expected", json.dumps(self.customers)), ("cdrs", "".join(cdrs.values())),
+                               ("balances", "".join(rows))):
+                paths[name] = os.path.join(folder, name)
+                with open(paths[name], "w") as f:
+                    f.write(text)
+            with contextlib.redirect_stdout(io.StringIO()):
+                return pr.cmd_check(argparse.Namespace(**paths))
+
+    def test_the_right_charges_pass(self):
+        self.assertEqual(self.result(), 0)
+
+    def test_each_wrong_thing_is_found(self):
+        first, right = self.customers[0], self.cdrs[self.customers[0]["supi"]]
+        line = first["supi"] + "\t%d\t%.9f\tRelease\n"
+        self.assertEqual(self.result(cdr=line % (first["rg"], first["eur"] / 2)), 1, "the price of the other segment")
+        self.assertEqual(self.result(cdr=line % (12, first["eur"])), 1, "another service")
+        self.assertEqual(self.result(cdr=""), 1, "no CDR")
+        self.assertEqual(self.result(cdr=right * 2), 1, "charged twice")
+        self.assertEqual(self.result(held=0.5), 1, "money still held")
+        self.assertEqual(self.result(balance=pr.START - 2 * first["eur"]), 1, "the balance paid twice")
+
+
+if __name__ == "__main__":
+    unittest.main()

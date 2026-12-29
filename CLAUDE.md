@@ -138,6 +138,14 @@ Before any commit touching `nfs/`, `libs/` or `bss/`: walk the "Never repeat the
    heading rename counts as a removal. Any change that would remove content needs the user's explicit
    approval first, asked before the edit. Enforced by `.githooks/pre-commit` and CI
    `readme-append-only` (details: `docs/project-context/guardrail-history.md`).
+11. Before each release (user-directed, mandatory, 2026-12-29): 100,000 customers, 50,000 consumer and 50,000
+   enterprise, 2 million CDRs, and EVERY product of the README tested,
+   in at least 100 cases for 100 consumers and 100 enterprise customers each. Then, if time permits before the next release,
+   8 million more (10 million in all). From v0.5.0 cases and CDRs are spread equally over all 100,000 (ADR-0969).
+   `docs/RELEASE_TEST_PLAN.md` is not static: every new capability adds its cases there before the tag.
+   Diagrams and presentations always show the TOTAL customers and CDRs since the first release, from its register, never the latest
+   release alone. Every release adds its new products to the README, each with a test.
+   Details: `docs/RELEASING.md`, `scripts/e2e-voice/RUN.md`.
 
 ## Context discipline
 

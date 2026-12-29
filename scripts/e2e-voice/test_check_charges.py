@@ -27,7 +27,7 @@ class Charges(unittest.TestCase):
         for group in sb.shared_groups(self.check, self.check.table):
             for i in group:
                 rows["imsi-%d" % (FIRST + i)] = 1000.0
-            rows["shared-imsi-%d" % (FIRST + group[0])] = 4000.0 - sum(self.check.spent[i] for i in group)
+            rows["shared-imsi-%d" % (FIRST + group[0])] = 1000.0 * len(group) - sum(self.check.spent[i] for i in group)
         rows.update(change or {})
         return ["%s\t%.6f\t0.00\n" % row for row in rows.items()]
 
