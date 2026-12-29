@@ -1064,6 +1064,12 @@ int main() {
     // use" after the SBI port was already overridable.
     const auto diameter_port =
         nf_config::require<unsigned short>(config, "diameter_port", "CHF_DIAMETER_PORT");
+    // ADR-0974: how many sessions of one peer are served at a time.
+    const auto diameter_lanes = nf_config::require<std::size_t>(
+        config, "diameter_lanes_per_connection", "CHF_DIAMETER_LANES_PER_CONNECTION");
+    if (diameter_lanes < 1 || diameter_lanes > 256) {
+        nf_config::fatal("chf: diameter_lanes_per_connection must be from 1 to 256");
+    }
     const auto cap_port = nf_config::require<unsigned short>(config, "cap_port", "CHF_CAP_PORT");
     chf::DiameterServer diameter_server(diameter_port,
                                         kDiameterOriginHost,
@@ -1088,7 +1094,8 @@ int main() {
                                         acr_stop_counter.get(),
                                         slr_initial_counter.get(),
                                         slr_intermediate_counter.get(),
-                                        str_counter.get());
+                                        str_counter.get(),
+                                        diameter_lanes);
     // P15 (ADR-0285): the Diameter front door's own TPS ceiling, separate from the SBI one --
     // "per-protocol" is what P15 asks for, and a shared budget would let an SBI storm starve Gy.
     // OFF unless `diameter_max_tps` is configured; see diameter_server.cpp's own Result-Code

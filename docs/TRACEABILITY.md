@@ -5861,3 +5861,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0981 | nfs/aiotf/, nfs/nef/src/ambient_iot.cpp, config/aiotf.json, config/nef.json; tests: `Aiotf.*` (test_aiotf.cpp), `NefAmbientIot.*` (test_nef_ambient_iot.cpp) |
 | ADR-0983 | `nfs/amf/src/reduced_capability.cpp`, `nfs/amf/src/ngap_task.cpp`; test: `AmfReducedCapability.*`, `AmfReallocation.TheNextAmfHearsThatThePhoneIsASimpleDevice` |
 | ADR-0984 | docs/ISAC_ANALYSIS.md; an analysis, no code |
+| ADR-0974 | nfs/chf/src/diameter_server.cpp, nfs/chf/src/diameter_server.hpp, nfs/chf/src/main.cpp, config/chf.json; tests: `ChfDiameterLanes.*` (test_chf_ro_charging.cpp) |
