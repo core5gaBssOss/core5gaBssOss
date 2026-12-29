@@ -25,4 +25,10 @@
 - A long session writes one more CDR row for each part.
 - The burst is seen after up to one part, plus the refresh of the analytics and its notification interval.
 
-**Verified.** RESULT
+**Verified.** On the build machine, 2026-12-29:
+
+- `LimitedGrant` tests: parts, whole micro-units, no limit, free bundles, prices below one micro-unit.
+- `products-in-containers.sh` with the shipped 512 MB: 107 cases, 642 customers, 0 wrong charges, 107 bills, 0 wrong. Using all of the 10 GB bundle costs EUR 10.00 and 5.00.
+- `analytics-in-containers.sh`, one price for 10 GB, granted 2 MB at a time to keep the test short: a session in use was held to 3.8 Mbit/s by a limit of 4 Mbit/s, and got its speed back. With `MAX_GRANT_MB=0` (no limit) the same test fails: nothing is reported during the session.
+
+With parts of 2 MB that phone reached 22 Mbit/s in place of 60, because it waits for each new grant; that is why the limit is not small. The speed with parts of 512 MB is not measured yet.
