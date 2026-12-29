@@ -623,3 +623,4 @@ Update 2026-12-29: ADR-0982 (ctest finds every test) goes into v0.4.0.
 Update 2026-12-29: ADR-0971 (drones are authenticated by their USS) goes into v0.5.0.
 Update 2026-12-29: ADR-0972 (the UAE server for drones, 2 of 8 APIs) goes into v0.5.0.
 Update 2026-12-29: ADR-0973 (drones register at the UAE server) goes into v0.5.0.
+Update 2026-12-29: ADR-0975 (the UAE server plans flight routes for drones) goes into v0.5.0.

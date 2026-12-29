@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -31,6 +32,7 @@
 #include "nearby.hpp"
 #include "phone_client.hpp"
 #include "positions.hpp"
+#include "routes.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "tracker.hpp"
@@ -235,6 +237,112 @@ TEST(UaeDrones, StayAsLongAsTheyAsk) {
     EXPECT_EQ(limited.get("b", now)->until, now + 30s);
 }
 
+json sky_setting() {
+    return {{"step_metres", 200},
+            {"detour_metres", 3000},
+            {"longest_flight_metres", 20000},
+            {"top_speed_metres_per_second", 20},
+            // Between the start and the end of the flights below.
+            {"closed_areas", {{{"latitude", 25.2}, {"longitude", 55.25}, {"radius_metres", 1000}}}},
+            {"coverage",
+             {{{"latitude", 25.2},
+               {"longitude", 55.25},
+               {"radius_metres", 9000},
+               {"nr_rsrp", 60},
+               {"nr_rsrq", 70},
+               {"packet_loss_rate", 5},
+               {"availability_percent", 99}}}}};
+}
+
+TEST(UaeRoutes, GoAroundWhatIsClosed) {
+    const auto sky = uae::parse_sky(sky_setting());
+    ASSERT_TRUE(sky.has_value()) << sky.error();
+    const uae::Place start{.at = {25.2, 55.22}, .altitude = 0, .time = 1000};
+    const uae::Place end{.at = {25.2, 55.28}, .altitude = 100, .time = 2000};
+    const auto route = uae::plan(start, end, *sky, sky->coverage);
+    ASSERT_TRUE(route.has_value()) << route.error();
+    std::vector<uae::Place> all{start};
+    all.insert(all.end(), route->begin(), route->end());
+    all.push_back(end);
+    double length = 0;
+    for (std::size_t i = 1; i < all.size(); ++i) {
+        const auto& a = all[i - 1];
+        const auto& b = all[i];
+        length += uae::metres_between(a.at, b.at);
+        EXPECT_LT(a.time, b.time);
+        EXPECT_LT(*a.altitude, *b.altitude);
+        for (int part = 0; part <= 1000; ++part) {
+            const double t = part / 1000.0;
+            const uae::Coordinates at{a.at.latitude + t * (b.at.latitude - a.at.latitude),
+                                      a.at.longitude + t * (b.at.longitude - a.at.longitude)};
+            ASSERT_GT(uae::metres_between(at, sky->closed.front().middle), 999.0);
+        }
+    }
+    // 6,038 m straight; round a circle of 1 km in its middle the shortest is 6,376 m.
+    EXPECT_GT(length, 6370);
+    EXPECT_LT(length, 6376 * 1.05);
+
+    auto open = *sky;
+    open.closed.clear();
+    const auto direct = uae::plan(start, end, open, open.coverage);
+    ASSERT_TRUE(direct.has_value());
+    ASSERT_EQ(direct->size(), 1U);
+    EXPECT_NEAR(direct->front().at.longitude, 55.25, 1e-6);
+    EXPECT_NEAR(direct->front().time, 1500, 1e-6);
+    EXPECT_NEAR(direct->front().altitude.value_or(0), 50, 1e-6);
+}
+
+TEST(UaeRoutes, NoneWhereNoneIsAllowed) {
+    auto sky = uae::parse_sky(sky_setting()).value();
+    const uae::Place start{.at = {25.2, 55.22}, .altitude = {}, .time = 1000};
+    uae::Place end{.at = {25.2, 55.28}, .altitude = {}, .time = 2000};
+    EXPECT_FALSE(uae::plan(start, end, sky, {}).has_value()) << "no cell is good enough";
+    end.time = start.time + 300; // 6 km at 20 m/s need more
+    EXPECT_FALSE(uae::plan(start, end, sky, sky.coverage).has_value());
+    end.time = 2000;
+    end.at.longitude = 55.25; // in the closed area
+    EXPECT_FALSE(uae::plan(start, end, sky, sky.coverage).has_value());
+    end.at.longitude = 56;
+    EXPECT_FALSE(uae::plan(start, end, sky, sky.coverage).has_value()) << "too far";
+    end.at.longitude = 55.28;
+    // Two cells that leave a gap: the closed area fills the only place where they meet.
+    sky.coverage = {{.middle = {25.2, 55.22},
+                     .radius = 3100,
+                     .rsrp = {},
+                     .rsrq = {},
+                     .packet_loss = {},
+                     .availability = {}},
+                    {.middle = {25.2, 55.28},
+                     .radius = 3100,
+                     .rsrp = {},
+                     .rsrq = {},
+                     .packet_loss = {},
+                     .availability = {}}};
+    EXPECT_FALSE(uae::plan(start, end, sky, sky.coverage).has_value());
+    sky.closed.clear();
+    EXPECT_TRUE(uae::plan(start, end, sky, sky.coverage).has_value());
+
+    auto wrong = sky_setting();
+    wrong["step_metres"] = 1;
+    EXPECT_FALSE(uae::parse_sky(wrong).has_value()) << "the search would take too long";
+    wrong = sky_setting();
+    wrong["closed_areas"][0].erase("radius_metres");
+    EXPECT_FALSE(uae::parse_sky(wrong).has_value());
+}
+
+TEST(UaeRoutes, ACellMustMeetEveryWish) {
+    const auto cell = uae::parse_sky(sky_setting()).value().coverage.front();
+    EXPECT_TRUE(uae::good_enough(
+        cell, {{"nrRsrpThrldLow", 60}, {"nrRsrqThrldLow", 70}, {"packetLossThrldHigh", 5}}, 99));
+    EXPECT_FALSE(uae::good_enough(cell, {{"nrRsrpThrldLow", 61}}, {}));
+    EXPECT_FALSE(uae::good_enough(cell, {{"nrRsrqThrldLow", 71}}, {}));
+    EXPECT_FALSE(uae::good_enough(cell, {{"packetLossThrldHigh", 4}}, {}));
+    EXPECT_FALSE(uae::good_enough(cell, json::object(), 100));
+    auto unknown = cell;
+    unknown.rsrp.reset();
+    EXPECT_FALSE(uae::good_enough(unknown, {{"nrRsrpThrldLow", 1}}, {}));
+}
+
 http2::TlsConfig tls_of(const char* nf) {
     return {.cert_path = std::string(CERTS_DIR) + "/" + nf + "/cert.pem",
             .key_path = std::string(CERTS_DIR) + "/" + nf + "/key.pem",
@@ -364,7 +472,7 @@ protected:
         req.headers.emplace("content-type", "application/x-www-form-urlencoded");
         req.body = "grant_type=client_credentials&nfInstanceId=" +
                    std::string(nf_test::kTestAfInstanceId) +
-                   "&scope=uae-uav-status%20uae-udi&targetNfType=AF";
+                   "&scope=uae-uav-status%20uae-udi%20uae-frs&targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         ASSERT_TRUE(resp.has_value() && resp->status == 200);
         token = json::parse(resp->body).at("access_token").get<std::string>();
@@ -375,6 +483,7 @@ protected:
         json cfg = json::parse(in);
         cfg["state_name"] = "uae-test";
         cfg["cells"] = kCells;
+        cfg["flight_routes"] = sky_setting();
         cfg["uav_ids"] = {{"caa-2", kSecond}};
         cfg["consumers"] = consumers;
         cfg["drone_link"]["enabled"] = with_drones;
@@ -588,6 +697,49 @@ TEST_F(UaeServer, ADroneRegistersItselfOnly) {
     nf_test::PhoneClient stranger(
         "3GPP-AKMA;" + a_kid, std::vector<std::uint8_t>(32, 1), uae::kUaeInfoType);
     EXPECT_EQ(stranger.send(7850, registration(kSecond)).status, 0) << "a wrong key";
+}
+
+// TS 23.255 7.10.2.1.
+TEST_F(UaeServer, PlansAFlightRoute) {
+    constexpr const char* kRoute = "/uae-frs/v1/fr-request";
+    const auto waypoint = [](double longitude, const char* time) {
+        return json{{"location",
+                     {{"shape", "POINT_ALTITUDE"},
+                      {"point", {{"lat", 25.2}, {"lon", longitude}}},
+                      {"altitude", 80.0}}},
+                    {"time", time}};
+    };
+    json wanted{{"requestorId", peers.base() + "/uss"},
+                {"uavId", {{"gpsi", kFirst}}},
+                {"flightChars",
+                 {{"flightStart", waypoint(55.22, "2026-12-30T08:00:00Z")},
+                  {"flightEnd", waypoint(55.28, "2026-12-30T08:20:00Z")},
+                  {"reqMinQos", {{"nrRsrpThrldLow", 50}, {"nrRsrpThrldHigh", 90}}},
+                  {"servAvail", 95}}}};
+    const auto planned = call("POST", kRoute, wanted);
+    ASSERT_EQ(planned.status, 200) << planned.body;
+    const auto places = json::parse(planned.body).at("frWaypointsList");
+    ASSERT_GE(places.size(), 1U);
+    for (const auto& place : places) {
+        EXPECT_EQ(place.at("location").at("shape"), "POINT_ALTITUDE");
+        EXPECT_NEAR(place.at("location").at("altitude").get<double>(), 80, 1e-6);
+        EXPECT_GT(place.at("time").get<std::string>(), "2026-12-30T08:00:00");
+        EXPECT_LT(place.at("time").get<std::string>(), "2026-12-30T08:20:00");
+        EXPECT_GT(std::abs(place.at("location").at("point").at("lat").get<double>() - 25.2), 0.008)
+            << "round the closed area";
+    }
+
+    auto better = wanted;
+    better["flightChars"]["reqMinQos"]["nrRsrpThrldLow"] = 61;
+    EXPECT_EQ(call("POST", kRoute, better).status, 403);
+    auto back = wanted;
+    back["flightChars"]["flightEnd"]["time"] = "2026-12-30T07:00:00Z";
+    EXPECT_EQ(call("POST", kRoute, back).status, 400);
+    auto nobody = wanted;
+    nobody["uavId"] = {{"caaId", "nobody"}};
+    EXPECT_EQ(call("POST", kRoute, nobody).status, 400);
+    wanted.erase("requestorId");
+    EXPECT_EQ(call("POST", kRoute, wanted).status, 400);
 }
 
 TEST_F(UaeServer, RefusesWhatItCannotServe) {

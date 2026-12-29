@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The UAE server plans flight routes for drones: round the areas the operator has closed and only
+  where the planned radio quality is good enough (`flight_routes` in `uae.json`)
+  ([ADR-0975](docs/decisions/ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md)).
 - Drones and their controllers register at the UAE server with the key of their SIM (AKMA, TS
   24.257), each only for itself; off by default (`drone_link` in `uae.json`)
   ([ADR-0973](docs/decisions/ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md)).
