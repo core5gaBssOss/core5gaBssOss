@@ -5091,6 +5091,14 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
         peers.self_base, auth_state.supi, outcome->pdu_session_id);
     create_data.supi = auth_state.supi;
     create_data.pei = auth_state.pei;
+    // For its USS, which knows a UE by its GPSI (TS 23.256 5.2.3.2).
+    if (peers.slice_subscriptions != nullptr &&
+        is_aerial_service(peers.uuaa, *outcome->dnn, *slice)) {
+        if (const auto known = peers.slice_subscriptions->gpsi(auth_state.supi);
+            known.has_value()) {
+            create_data.gpsi = *known;
+        }
+    }
     create_data.pduSessionId = outcome->pdu_session_id;
     create_data.dnn = *outcome->dnn;
     const auto snssai = to_json(*slice);
@@ -8198,6 +8206,14 @@ public:
         run->login.server_address = record->server_address;
         run->login.notification_uri = amf::peer_uris::uuaa_callback(n_.peers.self_base, ue->supi);
         run->login.pei = ue->pei;
+        if (record->again && record->payload.has_value()) { // of the USS (TS 23.256 5.2.4.1)
+            uas::ServiceLevelAa aa;
+            aa.payloads.push_back(*record->payload);
+            send(run,
+                 Waits::ForUe,
+                 amf::nas::service_level_aa_transport(uas::encode_service_level_aa(aa)));
+            return;
+        }
         ask_uss(run, record->payload);
     }
 

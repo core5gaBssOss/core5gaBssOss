@@ -127,14 +127,15 @@ protected:
         ::setenv("NEF_USS_DEFAULT_BASE_URL", uss.base().c_str(), 1);
         ::setenv("NEF_USS_RESPONSE_TIMEOUT_MS", "1500", 1);
 
-        std::ifstream in(std::string(CONFIG_DIR) + "/amf.json");
+        const std::string name = at_session ? "smf" : "amf";
+        std::ifstream in(std::string(CONFIG_DIR) + "/" + name + ".json");
         auto config = json::parse(in);
         config["uas"]["enabled"] = true;
         config["uas"]["services"] = json::array({{{"dnn", "internet"}}});
         if (uas.is_object()) {
             config["uas"].update(uas);
         }
-        const auto file = ::testing::TempDir() + "drone_amf.json";
+        const auto file = ::testing::TempDir() + "drone_" + name + ".json";
         std::ofstream(file) << config.dump(2);
 
         nrf.emplace(NRF_PATH);
@@ -143,11 +144,22 @@ protected:
         udm.emplace(UDM_PATH);
         ausf.emplace(AUSF_PATH);
         pcf.emplace(PCF_PATH);
+        if (at_session) { // the AMF only has to know which DNN is for drones
+            std::ifstream amf_in(std::string(CONFIG_DIR) + "/amf.json");
+            auto amf_config = json::parse(amf_in);
+            amf_config["uas"]["services"] = json::array({{{"dnn", "internet"}}});
+            const auto amf_file = ::testing::TempDir() + "drone_amf.json";
+            std::ofstream(amf_file) << amf_config.dump(2);
+            ::setenv("AMF_CONFIG_FILE", amf_file.c_str(), 1);
+            ::setenv("SMF_CONFIG_FILE", file.c_str(), 1);
+        } else {
+            ::setenv("AMF_CONFIG_FILE", file.c_str(), 1);
+        }
         smf.emplace(SMF_PATH);
         nef.emplace(NEF_PATH);
-        ::setenv("AMF_CONFIG_FILE", file.c_str(), 1);
         amf.emplace(AMF_PATH);
         ::unsetenv("AMF_CONFIG_FILE");
+        ::unsetenv("SMF_CONFIG_FILE");
         for (const auto& [type, scope] : {std::pair{"UDR", "nudr-dr"},
                                           std::pair{"UDM", "nudm-ueau"},
                                           std::pair{"AUSF", "nausf-auth"},
@@ -257,15 +269,17 @@ protected:
     }
 
     // What the USS wants, by the NEF.
-    long uss_wants(const char* what) {
+    long uss_wants(const char* what, const std::string& message = {}) {
         return UssTestDouble::notify(notify_uri,
                                      {{"gpsi", "msisdn-9997000001"},
                                       {"serviceLevelId", "uav-1"},
                                       {"notifyCorrId", corr_id},
-                                      {"notifyType", what}})
+                                      {"notifyType", what}},
+                                     message)
             .status;
     }
 
+    bool at_session = false; // UUAA-SM in place of UUAA-MM
     UssTestDouble uss;
     std::atomic<bool> silent = false;
     std::atomic<int> logins = 0;
@@ -359,6 +373,17 @@ TEST_F(DroneAuthentication, TheUssAsksAgain) {
     EXPECT_TRUE(is_session_message(ask_for_session(6), 0xC2));
 }
 
+TEST_F(DroneAuthentication, TheUssAsksAgainWithAQuestion) {
+    ASSERT_NO_FATAL_FAILURE(begin());
+    register_drone();
+    ASSERT_NO_FATAL_FAILURE(log_in());
+    EXPECT_EQ(uss_wants("REAUTHENTICATE", "who?"), 204);
+    ASSERT_EQ(hear(), transport(0x68, "who?"));
+    answer("right");
+    EXPECT_EQ(hear(), authorized());
+    EXPECT_EQ(logins, 1) << "the USS was asked for a question it had asked";
+}
+
 TEST_F(DroneAuthentication, AnIdleDroneHearsOfItWhenItComesBack) {
     ASSERT_NO_FATAL_FAILURE(begin());
     register_drone();
@@ -391,4 +416,102 @@ TEST_F(DroneAuthentication, ASilentDroneIsToldFiveTimes) {
     for (int i = 0; i < 5; ++i) {
         EXPECT_EQ(hear(), authorized());
     }
+}
+
+// UUAA-SM, TS 23.256 5.2.3.2: the drone is authenticated when it sets up its session.
+class DroneSession : public DroneAuthentication {
+protected:
+    DroneSession() { at_session = true; }
+
+    void register_as_a_phone(const json& uas = json::object()) {
+        ASSERT_NO_FATAL_FAILURE(begin(uas));
+        ASSERT_EQ(register_drone({}).at(2), 0x42);
+    }
+    // The 5GSM message of the next DL NAS TRANSPORT.
+    Bytes hear_sm() { return nf_test::extract_dl_nas_payload_container(hear()).value_or(Bytes{}); }
+    Bytes ask_with(const Bytes& container) {
+        send_plain(nf_test::build_pdu_session_establishment_request(
+            keys, uplink++, 5, 1, "internet", 1, 0x000001, tlv_e(0x72, container)));
+        return hear_sm();
+    }
+    static Bytes lv_e(const Bytes& value) {
+        return Bytes{0, static_cast<std::uint8_t>(value.size())} + value;
+    }
+    static Bytes question(const std::string& message) { // SERVICE-LEVEL AUTHENTICATION COMMAND
+        return Bytes{0x2E, 5, 0, 0xD8} + lv_e(payload(message));
+    }
+    void reply(const std::string& message) { // ... COMPLETE
+        send_plain(nf_test::build_ul_nas_transport_sm(
+            keys, uplink++, 5, Bytes{0x2E, 5, 0, 0xD9} + lv_e(payload(message))));
+    }
+    static Bytes agreed() { return device("uav-7") + Bytes{0x30, 1, 1} + payload("map"); }
+    static Bytes refusal() { // PDU SESSION ESTABLISHMENT REJECT, #29
+        return Bytes{0x2E, 5, 1, 0xC3, 29} + tlv_e(0x72, {0x30, 1, 2});
+    }
+    void set_up() {
+        ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
+        reply("right");
+        const auto accept = hear_sm();
+        ASSERT_GT(accept.size(), 4U);
+        ASSERT_EQ(accept[3], 0xC2);
+        ASSERT_TRUE(holds(accept, tlv_e(0x72, agreed())));
+    }
+    static Bytes released() { // PDU SESSION RELEASE COMMAND, #29
+        return Bytes{0x2E, 5, 0, 0xD3, 29} + tlv_e(0x72, {0x30, 1, 2});
+    }
+};
+
+TEST_F(DroneSession, IsSetUpWhenTheUssAgreesAndEndsWhenItRevokes) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(set_up());
+    const auto first = uss.received().front().root;
+    EXPECT_EQ(first.at("serviceLevelId"), "uav-1");
+    EXPECT_EQ(first.at("gpsi"), "msisdn-9997000001");
+    EXPECT_EQ(uss_wants("REVOKE"), 204);
+    EXPECT_EQ(hear_sm(), released());
+    EXPECT_EQ(uss_wants("REVOKE"), 404);
+}
+
+TEST_F(DroneSession, IsRefusedWhenTheUssRefuses) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
+    reply("wrong");
+    EXPECT_EQ(hear_sm(), refusal());
+    // And the same session may be asked for again.
+    ASSERT_NO_FATAL_FAILURE(set_up());
+}
+
+TEST_F(DroneSession, NeedsAnIdentity) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    const auto message = nf_test::extract_dl_nas_payload_container(ask_for_session(5));
+    EXPECT_EQ(message, (Bytes{0x2E, 5, 1, 0xC3, 86}));
+    EXPECT_EQ(logins, 0);
+}
+
+TEST_F(DroneSession, IsRefusedWhenTheUssIsAway) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    silent = true;
+    EXPECT_EQ(ask_with(device("uav-1")), refusal());
+}
+
+TEST_F(DroneSession, IsRefusedAfterFiveQuestionsWithoutAnAnswer) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone({{"t3594_ms", 200}}));
+    ASSERT_EQ(ask_with(device("uav-1")), question("question"));
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(hear_sm(), question("question"));
+    }
+    EXPECT_EQ(hear_sm(), refusal());
+}
+
+TEST_F(DroneSession, IsAuthenticatedAgain) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(set_up());
+    EXPECT_EQ(uss_wants("REAUTHENTICATE"), 204);
+    EXPECT_EQ(hear_sm(), question("question"));
+    reply("right");
+    EXPECT_EQ(hear_sm(), (Bytes{0x2E, 5, 0, 0xCB} + tlv_e(0x72, agreed())));
+    EXPECT_EQ(uss_wants("REAUTHENTICATE", "who?"), 204);
+    EXPECT_EQ(hear_sm(), question("who?"));
+    reply("wrong");
+    EXPECT_EQ(hear_sm(), released());
 }

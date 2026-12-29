@@ -811,10 +811,10 @@
   {
    "id": "N29",
    "between": "NEF ↔ SMF",
-   "protocol": "Nsmf_EventExposure / NIDD",
-   "spec": "TS 29.508 / 29.542",
+   "protocol": "Nsmf_EventExposure / NIDD / Nnef_Authentication",
+   "spec": "TS 29.508 / 29.542 / 29.256",
    "state": "built",
-   "note": "an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only",
+   "note": "an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only; the SMF has a drone authenticated by its USS over the NEF when it sets up a session",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
@@ -828,6 +828,10 @@
     {
      "in": "nfs/nef/src",
      "pattern": "af_session_reports"
+    },
+    {
+     "in": "libs/uas-core/src",
+     "pattern": "/nnef-authentication/v1"
     }
    ],
    "settings": {
@@ -836,7 +840,14 @@
     ],
     "smf": [
      "port",
-     "advertised_ipv4"
+     "advertised_ipv4",
+     "nef_base_url",
+     "uas"
+    ],
+    "nef": [
+     "uss_base_urls",
+     "uss_default_base_url",
+     "uss_response_timeout_ms"
     ]
    }
   },
@@ -1389,10 +1400,10 @@
   {
    "id": "N51",
    "between": "NEF ↔ AMF",
-   "protocol": "Namf_EventExposure",
-   "spec": "TS 29.518",
+   "protocol": "Namf_EventExposure / Nnef_Authentication",
+   "spec": "TS 29.518 / 29.256",
    "state": "built",
-   "note": "an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up",
+   "note": "an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up; the AMF has a drone authenticated by its USS over the NEF at registration",
    "planned_step": "8 (the remaining reference points)",
    "evidence": [
     {
@@ -1402,15 +1413,24 @@
     {
      "in": "nfs/nef/src",
      "pattern": "/namf-evts/v1"
+    },
+    {
+     "in": "libs/uas-core/src",
+     "pattern": "/nnef-authentication/v1"
     }
    ],
    "settings": {
     "nef": [
-     "amf_base_urls"
+     "amf_base_urls",
+     "uss_base_urls",
+     "uss_default_base_url",
+     "uss_response_timeout_ms"
     ],
     "amf": [
      "port",
-     "advertised_ipv4"
+     "advertised_ipv4",
+     "nef_base_url",
+     "uas"
     ]
    }
   },

@@ -228,44 +228,93 @@
     },
     "nef_base_url": {
       "type": "string",
-      "x-env-override": "AMF_NEF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "pattern": "^https://.+$",
+      "title": "NEF that asks the USS of a drone (N51)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
     },
     "uas": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
+      "title": "Authenticate drones at registration (N51)",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "title": "Authenticate drones"
         },
         "services": {
           "type": "array",
+          "title": "The DNNs for drone services",
           "items": {
             "type": "object",
             "additionalProperties": false,
+            "required": [
+              "dnn"
+            ],
             "properties": {
               "dnn": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "title": "DNN"
+              },
+              "snssai": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sst"
+                ],
+                "title": "Slice; empty: every slice",
+                "properties": {
+                  "sst": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "title": "SST"
+                  },
+                  "sd": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{6}$",
+                    "title": "SD"
+                  }
+                }
               }
             }
           }
         },
-        "on_failure": {
-          "type": "string"
-        },
         "timeout_ms": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Wait for the USS (ms)"
+        },
+        "on_failure": {
+          "type": "string",
+          "enum": [
+            "keep_registered",
+            "deregister"
+          ],
+          "title": "A drone its USS refuses"
         },
         "ue_answer_ms": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Wait for the drone's answer (ms)"
         },
         "t3555_ms": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Tell a silent drone its result again after (ms), T3555"
         },
         "retry_seconds": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "title": "Ask again when there was no answer, after (s)"
         }
-      }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
     },
     "ucmf_base_url": {
       "type": "string",
@@ -841,8 +890,6 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "uas: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "uas.services[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

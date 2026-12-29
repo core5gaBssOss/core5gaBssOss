@@ -8,6 +8,14 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- A drone is authenticated by its USS over the NEF, at registration (AMF) or when it sets up a session (SMF). The USS can ask again or take the authorization back. Off by default: `uas` in `amf.json` and `smf.json` ([ADR-0971](docs/decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)).
+### Fixed
+
+- An AMF that asks the SMF to release a session gets it released for every cause
+  ([ADR-0971](docs/decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)).
+
 ## [0.4.0] - 2026-12-29
 
 A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS

@@ -94,6 +94,10 @@ The 107 cases above, and at least these 18:
 | Analytics as a product, by kind | 3 |
 | Day pass with one fixed price, used a little and used fully | 2 |
 
+Drones ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)) add 3 more: a drone session that is authorized and charged,
+one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back. The table
+below is for 125 cases and is made again when the list is final.
+
 | Total CDRs, with 125 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|
 | 2,000,000 | 400 consumer, 400 enterprise | 8,000 |
