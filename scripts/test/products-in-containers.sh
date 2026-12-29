@@ -14,17 +14,18 @@ charging=1 bss=1 phone=0
 tools="$src/scripts/e2e-voice"
 docker cp -q "$tools" "$id-core:/tmp/tools"
 round() { docker exec -e CERT_DIR="$home/certs" "$id-core" python3 /tmp/tools/product_round.py "$@"; }
-now=$(($(date +%s) % 1000000 * 100)) # other customers in each run, when Doris is reused
-first=$((999700900000000 + now)) start=$(date -u '+%F %T')
-mine="operation IN ('Release', 'Event') AND subscriber_identifier BETWEEN 'imsi-$first' AND 'imsi-$((first + 99))'"
+each=${EACH:-3} # customers of each segment for each case; a load run has 100
+now=$(($(date +%s) % 10000 * 50000)) # other customers in each run, when Doris is reused
+first=$((999701000000000 + now)) start=$(date -u '+%F %T')
+mine="operation IN ('Release', 'Event') AND subscriber_identifier BETWEEN 'imsi-$first' AND 'imsi-$((first + 49999))'"
 
-round shared-balances --first-imsi "$first" > "$out/shared.sql"
+round shared-balances --first-imsi "$first" --each "$each" > "$out/shared.sql"
 docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging < "$out/shared.sql"
-round run --first-imsi "$first" --first-msisdn $((99971000000000 + now)) --out /out/expected.json --wait 4
-cases=$(grep -c '"supi"' "$out/expected.json")
+round run --first-imsi "$first" --first-msisdn $((99971000000000 + now)) --out /out/expected.json --each "$each" --wait 4
+people=$(grep -o '"supi"' "$out/expected.json" | wc -l)
 for _ in $(seq 150); do
     cdrs "SELECT subscriber_identifier, rating_group, IFNULL(reserved_cost, 0), operation FROM chf_cdr.cdr WHERE $mine" > "$out/cdrs.tsv"
-    [ "$(wc -l < "$out/cdrs.tsv")" -ge "$cases" ] && break
+    [ "$(wc -l < "$out/cdrs.tsv")" -ge "$people" ] && break
     sleep 0.2
 done
 db -d charging -tAF$'\t' -c 'SELECT id, remaining_value_amount, reserved_value_amount FROM balance_mgmt.bucket' > "$out/balances.tsv"
@@ -40,7 +41,7 @@ end=$(date -u -d '+1 hour' '+%F %T')
 cdrs "SELECT subscriber_identifier, COUNT(*), SUM(CAST(reserved_cost AS DECIMAL(27, 9))) FROM chf_cdr.cdr WHERE $mine
     AND reserved_cost IS NOT NULL AND invocation_time_stamp >= '$start' AND invocation_time_stamp < '$end'
     GROUP BY subscriber_identifier" > "$out/bills.tsv"
-round bills --bundles /out/bundles.json --first-imsi "$first" --count "$cases" --cdrs /out/bills.tsv \
-    --period-start "$start" --period-end "$end" --bills "$cases" | tee -a "$out/result.txt"
-round company-bill --expected /out/expected.json --period-start "$start" --period-end "$end" | tee -a "$out/result.txt"
+round bills --bundles /out/bundles.json --first-imsi "$first" --count "$people" --cdrs /out/bills.tsv \
+    --period-start "$start" --period-end "$end" --bills 100 | tee -a "$out/result.txt"
+round shared-bills --expected /out/expected.json --period-start "$start" --period-end "$end" | tee -a "$out/result.txt"
 echo "PASS  logs: $out"

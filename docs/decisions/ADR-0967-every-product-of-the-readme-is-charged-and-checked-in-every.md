@@ -8,7 +8,7 @@ Diameter Gy and no MMS. RUN.md said CI tests the day pass; no test of it existed
 
 **Decision:** `scripts/e2e-voice/product_round.py` orders, charges and checks the products that the main traffic does not have, in each run; a test in CI fails when a product of the README has no test.
 
-- 17 cases, each a fresh prepaid customer, with a charge worked out by hand. `check` compares the CDR, the balance and the money held; `bills` compares 100 enterprise bills with their CDRs.
+- One prepaid customer for each case at first; [ADR-0968](ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) makes it 107 cases for 100 consumers and 100 enterprise customers each. `check` compares the CDR, the balance and the money held with a charge worked out by hand; `bills` compares 100 enterprise bills with their CDRs.
 - New products for functions that could already charge but had none: 4G data, Wi-Fi data, MMS, edge services, nearby discovery, API calls. Catalogue data only: no program and no setting changes.
 - `README_PRODUCTS` names the tests of each row of the README's product table. A new row without a test fails, and so does a test that is gone.
 - `scripts/test/products-in-containers.sh` runs the round on the real CHF, catalogue, provisioning, balances and Doris.
@@ -22,4 +22,4 @@ Diameter Gy and no MMS. RUN.md said CI tests the day pass; no test of it existed
 **Limits.** The round has one session for each case, no load. 4G data comes from a scripted P-GW. Edge, nearby and API charges go to an account of a business partner in real use; here a customer
 stands in. A pass by time is charged in proportion to the time used; one fixed price for a day is not built. A run of 2 million CDRs shows about 8.5 hours, not days.
 
-**Verified.** `products-in-containers.sh`: 17 of 17 cases and 17 of 17 bills right. `test_product_round.py`: a wrong price, a missing or second CDR, another service, money still held and a wrong or missing balance are each found.
+**Verified.** In `products-in-containers.sh`, with the numbers in ADR-0968. `test_product_round.py`: a wrong price, a missing or second CDR, another service, money still held and a wrong balance are each found.

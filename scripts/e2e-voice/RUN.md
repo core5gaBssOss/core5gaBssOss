@@ -124,14 +124,15 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
 7. **After.** Stop the traffic, wait until no session is open, check the charges, make the bills of 100 enterprise customers
    and compare each with its CDRs. Keep the evidence.
 8. **Product round**, in every run, also at a stop in between, with the traffic stopped and the same programs. All roaming customers
-   (`roaming_sessions.py --limit 5000`), the three speed steps on a customer who has used nothing yet, and the products that the main traffic does not have:
+   (`roaming_sessions.py --limit 5000`), the three speed steps on a customer who has used nothing yet, and all product cases, each for 100 consumers and 100 enterprise customers
+   (IMSIs 999700900000001 to 999700900021400, about 4 minutes, measured on another machine):
 
    ```sh
    python3 scripts/e2e-voice/product_round.py shared-balances --first-imsi 999700900000001 | psql <charging database> -q -v ON_ERROR_STOP=1
    python3 scripts/e2e-voice/product_round.py run --first-imsi 999700900000001 --first-msisdn 99971000000001 --out $RUN/expected.json
    python3 scripts/e2e-voice/product_round.py check --expected $RUN/expected.json --cdrs $RUN/round-cdrs.tsv --balances $RUN/balances.tsv
    python3 scripts/e2e-voice/product_round.py bills $ARGS --cdrs $RUN/bills.tsv --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
-   python3 scripts/e2e-voice/product_round.py company-bill --expected $RUN/expected.json --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
+   python3 scripts/e2e-voice/product_round.py shared-bills --expected $RUN/expected.json --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
    ```
 
    `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.
@@ -191,8 +192,8 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
 | SMS sent and not delivered | 0 |
 | Failed or refused calls | 0, or each one explained |
 | Bills that differ from the CDRs | 0 of 100 |
-| Products and cases of the product round that are charged wrongly | 0 of 44 |
-| Bills of the family, the departments and the company that differ | 0 of 4 |
+| Cases of the product round that are charged wrongly | 0 of 107, customers 0 of 21,400 |
+| Bills of 100 families, 100 departments and their company that differ | 0 of 201 |
 | Roaming sessions that fail or are charged wrongly | 0 of 5,000 |
 | NF restarts | 0 |
 | Data beyond the granted amount (UPF usage above the grants of a session) | 0 octets |

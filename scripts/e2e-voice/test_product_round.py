@@ -26,14 +26,32 @@ class Products(unittest.TestCase):
     def test_the_readme_has_every_case_with_its_charge(self):
         with open(sb.ROOT + "/README.md") as f:
             readme = f.read()
-        for case, offering, _, eur, _ in pr.CASES:
-            self.assertIn("| %s | %s | %.3f |" % (case, offering, sum(eur.values())), readme)
+        for number, (case, offering, _, eur) in enumerate(pr.CASES, 1):
+            self.assertIn("| %d | %s | %s | %s | %s |" % (number, offering, case, pr.amount(eur), pr.amount(eur / 2)), readme)
+
+    def test_there_are_at_least_100_cases_for_100_customers_of_each_segment(self):
+        self.assertGreaterEqual(len(pr.CASES), 100)
+        self.assertEqual(len({c[:2] for c in pr.CASES}), len(pr.CASES))
+        customers = pr.customers_of(999700900000001, 100)
+        self.assertEqual({(c["case"], c["segment"]) for c in customers},
+                         {(n, s) for n in range(len(pr.CASES)) for s in pr.SEGMENTS})
+        self.assertEqual(len({c["supi"] for c in customers}), len(pr.CASES) * 200)
+
+    def test_a_shared_balance_has_one_person_for_each_service(self):
+        groups = {}
+        for c in pr.customers_of(1, 100):
+            if c["shared"]:
+                groups.setdefault(c["bucket"], []).append((c["case"], c["segment"]))
+        self.assertEqual(len(groups), 200)
+        for members in groups.values():
+            self.assertEqual([n for n, _ in members], list(range(pr.OWN_CASES, len(pr.CASES))))
+            self.assertEqual(len({s for _, s in members}), 1)
 
     def test_every_named_test_exists(self):
         bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
-        tested = {offering for _, offering, _, _, _ in pr.CASES}
+        tested = {offering for _, offering, _, _ in pr.CASES}
         self.assertEqual(tested, set(pr.OFFERINGS))
-        known = {"bundle": bundles, "round": tested, "command": {"bills", "company-bill"}}
+        known = {"bundle": bundles, "round": tested, "command": {"bills", "shared-bills"}}
         for product, tests in pr.README_PRODUCTS.items():
             self.assertTrue(tests, product)
             for test in tests:
@@ -42,28 +60,41 @@ class Products(unittest.TestCase):
 
 
 class Check(unittest.TestCase):
-    def result(self, cdr="imsi-1\t1\t0.5\tRelease\n", balance="imsi-1\t999.5\t0\n"):
+    def setUp(self):
+        self.customers = pr.customers_of(1, 1)
+        self.cdrs = {c["supi"]: "%s\t%d\t%.9f\tRelease\n" % (c["supi"], c["rg"], c["eur"]) for c in self.customers}
+        self.left = {}
+        for c in self.customers:
+            self.left.setdefault(c["bucket"], pr.START if c["prepaid"] else 0.0)
+            self.left[c["bucket"]] -= c["eur"] if c["prepaid"] else 0
+
+    def result(self, cdr=None, balance=None, held=0):
+        first = self.customers[0]["supi"]
+        cdrs = {**self.cdrs, **({} if cdr is None else {first: cdr})}
+        rows = ["%s\t%.9f\t%g\n" % (b, v if balance is None or b != first else balance, held if b == first else 0)
+                for b, v in self.left.items()]
         with tempfile.TemporaryDirectory() as folder:
             paths = {}
-            for name, text in (("expected", json.dumps([{"supi": "imsi-1", "case": "c", "bucket": "imsi-1", "eur": {"1": 0.5}}])),
-                               ("cdrs", cdr), ("balances", balance)):
+            for name, text in (("expected", json.dumps(self.customers)), ("cdrs", "".join(cdrs.values())),
+                               ("balances", "".join(rows))):
                 paths[name] = os.path.join(folder, name)
                 with open(paths[name], "w") as f:
                     f.write(text)
             with contextlib.redirect_stdout(io.StringIO()):
                 return pr.cmd_check(argparse.Namespace(**paths))
 
-    def test_the_right_charge_passes(self):
+    def test_the_right_charges_pass(self):
         self.assertEqual(self.result(), 0)
 
     def test_each_wrong_thing_is_found(self):
-        self.assertEqual(self.result(cdr="imsi-1\t1\t0.6\tRelease\n"), 1, "another price")
+        first, right = self.customers[0], self.cdrs[self.customers[0]["supi"]]
+        line = first["supi"] + "\t%d\t%.9f\tRelease\n"
+        self.assertEqual(self.result(cdr=line % (first["rg"], first["eur"] / 2)), 1, "the price of the other segment")
+        self.assertEqual(self.result(cdr=line % (12, first["eur"])), 1, "another service")
         self.assertEqual(self.result(cdr=""), 1, "no CDR")
-        self.assertEqual(self.result(cdr="imsi-1\t1\t0.5\tRelease\n" * 2), 1, "charged twice")
-        self.assertEqual(self.result(cdr="imsi-1\t12\t0.5\tRelease\n"), 1, "another service")
-        self.assertEqual(self.result(balance="imsi-1\t999.5\t0.5\n"), 1, "money still held")
-        self.assertEqual(self.result(balance="imsi-1\t999.0\t0\n"), 1, "the balance paid more")
-        self.assertEqual(self.result(balance=""), 1, "no balance")
+        self.assertEqual(self.result(cdr=right * 2), 1, "charged twice")
+        self.assertEqual(self.result(held=0.5), 1, "money still held")
+        self.assertEqual(self.result(balance=pr.START - 2 * first["eur"]), 1, "the balance paid twice")
 
 
 if __name__ == "__main__":

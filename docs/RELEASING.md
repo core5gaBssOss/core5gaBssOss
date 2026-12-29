@@ -42,7 +42,8 @@ v0.1.0, the first release, was published this way on 2026-10-31 (version 0.1.0 w
 
 ## The test before each release (user-directed, mandatory, 2026-12-29)
 
-1. **Before the tag:** 100,000 customers, 50,000 consumer and 50,000 enterprise, 2,000,000 CDRs, and **every product of the README**, those new in the release included
+1. **Before the tag:** 100,000 customers, 50,000 consumer and 50,000 enterprise, 2,000,000 CDRs, and **every product of the README**, those new in the release included:
+   at least 100 product cases, each for 100 consumers and 100 enterprise customers
    (`scripts/e2e-voice/RUN.md`, [ADR-0968](decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). If a check fails, the release is not published.
 2. **After it, if there is time before the next release:** 8,000,000 CDRs more, 10,000,000 in all.
 

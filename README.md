@@ -492,13 +492,13 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](docs/decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](docs/decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
 
-**Every product is tested in every load run** ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the nine bundles of
-[`bundles.json`](scripts/e2e-voice/bundles.json); [`product_round.py`](scripts/e2e-voice/product_round.py) orders, charges and bills the others and compares
+**Every product is tested in every load run** ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
+[`bundles.json`](scripts/e2e-voice/bundles.json); [`product_round.py`](scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
 each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
 charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
 
 **Shared balances pay for every service**, not only data, calls and SMS: Wi-Fi and 4G data, MMS, edge services, nearby discovery and API calls too, for a family and
-for a department. The cases below have one person for each service.
+for a department. In the cases named *shared* each family and each department has ten people, one for each service.
 
 **All products and their tests.** Prices are test prices, not a rate card. Every bundle's customers also call by VoNR, VoLTE, 3G and 2G and send SMS; what a bundle
 does not price is charged at the standard tariff.
@@ -516,54 +516,119 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-| Case of the product round | Offering | Must be charged (EUR) |
-|---|---|---|
-| 24-hour pass, 1 hour used | 24-hour pass | 0.100 |
-| 24-hour pass, all 24 hours | 24-hour pass | 2.400 |
-| data network with its own price | one data network | 0.500 |
-| another data network | one data network | 1.000 |
-| UPF with its own price | one UPF | 0.500 |
-| another UPF | one UPF | 1.500 |
-| allowance for data and minutes: data | data and minutes | 2.000 |
-| allowance for data and minutes: minutes | data and minutes | 0.120 |
-| 4G data over Diameter Gy | 4G data | 1.500 |
-| the same offering on 5G | 4G data | 4.500 |
-| MMS to one phone | MMS | 0.050 |
-| MMS to three phones | MMS | 0.150 |
-| data over Wi-Fi | Wi-Fi data | 0.250 |
-| the same offering on 5G radio | Wi-Fi data | 1.000 |
-| edge service found | edge services | 0.020 |
-| phone nearby found | nearby discovery | 0.030 |
-| API call of a partner | API calls | 0.004 |
-| broadband slice, 1-000001 | one price per slice | 1.000 |
-| low-latency slice, 2 | one price per slice | 5.000 |
-| IoT slice, 3 | one price per slice | 0.250 |
-| a slice without its own price, 1-000003 | one price per slice | 2.000 |
-| second of two slices with one price, 1-000002 | two slices, one price | 0.600 |
-| outside the two slices, 1-000003 | two slices, one price | 1.500 |
-| the company's slice and data network | slice and data network | 0.400 |
-| the company's slice, another data network | slice and data network | 1.200 |
-| company, sales, employee 1: 500 MB | enterprise shared | 0.250 |
-| company, sales, employee 2: 10 minutes | enterprise shared | 0.100 |
-| company, sales, employee 3: 2 SMS | enterprise shared | 0.030 |
-| company, sales, employee 4: 500 MB on Wi-Fi | enterprise shared | 0.100 |
-| company, sales, employee 5: 1 MMS | enterprise shared | 0.030 |
-| company, support, employee 6: 500 MB | enterprise shared | 0.250 |
-| company, support, employee 7: 20 minutes | enterprise shared | 0.200 |
-| company, support, employee 8: edge service | enterprise shared | 0.010 |
-| company, support, employee 9: phone nearby | enterprise shared | 0.020 |
-| company, support, employee 10: API call | enterprise shared | 0.002 |
-| family, member 1: 500 MB | family shared | 0.375 |
-| family, member 2: 500 MB on Wi-Fi | family shared | 0.125 |
-| family, member 3: 500 MB on 4G | family shared | 0.375 |
-| family, member 4: 10 minutes | family shared | 0.200 |
-| family, member 5: 2 SMS | family shared | 0.060 |
-| family, member 6: 1 MMS | family shared | 0.080 |
-| family, member 7: edge service | family shared | 0.020 |
-| family, member 8: phone nearby | family shared | 0.040 |
-| family, member 9: API call | family shared | 0.003 |
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers.
 
-**The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs and every product above. No release is published
+| # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
+|---|---|---|---|---|
+| 1 | 24-hour pass | 1 minute | 0.001667 | 0.000833 |
+| 2 | 24-hour pass | 1 hour | 0.1 | 0.05 |
+| 3 | 24-hour pass | 12 hours | 1.2 | 0.6 |
+| 4 | 24-hour pass | 24 hours | 2.4 | 1.2 |
+| 5 | 1-hour pass | 15 minutes | 0.15 | 0.075 |
+| 6 | 1-hour pass | 60 minutes | 0.6 | 0.3 |
+| 7 | 7-day pass | 1 day | 2 | 1 |
+| 8 | 7-day pass | 7 days | 14 | 7 |
+| 9 | Data 10 GB | 1 MB | 0.001 | 0.0005 |
+| 10 | Data 10 GB | 500 MB | 0.5 | 0.25 |
+| 11 | Data 10 GB | 5 GB | 5 | 2.5 |
+| 12 | Data 10 GB | all 10 GB | 10 | 5 |
+| 13 | Data 100 MB | 1 MB | 0.01 | 0.005 |
+| 14 | Data 100 MB | 50 MB | 0.5 | 0.25 |
+| 15 | Data 100 MB | all 100 MB | 1 | 0.5 |
+| 16 | price per data network | internet, 500 MB | 1 | 0.5 |
+| 17 | price per data network | voice network, 500 MB | 0.5 | 0.25 |
+| 18 | price per data network | office, 500 MB | 0.2 | 0.1 |
+| 19 | price per data network | factory, 500 MB | 0.2 | 0.1 |
+| 20 | price per data network | another network, 500 MB | 2 | 1 |
+| 21 | price per UPF | UPF A, 500 MB | 0.5 | 0.25 |
+| 22 | price per UPF | UPF B, 500 MB | 1 | 0.5 |
+| 23 | price per UPF | another UPF, 500 MB | 3 | 1.5 |
+| 24 | price per slice | broadband 1-000001, 500 MB | 1 | 0.5 |
+| 25 | price per slice | premium broadband 1-000002, 500 MB | 1.5 | 0.75 |
+| 26 | price per slice | low latency 2, 500 MB | 5 | 2.5 |
+| 27 | price per slice | IoT 3, 500 MB | 0.2 | 0.1 |
+| 28 | price per slice | vehicles 4, 500 MB | 3 | 1.5 |
+| 29 | price per slice | machines 5, 500 MB | 4 | 2 |
+| 30 | price per slice | operator's own 128, 500 MB | 2.5 | 1.25 |
+| 31 | price per slice | another slice 1-000003, 500 MB | 2 | 1 |
+| 32 | two slices, one price | first slice 1-000001, 500 MB | 0.6 | 0.3 |
+| 33 | two slices, one price | second slice 1-000002, 500 MB | 0.6 | 0.3 |
+| 34 | two slices, one price | outside both, 500 MB | 1.5 | 0.75 |
+| 35 | slice and data network | company slice and office, 500 MB | 0.4 | 0.2 |
+| 36 | slice and data network | company slice, internet, 500 MB | 1.2 | 0.6 |
+| 37 | slice and data network | another slice, office, 500 MB | 1.2 | 0.6 |
+| 38 | slice and data network | another slice, internet, 500 MB | 1.2 | 0.6 |
+| 39 | calls on a slice | voice slice, 10 minutes | 0.1 | 0.05 |
+| 40 | calls on a slice | another slice, 10 minutes | 0.3 | 0.15 |
+| 41 | price per access | Wi-Fi, 500 MB | 0.2 | 0.1 |
+| 42 | price per access | trusted Wi-Fi, 500 MB | 0.3 | 0.15 |
+| 43 | price per access | 4G radio, 500 MB | 0.6 | 0.3 |
+| 44 | price per access | RedCap device, 500 MB | 0.4 | 0.2 |
+| 45 | price per access | fixed line, 500 MB | 0.1 | 0.05 |
+| 46 | price per access | satellite, low orbit, 50 MB | 1 | 0.5 |
+| 47 | price per access | satellite, high orbit, 50 MB | 1 | 0.5 |
+| 48 | price per access | 5G radio, 500 MB | 1 | 0.5 |
+| 49 | roaming | at home, 500 MB | 0.5 | 0.25 |
+| 50 | roaming | partner network, 500 MB | 2.5 | 1.25 |
+| 51 | roaming | partner network on Wi-Fi, 500 MB | 1.5 | 0.75 |
+| 52 | roaming | another network abroad, 50 MB | 1 | 0.5 |
+| 53 | roaming | another network abroad on Wi-Fi, 50 MB | 1 | 0.5 |
+| 54 | calls | VoNR, 10 seconds | 0.01 | 0.005 |
+| 55 | calls | VoNR, 1 minute | 0.06 | 0.03 |
+| 56 | calls | VoNR, 10 minutes | 0.6 | 0.3 |
+| 57 | calls | VoNR, 1 hour | 3.6 | 1.8 |
+| 58 | calls | VoLTE, 10 seconds | 0.005 | 0.0025 |
+| 59 | calls | VoLTE, 1 minute | 0.03 | 0.015 |
+| 60 | calls | VoLTE, 10 minutes | 0.3 | 0.15 |
+| 61 | calls | VoLTE, 1 hour | 1.8 | 0.9 |
+| 62 | data, minutes and SMS as one | 1 GB of data | 2 | 1 |
+| 63 | data, minutes and SMS as one | 10 minutes | 0.12 | 0.06 |
+| 64 | data, minutes and SMS as one | 100 minutes | 1.2 | 0.6 |
+| 65 | data, minutes and SMS as one | 50 SMS | 0.1 | 0.05 |
+| 66 | SMS 100 | 1 SMS | 0.04 | 0.02 |
+| 67 | SMS 100 | 3 SMS | 0.12 | 0.06 |
+| 68 | SMS 100 | 10 SMS | 0.4 | 0.2 |
+| 69 | SMS 100 | all 100 SMS | 4 | 2 |
+| 70 | MMS 100 | 1 phone | 0.06 | 0.03 |
+| 71 | MMS 100 | 3 phones | 0.18 | 0.09 |
+| 72 | MMS 100 | 20 phones | 1.2 | 0.6 |
+| 73 | MMS 100 | all 100 | 6 | 3 |
+| 74 | edge services | 1 request | 0.02 | 0.01 |
+| 75 | edge services | 10 requests | 0.2 | 0.1 |
+| 76 | edge services | all 1,000 requests | 20 | 10 |
+| 77 | nearby discovery | 1 match | 0.02 | 0.01 |
+| 78 | nearby discovery | 10 matches | 0.2 | 0.1 |
+| 79 | nearby discovery | all 100 matches | 2 | 1 |
+| 80 | API calls | 1 call | 0.004 | 0.002 |
+| 81 | API calls | 100 calls | 0.4 | 0.2 |
+| 82 | API calls | all 1,000 calls | 4 | 2 |
+| 83 | 4G data | 4G, 1 MB | 0.003 | 0.0015 |
+| 84 | 4G data | 4G, 500 MB in two reports | 1.5 | 0.75 |
+| 85 | 4G data | 4G, 1 GB in four reports | 3 | 1.5 |
+| 86 | 4G data | 4G, company access point, 500 MB | 0.5 | 0.25 |
+| 87 | 4G data | the same offering on 5G, 500 MB | 4.5 | 2.25 |
+| 88 | all services | 5G data, 500 MB | 0.4 | 0.2 |
+| 89 | all services | Wi-Fi data, 500 MB | 0.1 | 0.05 |
+| 90 | all services | 4G data, 500 MB | 0.3 | 0.15 |
+| 91 | all services | VoNR, 10 minutes | 0.2 | 0.1 |
+| 92 | all services | VoLTE, 10 minutes | 0.1 | 0.05 |
+| 93 | all services | 2 SMS | 0.06 | 0.03 |
+| 94 | all services | 1 MMS | 0.08 | 0.04 |
+| 95 | all services | 1 edge request | 0.02 | 0.01 |
+| 96 | all services | 1 nearby match | 0.04 | 0.02 |
+| 97 | all services | 1 API call | 0.01 | 0.005 |
+| 98 | all services | shared: 5G data, 500 MB | 0.4 | 0.2 |
+| 99 | all services | shared: Wi-Fi data, 500 MB | 0.1 | 0.05 |
+| 100 | all services | shared: 4G data, 500 MB | 0.3 | 0.15 |
+| 101 | all services | shared: VoNR, 10 minutes | 0.2 | 0.1 |
+| 102 | all services | shared: VoLTE, 10 minutes | 0.1 | 0.05 |
+| 103 | all services | shared: 2 SMS | 0.06 | 0.03 |
+| 104 | all services | shared: 1 MMS | 0.08 | 0.04 |
+| 105 | all services | shared: 1 edge request | 0.02 | 0.01 |
+| 106 | all services | shared: 1 nearby match | 0.04 | 0.02 |
+| 107 | all services | shared: 1 API call | 0.01 | 0.005 |
+
+**The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. The run of v0.4.0 began before this rule, with 80,000 consumer
 and 20,000 enterprise customers.
 
