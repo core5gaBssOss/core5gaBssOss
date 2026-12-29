@@ -39,6 +39,10 @@ bundle, then one single quota, it did not act before the session ended. That is 
 the 107 cases for 21,614 new customers with 0 wrong, kept the full speed (186.8 Mbit/s with and without the limit, on a simulated radio that gives about 200) and slowed a session of the 10 GB bundle from
 194.2 to 4.7 Mbit/s, 62.6 seconds and 1.53 GB after its burst began. The main run was not repeated.
 
+**2G and 3G calls work with this project's test client only, not with a real exchange (MSC).** The CHF packs two CAP parameters in another way than an exchange, refuses calls
+made from a mobile, never tells the exchange to go on, and holds one call per connection. The test client had the same faults, so the tests did not show it. The amounts charged in the
+tests are right. The correction is written and comes with v0.5.0; it has not met a real exchange either.
+
 **Not built:** settlement with roaming partners, delivery of bills, a day pass with one fixed price, a company hierarchy with limits, and shared balances in GB or minutes (they share money).
 
 ### Added
