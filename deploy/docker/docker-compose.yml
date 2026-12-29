@@ -812,6 +812,7 @@ services:
       - ../../config:/build/config:ro
     ports:
       - "7849:7849"   # UAE_RealtimeUAVStatus, UAE_UAVDynamicInfo (TLS 1.3 + mTLS)
+      - "7850:7850"   # U1-AE for drones, when drone_link.enabled (TLS 1.3, key of the SIM)
       - "9559:9559"   # Prometheus /metrics
 
   # ADR-0928: 5G DDNMF (TS 24.554), open ProSe discovery, charged at the CHF (N48).

@@ -5740,6 +5740,76 @@
      }
     }
    }
+  },
+  "drone_link": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Link that drones and their controllers register on (U1-AE)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Let drones register"
+     },
+     "bind_address": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Address for drones"
+     },
+     "port": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Port for drones (TLS 1.3 with a key of the SIM)",
+      "maximum": 65535
+     },
+     "threads": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Requests of drones answered at a time",
+      "maximum": 1024
+     },
+     "max_connections": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most connections of drones",
+      "maximum": 1000000
+     },
+     "fqdn": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9.-]+$",
+      "title": "Name that drones reach this server by; the certificate and gpsi_af_fqdns of the AAnF need it too"
+     },
+     "aanf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "AAnF that has the keys of the drones"
+     },
+     "context_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Time a key of a drone is kept (s)",
+      "maximum": 86400
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest wait for the AAnF (ms)",
+      "maximum": 60000
+     },
+     "max_drones": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most registered drones"
+     },
+     "registration_max_lifetime_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Longest time of a registration (s); 0: no limit"
+     }
+    }
+   }
   }
  },
  "ddnmf": {

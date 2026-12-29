@@ -10,7 +10,8 @@
 // DISCLOSED, not hidden: 2 of the 8 APIs of TS 29.257. The SEAL servers of TS 23.434 that TS 23.255
 // takes the places of the drones from do not exist in this project; the monitoring events of the
 // NEF (TS 29.122) are used in their place. They name the cell of a drone, so its coordinates are
-// those the operator gives for the cell. No UAE client (TS 24.257), no other UAE servers.
+// those the operator gives for the cell. Of the link to the drones themselves (U1-AE, TS 24.257
+// V19.4.0; XML, no OpenAPI YAML) it has the registration only (ADR-0973). No other UAE servers.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -50,12 +51,16 @@
 
 #include "TS29257_UAE_RealtimeUAVStatus.hpp"
 #include "TS29257_UAE_UAVDynamicInfo.hpp"
+#include "app_keys/key_source.hpp"
+#include "app_keys/phone_listener.hpp"
+#include "drones.hpp"
 #include "nearby.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "positions.hpp"
 #include "resources.hpp"
 #include "tracker.hpp"
+#include "uae_info.hpp"
 
 namespace {
 
@@ -75,6 +80,7 @@ using sbi_core::http2::Response;
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kStatus = "/uae-uav-status/v1/subscriptions";
 constexpr const char* kDynamicInfo = "/uae-udi/v1/subscriptions";
+constexpr const char* kAkma = "3GPP-AKMA"; // TS 24.109 5.3, as in nfs/ddnmf
 constexpr const char* kCallback = "/uae-callback/v1/monitoring";
 
 sbi_core::http2::TlsConfig uae_tls() {
@@ -286,6 +292,7 @@ int main() {
         "uae",
         nf_config::require<std::string>(config, "advertised_ipv4", "UAE_ADVERTISED_IPV4"),
         nrf_base);
+    const auto u1 = nf_config::require<json>(config, "drone_link");
     auto valkey = nf_config::state_valkey(config, "UAE", "uae");
     if (!valkey.has_value()) {
         spdlog::critical("uae: redis_url is needed, the subscriptions are kept there");
@@ -303,6 +310,7 @@ int main() {
     std::optional<uae::Resources> status;
     std::optional<uae::Resources> dynamic_info;
     std::optional<Service> service;
+    std::optional<uae::Drones> drones;
     try {
         status.emplace(*state.map("status"), most);
         dynamic_info.emplace(*state.map("dynamic-info"), most);
@@ -314,6 +322,10 @@ int main() {
                         instance_id,
                         self_base + kCallback,
                         *state.map("uavs"));
+        drones.emplace(
+            *state.map("drones"),
+            nf_config::require<std::size_t>(u1, "max_drones"),
+            std::chrono::seconds(nf_config::require<int>(u1, "registration_max_lifetime_seconds")));
     } catch (const std::exception& e) {
         spdlog::critical("uae: the kept state cannot be read: {}", e.what());
         return 1;
@@ -543,8 +555,71 @@ int main() {
     const std::jthread again([&](const std::stop_token& stop) {
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
             service->follow_soon();
+            drones->expire(uae::Drones::Clock::now());
         }
     });
+
+    // U1-AE. A drone or a controller shows itself with a key of its SIM (AKMA), and the AAnF names
+    // its GPSI, so nobody registers another's.
+    std::optional<app_keys::KeySource> keys;
+    std::optional<app_keys::PhoneListener> listener;
+    if (nf_config::require<bool>(u1, "enabled")) {
+        const auto timeout = std::chrono::milliseconds(nf_config::require<int>(u1, "timeout_ms"));
+        keys.emplace(nf_config::require<std::string>(u1, "aanf_base_url", "UAE_AANF_BASE_URL"),
+                     nrf_base,
+                     instance_id,
+                     nf_config::require<std::string>(u1, "fqdn"),
+                     std::chrono::seconds(nf_config::require<int>(u1, "context_seconds")),
+                     timeout,
+                     uae_tls(),
+                     app_keys::KeySource::Identity::Gpsi);
+        listener.emplace(
+            app_keys::PhoneListener::Config{
+                .name = "uae",
+                .media_type = uae::kUaeInfoType,
+                .address = nf_config::require<std::string>(u1, "bind_address"),
+                .port = nf_config::require<unsigned short>(u1, "port"),
+                .threads = nf_config::require<std::size_t>(u1, "threads"),
+                .most_connections = nf_config::require<std::size_t>(u1, "max_connections")},
+            [&](const std::string& name_space,
+                const std::string& id) -> std::optional<app_keys::PhoneContext> {
+                if (name_space != kAkma) {
+                    return std::nullopt;
+                }
+                const auto found = keys->get(id, app_keys::kTls13PskProtocol);
+                if (!found) {
+                    spdlog::info("uae: no key for a drone: {}", found.error().why);
+                    return std::nullopt;
+                }
+                return *found;
+            },
+            [&](const app_keys::PhoneContext& phone, const std::string& document) {
+                app_keys::PhoneListener::Reply reply;
+                const auto asked = uae::parse_uae_info(document);
+                if (!asked.has_value()) {
+                    reply.status = 400;
+                    return reply;
+                }
+                const auto now = uae::Drones::Clock::now();
+                const auto named = uav_ids.find(asked->uav_id);
+                const bool own = asked->uav_id == phone.gpsi ||
+                                 (named != uav_ids.end() && named->second == phone.gpsi);
+                const bool done = own && (asked->ends ? drones->remove(phone.gpsi)
+                                                      : drones->add(phone.gpsi, *asked, now));
+                std::optional<std::chrono::seconds> left;
+                if (const auto drone = drones->get(phone.gpsi, now);
+                    done && drone.has_value() && drone->until.has_value()) {
+                    left = std::chrono::ceil<std::chrono::seconds>(*drone->until - now);
+                }
+                requests_total->Add(1,
+                                    {{"api", "u1-ae"},
+                                     {"method", asked->ends ? "de-registration" : "registration"},
+                                     {"result", done ? "success" : "failure"}});
+                reply.body = uae::write_result(asked->ends, done, left);
+                return reply;
+            });
+        spdlog::info("uae: drones reach it at port {} (TLS 1.3, key of the SIM)", listener->port());
+    }
     spdlog::info("uae: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);
     return 0;

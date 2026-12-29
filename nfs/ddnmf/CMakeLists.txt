@@ -4,8 +4,7 @@ find_package(LibXml2 REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS headers)
 add_library(ddnmf_core STATIC
-    src/codes.cpp src/messages.cpp src/charging.cpp src/entries.cpp src/service.cpp
-    src/pc3a_listener.cpp)
+    src/codes.cpp src/messages.cpp src/charging.cpp src/entries.cpp src/service.cpp)
 target_include_directories(ddnmf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ddnmf_core
     PUBLIC sbi_core sbi_generated nf_config event_charging app_keys aka_crypto Boost::headers

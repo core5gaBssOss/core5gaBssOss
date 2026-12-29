@@ -7,7 +7,6 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-env-override": "UAE_PORT",
       "x-cpp-type": "unsigned short"
     },
     "sbi_bind_address": {
@@ -136,11 +135,80 @@
         }
       },
       "x-parsed-by": "nfs/uae/src/positions.cpp"
+    },
+    "drone_link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Link that drones and their controllers register on (U1-AE)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Let drones register"
+        },
+        "bind_address": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Address for drones"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Port for drones (TLS 1.3 with a key of the SIM)",
+          "maximum": 65535
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Requests of drones answered at a time",
+          "maximum": 1024
+        },
+        "max_connections": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most connections of drones",
+          "maximum": 1000000
+        },
+        "fqdn": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+$",
+          "title": "Name that drones reach this server by; the certificate and gpsi_af_fqdns of the AAnF need it too"
+        },
+        "aanf_base_url": {
+          "type": "string",
+          "pattern": "^https://.+$",
+          "title": "AAnF that has the keys of the drones"
+        },
+        "context_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Time a key of a drone is kept (s)",
+          "maximum": 86400
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Longest wait for the AAnF (ms)",
+          "maximum": 60000
+        },
+        "max_drones": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most registered drones"
+        },
+        "registration_max_lifetime_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Longest time of a registration (s); 0: no limit"
+        }
+      },
+      "x-parsed-by": "nfs/uae/src/main.cpp"
     }
   },
   "required": [
     "advertised_ipv4",
     "cells",
+    "drone_link",
     "max_subscriptions",
     "max_uavs_per_subscription",
     "metrics_bind_address",
@@ -156,5 +224,16 @@
     "nfs/uae"
   ],
   "x-apply": "restart",
-  "x-review": []
+  "x-review": [
+    "aanf_base_url: read with require<> but absent from the file (env-only?)",
+    "bind_address: read with require<> but absent from the file (env-only?)",
+    "context_seconds: read with require<> but absent from the file (env-only?)",
+    "enabled: read with require<> but absent from the file (env-only?)",
+    "fqdn: read with require<> but absent from the file (env-only?)",
+    "max_connections: read with require<> but absent from the file (env-only?)",
+    "max_drones: read with require<> but absent from the file (env-only?)",
+    "registration_max_lifetime_seconds: read with require<> but absent from the file (env-only?)",
+    "threads: read with require<> but absent from the file (env-only?)",
+    "timeout_ms: read with require<> but absent from the file (env-only?)"
+  ]
 }
