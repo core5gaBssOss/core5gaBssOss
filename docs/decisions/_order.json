@@ -848,7 +848,8 @@
   "ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md",
   "ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md",
   "ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md",
-  "ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md"
+  "ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md",
+  "ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md"
  ],
  "split_commit": "0530e4f"
 }

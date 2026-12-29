@@ -216,6 +216,15 @@
     },
     "title": "N47: names in the certificate of this network's SEPP. Only its word is taken for the network that a request comes from"
    }
+  },
+  "diameter_lanes_per_connection": {
+   "source": "nfs/chf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 256,
+    "title": "Diameter (Gy, Ro, Rf, Sy): sessions of one peer that are served at a time"
+   }
   }
  },
  "pcf": {

@@ -322,6 +322,13 @@
       "x-env-override": "CHF_DIAMETER_PORT",
       "x-cpp-type": "unsigned short"
     },
+    "diameter_lanes_per_connection": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256,
+      "title": "Diameter (Gy, Ro, Rf, Sy): sessions of one peer that are served at a time",
+      "x-parsed-by": "nfs/chf/src/main.cpp"
+    },
     "cap_port": {
       "type": "integer",
       "x-env-override": "CHF_CAP_PORT",
@@ -472,6 +479,7 @@
     "ai_quota_sizing_enabled",
     "cap_port",
     "cdr_event_bus_flush_timeout_ms",
+    "diameter_lanes_per_connection",
     "diameter_port",
     "doris_database",
     "doris_host",
