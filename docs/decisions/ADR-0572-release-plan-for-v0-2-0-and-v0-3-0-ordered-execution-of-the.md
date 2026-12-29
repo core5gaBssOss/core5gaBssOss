@@ -638,3 +638,4 @@ Update 2026-12-30: ADR-0986 (a day pass with one price) goes into v0.5.0.
 Update 2026-12-30: ADR-0987 (limits of a company's departments and employees) goes into v0.5.0.
 Update 2026-12-30: ADR-0988 (an offering names its network profile) goes into v0.5.0.
 Update 2026-12-30: ADR-0989 (several minutes of a call granted at once) goes into v0.5.0.
+Update 2026-12-29: ADR-0965 (the search for missing CDRs keeps to the interval of the loads) is for the version after v0.4.0 (branch `fix/cdr-check-loads`).

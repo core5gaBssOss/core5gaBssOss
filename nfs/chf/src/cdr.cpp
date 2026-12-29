@@ -746,7 +746,19 @@ void CdrGapChecker::run() {
             cv_.wait_for(lock, interval_, [this] { return stopping_; });
             last = stopping_;
         }
-        while (check_queued()) {
+        // Only those queued by now. Each query sends the waiting CDRs to Doris first, and under
+        // traffic there are new releases after each.
+        std::size_t left = 0;
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            left = queued_.size();
+        }
+        while (left > 0) {
+            const auto checked = check_queued(left);
+            if (checked == 0) {
+                break;
+            }
+            left -= checked;
         }
         if (last) {
             return;
@@ -754,30 +766,31 @@ void CdrGapChecker::run() {
     }
 }
 
-bool CdrGapChecker::check_queued() {
+std::size_t CdrGapChecker::check_queued(std::size_t most) {
     std::vector<std::string> refs;
     {
         const std::lock_guard<std::mutex> lock(mutex_);
-        const auto count = static_cast<std::ptrdiff_t>(std::min(queued_.size(), kRefsPerQuery));
+        const auto count =
+            static_cast<std::ptrdiff_t>(std::min({queued_.size(), kRefsPerQuery, most}));
         refs.assign(queued_.begin(), queued_.begin() + count);
         queued_.erase(queued_.begin(), queued_.begin() + count);
     }
     if (refs.empty()) {
-        return false;
+        return 0;
     }
     try {
         if (const auto gaps = writer_.find_gaps(refs)) {
             for (const auto& [ref, missing] : *gaps) {
                 on_gap_(ref, missing);
             }
-            return true;
+            return refs.size();
         }
     } catch (const std::exception& e) {
         spdlog::error("chf: CDR gap-detection failed: {}", e.what());
     }
     const std::lock_guard<std::mutex> lock(mutex_);
     queued_.insert(queued_.begin(), refs.begin(), refs.end());
-    return false;
+    return 0;
 }
 
 // ADR-0311: read CDRs back. See cdr.hpp for why only `Release` rows are returned.

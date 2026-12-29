@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The interval at which CDRs go into Doris (`cdr_flush_interval_ms`) now holds also while sessions end all the time. Before, the search for missing CDRs sent them on in many small loads, and the disk had more to write ([ADR-0965](docs/decisions/ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md)).
 - **Several minutes of a call granted at once** ([ADR-0989](docs/decisions/ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md)):
   a price for a time can say how many units the CHF grants together (`unitsPerGrant`). When the balance is too small for
   them, one is tried before the call is refused.
