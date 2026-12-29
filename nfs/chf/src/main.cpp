@@ -1215,7 +1215,7 @@ int main() {
     server.add_route(
         "POST",
         "/internal-billing/v1/runs",
-        [&cdr_writer, &balance_client](const sbi_core::http2::Request& req) {
+        [&cdr_writer, &balance_client, &customer_products](const sbi_core::http2::Request& req) {
             json body;
             try {
                 body = json::parse(req.body);
@@ -1309,7 +1309,23 @@ int main() {
                              subscribers.size(),
                              body["billingAccountId"].get<std::string>());
             }
-            const auto items = chf::cdrs_to_billing_items(cdrs);
+            auto items = chf::cdrs_to_billing_items(cdrs);
+            if (customer_products.has_value()) { // ADR-0986: products with a price of their own
+                for (const auto& subscriber :
+                     subscribers.empty() ? std::vector<std::string>{""} : subscribers) {
+                    const auto charges = customer_products->charges(
+                        balance_client, subscriber, query.period_start, query.period_end);
+                    if (!charges.has_value()) { // a bill without them would ask for too little
+                        return sbi_core::http2::problem_response(
+                            503,
+                            "Service Unavailable",
+                            "the products bought in this period are not known",
+                            std::nullopt);
+                    }
+                    const auto bought = chf::purchases_to_billing_items(*charges);
+                    items.insert(items.end(), bought.begin(), bought.end());
+                }
+            }
             const auto result =
                 billing::run_bill(body["billingAccountId"].get<std::string>(),
                                   body["billNo"].get<std::string>(),

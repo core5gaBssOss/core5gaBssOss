@@ -661,14 +661,16 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
             v.msisdn = r["resource_value"].as<std::string>();
         }
     }
-    for (auto r : txn.exec("SELECT subscriber_id, product_offering_id FROM "
+    for (auto r : txn.exec("SELECT subscriber_id, product_offering_id, to_char(end_date AT TIME "
+                           "ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ends FROM "
                            "subscriber_mgmt.product_subscription WHERE status = 'active' AND "
                            "start_date <= now() AND (end_date IS NULL OR end_date > now()) AND "
                            "subscriber_id IN (SELECT s.id FROM subscriber_mgmt.subscriber s " +
-                               where_sql + ") ORDER BY start_date, id",
+                               where_sql + ") ORDER BY end_date NULLS LAST, start_date, id",
                            params)) {
-        out[idx.at(r["subscriber_id"].as<std::string>())].productOfferingIds.push_back(
-            r["product_offering_id"].as<std::string>());
+        auto& subscriber = out[idx.at(r["subscriber_id"].as<std::string>())];
+        subscriber.productOfferingIds.push_back(r["product_offering_id"].as<std::string>());
+        subscriber.productEndDates.push_back(r["ends"].as<std::optional<std::string>>());
     }
     return out;
 }
@@ -1082,6 +1084,41 @@ std::vector<Subscriber> SubscriberStore::list() {
     return load_subscribers(txn, "ORDER BY s.id", pqxx::params{});
 }
 
+nlohmann::json SubscriberStore::product_charges(const std::optional<std::string>& supi,
+                                                const std::string& from,
+                                                const std::string& to) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    pqxx::work txn(conn_.live());
+    auto out = nlohmann::json::array();
+    try {
+        for (auto r : txn.exec(
+                 "SELECT p.id, r.resource_value, p.product_offering_id, coalesce(o.name, o.id), "
+                 "to_char(p.start_date AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), "
+                 "p.characteristics->'oneTimePrice' FROM subscriber_mgmt.product_subscription p "
+                 "JOIN product_catalog.product_offering o ON o.id = p.product_offering_id JOIN "
+                 "LATERAL (SELECT resource_value FROM subscriber_mgmt.resource WHERE subscriber_id "
+                 "= p.subscriber_id AND resource_type = 'SUPI' ORDER BY status = 'active' DESC, "
+                 "valid_to DESC NULLS LAST LIMIT 1) r ON true WHERE p.characteristics ? "
+                 "'oneTimePrice' AND p.start_date >= $1::timestamp AT TIME ZONE "
+                 "'UTC' AND p.start_date < $2::timestamp AT TIME ZONE 'UTC' AND ($3::text IS NULL "
+                 "OR r.resource_value = $3) ORDER BY "
+                 "p.start_date, p.id",
+                 pqxx::params{from, to, supi})) {
+            out.push_back({{"id", r[0].as<std::string>()},
+                           {"supi", r[1].as<std::string>()},
+                           {"productOfferingId", r[2].as<std::string>()},
+                           {"name", r[3].as<std::string>()},
+                           {"date", r[4].as<std::string>()},
+                           {"oneTimePrice", nlohmann::json::parse(r[5].as<std::string>())}});
+        }
+    } catch (const pqxx::data_exception&) {
+        throw InvalidRequest("from and to must be times, YYYY-MM-DD HH:MM:SS in UTC");
+    } catch (const pqxx::sql_error& e) {
+        rethrow_as_request_error(e);
+    }
+    return out;
+}
+
 bool SubscriberStore::record_lifecycle_transition(const std::string& subscriber_id,
                                                   const std::string& to_status,
                                                   const std::string& reason) {
@@ -1149,8 +1186,12 @@ void to_json(nlohmann::json& j, const Subscriber& v) {
     put_optional(j, "billCycleDay", v.billCycleDay);
     j["servicePreferences"] = v.servicePreferences;
     j["productSubscriptions"] = nlohmann::json::array();
-    for (const auto& id : v.productOfferingIds) {
-        j["productSubscriptions"].push_back({{"productOfferingId", id}});
+    for (std::size_t i = 0; i < v.productOfferingIds.size(); ++i) {
+        nlohmann::json product{{"productOfferingId", v.productOfferingIds[i]}};
+        if (i < v.productEndDates.size() && v.productEndDates[i].has_value()) {
+            product["endDate"] = *v.productEndDates[i];
+        }
+        j["productSubscriptions"].push_back(std::move(product));
     }
     put_optional(j, "status", v.status);
 }

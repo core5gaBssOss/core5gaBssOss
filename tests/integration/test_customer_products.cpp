@@ -73,6 +73,7 @@ public:
         add("enterprise", 2.0, true);
         add("withdrawn", 3.0, false);
         add("standard", 4.0, true);
+        add("pass", 0.0, true);
         const auto answer = [](const json& body) {
             return
                 [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
@@ -99,6 +100,21 @@ public:
                               return it == customers_.end()
                                          ? http2::Response::json(404, "{}")
                                          : http2::Response::json(200, it->second.dump());
+                          });
+        server_.add_route("GET",
+                          "/bss-api/subscriberManagement/v1/productCharge",
+                          [this](const http2::Request& req) {
+                              const std::lock_guard lock(mutex_);
+                              if (down_) {
+                                  return http2::Response::json(503, "{}");
+                              }
+                              auto out = json::array();
+                              for (const auto& one : charges_) {
+                                  if (one.at("supi") == req.query_params.find("supi")->second) {
+                                      out.push_back(one);
+                                  }
+                              }
+                              return http2::Response::json(200, out.dump());
                           });
         server_.add_route("GET", prepay + "/bucket", answer(json::array()));
         for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
@@ -135,6 +151,21 @@ public:
         customers_[supi] = {
             {"supi", supi}, {"chargingMode", mode}, {"productSubscriptions", products}};
     }
+    // ADR-0986: a product bought for a time, in front of the customer's own.
+    void buys(const std::string& supi, const std::string& offering, std::chrono::seconds left) {
+        const std::lock_guard lock(mutex_);
+        auto& products = customers_.at(supi)["productSubscriptions"];
+        products.insert(
+            products.begin(),
+            json{{"productOfferingId", offering},
+                 {"endDate", sbi_core::format_rfc3339(std::chrono::system_clock::now() + left)}});
+        charges_.push_back({{"id", "ps-" + supi},
+                            {"supi", supi},
+                            {"productOfferingId", offering},
+                            {"name", "Day pass"},
+                            {"date", "2027-01-01T00:00:00Z"},
+                            {"oneTimePrice", {{"value", 1.5}, {"unit", "USD"}}}});
+    }
     void customer_status(const std::string& supi, const std::string& status) {
         const std::lock_guard lock(mutex_);
         customers_.at(supi)["status"] = status;
@@ -154,6 +185,7 @@ private:
     std::thread thread_;
     std::mutex mutex_;
     std::map<std::string, json> customers_;
+    json charges_ = json::array();
     bool down_ = false;
     int balance_calls_ = 0;
 };
@@ -239,6 +271,17 @@ protected:
         return info.contains("grantedUnit") && info.at("grantedUnit").contains("totalVolume");
     }
 
+    // The answer for the rating group of a later request of the session.
+    json go_on(const std::string& supi, const std::string& ref, int sequence, int used) {
+        const auto updated =
+            post(kCharging + "/" + ref + "/update", charging_request(supi, sequence, used));
+        if (!updated || updated->status != 200) {
+            ADD_FAILURE() << "Update: " << (updated ? updated->body : "no answer");
+            return json::object();
+        }
+        return json::parse(updated->body).at("multipleUnitInformation").at(0);
+    }
+
     void close(const std::string& supi, const std::string& ref) {
         const auto released =
             post(kCharging + "/" + ref + "/release", charging_request(supi, 2, 1'000'000));
@@ -282,13 +325,14 @@ protected:
     Bss bss_;
     std::string result_code_; // of the last session opened
 
-private:
     http2::Client client_{test_tls()};
     sbi_core::OAuth2Client billing_tokens_{nf_test::test_af_client(),
                                            std::string(nf_test::kTestNrfBase) + "/oauth2/token",
                                            nf_test::kTestAfInstanceId,
                                            "internal-billing",
                                            "CHF"};
+
+private:
     std::optional<nf_test::SpawnedProcess> nrf_, chf_;
 };
 
@@ -396,4 +440,49 @@ TEST_F(CustomerProducts, AChangedProductPricesTheNextSession) {
         total += line.at("taxExcludedAmount").at("value").get<double>();
     }
     EXPECT_NEAR(total, 3.0, 1e-6);
+}
+
+// ADR-0986. The customer's own product costs 1 USD for each MB, the pass 1.50 USD once.
+TEST_F(CustomerProducts, APassIsPaidOnceAndItsSessionDoesNotOutliveIt) {
+    const auto supi = subscriber("99979");
+    bss_.customer(supi, "POSTPAID", {"consumer"});
+    bss_.buys(supi, "pass", 6s);
+    std::string during;
+    ASSERT_TRUE(open(supi, during));
+    const auto more = go_on(supi, during, 2, 500'000);
+    ASSERT_TRUE(more.contains("grantedUnit"));
+    ASSERT_TRUE(more.contains("validityTime"));
+    EXPECT_LE(more.at("validityTime").get<int>(), 6);
+
+    std::this_thread::sleep_for(7s);
+    const auto after = go_on(supi, during, 3, 900'000);
+    EXPECT_FALSE(after.contains("grantedUnit")) << after.dump();
+    EXPECT_EQ(after.value("resultCode", ""), "END_USER_SERVICE_DENIED");
+    ASSERT_EQ(
+        post(kCharging + "/" + during + "/release", charging_request(supi, 4, 900'000))->status,
+        204);
+
+    // The next session has the customer's own price; the bill has both, the pass once.
+    std::string next;
+    ASSERT_TRUE(open(supi, next));
+    close(supi, next);
+    double pass = 0.0, data = 0.0;
+    const auto items = bill(supi, 2).at("appliedCustomerBillingRate");
+    for (const auto& item : items) {
+        (item.at("name") == "Day pass" ? pass : data) +=
+            item.at("taxExcludedAmount").at("value").get<double>();
+    }
+    EXPECT_NEAR(pass, 1.5, 1e-9);
+    EXPECT_NEAR(data, 1.0, 1e-6);
+
+    bss_.subscriber_management_down(true);
+    const auto without = post(kChf + "/internal-billing/v1/runs",
+                              {{"billingAccountId", "acc-0850"},
+                               {"billNo", "bill-0986"},
+                               {"subscriberIdentifier", supi},
+                               {"periodStart", "2020-01-01 00:00:00"},
+                               {"periodEnd", "2100-01-01 00:00:00"}},
+                              billing_tokens_.get_bearer_token().value_or(""));
+    ASSERT_TRUE(without.has_value());
+    EXPECT_EQ(without->status, 503) << "a bill that leaves the pass out";
 }

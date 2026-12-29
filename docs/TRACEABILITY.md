@@ -5863,3 +5863,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0984 | docs/ISAC_ANALYSIS.md; an analysis, no code |
 | ADR-0974 | nfs/chf/src/diameter_server.cpp, nfs/chf/src/diameter_server.hpp, nfs/chf/src/main.cpp, config/chf.json; tests: `ChfDiameterLanes.*` (test_chf_ro_charging.cpp) |
 | ADR-0985 | `libs/cap-core/src/cap_operations.cpp`, `nfs/chf/src/cap_server.cpp`, `tools/service-traffic-gen/src/gsmssf.hpp`; test: `CapOperations.ChargingTravelsInOctetStringsAsAnMscExpects`, `ChfCapCalls.*` |
+| ADR-0986 | TMF620 productOfferingTerm, priceType oneTime; TS 32.291 resultCode, validityTime. bss/provisioning/src/customer_change.cpp, bss/subscriber-management/src/store.cpp, nfs/chf/src/customer_products.cpp; tests: `CustomerOrders.AProductIsBoughtForATimePaidOnceAndEndsByItself`, `CustomerProducts.APassIsPaidOnceAndItsSessionDoesNotOutliveIt`, `SubscriberManagementPostgresTest.*` |

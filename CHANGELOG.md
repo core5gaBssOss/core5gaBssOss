@@ -8,6 +8,13 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **A day pass with one price**
+  ([ADR-0986](docs/decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md)):
+  the order `buy` adds a product for a time to a customer and takes its price once, from the balance
+  or on the bill. It ends by itself, and the next session has the customer's own price. New setting:
+  `product_end_check_seconds` in the provisioning.
 ### Fixed
 
 - The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,

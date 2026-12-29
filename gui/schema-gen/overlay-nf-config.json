@@ -3387,7 +3387,15 @@
   }
  },
  "provisioning": {
-  "network_profiles": {
+  "product_end_check_seconds": {
+      "source": "bss/provisioning/src/main.cpp",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer"
+      }
+    },
+    "network_profiles": {
    "source": "bss/provisioning/src/udr_adapter.cpp",
    "schema": {
     "type": "object",

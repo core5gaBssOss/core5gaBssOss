@@ -18,16 +18,17 @@
     "action": {
       "type": "string",
       "enum": [
+        "buy",
         "modify",
         "resume",
         "suspend",
         "terminate"
       ],
-      "description": "modify: another product. suspend: no service, the product and the balance stay. resume: service again. terminate: the service ends and the SIM keys are deleted."
+      "description": "modify: another product. buy: a product for a time (such as a day pass) next to the customer's own, paid once. suspend: no service, the product and the balance stay. resume: service again. terminate: the service ends and the SIM keys are deleted."
     },
     "productOfferingId": {
       "type": "string",
-      "description": "Only for modify: the new product. Open sessions end at the old price and come back at the new one."
+      "description": "Only for modify and buy: the product. Open sessions end at the old price and come back at the new one."
     },
     "reason": {
       "type": "string",

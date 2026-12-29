@@ -57,11 +57,17 @@ public:
     ProvisionResult create_customer_order(const nlohmann::json& request);
 
     // ADR-0876: an order that changes a customer who exists. Our own API:
-    //   { "idempotencyKey", "supi", "action": modify|suspend|resume|terminate,
-    //     "productOfferingId" (modify only), "reason"? }
+    //   { "idempotencyKey", "supi", "action": modify|buy|suspend|resume|terminate,
+    //     "productOfferingId" (modify and buy only), "reason"? }
+    // buy (ADR-0986): a product for a time, next to the customer's own, for its one-time price.
     // The same key again returns the same order, or finishes it. A failed order can no longer be
     // finished once there is a newer one for the customer.
     ProvisionResult change_customer(const nlohmann::json& request);
+
+    // ADR-0986: the products whose time is over. The UDR is written, so the SMF ends the open
+    // sessions and the next ones have the price of what is left. Returns how many are done; the
+    // others are tried again at the next call.
+    std::size_t end_expired_products();
 
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
@@ -100,6 +106,17 @@ private:
         std::string status, segment, charging_mode, msisdn, offering;
     };
     std::optional<Customer> customer(const std::string& subscriber_id);
+    // What `offering` costs once and how long it lasts; nullopt: it is not sold for a time.
+    struct TimedProduct {
+        std::string price, unit; // of the one-time prices, exact decimals; "0" without one
+        int amount = 0;          // of the offering's term
+        std::string duration;    // minutes | hours | days | weeks
+    };
+    std::optional<TimedProduct> timed_product(const std::string& offering);
+    // Why this customer cannot pay `product`; empty: they can.
+    std::string cannot_pay(const std::string& supi,
+                           const Customer& customer,
+                           const TimedProduct& product);
     bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,

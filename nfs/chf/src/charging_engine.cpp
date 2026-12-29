@@ -10,6 +10,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <nf_config/nf_config.hpp>
 #include <vector>
 
@@ -350,6 +351,7 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     result.cost = price.price;
     result.tariffId = price.id;
     result.tariffVersion = price.version;
+    result.offeringId = offering.id;
     result.offeringName = offering.name;
     result.priceName = price.name;
     result.unitPrice = price.price.has_value() ? price.price->value.value_or(0.0) : 0.0;
@@ -1130,6 +1132,15 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
     if (result.service_denied) {
         result.balance_refused = true; // refused on every interface; Nchf also says why
         spdlog::info("chf: {} is suspended or terminated, nothing granted for {}", supi, ref);
+    } else if (const auto end = by_customer && operation == "Update"
+                                    ? charging_data_store.product_end(ref)
+                                    : std::nullopt;
+               end.has_value() && *end <= std::time(nullptr)) {
+        // ADR-0986: a session is settled as a share of what it was granted, so it does not go on at
+        // another price. The provisioning ends it, and the next one has the price of what is left.
+        result.service_denied = true;
+        result.balance_refused = true;
+        spdlog::info("chf: the product of {} has ended, nothing more granted for {}", supi, ref);
     } else if (!by_customer || customer.has_value()) {
         result.rating = build_rating_grant(catalog_client,
                                            static_cast<std::int64_t>(usage.ratingGroup),
@@ -1139,6 +1150,21 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                                            attributes,
                                            catalog_snapshot,
                                            customer.has_value() ? &*customer : nullptr);
+    }
+    if (customer.has_value() && result.rating.offeringId.has_value()) { // ADR-0986
+        if (const auto end = customer->ends.find(*result.rating.offeringId);
+            end != customer->ends.end()) {
+            const std::int64_t left = std::max<std::int64_t>(1, end->second - std::time(nullptr));
+            result.rating.validityTimeSec =
+                std::min(result.rating.validityTimeSec.value_or(left), left);
+            const bool free =
+                !result.rating.cost.has_value() || result.rating.cost->value.value_or(0.0) == 0.0;
+            if (free && result.rating.grant.has_value() && result.rating.grant->time.has_value()) {
+                result.rating.grant->time =
+                    std::min<std::int64_t>(*result.rating.grant->time, left);
+            }
+            charging_data_store.pin_product_end(ref, end->second);
+        }
     }
     if (exact_service_units.has_value()) {
         rate_exact_service_units(result.rating, *exact_service_units);

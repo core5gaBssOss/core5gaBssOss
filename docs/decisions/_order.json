@@ -863,7 +863,8 @@
   "ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md",
   "ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md",
   "ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md",
-  "ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md"
+  "ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md",
+  "ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md"
  ],
  "split_commit": "0530e4f"
 }
