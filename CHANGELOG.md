@@ -283,6 +283,9 @@ bundle, then one single quota, it did not act before the session ended. That is 
 
 ### Fixed
 
+- ctest asks each test program for its tests when it starts. Before, a parallel build could leave
+  tests out without a word
+  ([ADR-0982](docs/decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md)).
 - AMF: two threads could use one flag at the same time, when the network ended a registration while the phone's gNB went away.
 - NWDAF: a stop ends a model training that is running. It waited for the training, for up to ten minutes.
 - Helm: the script for the lab certificates gives the UCMF and the CBCF their Valkey passwords, which it did not

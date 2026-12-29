@@ -59,6 +59,10 @@ if(5GC_ENABLE_FUZZING)
 endif()
 
 include(CTest)
+# ADR-0982: ctest asks each test program for its tests when it starts. In the default mode the build
+# asks, and CMake 4.4 lets all programs of one folder write their list to the same file, so in a
+# parallel build one program could get the list of another: tests were skipped and nobody was told.
+set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 
 add_subdirectory(libs/nf-config) # ADR-0449: sbi-core now links nf_config, so it must exist first
 add_subdirectory(libs/sbi-core)

@@ -783,6 +783,7 @@ gtest_discover_tests(li_nwdaf_e2e_integration_tests PROPERTIES TIMEOUT 300)
 add_executable(amf_deregistration_tests
     test_amf_deregistration.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
 target_link_libraries(amf_deregistration_tests PRIVATE
+    provisioning_store
     sbi_core ngap_core ngap_generated aka_crypto redis++::redis++_static OpenSSL::SSL OpenSSL::Crypto
     GTest::gtest GTest::gtest_main)
 add_dependencies(amf_deregistration_tests nrf udr udm ausf pcf smf amf nef bsf tsctsf)
