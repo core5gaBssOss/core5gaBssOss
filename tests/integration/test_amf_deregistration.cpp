@@ -137,6 +137,7 @@ void wait_for_sbi_peers(const std::vector<const char*>& urls,
 
 struct RegisteredUe {
     bool expects_reject = false;
+    bool sms_requested = false;
     std::uint64_t amf_ue_id = 0;
     nf_test::NasKeys keys;
     // ADR-0393: this UE's own real assigned 5G-GUTI value bytes (extracted from the deciphered
@@ -165,7 +166,7 @@ void register_ue(NgapTestGnb& gnb,
                  const std::vector<std::uint8_t>& ue_security_capability = {0xE0, 0xE0},
                  std::uint8_t expected_algorithms = 0x22) {
     const auto registration = nf_test::build_registration_request(
-        nf_test::kTestSupi, /*sms_requested=*/false, ue_security_capability);
+        nf_test::kTestSupi, out.sms_requested, ue_security_capability);
     ASSERT_FALSE(registration.empty());
     gnb.send_raw(gnb.build_initial_ue_message(
         ran_ue_id, out.unnamed_request.empty() ? registration : out.unnamed_request));
@@ -391,8 +392,10 @@ public:
         server_.add_route("POST", contexts, [this](const Request& req) {
             const auto parts =
                 sbi_core::multipart::parse(req.headers.find("content-type")->second, req.body);
-            const int psi = nlohmann::json::parse(parts->at(0).body).at("pduSessionId");
+            const auto body = nlohmann::json::parse(parts->at(0).body);
+            const int psi = body.at("pduSessionId");
             std::unique_lock lock(mutex_);
+            note("rat " + body.value("ratType", ""));
             note("create " + std::to_string(psi));
             changed_.wait(lock, [&] { return !held_.contains(psi); });
             note("created " + std::to_string(psi));
@@ -1929,6 +1932,52 @@ TEST(AmfAccessPolicy, TheRadioPriorityFollowsThePhonesSessions) {
     ASSERT_FALSE(gnb.receive_raw().empty()) << "no PDU SESSION RELEASE COMMAND";
     say(nf_test::build_ul_nas_transport_sm(ue.keys, 5, 5, {0x2E, 5, 2, 0xD4}));
     EXPECT_EQ(new_rfsp(0), 3);
+}
+
+// ADR-0983, TS 23.501 5.41: the gNB says that the phone is a simple device. Whoever charges or
+// decides hears it as the RAT type.
+TEST(AmfReducedCapability, EveryoneHearsWhatThePhoneIs) {
+    sbi_core::http2::Response done;
+    done.status = 204;
+    ScriptedPeer smsf({{"PUT", "/nsmsf-sms/v2/ue-contexts/{supi}"},
+                       {"DELETE", "/nsmsf-sms/v2/ue-contexts/{supi}"}},
+                      done);
+    ScriptedPeer chf({{"POST", "/nchf-convergedcharging/v3/chargingdata"}},
+                     sbi_core::http2::Response::json(201, "{}"));
+    const ChangedAmf changed({{"smsf_base_url", smsf.base()},
+                              {"registration_charging",
+                               {{"enabled", true}, {"chf_base_url", chf.base()}, {"workers", 1}}}});
+    LabWithSlowSmf lab({});
+    ASSERT_NO_FATAL_FAILURE(wait_for_sbi_peers({kUdrProbe, kUdmProbe, kAusfProbe, kPcfProbe}));
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000895", "CHF");
+    nf_test::register_test_nf("00000000-0000-4000-8000-000000000983", "SMSF");
+    NgapTestGnb gnb;
+    ASSERT_TRUE(gnb.connect(kAmfNgapAddress, kAmfNgapPort));
+    ASSERT_TRUE(gnb.ng_setup(kGnbId));
+
+    std::uint32_t ran_id = 0;
+    const std::vector<std::pair<long, std::string>> phones{
+        {333, "NR_REDCAP"}, {427, "NR_EREDCAP"}, {0, "NR"}};
+    for (const auto& [indication, rat] : phones) {
+        SCOPED_TRACE(rat);
+        gnb.reduced_capability_ie = indication;
+        RegisteredUe ue;
+        ue.sms_requested = true;
+        if (ran_id != 0) {
+            ue.replaces_ran_ue_id = ran_id;
+        }
+        ASSERT_NO_FATAL_FAILURE(register_ue(gnb, ++ran_id, ue));
+        const auto quoted = "\"" + rat + "\"";
+        EXPECT_TRUE(chf.saw("POST", "\"rATType\":" + quoted));
+        EXPECT_TRUE(smsf.saw("PUT", "\"ratType\":" + quoted));
+        EXPECT_EQ(amf_registration_at_udm().value("ratType", ""), rat);
+        for (const auto& nas : {nf_test::build_registration_complete(ue.keys, /*uplink_count=*/1),
+                                nf_test::build_pdu_session_establishment_request(
+                                    ue.keys, 2, 5, 1, kDnn, kSst, kSd)}) {
+            gnb.send_raw(gnb.build_uplink_nas_transport(ue.amf_ue_id, ran_id, nas));
+        }
+        EXPECT_TRUE(lab.smf.saw("rat " + rat));
+    }
 }
 
 // ADR-0921, N89, TS 23.502 4.15.9.4: an AF asks the NEF for the network time over the radio, in one

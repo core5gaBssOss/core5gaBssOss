@@ -55,6 +55,7 @@
 #include "peer_uris.hpp"
 #include "radio_capability.hpp"
 #include "radio_capability_ngap.hpp"
+#include "reduced_capability.hpp"
 #include "slice_availability.hpp"
 #include "tbcd_core/radio_capability_id.hpp"
 #include "ue_queues.hpp"
@@ -410,7 +411,9 @@ struct UeAuthState {
     amf::Access access = amf::Access::ThreeGpp;
     std::string n3iwf_id;
     std::string rat_type;       // ADR-0886: TS 29.571 RatType of the node; empty for a gNB
+    std::string nr_rat = "NR";  // ADR-0983: the RatType at a gNB
     nlohmann::json ran_node_id; // ADR-0895: TS 29.571 GlobalRanNodeId; null when not known
+    const std::string& known_rat_type() const { return rat_type.empty() ? nr_rat : rat_type; }
     // The NAS answer that goes out once the N3IWF has the UE's context: until then the UE has no
     // IPsec SA to get it on (TS 33.501 7.2.1 steps 12 to 17).
     std::vector<std::uint8_t> nas_after_context_setup;
@@ -1368,7 +1371,7 @@ MovedSessions move_sessions_to_area(const PeerEndpoints& peers,
         create.servingNetwork.mcc = kMcc;
         create.servingNetwork.mnc = kMnc;
         create.anType.value = amf::sbi_name(access);
-        create.ratType = "NR";
+        create.ratType = amf::nr_rat_type(container);
         create.ueLocation = to_sbi_user_location(*at);
         create.smContextStatusUri =
             amf::peer_uris::sm_context_status_callback(peers.self_base, supi, id);
@@ -2210,7 +2213,8 @@ struct PeerClients {
 // What a registration update needs of the SMSF and the NSACF.
 struct SmsAtSmsf {
     // True when SMS over NAS may be allowed.
-    std::function<bool(const std::string& supi, amf::Access access)> activate;
+    std::function<bool(const std::string& supi, amf::Access access, const std::string& rat_type)>
+        activate;
     std::function<void(const std::string& supi)> deactivate;
     // ADR-0903: a place in the slice at the NSACF; false when it has none left.
     std::function<bool(const std::string& supi, amf::Access access, const SNssaiBytes& slice)>
@@ -2230,7 +2234,7 @@ void charge_registration(const PeerEndpoints& peers,
     event.message_type = message_type;
     event.supi = ue.supi;
     event.pei = ue.pei;
-    event.rat_type = ue.rat_type;
+    event.rat_type = ue.rat_type; // of the UE, once its cell is known
     event.ran_node_id = ue.ran_node_id;
     event.amf_ue_ngap_id = ue.amf_ue_id;
     event.ran_ue_ngap_id = ue.ran_ue_id;
@@ -2243,7 +2247,7 @@ void charge_registration(const PeerEndpoints& peers,
     }
     if (const auto at = user_location_from_ies(container)) {
         if (at->nr.has_value()) {
-            event.rat_type = "NR";
+            event.rat_type = ue.nr_rat;
             event.location = to_sbi_user_location(*at);
         } else if (at->eutra.has_value()) {
             event.rat_type = "EUTRA";
@@ -2273,7 +2277,8 @@ nlohmann::json registration_json(const UeAuthState& ue, const std::string& regis
                        {"access", amf::sbi_name(ue.access)},
                        {"amfUeNgapId", ue.amf_ue_id},
                        {"nssai", registration_nssai(ue.allowed_nssai)},
-                       {"smsAllowed", ue.sms_allowed}};
+                       {"smsAllowed", ue.sms_allowed},
+                       {amf::kNrRatType, ue.nr_rat}};
     if (ue.tmsi.has_value()) {
         out["tmsi"] = *ue.tmsi;
     }
@@ -2329,6 +2334,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
     UeAuthState known;
     known.access = context.access;
     known.amf_ue_id = amf_ue_id;
+    known.nr_rat = connection.nr_rat;
     known.allowed_nssai = context.allowed_nssai;
     known.tmsi = tmsi;
     ue_contexts.change(
@@ -2342,7 +2348,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
         amf::UdmRegistrationRequest at_udm;
         at_udm.supi = supi;
         at_udm.access = context.access;
-        at_udm.rat_type = connection.rat_type;
+        at_udm.rat_type = connection.known_rat_type();
         at_udm.pei = context.pei;
         at_udm.initial = false;
         at_udm.dereg_callback_uri =
@@ -2615,7 +2621,9 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
     }
     // ADR-0890, TS 24.501 5.5.1.3.4: an update that does not ask for SMS ends it.
     new_ctx.sms_allowed =
-        info->sms_requested && (ctx->sms_allowed || sms_at_smsf.activate(ctx->supi, ctx->access));
+        info->sms_requested &&
+        (ctx->sms_allowed ||
+         sms_at_smsf.activate(ctx->supi, ctx->access, auth_state.known_rat_type()));
     if (ctx->sms_allowed && !new_ctx.sms_allowed) {
         sms_at_smsf.deactivate(ctx->supi); // TS 23.502 4.13.3.2
     }
@@ -2626,6 +2634,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         if (c.contains("registration")) {
             c["registration"]["tmsi"] = new_tmsi;
             c["registration"]["smsAllowed"] = new_ctx.sms_allowed;
+            c["registration"][amf::kNrRatType] = auth_state.nr_rat;
             c["registration"]["nssai"] = registration_nssai(allowed);
         }
     });
@@ -3077,6 +3086,7 @@ bool ask_who_registers(ngap_core::SctpSocket& assoc,
     UeAuthState again;
     again.queue = auth_state.queue;
     again.access = auth_state.access;
+    again.nr_rat = auth_state.nr_rat;
     again.amf_ue_id =
         auth_state.amf_ue_id != 0 ? auth_state.amf_ue_id : g_next_amf_ue_ngap_id.fetch_add(1);
     again.ran_ue_id = ran_ue_id;
@@ -3133,6 +3143,7 @@ void handle_initial_ue_message(const PeerEndpoints& peers,
                                const PeerClients& clients,
                                const InitiatingMessage_t& msg) {
     const auto& container = msg.value.choice.InitialUEMessage.protocolIEs;
+    auth_state.nr_rat = amf::nr_rat_type(container);
 
     const auto* nas_pdu_ie = ::ngap::find_ie(container, 38 /* id-NAS-PDU */);
     const auto* ran_ue_ngap_id_ie = ::ngap::find_ie(container, 85 /* id-RAN-UE-NGAP-ID */);
@@ -3276,6 +3287,7 @@ bool try_registration_on_connection(const PeerEndpoints& peers,
         UeAuthState again;
         again.queue = auth_state.queue;
         again.amf_ue_id = auth_state.amf_ue_id;
+        again.nr_rat = auth_state.nr_rat;
         const auto ran_ue_id = auth_state.ran_ue_id;
         auth_state = std::move(again);
         begin_registration(peers, assoc, ausf_client, ausf_oauth, auth_state, ran_ue_id, *reg_info);
@@ -3793,7 +3805,8 @@ bool activate_sms_at_smsf(const PeerEndpoints& peers,
                           sbi_core::OAuth2Client& smsf_oauth,
                           const std::string& amf_instance_id,
                           const std::string& supi,
-                          amf::Access access) {
+                          amf::Access access,
+                          const std::string& rat_type) {
     if (peers.smsf_base.empty()) {
         return false;
     }
@@ -3810,10 +3823,12 @@ bool activate_sms_at_smsf(const PeerEndpoints& peers,
     http_req.url = amf::peer_uris::smsf_ue_context(peers.smsf_base, supi);
     http_req.headers.emplace("content-type", "application/json");
     http_req.headers.emplace("authorization", "Bearer " + *token);
-    http_req.body = nlohmann::json{{"supi", supi},
-                                   {"amfId", amf_instance_id},
-                                   {"accessType", amf::sbi_name(access)}}
-                        .dump();
+    http_req.body = nlohmann::json{
+        {"supi", supi},
+        {"amfId", amf_instance_id},
+        {"accessType", amf::sbi_name(access)},
+        {"ratType",
+         rat_type}}.dump();
     const auto resp = smsf_client.send(http_req);
     if (!resp.has_value() || (resp->status != 201 && resp->status != 204)) {
         spdlog::warn("amf-ngap: Nsmsf_SMService_Activate failed for SUPI {} ({}) -- SMS over NAS "
@@ -4050,7 +4065,7 @@ void finish_registration(const PeerEndpoints& peers,
         amf::UdmRegistrationRequest at_udm;
         at_udm.supi = auth_state.supi;
         at_udm.access = auth_state.access;
-        at_udm.rat_type = auth_state.rat_type;
+        at_udm.rat_type = auth_state.known_rat_type();
         at_udm.pei = auth_state.pei;
         at_udm.initial = !auth_state.from_eps;
         at_udm.dereg_callback_uri = amf::peer_uris::deregistration_callback(
@@ -4146,8 +4161,13 @@ void finish_registration(const PeerEndpoints& peers,
     // ADR-0890: the whole request in the NAS message container counts, not the cleartext one.
     auth_state.sms_requested = outcome.sms_requested.value_or(auth_state.sms_requested);
     if (auth_state.sms_requested) {
-        auth_state.sms_allowed = activate_sms_at_smsf(
-            peers, smsf_client, smsf_oauth, amf_instance_id, auth_state.supi, auth_state.access);
+        auth_state.sms_allowed = activate_sms_at_smsf(peers,
+                                                      smsf_client,
+                                                      smsf_oauth,
+                                                      amf_instance_id,
+                                                      auth_state.supi,
+                                                      auth_state.access,
+                                                      auth_state.known_rat_type());
     }
 
     const auto tmsi = ue_security_contexts.allocate_tmsi();
@@ -4567,6 +4587,7 @@ void establish_am_policy(const PeerEndpoints& peers,
     preq.suppFeat = "1200";
     preq.accessType = sbi_gen::AccessType_CommonData{};
     preq.accessType->value = amf::sbi_name(auth_state.access);
+    preq.ratType = auth_state.known_rat_type();
 
     sbi_core::http2::ClientRequest http_req;
     http_req.method = "POST";
@@ -5241,7 +5262,7 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
         if (const auto at =
                 user_location_from_ies(msg.value.choice.UplinkNASTransport.protocolIEs)) {
             if (at->nr.has_value()) {
-                create_data.ratType = "NR";
+                create_data.ratType = auth_state.nr_rat;
                 create_data.ueLocation = to_sbi_user_location(*at);
                 tai = tai_json(at->nr->tai);
             } else if (at->eutra.has_value()) {
@@ -6316,9 +6337,9 @@ void handle_association(const PeerEndpoints& peers,
 
     const SmsAtSmsf sms_at_smsf{
         .activate =
-            [&](const std::string& supi, amf::Access access) {
+            [&](const std::string& supi, amf::Access access, const std::string& rat_type) {
                 return activate_sms_at_smsf(
-                    peers, smsf_client, smsf_oauth, amf_instance_id, supi, access);
+                    peers, smsf_client, smsf_oauth, amf_instance_id, supi, access, rat_type);
             },
         .deactivate =
             [&](const std::string& supi) {
@@ -6445,6 +6466,13 @@ void handle_association(const PeerEndpoints& peers,
                                      : handle_handover_notify(handover, assoc, message);
             if (arrived.has_value()) {
                 take_over(ue_state, *arrived, amf_region_id, amf_set_id, amf_pointer);
+                if (message.procedureCode == 25) { // only said when it is new to the AMF
+                    if (auto rat =
+                            amf::nr_rat_type(message.value.choice.PathSwitchRequest.protocolIEs);
+                        rat != "NR") {
+                        ue_state->nr_rat = std::move(rat);
+                    }
+                }
             } else {
                 *ue_state->left = true;
             }

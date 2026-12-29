@@ -179,6 +179,10 @@ public:
                                                        const std::vector<std::uint8_t>& nas_pdu,
                                                        std::uint8_t area = 1);
 
+    // What the phone is, for its next InitialUEMessage: id-RedCapIndication(333),
+    // id-ERedCapIndication(427) or 0 for neither.
+    long reduced_capability_ie = 0;
+
     // Real UplinkNASTransport: id-AMF-UE-NGAP-ID(10), id-RAN-UE-NGAP-ID(85), id-NAS-PDU(38),
     // plus UserLocationInformation.
     std::vector<std::uint8_t> build_uplink_nas_transport(std::uint64_t amf_ue_id,
