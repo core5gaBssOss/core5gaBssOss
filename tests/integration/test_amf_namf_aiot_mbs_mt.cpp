@@ -100,7 +100,9 @@ json make_ran_node_id() {
 
 } // namespace
 
-TEST(AmfAiotIntegration, MessageDeliveryJsonAndMultipartAnd400) {
+// ADR-0980: the AMF passes an NGAP message on (test_aiotf.cpp), so a request without one is
+// refused.
+TEST(AmfAiotIntegration, ARequestWithoutItsNgapMessageIsRefused) {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -132,13 +134,13 @@ TEST(AmfAiotIntegration, MessageDeliveryJsonAndMultipartAnd400) {
     json_req.body = valid_body.dump();
     auto json_resp = client.send(json_req);
     ASSERT_TRUE(json_resp.has_value());
-    EXPECT_EQ(json_resp->status, 204);
+    EXPECT_EQ(json_resp->status, 400);
 
     auto multipart_req = make_multipart_request(
         "POST", "https://127.0.0.1:7778/namf-aiot/v1/transfer", token, valid_body);
     auto multipart_resp = client.send(multipart_req);
     ASSERT_TRUE(multipart_resp.has_value());
-    EXPECT_EQ(multipart_resp->status, 204);
+    EXPECT_EQ(multipart_resp->status, 400);
 
     // Missing required field (correlationId) must 400.
     json bad_body = valid_body;
