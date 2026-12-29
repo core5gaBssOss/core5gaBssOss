@@ -5614,6 +5614,134 @@
    }
   }
  },
+ "uae": {
+  "self_base_url": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that drone systems and the NEF reach this UAE server at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the subscriptions"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"uae\""
+   }
+  },
+  "nef_base_url": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "NEF that tells where the drones are"
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions of each API"
+   }
+  },
+  "max_uavs_per_subscription": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most drones in one subscription"
+   }
+  },
+  "consumers": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "NF instance IDs that may use this server; empty: every one with a token",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "uav_ids": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "GPSI of a drone by its CAA-level UAV ID",
+    "additionalProperties": {
+     "type": "string",
+     "pattern": "^(msisdn-[0-9]{5,15}|extid-[^@]+@[^@]+)$",
+     "title": "GPSI"
+    }
+   }
+  },
+  "cells": {
+   "source": "nfs/uae/src/positions.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Where the cells are: the coordinates of a drone in one",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "nr_cell_id",
+      "latitude",
+      "longitude"
+     ],
+     "properties": {
+      "nr_cell_id": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{9}$",
+       "title": "NR cell identity"
+      },
+      "latitude": {
+       "type": "number",
+       "minimum": -90,
+       "maximum": 90,
+       "title": "Latitude (degrees)"
+      },
+      "longitude": {
+       "type": "number",
+       "minimum": -180,
+       "maximum": 180,
+       "title": "Longitude (degrees)"
+      }
+     }
+    }
+   }
+  }
+ },
  "ddnmf": {
   "pc3a_bind_address": {
    "source": "nfs/ddnmf/src/main.cpp",

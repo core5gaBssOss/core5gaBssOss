@@ -850,7 +850,8 @@
   "ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md",
   "ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md",
   "ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md",
-  "ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md"
+  "ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md",
+  "ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md"
  ],
  "split_commit": "0530e4f"
 }

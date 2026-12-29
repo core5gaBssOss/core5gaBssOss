@@ -1,0 +1,21 @@
+{
+  "port": 7849,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9559",
+  "nrf_base_url": "https://nrf:7777",
+  "nef_base_url": "https://nef:7790",
+  "self_base_url": "https://uae:7849",
+  "oauth2_required": true,
+  "redis_url": "tcp://valkey:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "uae",
+  "max_subscriptions": 10000,
+  "max_uavs_per_subscription": 100,
+  "consumers": [],
+  "uav_ids": {},
+  "cells": [],
+  "redis_user": "uae",
+  "redis_password_file": "/build/certs/uae/valkey.password"
+}

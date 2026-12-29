@@ -1,0 +1,551 @@
+// nfs/uae: the UAE Server, the application enabler for drones (UAS). A drone operator's system
+// (USS) hears from it where its drones are, whether they are connected, and which others are near
+// (ADR-0972).
+//
+// Stage 2: TS 23.255 V19.5.0 7.5 and 7.8. Stage 3: TS 29.257 V19.8.0 5.3 and 5.6
+// (TS29257_UAE_RealtimeUAVStatus.yaml v1.2.0, TS29257_UAE_UAVDynamicInfo.yaml v1.1.0);
+// specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It registers with the NRF as an AF:
+// TS29510_Nnrf_NFManagement.yaml has no NFType for a UAE server.
+//
+// DISCLOSED, not hidden: 2 of the 8 APIs of TS 29.257. The SEAL servers of TS 23.434 that TS 23.255
+// takes the places of the drones from do not exist in this project; the monitoring events of the
+// NEF (TS 29.122) are used in their place. They name the cell of a drone, so its coordinates are
+// those the operator gives for the cell. No UAE client (TS 24.257), no other UAE servers.
+
+#include "sbi_core/advertised_address.hpp"
+#include "sbi_core/authorizer.hpp"
+#include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+#include "sbi_core/io_context_pool.hpp"
+#include "sbi_core/json_body.hpp"
+#include "sbi_core/jwt.hpp"
+#include "sbi_core/logging.hpp"
+#include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_service.hpp"
+#include "sbi_core/nrf_heartbeat.hpp"
+#include "sbi_core/oauth2_client.hpp"
+#include "sbi_core/otel.hpp"
+#include "sbi_core/rate_limit.hpp"
+#include "sbi_core/uuid.hpp"
+
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <tl/expected.hpp>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "TS29257_UAE_RealtimeUAVStatus.hpp"
+#include "TS29257_UAE_UAVDynamicInfo.hpp"
+#include "nearby.hpp"
+#include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
+#include "positions.hpp"
+#include "resources.hpp"
+#include "tracker.hpp"
+
+namespace {
+
+using nlohmann::json;
+using sbi_core::http2::problem_response;
+using sbi_core::http2::Request;
+using sbi_core::http2::Response;
+
+#ifndef CERTS_DIR
+#error "CERTS_DIR must be defined by CMake (see nfs/uae/CMakeLists.txt)"
+#endif
+#ifndef CONFIG_DIR
+#error "CONFIG_DIR must be defined by CMake (see nfs/uae/CMakeLists.txt)"
+#endif
+
+// The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
+constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
+constexpr const char* kStatus = "/uae-uav-status/v1/subscriptions";
+constexpr const char* kDynamicInfo = "/uae-udi/v1/subscriptions";
+constexpr const char* kCallback = "/uae-callback/v1/monitoring";
+
+sbi_core::http2::TlsConfig uae_tls() {
+    return {.cert_path = CERTS_DIR "/uae/cert.pem",
+            .key_path = CERTS_DIR "/uae/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+
+// On its own thread, joined before main() returns (ADR-0757).
+void run_nrf_lifecycle(const std::stop_token& stop,
+                       const std::string& instance_id,
+                       const std::string& nrf_base,
+                       const json& profile) {
+    sbi_core::http2::Client client(uae_tls());
+    sbi_core::install_default_token_source(client.tls(), nrf_base + "/oauth2/token", instance_id);
+    const sbi_core::nrf::Registration reg{.nrf_base = nrf_base,
+                                          .nf_instance_id = instance_id,
+                                          .profile = profile,
+                                          .log_name = "uae",
+                                          .on_registered = sbi_core::clear_default_token_backoff};
+    while (!sbi_core::nrf::register_instance(client, reg)) {
+        spdlog::warn("uae: NRF registration attempt failed, retrying");
+        if (!sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {
+            return;
+        }
+    }
+    spdlog::info("uae: registered with NRF");
+    sbi_core::nrf::run_heartbeats(
+        client, reg, std::chrono::seconds(profile.at("heartBeatTimer").get<int>() / 2), stop);
+}
+
+Response wrong(const std::string& where, const std::string& detail) {
+    return problem_response(400,
+                            "Bad Request",
+                            detail,
+                            "MANDATORY_IE_INCORRECT",
+                            {sbi_core::invalid_body_ie(json::json_pointer(where), detail)});
+}
+Response not_there() {
+    return problem_response(404, "Not Found", "no such subscription", std::nullopt);
+}
+Response no_content() {
+    Response out;
+    out.status = 204;
+    return out;
+}
+
+// What the two APIs share, and the notifications.
+class Service {
+public:
+    // Throws when `uavs` cannot be read.
+    Service(uae::Resources& status,
+            uae::Resources& dynamic_info,
+            uae::Cells cells,
+            const std::string& nef_base,
+            const std::string& nrf_base,
+            const std::string& instance_id,
+            const std::string& callback_base,
+            nf_config::StateMap& uavs)
+        : status_(status), dynamic_info_(dynamic_info), cells_(std::move(cells)),
+          tracker_(nef_client_,
+                   nef_base,
+                   nrf_base,
+                   instance_id,
+                   callback_base,
+                   uavs,
+                   [this](const std::string& gpsi) { changed(gpsi); }) {}
+
+    bool reported(const std::string& gpsi, const json& notification) {
+        return tracker_.notified(gpsi, notification);
+    }
+
+    // The UAVs that someone wants to hear of.
+    std::set<std::string> wanted() const {
+        std::set<std::string> out;
+        for (const auto& [id, kept] : status_.all()) {
+            for (const auto& gpsi : kept.at("gpsis")) {
+                out.insert(gpsi.get<std::string>());
+            }
+        }
+        for (const auto& [id, kept] : dynamic_info_.all()) {
+            out.insert(kept.at("gpsi").get<std::string>());
+        }
+        return out;
+    }
+    void follow_soon() {
+        if (!nef_.try_post([this] { tracker_.follow(wanted()); })) {
+            spdlog::warn("uae: too much to ask the NEF for, it is done later");
+        }
+    }
+
+    void changed(const std::string& gpsi) {
+        for (const auto& [id, kept] : status_.all()) {
+            tell_status(id, kept, gpsi);
+        }
+        // Whoever moved may be near any host.
+        for (const auto& [id, kept] : dynamic_info_.all()) {
+            tell_nearby(id, kept);
+        }
+    }
+    // TS 29.257 5.3.2.4.2.
+    void tell_status(const std::string& id, const json& kept, const std::string& gpsi) {
+        const auto uavs = kept.at("gpsis").get<std::vector<std::string>>();
+        const auto at = std::ranges::find(uavs, gpsi);
+        const auto state = tracker_.state_of(gpsi);
+        if (at == uavs.end() || !state.has_value() ||
+            (state->location.empty() && state->status.empty())) {
+            return;
+        }
+        const auto& subscription = kept.at("subscription");
+        json one{{"uavId",
+                  subscription.at("uavIds").at(
+                      static_cast<std::size_t>(std::distance(uavs.begin(), at)))},
+                 {"uavLocInfo", state->location}};
+        if (!state->status.empty()) {
+            one["uavNetConnStatus"] = {{"statusInfo", state->status},
+                                       {"timestamp", state->status_time}};
+        }
+        send(subscription.at("notificationUri").get<std::string>() + "/uav-status",
+             {{"subscriptionId", id}, {"rTUavStatus", json::array({one})}});
+    }
+    // 5.6.2.3.2. The same drones at the same places are told once.
+    void tell_nearby(const std::string& id, const json& kept) {
+        const auto host = kept.at("gpsi").get<std::string>();
+        const auto uavs = tracker_.all();
+        const auto near = uae::nearby(host, kept.at("range").get<double>(), uavs, cells_);
+        const json told{{"near", near}, {"to", kept.at("subscription")}};
+        {
+            const std::lock_guard lock(mutex_);
+            auto& last = told_[id];
+            if (last == told) {
+                return;
+            }
+            last = told;
+        }
+        if (!near.empty()) { // uavsInfo has at least one: that all have left cannot be told
+            send(kept.at("subscription").at("notifUri").get<std::string>(),
+                 {{"subscId", id}, {"hostUavLoc", uavs.at(host).location}, {"uavsInfo", near}});
+        }
+    }
+    void forget(const std::string& id) {
+        const std::lock_guard lock(mutex_);
+        told_.erase(id);
+    }
+
+private:
+    void send(const std::string& uri, json body) {
+        if (!notices_.try_post([this, uri, body = std::move(body)] {
+                sbi_core::http2::ClientRequest req;
+                req.method = "POST";
+                req.url = uri;
+                req.headers.emplace("content-type", "application/json");
+                req.body = body.dump();
+                const auto resp = client_.send(req);
+                if (!resp.has_value() || resp->status / 100 != 2) {
+                    spdlog::warn("uae: a notification was not taken: {}",
+                                 resp.has_value() ? "HTTP " + std::to_string(resp->status)
+                                                  : resp.error());
+                }
+            })) {
+            spdlog::warn("uae: too many notifications wait, one is lost");
+        }
+    }
+
+    uae::Resources& status_;
+    uae::Resources& dynamic_info_;
+    const uae::Cells cells_;
+    sbi_core::http2::Client nef_client_{uae_tls()};
+    uae::Tracker tracker_;
+    std::mutex mutex_;
+    std::map<std::string, json> told_; // by subscription
+    sbi_core::http2::Client client_{uae_tls()};
+    sbi_core::BoundedWorker notices_{10000};
+    // Last: their threads end before what they use does.
+    sbi_core::BoundedWorker nef_{100};
+};
+
+} // namespace
+
+int main() {
+    sbi_core::init_logging("uae");
+    sbi_core::init_tracing("uae");
+    const auto config = nf_config::load("uae", CONFIG_DIR);
+    const auto port = nf_config::require<unsigned short>(config, "port", "UAE_PORT");
+    const auto bind_address = nf_config::require<std::string>(config, "sbi_bind_address");
+    const auto metrics_bind_address =
+        nf_config::require<std::string>(config, "metrics_bind_address", "UAE_METRICS_BIND_ADDRESS");
+    const auto nrf_base =
+        nf_config::require<std::string>(config, "nrf_base_url", "UAE_NRF_BASE_URL");
+    const auto nef_base =
+        nf_config::require<std::string>(config, "nef_base_url", "UAE_NEF_BASE_URL");
+    const auto self_base =
+        nf_config::require<std::string>(config, "self_base_url", "UAE_SELF_BASE_URL");
+    const auto most = nf_config::require<std::size_t>(config, "max_subscriptions");
+    const auto most_uavs = nf_config::require<std::size_t>(config, "max_uavs_per_subscription");
+    // Which API callers it serves, by NF instance ID. Empty: every one with a token.
+    const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
+    // CAA-level UAV ID to GPSI, for callers that name a UAV by the former alone.
+    const auto uav_ids = nf_config::require<std::map<std::string, std::string>>(config, "uav_ids");
+    const auto cells = uae::parse_cells(nf_config::require<json>(config, "cells"));
+    if (!cells.has_value() || most < 1 || most_uavs < 1) {
+        spdlog::critical("uae: the settings cannot be used: {}",
+                         cells.has_value() ? "max_subscriptions or max_uavs_per_subscription"
+                                           : "cells: " + cells.error());
+        return 1;
+    }
+    const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
+        "uae",
+        nf_config::require<std::string>(config, "advertised_ipv4", "UAE_ADVERTISED_IPV4"),
+        nrf_base);
+    auto valkey = nf_config::state_valkey(config, "UAE", "uae");
+    if (!valkey.has_value()) {
+        spdlog::critical("uae: redis_url is needed, the subscriptions are kept there");
+        return 1;
+    }
+    nf_config::NfState state(
+        std::move(valkey),
+        nf_config::optional<std::string>(config, "state_name", "UAE_STATE_NAME").value_or("uae"));
+
+    sbi_core::init_metrics(metrics_bind_address);
+    auto requests_total = sbi_core::get_meter("uae")->CreateUInt64Counter(
+        "uae_requests_total", "Requests by API, method and result");
+    const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
+
+    std::optional<uae::Resources> status;
+    std::optional<uae::Resources> dynamic_info;
+    std::optional<Service> service;
+    try {
+        status.emplace(*state.map("status"), most);
+        dynamic_info.emplace(*state.map("dynamic-info"), most);
+        service.emplace(*status,
+                        *dynamic_info,
+                        *cells,
+                        nef_base,
+                        nrf_base,
+                        instance_id,
+                        self_base + kCallback,
+                        *state.map("uavs"));
+    } catch (const std::exception& e) {
+        spdlog::critical("uae: the kept state cannot be read: {}", e.what());
+        return 1;
+    }
+
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server server(ioc, bind_address, port, uae_tls());
+    server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
+        sbi_core::http2::AuthorizerConfig{
+            .required = nf_config::require<bool>(config, "oauth2_required"),
+            .nf_type = "AF",
+            .nf_instance_id = instance_id,
+        },
+        std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
+                                                  kNrfInstanceId)));
+    if (const auto tps_limit = sbi_core::read_tps_limit(config); tps_limit.enabled()) {
+        server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    }
+
+    const auto gpsi_of = [&](const json& uav_id) -> std::string {
+        if (uav_id.contains("gpsi")) {
+            return uav_id.at("gpsi").get<std::string>();
+        }
+        const auto known = uav_ids.find(uav_id.value("caaId", ""));
+        return known == uav_ids.end() ? std::string{} : known->second;
+    };
+    // Each API's own part: a subscription of its YAML as what is kept, or the refusal.
+    using Checked = tl::expected<json, Response>;
+    const auto check_status = [&](const json& wanted) -> Checked {
+        json gpsis = json::array();
+        for (const auto& uav : wanted.at("uavIds")) {
+            const auto gpsi = gpsi_of(uav);
+            if (gpsi.empty()) {
+                return tl::make_unexpected(
+                    wrong("/uavIds/" + std::to_string(gpsis.size()), "the UAV is not known"));
+            }
+            gpsis.push_back(gpsi);
+        }
+        if (gpsis.empty() || gpsis.size() > most_uavs) {
+            return tl::make_unexpected(
+                wrong("/uavIds", "1 to " + std::to_string(most_uavs) + " UAVs are possible"));
+        }
+        return json{{"subscription", wanted}, {"gpsis", gpsis}};
+    };
+    const auto check_dynamic_info = [&](const json& wanted) -> Checked {
+        const auto gpsi = gpsi_of(wanted.at("uavId"));
+        if (gpsi.empty()) {
+            return tl::make_unexpected(wrong("/uavId", "the UAV is not known"));
+        }
+        const auto range = wanted.at("proxRangInfo").find("range");
+        if (range == wanted.at("proxRangInfo").end() || range->get<double>() < 0) {
+            return tl::make_unexpected(
+                wrong("/proxRangInfo", "a range in metres is needed, rangeInfo is not looked at"));
+        }
+        return json{{"subscription", wanted}, {"gpsi", gpsi}, {"range", *range}};
+    };
+    const auto seen = [&](json subscription) { // no optional feature is there
+        if (subscription.contains("suppFeat")) {
+            subscription["suppFeat"] = "0";
+        }
+        return subscription;
+    };
+
+    const auto serve = [&]<typename Subscription>(const std::string& root,
+                                                  int created,
+                                                  uae::Resources& resources,
+                                                  const auto& check,
+                                                  const auto& tell) {
+        const auto route = [&, root](const char* method, const std::string& path, auto handler) {
+            server.add_route(
+                method, path, [&, root, method, handler = std::move(handler)](const Request& req) {
+                    auto resp = consumers.empty() || consumers.contains(req.token_sub)
+                                    ? handler(req)
+                                    : problem_response(403,
+                                                       "Forbidden",
+                                                       "the caller is no consumer of this server",
+                                                       std::nullopt);
+                    requests_total->Add(1,
+                                        {{"api", root},
+                                         {"method", method},
+                                         {"result", std::to_string(resp.status)}});
+                    return resp;
+                });
+        };
+        const auto one = root + "/{id}";
+        route("GET", root, [&](const Request&) {
+            json out = json::array();
+            for (const auto& [id, kept] : resources.all()) {
+                out.push_back(seen(kept.at("subscription")));
+            }
+            return Response::json(200, out.dump());
+        });
+        route("POST", root, [&, root, created](const Request& req) {
+            Response no;
+            const auto body = sbi_core::http2::parse_json_body<Subscription>(req, no);
+            if (!body.has_value()) {
+                return no;
+            }
+            const auto kept = check(json(*body));
+            if (!kept.has_value()) {
+                return kept.error();
+            }
+            const auto id = resources.add(*kept);
+            if (!id.has_value()) {
+                return problem_response(500,
+                                        "Internal Server Error",
+                                        "too many subscriptions",
+                                        "INSUFFICIENT_RESOURCES");
+            }
+            tell(*id, *kept); // of the UAVs that are followed already
+            service->follow_soon();
+            auto resp = Response::json(created, seen(kept->at("subscription")).dump());
+            resp.headers.emplace("location", self_base + root + "/" + *id);
+            return resp;
+        });
+        route("GET", one, [&](const Request& req) {
+            const auto kept = resources.get(req.path_params.at("id"));
+            return kept.has_value() ? Response::json(200, seen(kept->at("subscription")).dump())
+                                    : not_there();
+        });
+        const auto change = [&](const std::string& id, const json& wanted) {
+            const auto kept = check(wanted);
+            if (!kept.has_value()) {
+                return kept.error();
+            }
+            if (!resources.replace(id, *kept)) {
+                return not_there();
+            }
+            tell(id, *kept);
+            service->follow_soon();
+            return Response::json(200, seen(kept->at("subscription")).dump());
+        };
+        // TS 29.257 5.3.2.2.3, note: another consumer than the one that made it may do this.
+        route("PUT", one, [&, change](const Request& req) {
+            Response no;
+            const auto& id = req.path_params.at("id");
+            if (!resources.get(id).has_value()) {
+                return not_there();
+            }
+            const auto body = sbi_core::http2::parse_json_body<Subscription>(req, no);
+            return body.has_value() ? change(id, json(*body)) : no;
+        });
+        if constexpr (std::is_same_v<Subscription, sbi_gen::UAVDynInfoSubsc>) {
+            route("PATCH", one, [&, change](const Request& req) {
+                const auto type = req.headers.find("content-type");
+                if (type == req.headers.end() ||
+                    !type->second.starts_with("application/merge-patch+json")) {
+                    auto resp = problem_response(415,
+                                                 "Unsupported Media Type",
+                                                 "PATCH needs application/merge-patch+json",
+                                                 std::nullopt);
+                    resp.headers.emplace("accept-patch", "application/merge-patch+json");
+                    return resp;
+                }
+                const auto& id = req.path_params.at("id");
+                const auto kept = resources.get(id);
+                if (!kept.has_value()) {
+                    return not_there();
+                }
+                Response no;
+                const auto patch =
+                    sbi_core::http2::parse_json_body<sbi_gen::UAVDynInfoSubscPatch>(req, no);
+                if (!patch.has_value()) {
+                    return no;
+                }
+                auto wanted = kept->at("subscription");
+                wanted.merge_patch(json(*patch));
+                return change(id, wanted);
+            });
+        }
+        route("DELETE", one, [&](const Request& req) {
+            const auto& id = req.path_params.at("id");
+            if (!resources.remove(id)) {
+                return not_there();
+            }
+            service->forget(id);
+            service->follow_soon();
+            return no_content();
+        });
+    };
+    const auto tell_all = [&](const std::string& id, const json& kept) {
+        for (const auto& gpsi : kept.at("gpsis")) {
+            service->tell_status(id, kept, gpsi.get<std::string>());
+        }
+    };
+    const auto tell_near = [&](const std::string& id, const json& kept) {
+        service->tell_nearby(id, kept);
+    };
+    // 200, not 201: TS29257_UAE_RealtimeUAVStatus.yaml, against the text of 5.3.2.2.2.
+    serve.operator()<sbi_gen::RTUavStatusSubsc>(kStatus, 200, *status, check_status, tell_all);
+    serve.operator()<sbi_gen::UAVDynInfoSubsc>(
+        kDynamicInfo, 201, *dynamic_info, check_dynamic_info, tell_near);
+
+    // MonitoringNotification of the NEF, TS 29.122. No token (TS 33.501 13.4.1.0).
+    server.add_route(
+        "POST",
+        std::string(kCallback) + "/{gpsi}",
+        [&](const Request& req) {
+            const auto body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+            if (!body.is_object()) {
+                return problem_response(
+                    400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
+            }
+            try {
+                return service->reported(req.path_params.at("gpsi"), body) ? no_content()
+                                                                           : not_there();
+            } catch (const json::exception& e) {
+                return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
+            }
+        },
+        sbi_core::http2::RouteAuth::None);
+
+    const json profile{
+        {"nfInstanceId", instance_id},
+        {"nfType", "AF"},
+        {"nfStatus", "REGISTERED"},
+        {"ipv4Addresses", json::array({profile_ipv4})},
+        {"heartBeatTimer", 30},
+        {"nfServices",
+         json::array(
+             {sbi_core::nrf::service_entry("uae-uav-status", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-udi", "v1", "1.1.0", profile_ipv4, port)})},
+    };
+    server.start();
+    const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    // What the NEF did not take, or has ended, is asked for again.
+    const std::jthread again([&](const std::stop_token& stop) {
+        while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
+            service->follow_soon();
+        }
+    });
+    spdlog::info("uae: listening on https://{}:{}", bind_address, port);
+    sbi_core::run_multi_threaded(ioc);
+    return 0;
+}

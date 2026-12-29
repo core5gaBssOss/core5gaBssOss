@@ -122,6 +122,7 @@ add_subdirectory(nfs/akma-af)
 add_subdirectory(nfs/nssaaf)
 add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
+add_subdirectory(nfs/uae) # ADR-0972: the application enabler for drones
 add_subdirectory(nfs/nssms) # ADR-0935: network slice subnet management
 add_subdirectory(nfs/nsms) # ADR-0936: network slice management
 add_subdirectory(nfs/ddnmf)

@@ -852,6 +852,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0970](decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md) a data grant is at most 512 MB, so a session comes back for the next part
 - [0982](decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md) ctest asks each test program for its tests when it starts
 - [0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md) a drone is authenticated by its USS at registration or when it sets up a session
+- [0972](decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md) The UAE server tells drone systems where their drones are and which are near
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
