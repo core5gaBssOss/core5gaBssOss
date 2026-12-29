@@ -8,6 +8,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- ctest asks each test program for its tests when it starts. Before, a parallel build could leave
+  tests out without a word
+  ([ADR-0982](docs/decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md)).
+
 ## [0.4.0] - 2026-12-29
 
 A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS

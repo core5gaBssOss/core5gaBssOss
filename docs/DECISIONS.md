@@ -849,6 +849,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0967](decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md) Every product of the README is charged and checked in every load run
 - [0968](decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) Each release is tested with half enterprise customers, slice prices and company departments
 - [0969](decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md) From v0.5.0 the test cases and the CDRs are spread equally over all customers
+- [0982](decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md) ctest asks each test program for its tests when it starts
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -67,6 +67,7 @@
 #include "no_charging.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
+#include "udr_test_provisioning.hpp"
 #include "ue_nas_driver.hpp"
 
 #include <gtest/gtest.h>
@@ -1958,7 +1959,9 @@ TEST(AmfTimeDistribution, AnApplicationTurnsTheTimeOverTheRadioOnAndOff) {
         {"astiNotifUri", af.base() + "/time"},
         {"astiNotifId", "time-1"},
         {"suppFeat", "16"}};
-    { // the number's SUPI, for the UDM
+    { // the number's SUPI, for the UDM. The UDR takes it for a number it has (ADR-0565).
+        const auto onboarded = nf_test::provision_subscriber("imsi-999700000009921", "9997000921");
+        ASSERT_TRUE(onboarded.has_value()) << onboarded.error();
         auto client = make_client();
         nf_test::attach_test_tokens(client);
         sbi_core::http2::ClientRequest req;
