@@ -6,6 +6,8 @@
 
 #include <chrono>
 #include <cstddef>
+#include <ctime>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,7 +23,18 @@ struct CustomerProfile {
     // Offerings this customer may be rated from, first match first: their own, then the
     // operator's default_offering_ids.
     std::vector<std::string> offering_ids;
+    // ADR-0986: when those that were bought for a time end.
+    std::map<std::string, std::time_t> ends;
 };
+
+struct ProductCharge {
+    std::string id, supi, offering_id, name, date; // date: RFC 3339
+    double price = 0.0;
+    std::string unit;
+};
+
+// Without the products whose time is over.
+CustomerProfile without_ended(CustomerProfile profile, std::time_t now);
 
 struct CustomerProductsConfig {
     bool enabled = false;
@@ -52,6 +65,13 @@ public:
     std::optional<CustomerProfile>
     find(sbi_core::http2::Client& client, const std::string& supi, bool ask_again = false);
 
+    // ADR-0986: what was paid once for products bought in this time, for the bill; std::nullopt
+    // when subscriber-management gives no usable answer. Without `supi` of all customers.
+    std::optional<std::vector<ProductCharge>> charges(sbi_core::http2::Client& client,
+                                                      const std::string& supi,
+                                                      const std::string& from,
+                                                      const std::string& to);
+
 private:
     struct Entry {
         CustomerProfile profile;
@@ -63,6 +83,7 @@ private:
     static constexpr std::size_t kMaxRemembered = 500'000;
     const CustomerProductsConfig config_;
     const std::vector<std::string> bases_;
+    const std::string& next_base();
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> remembered_;
 };

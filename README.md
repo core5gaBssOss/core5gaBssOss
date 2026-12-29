@@ -302,6 +302,7 @@ and a simulated phone or peer behind it, on one machine; its ADR says what is mi
 | Restarts | SMF, NRF and AMF keep their state, usage is counted once | [ADR-0873](docs/decisions/ADR-0873-the-session-management-repository-and-access-functions-keep.md) |
 | Charging without loss or doubles | records on disk until Doris has them, repeated requests answered once | [ADR-0861](docs/decisions/ADR-0861-charging-records-are-kept-on-disk-until-doris-has-them.md) |
 | Orders change a customer | another product, suspend, resume, end | [ADR-0876](docs/decisions/ADR-0876-orders-change-a-customer-product-suspend-resume-end.md) |
+| A day pass with one price (v0.5.0) | bought for a time next to the customer's own product, paid once, ends by itself; its data costs nothing more | [ADR-0986](docs/decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md) |
 | Certificates and keys | renewed without a restart | [ADR-0875](docs/decisions/ADR-0875-certificates-cas-and-token-keys-change-without-a-restart.md) |
 | Installation, upgrade, rollback | from a guide, with the data kept | [ADR-0874](docs/decisions/ADR-0874-a-clean-installation-upgrade-and-rollback-that-anyone-can.md) |
 | From charging records to a policy | the NWDAF learns each subscriber's usage, the PCF can slow a burst down | [ADR-0885](docs/decisions/ADR-0885-charging-records-become-usage-features-a-model-and-a-policy.md) |

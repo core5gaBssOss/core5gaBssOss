@@ -323,6 +323,24 @@ int main() {
                          return sbi_core::http2::Response::json(200, json(*subscriber).dump());
                      }));
 
+    // ADR-0986: for the CHF's bill run.
+    server.add_route(
+        "GET",
+        std::string(kProjectApiRoot) + "/productCharge",
+        guarded_internal([&subscriber_store](const sbi_core::http2::Request& req) {
+            const auto query = [&req](const char* name) -> std::optional<std::string> {
+                const auto it = req.query_params.find(name);
+                return it == req.query_params.end() ? std::nullopt : std::optional(it->second);
+            };
+            const auto from = query("from");
+            const auto to = query("to");
+            if (!from.has_value() || !to.has_value()) {
+                throw subscriber_management::InvalidRequest("from and to are required");
+            }
+            return sbi_core::http2::Response::json(
+                200, subscriber_store.product_charges(query("supi"), *from, *to).dump());
+        }));
+
     server.start();
     spdlog::info("subscriber-management: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("subscriber-management: Prometheus metrics at http://{}/metrics",

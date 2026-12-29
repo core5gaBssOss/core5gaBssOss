@@ -358,6 +358,17 @@ bool ChargingDataStore::is_postpaid(const std::string& ref) {
     return value && *value == "1";
 }
 
+void ChargingDataStore::pin_product_end(const std::string& ref, std::time_t end) {
+    const auto key = charging_data_content_key(redis_, ref);
+    redis_.with([&](auto& r) { return r.hsetnx(key, "product_end", std::to_string(end)); });
+}
+
+std::optional<std::time_t> ChargingDataStore::product_end(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto value = redis_.with([&](auto& r) { return r.hget(key, "product_end"); });
+    return value ? std::optional<std::time_t>(std::stoll(*value)) : std::nullopt;
+}
+
 std::string OfflineChargingDataStore::create() {
     const auto id = next_reference_number(redis_, kOfflineNextIdKey);
     auto ref = "offchg-" + std::to_string(id);

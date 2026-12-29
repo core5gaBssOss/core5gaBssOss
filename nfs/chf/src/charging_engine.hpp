@@ -68,6 +68,7 @@ struct RatingResult {
     std::optional<bss_sid::Money> cost;
     std::optional<std::string> tariffId;
     std::optional<std::string> tariffVersion;
+    std::optional<std::string> offeringId;
     std::optional<std::string> offeringName;
     std::optional<std::string> priceName;
     // ADR-0867: the catalogue's price and the octets, seconds or service units it is for, as they

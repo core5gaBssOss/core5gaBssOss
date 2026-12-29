@@ -360,3 +360,78 @@ TEST_F(CustomerOrders, TheUdmTellsItsSubscriberAboutEachOrder) {
     ASSERT_TRUE(consumer.wait(3).is_object());
     EXPECT_EQ(packet_services(), "404");
 }
+
+// ADR-0986: a product for a time, next to the customer's own. po-0986-pass costs 4 EUR for a day.
+TEST_F(CustomerOrders, AProductIsBoughtForATimePaidOnceAndEndsByItself) {
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ('po-0986-pass', 'Day pass', 'Active', true) ON CONFLICT DO "
+               "NOTHING");
+        t.exec("INSERT INTO product_catalog.product_offering_price (id, price_type, price_unit, "
+               "price_value) VALUES ('pr-0986', 'oneTime', 'EUR', 4) ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_price_ref (offering_id, price_id) VALUES "
+               "('po-0986-pass', 'pr-0986') ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_term (id, offering_id, duration_amount, "
+               "duration_units) VALUES ('t-0986', 'po-0986-pass', 1, 'day') ON CONFLICT DO "
+               "NOTHING");
+        t.commit();
+    }
+    const auto who = supi();
+    const auto balance = [&] {
+        return stored("SELECT remaining_value_amount::float8::text FROM balance_mgmt.bucket WHERE "
+                      "'sub-' || substr(id, 6) = $1",
+                      who);
+    };
+    ASSERT_EQ(activate(who, who + ".1").status, "completed"); // with 10 EUR
+    EXPECT_EQ(change(who, who + ".2", "buy").status, "rejected") << "which product?";
+    EXPECT_EQ(change(who, who + ".2", "buy", "po-0876-b").status, "rejected") << "has no term";
+
+    std::vector<std::future<ProvisionResult>> same;
+    for (int i = 0; i < 6; ++i) {
+        same.push_back(std::async(std::launch::async,
+                                  [&] { return change(who, who + ".2", "buy", "po-0986-pass"); }));
+    }
+    for (auto& order : same) {
+        EXPECT_EQ(order.get().status, "completed");
+    }
+    EXPECT_EQ(balance(), "6") << "one order is paid once";
+    EXPECT_EQ(stored("SELECT (end_date - start_date)::text || ' ' || "
+                     "(characteristics->'oneTimePrice'->>'value') FROM "
+                     "subscriber_mgmt.product_subscription WHERE subscriber_id = $1 AND "
+                     "product_offering_id = 'po-0986-pass'",
+                     who),
+              "1 day 4");
+    EXPECT_EQ(change(who, who + ".3", "modify", "po-0876-b").status, "completed");
+    EXPECT_NE(products(who).find("po-0986-pass"), std::string::npos) << "a modify took the pass";
+    EXPECT_EQ(change(who, who + ".4", "buy", "po-0986-pass").status, "completed") << "a second one";
+    EXPECT_EQ(balance(), "2");
+    EXPECT_EQ(change(who, who + ".5", "buy", "po-0986-pass").status, "conflict") << "2 EUR left";
+    EXPECT_EQ(balance(), "2");
+
+    const auto ended = [&] {
+        return stored("SELECT count(*)::text FROM subscriber_mgmt.product_subscription WHERE "
+                      "subscriber_id = $1 AND status = 'expired'",
+                      who);
+    };
+    store_.end_expired_products();
+    EXPECT_EQ(ended(), "0");
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET end_date = now() - interval '1 "
+               "second' WHERE subscriber_id = $1 AND end_date IS NOT NULL AND status = 'active'",
+               pqxx::params{"sub-" + who.substr(5)});
+        t.commit();
+    }
+    udr_.reset();
+    store_.end_expired_products();
+    EXPECT_EQ(ended(), "0") << "nobody told the network";
+    udr_.emplace(UDR_PATH);
+    nf_test::wait_tcp_listening(7781);
+    EXPECT_GE(store_.end_expired_products(), 2U);
+    EXPECT_EQ(ended(), "2");
+    EXPECT_EQ(products(who), "po-0876-b");
+    EXPECT_EQ(balance(), "2");
+}
