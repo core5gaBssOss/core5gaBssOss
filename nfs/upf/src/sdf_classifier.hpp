@@ -161,6 +161,13 @@ struct Crossing {
     std::optional<std::uint32_t> duration_s;
 };
 
+// The SDF PDRs of one PFCP request with their QERs and URRs.
+struct NewFlows {
+    std::vector<Rule> rules;
+    std::vector<QerInfo> qers;
+    std::vector<UrrLimits> urrs;
+};
+
 class Classifier {
 public:
     // ADR-0803: how the SDF URRs report (as upf::usage::Meter); set once at start-up.
@@ -175,6 +182,9 @@ public:
     // ADR-0881: whether an uplink packet matches the UE IP Address in the session's PDR (TS 29.244
     // 8.2.62, S/D = 0): its source is the UE's IPv4 address or in its /64. True without addresses.
     bool from_ue(std::uint32_t teid, std::span<const std::uint8_t> packet) const;
+    // ADR-0964: all at once for the datapath's threads: no packet finds a rule whose URR or gate is
+    // not there yet. Such a packet was forwarded uncounted, and through a closed gate.
+    void install(std::uint32_t teid, NewFlows flows);
     // Replaces a rule with the same PDR ID.
     void add_rule(std::uint32_t teid, Rule rule);
     // An SDF PDR's QER (Create QER): its QFI and gates (absent Gate Status: both open).
@@ -263,6 +273,11 @@ private:
         usage::Volumes own_urrs;
     };
     static std::optional<std::uint32_t> flow_of(Session& session, const std::string& description);
+    // The callers hold mutex_.
+    void add_rule_locked(std::uint32_t teid, Rule rule);
+    void set_qer_locked(std::uint32_t teid, const QerInfo& qer);
+    void add_urr_locked(std::uint32_t teid, const UrrLimits& limits);
+
     mutable std::mutex mutex_;
     usage::ReportingMode mode_ = usage::ReportingMode::Cumulative;
     std::unordered_map<std::uint32_t, Session> sessions_;

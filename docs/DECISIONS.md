@@ -854,6 +854,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0961](decisions/ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md) The CDR journal is on disk every second, however seldom Doris is written to
 - [0962](decisions/ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md) A PDU session that the AMF gives up is released, however long the SMF does not answer
 - [0963](decisions/ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md) The SMF repeats the opening and the closing of a charging session until the CHF has answered
+- [0964](decisions/ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md) A new flow, its counter and its gate start together at the UPF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

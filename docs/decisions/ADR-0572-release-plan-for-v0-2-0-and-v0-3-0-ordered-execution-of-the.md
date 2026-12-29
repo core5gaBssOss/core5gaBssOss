@@ -613,6 +613,7 @@ Update 2026-12-28: ADR-0960 (phones that leave without a connection are deregist
 Update 2026-12-28: ADR-0961 (the CDR journal is on disk every second whatever the Doris interval is) goes into v0.4.0.
 Update 2026-12-28: ADR-0962 (a PDU session release is repeated until the SMF answers; a session set up anew replaces the old one) goes into v0.4.0.
 Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging sessions until the CHF answers) goes into v0.4.0.
+Update 2026-12-29: ADR-0964 (the UPF starts a new flow, its counter and its gate together) goes into v0.4.0.
 Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0939 (session management congestion control at the SMF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).

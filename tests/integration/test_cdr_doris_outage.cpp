@@ -715,7 +715,11 @@ TEST_P(CdrLoading, ABadRowDoesNotCostTheOthers) {
             }
             writer.write(r);
         }
-        writer.flush();
+        // Doris answers before it has read all rows, and may close the connection before the CHF
+        // has read the answer. The CHF then sends them once more.
+        for (int i = 0; i < 10 && releases_in_doris(writer, subscriber) < 298U; ++i) {
+            writer.flush();
+        }
         EXPECT_EQ(releases_in_doris(writer, subscriber), 298U);
     }
     const auto kept = refused();

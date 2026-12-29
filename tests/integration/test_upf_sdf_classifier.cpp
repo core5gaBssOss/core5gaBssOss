@@ -2,6 +2,7 @@
 // session's default PDR. TS 29.244 V19.6.0 5.2.1 (highest precedence matching PDR), 8.2.3 (CHID),
 // 8.2.5 (SDF Filter), 7.5.2.2/7.5.2.4/7.5.2.5 (Create PDR/URR/QER). Pure logic, no ports.
 
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <thread>
@@ -91,6 +92,51 @@ void voice_session(upf::sdf::Classifier& c) {
 }
 
 } // namespace
+
+// ADR-0964: a packet that comes while a flow is installed finds nothing or all of it. A rule
+// without its URR let the packet through uncounted, and one without its QER went through a closed
+// gate.
+TEST(UpfSdf, APacketNeverFindsAFlowWithoutItsUrrAndGate) {
+    upf::sdf::Classifier c;
+    c.set_default_precedence(kTeid, 100);
+    c.set_ue(kTeid, kUe);
+    std::vector<upf::sdf::Rule> rules;
+    for (const bool uplink : {true, false}) {
+        const auto parsed = upf::sdf::parse_create_pdr(voice_pdr(uplink ? 10 : 20, uplink));
+        ASSERT_TRUE(parsed.has_value());
+        rules.push_back(upf::sdf::rule_from(*parsed).value());
+    }
+    upf::sdf::QerInfo closed;
+    closed.qer_id = 10;
+    closed.gate = pfcp_core::GateStatus{true, true};
+    const auto packet = udp(kUe, 50000, kServer, 5004, 160);
+    std::atomic<bool> stop{false};
+    std::atomic<int> found{0};
+    std::atomic<int> without_urr{0};
+    std::atomic<int> gate_open{0};
+    std::thread datapath([&] {
+        while (!stop.load()) {
+            if (const auto m = c.classify(kTeid, packet, /*uplink=*/true); m.has_value()) {
+                ++found;
+                without_urr += m->urr_id.has_value() ? 0 : 1;
+                gate_open += m->gate_closed ? 0 : 1;
+            }
+        }
+    });
+    for (int i = 0; i < 2000 || found.load() == 0; ++i) {
+        c.install(kTeid, {rules, {closed}, {upf::sdf::UrrLimits{10, 900, 1000}}});
+        for (const auto& rule : rules) {
+            c.remove_rule(kTeid, rule.pdr_id);
+        }
+        c.remove_urr(kTeid, 10);
+        c.remove_qer(kTeid, 10);
+    }
+    stop = true;
+    datapath.join();
+    EXPECT_GT(found.load(), 0);
+    EXPECT_EQ(without_urr.load(), 0);
+    EXPECT_EQ(gate_open.load(), 0);
+}
 
 TEST(UpfSdf, ParsesTheVoicePdrTheSmfSends) {
     const auto pdr = upf::sdf::parse_create_pdr(voice_pdr(10, true));

@@ -334,6 +334,23 @@ bool Classifier::from_ue(std::uint32_t teid, std::span<const std::uint8_t> packe
 
 void Classifier::add_rule(std::uint32_t teid, Rule rule) {
     std::lock_guard lock(mutex_);
+    add_rule_locked(teid, std::move(rule));
+}
+
+void Classifier::install(std::uint32_t teid, NewFlows flows) {
+    std::lock_guard lock(mutex_);
+    for (const auto& qer : flows.qers) {
+        set_qer_locked(teid, qer);
+    }
+    for (const auto& urr : flows.urrs) {
+        add_urr_locked(teid, urr);
+    }
+    for (auto& rule : flows.rules) {
+        add_rule_locked(teid, std::move(rule));
+    }
+}
+
+void Classifier::add_rule_locked(std::uint32_t teid, Rule rule) {
     auto& session = sessions_[teid];
     auto& rules = session.rules;
     std::erase_if(rules, [&](const Rule& r) { return r.pdr_id == rule.pdr_id; });
@@ -356,6 +373,10 @@ std::uint64_t flow_key(std::uint32_t teid, std::uint32_t qer_id) {
 
 void Classifier::set_qer(std::uint32_t teid, const QerInfo& qer) {
     std::lock_guard lock(mutex_);
+    set_qer_locked(teid, qer);
+}
+
+void Classifier::set_qer_locked(std::uint32_t teid, const QerInfo& qer) {
     sessions_[teid].qers[qer.qer_id] = qer;
     const auto mbr = qer.mbr.value_or(pfcp_core::Mbr{});
     flow_mbr_.set(flow_key(teid, qer.qer_id), mbr.ul_kbps, mbr.dl_kbps);
@@ -420,6 +441,10 @@ Crossing sdf_crossing(std::uint32_t urr_id, const usage::Crossing& c) {
 
 void Classifier::add_urr(std::uint32_t teid, const UrrLimits& limits) {
     std::lock_guard lock(mutex_);
+    add_urr_locked(teid, limits);
+}
+
+void Classifier::add_urr_locked(std::uint32_t teid, const UrrLimits& limits) {
     auto& urr = sessions_[teid].urrs[limits.urr_id];
     urr = Urr{limits, usage::UrrReporting(limits.volume_threshold, limits.volume_quota), {}};
     // ADR-0806.
