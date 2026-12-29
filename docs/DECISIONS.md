@@ -852,6 +852,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0970](decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md) a data grant is at most 512 MB, so a session comes back for the next part
 - [0982](decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md) ctest asks each test program for its tests when it starts
 - [0986](decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md) A product for a time is bought once and ends by itself
+- [0987](decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md) A company's shared balance has a limit for each department and employee
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

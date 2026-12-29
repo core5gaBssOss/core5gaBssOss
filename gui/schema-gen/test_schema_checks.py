@@ -21,6 +21,8 @@ COPY = [
     "bss/provisioning/src/provisioning_store.cpp",
     "bss/provisioning/src/customer_change.cpp",
     "gui/web/src/schemas/provisioning-customer-change.schema.json",
+    "bss/provisioning/src/company_limits.cpp",
+    "gui/web/src/schemas/provisioning-company-limit.schema.json",
     "deploy/db/charging/20-subscriber.sql",
     "libs/bss-sid/include/bss_sid/product.hpp",
     "gui/schema-gen/overlay-tmf620.json",

@@ -10,6 +10,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Limits in a company**
+  ([ADR-0987](docs/decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md)):
+  each department and each employee can have a limit on the
+  company's shared balance, for a day, a month or for good. A request over the limit of any level is refused as a whole
+  and holds nothing. Set on the operator screen "Company limits".
 - **A day pass with one price**
   ([ADR-0986](docs/decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md)):
   the order `buy` adds a product for a time to a customer and takes its price once, from the balance

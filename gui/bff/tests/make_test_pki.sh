@@ -11,7 +11,8 @@ set -euo pipefail
 dir="$1"
 mkdir -p "$dir"
 cd "$dir"
-[ -f done-v2 ] && exit 0
+# A build directory can be older than the two days of the certificates.
+[ -f done-v2 ] && openssl x509 -checkend 3600 -noout -in bff/cert.pem >/dev/null && exit 0
 
 mkca() {
     openssl ecparam -name prime256v1 -genkey -noout -out "$1.key"

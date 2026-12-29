@@ -621,3 +621,4 @@ Update 2026-12-29: ADR-0969 (plan of the v0.5.0 test, documents only) goes into 
 Update 2026-12-29: ADR-0970 (a data grant is at most 512 MB) goes into v0.4.0.
 Update 2026-12-29: ADR-0982 (ctest finds every test) goes into v0.4.0.
 Update 2026-12-30: ADR-0986 (a day pass with one price) goes into v0.5.0.
+Update 2026-12-30: ADR-0987 (limits of a company's departments and employees) goes into v0.5.0.
