@@ -5862,3 +5862,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0983 | `nfs/amf/src/reduced_capability.cpp`, `nfs/amf/src/ngap_task.cpp`; test: `AmfReducedCapability.*`, `AmfReallocation.TheNextAmfHearsThatThePhoneIsASimpleDevice` |
 | ADR-0984 | docs/ISAC_ANALYSIS.md; an analysis, no code |
 | ADR-0974 | nfs/chf/src/diameter_server.cpp, nfs/chf/src/diameter_server.hpp, nfs/chf/src/main.cpp, config/chf.json; tests: `ChfDiameterLanes.*` (test_chf_ro_charging.cpp) |
+| ADR-0985 | `libs/cap-core/src/cap_operations.cpp`, `nfs/chf/src/cap_server.cpp`, `tools/service-traffic-gen/src/gsmssf.hpp`; test: `CapOperations.ChargingTravelsInOctetStringsAsAnMscExpects`, `ChfCapCalls.*` |

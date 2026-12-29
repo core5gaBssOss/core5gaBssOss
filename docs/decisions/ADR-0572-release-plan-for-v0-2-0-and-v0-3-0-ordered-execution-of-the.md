@@ -633,3 +633,4 @@ Update 2026-12-29: ADR-0981 (Ambient IoT: the AIOTF and the NEF) goes into v0.5.
 Update 2026-12-29: ADR-0983 (RedCap devices are recognised) goes into v0.5.0.
 Update 2026-12-29: ADR-0984 (sensing, ISAC: an analysis only, 3GPP has no architecture for it in Release 19) goes into v0.5.0.
 Update 2026-12-29: ADR-0974 (the CHF serves the sessions of one Diameter connection side by side) goes into v0.5.0.
+Update 2026-12-29: ADR-0985 (the CHF speaks CAP the way an MSC does) goes into v0.5.0.

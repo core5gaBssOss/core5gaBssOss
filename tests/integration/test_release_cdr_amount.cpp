@@ -58,25 +58,33 @@ public:
         other["id"] = "price-11";
         other["price"]["value"] = 3.0;
         other["prodSpecCharValueUse"][0]["productSpecCharacteristicValue"][0]["value"] = 11;
+        auto calls = price; // 1 USD a minute, for CAMEL service key 20
+        calls["id"] = "price-20";
+        calls["unitOfMeasure"] = {{"amount", 1.0}, {"units", "MIN"}};
+        calls["prodSpecCharValueUse"][0]["productSpecCharacteristicValue"][0]["value"] = 20;
         const json offering{
             {"id", "offering-10"},
             {"name", "Data"},
             {"isSellable", true},
             {"lifecycleStatus", "Active"},
-            {"productOfferingPrice", json::array({{{"id", "price-10"}}, {{"id", "price-11"}}})}};
+            {"productOfferingPrice",
+             json::array({{{"id", "price-10"}}, {{"id", "price-11"}}, {{"id", "price-20"}}})}};
         const auto answer = [](const json& body) {
             return
                 [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
         };
         server_.add_route("GET", catalog + "/productOffering", answer(json::array({offering})));
         server_.add_route(
-            "GET", catalog + "/productOfferingPrice", answer(json::array({price, other})));
+            "GET", catalog + "/productOfferingPrice", answer(json::array({price, other, calls})));
         server_.add_route("GET",
                           catalog + "/productOfferingPrice/{id}",
-                          [price, other](const http2::Request& req) {
+                          [price, other, calls](const http2::Request& req) {
                               return http2::Response::json(
                                   200,
-                                  (req.path_params.at("id") == "price-11" ? other : price).dump());
+                                  (req.path_params.at("id") == "price-11"   ? other
+                                   : req.path_params.at("id") == "price-20" ? calls
+                                                                            : price)
+                                      .dump());
                           });
         server_.add_route("GET", prepay + "/bucket", answer(json::array()));
         for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
@@ -294,20 +302,32 @@ TEST_F(ReleaseCdrAmount, ASessionThatUsedNothingIsNotBilled) {
     EXPECT_TRUE(bill(supi, 1).at("appliedCustomerBillingRate").empty());
 }
 
-// ADR-0853: a 2G/3G call wrote no final record, so it never reached the bill. The offering is
-// priced by volume, so the whole reservation is settled (cap_server.cpp).
+// ADR-0853: a 2G/3G call wrote no final record, so it never reached the bill.
 TEST_F(ReleaseCdrAmount, ACallChargedOverCapReachesTheBill) {
     const auto supi = subscriber("99975");
     nf_test::GsmSsf gsmssf;
     ASSERT_TRUE(gsmssf.connect());
-    gsmssf.send_initial_dp(/*service_key=*/10, supi.substr(5));
+    gsmssf.send_initial_dp(/*service_key=*/20, supi.substr(5));
     ASSERT_TRUE(gsmssf.receive()) << "no answer to the InitialDP";
     gsmssf.send_final_report(30);
     ASSERT_TRUE(gsmssf.receive()) << "the CHF did not end the dialogue";
     const auto items = bill(supi, 1).at("appliedCustomerBillingRate");
     ASSERT_EQ(items.size(), 1U);
     EXPECT_EQ(items.at(0).at("name"), "Voice call");
-    EXPECT_NEAR(items.at(0).at("taxExcludedAmount").at("value").get<double>(), 1.0, 1e-6);
+    EXPECT_NEAR(items.at(0).at("taxExcludedAmount").at("value").get<double>(), 0.5, 1e-6);
+}
+
+// ADR-0985: a price for data says nothing about a call: it does not start, and costs nothing.
+TEST_F(ReleaseCdrAmount, ACallWithAPriceForDataOnlyIsRefused) {
+    const auto supi = subscriber("99978");
+    nf_test::GsmSsf msc;
+    ASSERT_TRUE(msc.connect());
+    msc.send_initial_dp(/*service_key=*/10, supi.substr(5));
+    const auto answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_TRUE(answer->ended);
+    EXPECT_TRUE(answer->released);
+    EXPECT_TRUE(bill(supi, 1).at("appliedCustomerBillingRate").empty());
 }
 
 // ADR-0895: the CHF makes a CDR of every one-time event (TS 32.256 5.2.3.2.2), of one that asks for

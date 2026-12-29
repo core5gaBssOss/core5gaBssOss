@@ -864,6 +864,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0983](decisions/ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md) The AMF tells everyone that a phone is a RedCap device
 - [0984](decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md) Sensing (ISAC) waits for a 3GPP architecture
 - [0974](decisions/ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md) The CHF serves the sessions of one Diameter connection side by side
+- [0985](decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md) The CHF speaks CAP the way an MSC does
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

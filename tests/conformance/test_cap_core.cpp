@@ -94,28 +94,19 @@ TEST(CapOperations, InitialDpArgRoundTripsWithoutOptionalFields) {
     EXPECT_FALSE(decoded->cause.has_value());
 }
 
-TEST(CapOperations, InitialDpArgDecodeFailsWithoutRequiredCalledPartyNumber) {
-    // Hand-build a SEQUENCE containing only serviceKey [0] -- calledPartyNumber [2] is real,
-    // mandatory (TS 29.078 clause 6.1.1 InitialDPArg), so decode must reject this.
-    tcap_core::Tlv service_key_tlv;
-    service_key_tlv.tag_class = tcap_core::TagClass::kContext;
-    service_key_tlv.constructed = false;
-    service_key_tlv.tag_number = 0;
-    service_key_tlv.value = tcap_core::encode_integer(1);
+// ADR-0985: all of an InitialDPArg but the serviceKey is optional (TS 29.078 V19.0.0). A call from
+// a mobile has calledPartyBCDNumber [56] in place of calledPartyNumber [2].
+TEST(CapOperations, InitialDpArgNeedsOnlyItsServiceKey) {
+    // serviceKey 20, eventTypeBCSM collectedInfo, iMSI, calledPartyBCDNumber
+    const auto arg =
+        decode_initial_dp_arg({0x30, 0x12, 0x80, 0x01, 0x14, 0x9C, 0x01, 0x02, 0x9F, 0x32,
+                               0x04, 0x99, 0x79, 0x00, 0xF1, 0x9F, 0x38, 0x02, 0x81, 0x21});
+    ASSERT_TRUE(arg.has_value());
+    EXPECT_EQ(arg->service_key, 20);
+    EXPECT_TRUE(arg->called_party_number.empty());
+    EXPECT_TRUE(arg->imsi.has_value());
 
-    std::vector<std::uint8_t> seq_body;
-    tcap_core::encode_tlv(seq_body, service_key_tlv);
-
-    tcap_core::Tlv seq;
-    seq.tag_class = tcap_core::TagClass::kUniversal;
-    seq.constructed = true;
-    seq.tag_number = tcap_core::UniversalTag::kSequence;
-    seq.value = seq_body;
-
-    std::vector<std::uint8_t> bytes;
-    tcap_core::encode_tlv(bytes, seq);
-
-    EXPECT_FALSE(decode_initial_dp_arg(bytes).has_value());
+    EXPECT_FALSE(decode_initial_dp_arg({0x30, 0x03, 0x9C, 0x01, 0x02}).has_value());
 }
 
 TEST(CapOperations, ApplyChargingArgRoundTripsWithReleaseIfExceededAndPartyToCharge) {
@@ -145,6 +136,50 @@ TEST(CapOperations, ApplyChargingArgRoundTripsWithDefaultsOmitted) {
     EXPECT_EQ(decoded->max_call_period_duration, 600);
     EXPECT_FALSE(decoded->release_if_duration_exceeded);
     EXPECT_FALSE(decoded->party_to_charge.has_value());
+}
+
+// ADR-0985: the octets, written by hand from the ASN.1 of TS 29.078 V19.0.0. Both sides of a round
+// trip can have the same fault; an MSC does not.
+TEST(CapOperations, ChargingTravelsInOctetStringsAsAnMscExpects) {
+    ApplyChargingArg granted;
+    granted.max_call_period_duration = 3000;
+    granted.release_if_duration_exceeded = true;
+    // aChBillingChargingCharacteristics [0] OCTET STRING { timeDurationCharging [0] { 3000, TRUE }
+    // }
+    const std::vector<std::uint8_t> apply{
+        0x30, 0x0B, 0x80, 0x09, 0xA0, 0x07, 0x80, 0x02, 0x0B, 0xB8, 0x81, 0x01, 0xFF};
+    EXPECT_EQ(encode_apply_charging_arg(granted), apply);
+    ASSERT_TRUE(decode_apply_charging_arg(apply).has_value());
+
+    ApplyChargingReportArg used;
+    used.party_to_charge = LegType::kLeg1;
+    used.elapsed_hundred_ms_units = 600;
+    used.leg_active = false;
+    // OCTET STRING { timeDurationChargingResult [0] { partyToCharge [0] receivingSideID [1] leg 1,
+    // timeInformation [1] timeIfNoTariffSwitch [0] 600, legActive [2] FALSE } }
+    const std::vector<std::uint8_t> report{0x04,
+                                           0x10,
+                                           0xA0,
+                                           0x0E,
+                                           0xA0,
+                                           0x03,
+                                           0x81,
+                                           0x01,
+                                           0x01,
+                                           0xA1,
+                                           0x04,
+                                           0x80,
+                                           0x02,
+                                           0x02,
+                                           0x58,
+                                           0x82,
+                                           0x01,
+                                           0x00};
+    EXPECT_EQ(encode_apply_charging_report_arg(used), report);
+    ASSERT_TRUE(decode_apply_charging_report_arg(report).has_value());
+
+    // Without the octet string, as before ADR-0985: refused.
+    EXPECT_FALSE(decode_apply_charging_report_arg({report.begin() + 2, report.end()}).has_value());
 }
 
 TEST(CapOperations, ApplyChargingReportArgRoundTrips) {
