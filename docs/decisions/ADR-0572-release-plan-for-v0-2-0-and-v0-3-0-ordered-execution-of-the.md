@@ -616,3 +616,4 @@ Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging
 Update 2026-12-29: ADR-0964 (the UPF starts a new flow, its counter and its gate together) goes into v0.4.0.
 Update 2026-12-29: ADR-0966 (every diagram shows v0.4.0 and has the release in its file name) goes into v0.4.0.
 Update 2026-12-29: ADR-0967 (every product of the README is tested in every run; the v0.4.0 run has 2 million CDRs) goes into v0.4.0.
+Update 2026-12-29: ADR-0968 (slice prices, enterprise shared bundles, the test of each release) goes into v0.4.0.

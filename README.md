@@ -483,6 +483,8 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Time-based bundle** (e.g. 24-hour pass, per-minute voice) | **Supported** | a `unitOfMeasure` of SEC/MIN/HOUR/DAY produces a real `GrantedUnit.time` (ADR-0304), finalized proportionally against elapsed seconds. This one change also closed two disclosed deferred items it was the root cause of: CAP's `maxCallPeriodDuration` was always 0 because it derives from `grant->time`, and CAP could not charge proportionally because its report is in time while its grant was in volume. On 5G PDU sessions the SMF did not report `usedUnitContainer.time` before [ADR-0806](docs/decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) (open PR, stacked on ADR-0803): with it the UPF measures duration (DURAT, Inactivity Detection Time) and the SMF reports the seconds, so a per-minute voice bundle is drawn down; not yet run end to end |
 | **Shared / family / group bundle** | **Supported** | a TMF654 `Bucket` with `isShared: true` whose `relatedParty` names its members: every member's usage reserves and debits against that one bucket, so a family genuinely draws down a single allowance (ADR-0307). No new resource and no schema change were needed — `isShared` and `relatedParty` are the standard's own fields and both columns already existed. An expired or suspended shared bucket is refused in the store rather than at each call site, and a subscriber never resolves to a bucket they are not a member of |
 | **Postpaid billing / invoicing** | **Partial — bill generation done, delivery not** | real TS 32.298 BER-encoded CDRs land in Doris with retention and archival (ADR-0283), and `billing::run_bill` aggregates TMF678 `AppliedCustomerBillingRate` line items into a real `CustomerBill` with derived totals, marking items billed so a re-run cannot double-charge (ADR-0310). Line items are produced from real Release CDRs by `chf::cdrs_to_billing_items`, with the amount the session was settled at and its currency (ADR-0849), and the chain is covered end to end by `test_cdr_billing_chain.cpp`. **Still absent**: a bill-cycle scheduler, delivery, dunning and payment. Mixed-currency accounts and zero-activity bills omit the amount rather than stating a wrong or fabricated one |
+| **Slice prices (S-NSSAI)** (e.g. low latency at one price, IoT at another) | **Supported** | the scope `sNSSAI` gives each slice its own price; one price can cover several slices, or one slice together with one data network ([ADR-0303](docs/decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). The SMF sends the slice of every session. A slice without its own price pays the general price of the offering |
+| **Enterprise shared bundle** (e.g. 100 GB, 1,000 minutes and 1,000 SMS for a department) | **Supported for one level** | the employees of a department share one balance for data, calls and SMS; each department has its own, gets its own bill, and one bill can cover the whole company ([ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). Money is shared, not a count of GB or minutes. **Not built:** a limit of the company above its departments, or of one employee inside a department; planned for v0.5.0 |
 | **4G data** (e.g. 1 GB on 4G at its own price) | **Supported** | a P-GW charges over Diameter Gy (RFC 8506); a price with the scope `protocol` = `Gy` is for 4G only, so one offering has a 4G and a 5G price ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). Tested with a scripted P-GW, no 4G radio |
 | **Wi-Fi data** (e.g. cheaper data at home on Wi-Fi) | **Supported** | a price with the scope `ratType` = `WLAN` or `TRUSTED_WLAN`; the SMF tells the CHF the access of each session ([ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)), phones come in through the N3IWF or the TNGF ([ADR-0887](docs/decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md)) |
 | **MMS** (e.g. 100 picture messages) | **Supported** | the MMSC charges sending, for each recipient, and fetching on N100 ([ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md)) |
@@ -495,6 +497,59 @@ Stated at the honest level of detail — what is really expressible today, and w
 each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
 charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
 
+**All products and their tests.** Prices are test prices, not a rate card. Every bundle's customers also call by VoNR, VoLTE, 3G and 2G and send SMS; what a bundle
+does not price is charged at the standard tariff.
+
+| Bundle in the main traffic | Customers of 100,000 | Segment | LAB prices in EUR |
+|---|---|---|---|
+| Data 10 GB | 10,000 | consumer, prepaid | Data 10.00 per 10 GB |
+| Combo voice, SMS and data | 12,000 | consumer, prepaid | Data 4.00 per 5 GB; VoNR 0.02 per minute; VoLTE 0.02 per minute; 3G call 0.02 per minute; 2G call 0.02 per minute; SMS 2.00 per 100 SMS |
+| SMS 1000 | 4,000 | consumer, prepaid | SMS 10.00 per 1,000 SMS |
+| 100 minutes | 6,000 | consumer, prepaid | VoNR 1.50 per 100 minutes; VoLTE 1.50 per 100 minutes; 3G call 1.50 per 100 minutes; 2G call 1.50 per 100 minutes |
+| Family, one balance for four | 8,000 | consumer, prepaid | Data 15.00 per 20 GB |
+| Data with speed steps | 10,000 | consumer, prepaid | Data 1.00 per 100 MB |
+| Business Combo | 16,000 | enterprise, postpaid | Data 0.80 per GB; VoNR 0.01 per minute; VoLTE 0.01 per minute; 3G call 0.01 per minute; 2G call 0.01 per minute; SMS 1.00 per 100 SMS |
+| Business shared, one balance for ten | 20,000 | enterprise, prepaid | Data 50.00 per 100 GB; VoNR 10.00 per 1,000 minutes; VoLTE 10.00 per 1,000 minutes; 3G call 10.00 per 1,000 minutes; 2G call 10.00 per 1,000 minutes; SMS 15.00 per 1,000 SMS |
+| Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
+| Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
+
+| Case of the product round | Offering | Must be charged (EUR) |
+|---|---|---|
+| 24-hour pass, 1 hour used | 24-hour pass | 0.100 |
+| 24-hour pass, all 24 hours | 24-hour pass | 2.400 |
+| data network with its own price | one data network | 0.500 |
+| another data network | one data network | 1.000 |
+| UPF with its own price | one UPF | 0.500 |
+| another UPF | one UPF | 1.500 |
+| allowance for data and minutes: data | data and minutes | 2.000 |
+| allowance for data and minutes: minutes | data and minutes | 0.120 |
+| 4G data over Diameter Gy | 4G data | 1.500 |
+| the same offering on 5G | 4G data | 4.500 |
+| MMS to one phone | MMS | 0.050 |
+| MMS to three phones | MMS | 0.150 |
+| data over Wi-Fi | Wi-Fi data | 0.250 |
+| the same offering on 5G radio | Wi-Fi data | 1.000 |
+| edge service found | edge services | 0.020 |
+| phone nearby found | nearby discovery | 0.030 |
+| API call of a partner | API calls | 0.004 |
+| broadband slice, 1-000001 | one price per slice | 1.000 |
+| low-latency slice, 2 | one price per slice | 5.000 |
+| IoT slice, 3 | one price per slice | 0.250 |
+| a slice without its own price, 1-000003 | one price per slice | 2.000 |
+| second of two slices with one price, 1-000002 | two slices, one price | 0.600 |
+| outside the two slices, 1-000003 | two slices, one price | 1.500 |
+| the company's slice and data network | slice and data network | 0.400 |
+| the company's slice, another data network | slice and data network | 1.200 |
+| company, sales, employee 1: 500 MB | enterprise shared | 0.250 |
+| company, sales, employee 2: 10 minutes | enterprise shared | 0.100 |
+| company, sales, employee 3: 2 SMS | enterprise shared | 0.030 |
+| company, support, employee 4: 500 MB | enterprise shared | 0.250 |
+| company, support, employee 5: 20 minutes | enterprise shared | 0.200 |
+
+**The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs and every product above. No release is published
+without it. Then, if there is time before the next release, 8 million more, 10 million in all. The run of v0.4.0 began before this rule, with 80,000 consumer
+and 20,000 enterprise customers.
+
 **New products of each release.** Every release adds the products that its new functions make possible:
 
 | Release | New products | What makes them possible |
@@ -504,6 +559,8 @@ charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0
 | v0.4.0 | Own prices abroad, by radio (5G, Wi-Fi) and by UPF | [ADR-0851](docs/decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md) |
 | v0.4.0 | Combo of data, VoNR, VoLTE, 2G and 3G calls and SMS, for consumers and business | [ADR-0856](docs/decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md), [ADR-0857](docs/decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md) |
 | v0.4.0 | MMS, Edge services, Nearby discovery, API calls | [ADR-0926](docs/decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md), [ADR-0927](docs/decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md), [ADR-0928](docs/decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md), [ADR-0897](docs/decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) |
+| v0.4.0 | Prices for each network slice (S-NSSAI), and enterprise bundles that a department shares | [ADR-0303](docs/decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](docs/decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
+| v0.5.0, planned | Company hierarchy: company, departments and employees share data, minutes and SMS, with a limit at each level | not built yet ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)) |
 | v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
 
 **Which product applies to which customer** ([ADR-0850](docs/decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with

@@ -23,11 +23,17 @@ class Products(unittest.TestCase):
     def test_every_product_of_the_readme_has_a_test(self):
         self.assertEqual(sorted(readme_products()), sorted(pr.README_PRODUCTS))
 
+    def test_the_readme_has_every_case_with_its_charge(self):
+        with open(sb.ROOT + "/README.md") as f:
+            readme = f.read()
+        for case, offering, _, eur, _ in pr.CASES:
+            self.assertIn("| %s | %s | %.3f |" % (case, offering, sum(eur.values())), readme)
+
     def test_every_named_test_exists(self):
         bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
-        tested = {offering for _, offering, _, _ in pr.CASES}
+        tested = {offering for _, offering, _, _, _ in pr.CASES}
         self.assertEqual(tested, set(pr.OFFERINGS))
-        known = {"bundle": bundles, "round": tested, "command": {"bills"}}
+        known = {"bundle": bundles, "round": tested, "command": {"bills", "company-bill"}}
         for product, tests in pr.README_PRODUCTS.items():
             self.assertTrue(tests, product)
             for test in tests:
@@ -39,7 +45,7 @@ class Check(unittest.TestCase):
     def result(self, cdr="imsi-1\t1\t0.5\tRelease\n", balance="imsi-1\t999.5\t0\n"):
         with tempfile.TemporaryDirectory() as folder:
             paths = {}
-            for name, text in (("expected", json.dumps([{"supi": "imsi-1", "case": "c", "eur": {"1": 0.5}}])),
+            for name, text in (("expected", json.dumps([{"supi": "imsi-1", "case": "c", "bucket": "imsi-1", "eur": {"1": 0.5}}])),
                                ("cdrs", cdr), ("balances", balance)):
                 paths[name] = os.path.join(folder, name)
                 with open(paths[name], "w") as f:

@@ -18,6 +18,8 @@ now=$(($(date +%s) % 1000000 * 100)) # other customers in each run, when Doris i
 first=$((999700900000000 + now)) start=$(date -u '+%F %T')
 mine="operation IN ('Release', 'Event') AND subscriber_identifier BETWEEN 'imsi-$first' AND 'imsi-$((first + 99))'"
 
+round shared-balances --first-imsi "$first" > "$out/shared.sql"
+docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging < "$out/shared.sql"
 round run --first-imsi "$first" --first-msisdn $((99971000000000 + now)) --out /out/expected.json --wait 4
 cases=$(grep -c '"supi"' "$out/expected.json")
 for _ in $(seq 150); do
@@ -40,4 +42,5 @@ cdrs "SELECT subscriber_identifier, COUNT(*), SUM(CAST(reserved_cost AS DECIMAL(
     GROUP BY subscriber_identifier" > "$out/bills.tsv"
 round bills --bundles /out/bundles.json --first-imsi "$first" --count "$cases" --cdrs /out/bills.tsv \
     --period-start "$start" --period-end "$end" --bills "$cases" | tee -a "$out/result.txt"
+round company-bill --expected /out/expected.json --period-start "$start" --period-end "$end" | tee -a "$out/result.txt"
 echo "PASS  logs: $out"

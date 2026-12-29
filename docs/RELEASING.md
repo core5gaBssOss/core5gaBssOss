@@ -40,6 +40,15 @@ Releases are cut by the maintainer (ADR-0467, ADR-0509).
 v0.1.0, the first release, was published this way on 2026-10-31 (version 0.1.0 was already set in
 `CMakeLists.txt` and `vcpkg.json`, so it needed only the date in `CHANGELOG.md`, then steps 2 and 3).
 
+## The test before each release (user-directed, mandatory, 2026-12-29)
+
+1. **Before the tag:** 100,000 customers, 50,000 consumer and 50,000 enterprise, 2,000,000 CDRs, and **every product of the README**, those new in the release included
+   (`scripts/e2e-voice/RUN.md`, [ADR-0968](decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). If a check fails, the release is not published.
+2. **After it, if there is time before the next release:** 8,000,000 CDRs more, 10,000,000 in all.
+
+A release that adds something that can be charged adds its product to the README and its case to `scripts/e2e-voice/product_round.py`. This replaces "may be tagged
+before its run ends" below for step 1. The run of v0.4.0 began before this rule, with 80,000 and 20,000 customers.
+
 ## Qualification run (added 2026-12-19)
 
 Every release from v0.3.0 is also qualified by one end-to-end run on a single machine, through the
