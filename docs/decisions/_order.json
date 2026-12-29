@@ -843,7 +843,8 @@
   "ADR-0961-the-cdr-journal-is-on-disk-every-second-however-seldom.md",
   "ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md",
   "ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md",
-  "ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md"
+  "ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md",
+  "ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md"
  ],
  "split_commit": "0530e4f"
 }

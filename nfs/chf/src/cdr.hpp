@@ -201,6 +201,10 @@ public:
     // are already safe to call regardless.
     bool is_connected() const { return enabled_; }
 
+    // As in force, which differs from the options when those say "automatic".
+    int batch_size() const { return batch_size_; }
+    std::chrono::milliseconds flush_interval() const { return flush_interval_; }
+
     // ADR-0355: how many events the bus has acknowledged / failed, for a status line and tests.
     std::uint64_t events_delivered() const;
     std::uint64_t events_failed() const;
@@ -298,6 +302,8 @@ class CdrGapChecker {
 public:
     using OnGap =
         std::function<void(const std::string& charging_data_ref, const std::vector<std::int64_t>&)>;
+    // ADR-0965: once per `interval`, sessions released by then. Each check sends the waiting CDRs
+    // to Doris first, so an interval below the writer's flush interval makes that one pointless.
     // `on_gap` runs on the checker's thread. `writer` and what `on_gap` uses must outlive this.
     CdrGapChecker(CdrWriter& writer,
                   OnGap on_gap,
@@ -312,7 +318,8 @@ public:
 
 private:
     void run();
-    bool check_queued(); // false: Doris cannot be asked now, the sessions stay queued
+    // How many of the first `most` were checked; 0: Doris cannot be asked now, they stay queued.
+    std::size_t check_queued(std::size_t most);
 
     static constexpr std::size_t kRefsPerQuery = 500;
     static constexpr std::size_t kMaxQueued = 200000; // a memory bound while Doris is away

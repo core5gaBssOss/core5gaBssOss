@@ -702,7 +702,9 @@ int main() {
             nf_config::fatal("chf: direct-insert CDR mode is configured but Doris (the CDR sink) "
                              "is unreachable, or cdr_journal_dir cannot be used (see above)");
         }
-        spdlog::info("chf: connected to Doris (CDF)");
+        spdlog::info("chf: connected to Doris (CDF), CDRs are sent every {} ms or {} at a time",
+                     cdr_writer.flush_interval().count(),
+                     cdr_writer.batch_size());
     } else if (cdr_event_bus_brokers.empty()) {
         nf_config::fatal("chf: no CDR sink -- direct-insert is off and no event-bus brokers are "
                          "configured; CDRs would have nowhere to persist");
@@ -933,7 +935,8 @@ int main() {
                           "never reached the CDR store",
                           ref,
                           numbers);
-        });
+        },
+        std::max(cdr_writer.flush_interval(), std::chrono::milliseconds(1000)));
     auto release_counter = meter->CreateUInt64Counter("chf_charging_data_release_total",
                                                       "Total Nchf_ConvergedCharging_Release calls");
     auto update_counter = meter->CreateUInt64Counter("chf_charging_data_update_total",

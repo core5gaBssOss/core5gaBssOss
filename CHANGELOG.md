@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The interval at which CDRs go into Doris (`cdr_flush_interval_ms`) now holds also while sessions end all the time. Before, the search for missing CDRs sent them on in many small loads, and the disk had more to write ([ADR-0965](docs/decisions/ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md)).
 - The UPF starts a new flow together with its counter and its gate. Before, a packet in the moment between missed the flow's counter; at a UPF near the phone it was on no bill ([ADR-0964](docs/decisions/ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md))
 - The SMF sends the opening and the closing of a charging session again until the CHF has answered, also after a restart. Before, a slow or restarting CHF could keep a refused session open with the customer's money reserved, and could miss the last usage of a session ([ADR-0963](docs/decisions/ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md)).
 - **No PDU session stays open because a release got lost** ([ADR-0962](docs/decisions/ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md)): the AMF sends a release that the SMF did not answer again until it does, also after a restart, and the SMF first releases the old session, with its charging, when a phone sets the same one up again. Before, 16 of 500 sessions kept their customers' credit when 250 phones signed off at once
