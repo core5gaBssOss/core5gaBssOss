@@ -16,6 +16,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -36,6 +37,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,6 +52,7 @@
 #include <utility>
 #include <vector>
 
+#include "TS29257_UAE_FlightRouteSupport.hpp"
 #include "TS29257_UAE_RealtimeUAVStatus.hpp"
 #include "TS29257_UAE_UAVDynamicInfo.hpp"
 #include "app_keys/key_source.hpp"
@@ -59,6 +63,7 @@
 #include "nf_config/valkey_state.hpp"
 #include "positions.hpp"
 #include "resources.hpp"
+#include "routes.hpp"
 #include "tracker.hpp"
 #include "uae_info.hpp"
 
@@ -80,6 +85,7 @@ using sbi_core::http2::Response;
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kStatus = "/uae-uav-status/v1/subscriptions";
 constexpr const char* kDynamicInfo = "/uae-udi/v1/subscriptions";
+constexpr const char* kFlightRoute = "/uae-frs/v1/fr-request";
 constexpr const char* kAkma = "3GPP-AKMA"; // TS 24.109 5.3, as in nfs/ddnmf
 constexpr const char* kCallback = "/uae-callback/v1/monitoring";
 
@@ -288,6 +294,11 @@ int main() {
                                            : "cells: " + cells.error());
         return 1;
     }
+    const auto sky = uae::parse_sky(nf_config::require<json>(config, "flight_routes"));
+    if (!sky.has_value()) {
+        spdlog::critical("uae: flight_routes cannot be used: {}", sky.error());
+        return 1;
+    }
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
         "uae",
         nf_config::require<std::string>(config, "advertised_ipv4", "UAE_ADVERTISED_IPV4"),
@@ -389,26 +400,30 @@ int main() {
         return subscription;
     };
 
+    const auto guarded = [&](const char* method,
+                             const std::string& path,
+                             const std::string& api,
+                             auto handler) {
+        server.add_route(
+            method, path, [&, api, method, handler = std::move(handler)](const Request& req) {
+                auto resp = consumers.empty() || consumers.contains(req.token_sub)
+                                ? handler(req)
+                                : problem_response(403,
+                                                   "Forbidden",
+                                                   "the caller is no consumer of this server",
+                                                   std::nullopt);
+                requests_total->Add(
+                    1, {{"api", api}, {"method", method}, {"result", std::to_string(resp.status)}});
+                return resp;
+            });
+    };
     const auto serve = [&]<typename Subscription>(const std::string& root,
                                                   int created,
                                                   uae::Resources& resources,
                                                   const auto& check,
                                                   const auto& tell) {
         const auto route = [&, root](const char* method, const std::string& path, auto handler) {
-            server.add_route(
-                method, path, [&, root, method, handler = std::move(handler)](const Request& req) {
-                    auto resp = consumers.empty() || consumers.contains(req.token_sub)
-                                    ? handler(req)
-                                    : problem_response(403,
-                                                       "Forbidden",
-                                                       "the caller is no consumer of this server",
-                                                       std::nullopt);
-                    requests_total->Add(1,
-                                        {{"api", root},
-                                         {"method", method},
-                                         {"result", std::to_string(resp.status)}});
-                    return resp;
-                });
+            guarded(method, path, root, std::move(handler));
         };
         const auto one = root + "/{id}";
         route("GET", root, [&](const Request&) {
@@ -519,6 +534,74 @@ int main() {
     serve.operator()<sbi_gen::UAVDynInfoSubsc>(
         kDynamicInfo, 201, *dynamic_info, check_dynamic_info, tell_near);
 
+    // TS 29.257 5.8.2.2, TS 23.255 7.10.
+    guarded("POST", kFlightRoute, "/uae-frs/v1", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::FlightRouteReq>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const json wanted = *body;
+        if (gpsi_of(wanted.at("uavId")).empty()) {
+            return wrong("/uavId", "the UAV is not known");
+        }
+        const auto& flight = wanted.at("flightChars");
+        const auto& quality = flight.at("reqMinQos");
+        const auto place = [](const json& waypoint) -> std::optional<uae::Place> {
+            const auto at =
+                uae::coordinates_of({{"geographicArea", waypoint.at("location")}}, uae::Cells{});
+            const auto time = sbi_core::parse_rfc3339(waypoint.at("time").get<std::string>());
+            if (!at.has_value() || !time.has_value()) {
+                return std::nullopt;
+            }
+            uae::Place out{.at = *at,
+                           .altitude = std::nullopt,
+                           .time = std::chrono::duration<double>(time->time_since_epoch()).count()};
+            if (const auto altitude = waypoint.at("location").find("altitude");
+                altitude != waypoint.at("location").end()) {
+                out.altitude = altitude->get<double>();
+            }
+            return out;
+        };
+        const auto start = place(flight.at("flightStart"));
+        const auto end = place(flight.at("flightEnd"));
+        if (!start.has_value()) {
+            return wrong("/flightChars/flightStart", "a point or a polygon, and a time are needed");
+        }
+        if (!end.has_value() || end->time <= start->time) {
+            return wrong("/flightChars/flightEnd",
+                         "a point or a polygon, and a time after the start are needed");
+        }
+        std::vector<uae::Coverage> usable;
+        const auto available = flight.contains("servAvail")
+                                   ? std::optional(flight.at("servAvail").get<int>())
+                                   : std::nullopt;
+        std::ranges::copy_if(sky->coverage, std::back_inserter(usable), [&](const auto& cell) {
+            return uae::good_enough(cell, quality, available);
+        });
+        const auto route = uae::plan(*start, *end, *sky, usable);
+        if (!route.has_value()) { // the API has no answer of its own for this
+            return problem_response(403, "Forbidden", route.error(), std::nullopt);
+        }
+        json out{{"frWaypointsList", json::array()}};
+        for (const auto& one : *route) {
+            json location{{"shape", "POINT"},
+                          {"point", {{"lat", one.at.latitude}, {"lon", one.at.longitude}}}};
+            if (one.altitude.has_value()) {
+                location["shape"] = "POINT_ALTITUDE";
+                location["altitude"] = *one.altitude;
+            }
+            const std::chrono::system_clock::time_point time{
+                std::chrono::seconds(std::llround(one.time))};
+            out["frWaypointsList"].push_back(
+                {{"location", location}, {"time", sbi_core::format_rfc3339(time)}});
+        }
+        if (wanted.contains("suppFeat")) {
+            out["suppFeat"] = "0";
+        }
+        return Response::json(200, out.dump());
+    });
+
     // MonitoringNotification of the NEF, TS 29.122. No token (TS 33.501 13.4.1.0).
     server.add_route(
         "POST",
@@ -547,7 +630,8 @@ int main() {
         {"nfServices",
          json::array(
              {sbi_core::nrf::service_entry("uae-uav-status", "v1", "1.2.0", profile_ipv4, port),
-              sbi_core::nrf::service_entry("uae-udi", "v1", "1.1.0", profile_ipv4, port)})},
+              sbi_core::nrf::service_entry("uae-udi", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-frs", "v1", "1.0.0", profile_ipv4, port)})},
     };
     server.start();
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);

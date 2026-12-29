@@ -16,6 +16,14 @@
   "consumers": [],
   "uav_ids": {},
   "cells": [],
+  "flight_routes": {
+    "step_metres": 200,
+    "detour_metres": 5000,
+    "longest_flight_metres": 20000,
+    "top_speed_metres_per_second": 20,
+    "closed_areas": [],
+    "coverage": []
+  },
   "drone_link": {
     "enabled": false,
     "bind_address": "0.0.0.0",

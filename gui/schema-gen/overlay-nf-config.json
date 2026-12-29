@@ -5741,6 +5741,132 @@
     }
    }
   },
+  "flight_routes": {
+   "source": "nfs/uae/src/routes.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Flight routes for drones",
+    "additionalProperties": false,
+    "required": [
+     "step_metres",
+     "detour_metres",
+     "longest_flight_metres",
+     "top_speed_metres_per_second",
+     "closed_areas",
+     "coverage"
+    ],
+    "properties": {
+     "step_metres": {
+      "type": "number",
+      "title": "Distance between the points looked at (metres)",
+      "exclusiveMinimum": 0
+     },
+     "detour_metres": {
+      "type": "number",
+      "title": "How far a route may leave the area of start and end (metres)",
+      "exclusiveMinimum": 0
+     },
+     "longest_flight_metres": {
+      "type": "number",
+      "title": "Longest flight that is planned (metres, straight)",
+      "exclusiveMinimum": 0
+     },
+     "top_speed_metres_per_second": {
+      "type": "number",
+      "title": "Top speed of a drone (metres per second)",
+      "exclusiveMinimum": 0
+     },
+     "closed_areas": {
+      "type": "array",
+      "title": "Areas that no route goes through",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "latitude",
+        "longitude",
+        "radius_metres"
+       ],
+       "properties": {
+        "latitude": {
+         "type": "number",
+         "title": "Latitude (degrees)",
+         "minimum": -90,
+         "maximum": 90
+        },
+        "longitude": {
+         "type": "number",
+         "title": "Longitude (degrees)",
+         "minimum": -180,
+         "maximum": 180
+        },
+        "radius_metres": {
+         "type": "number",
+         "title": "Radius (metres)",
+         "exclusiveMinimum": 0
+        }
+       }
+      }
+     },
+     "coverage": {
+      "type": "array",
+      "title": "What the cells give to a drone, of the radio planning",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "latitude",
+        "longitude",
+        "radius_metres"
+       ],
+       "properties": {
+        "latitude": {
+         "type": "number",
+         "title": "Latitude (degrees)",
+         "minimum": -90,
+         "maximum": 90
+        },
+        "longitude": {
+         "type": "number",
+         "title": "Longitude (degrees)",
+         "minimum": -180,
+         "maximum": 180
+        },
+        "radius_metres": {
+         "type": "number",
+         "title": "Radius (metres)",
+         "exclusiveMinimum": 0
+        },
+        "nr_rsrp": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 127,
+         "title": "RSRP (reported value, TS 38.133)"
+        },
+        "nr_rsrq": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 127,
+         "title": "RSRQ (reported value, TS 38.133)"
+        },
+        "packet_loss_rate": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 1000,
+         "title": "Packet loss (tenths of a percent)"
+        },
+        "availability_percent": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 100,
+         "title": "Availability (percent)"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "drone_link": {
    "source": "nfs/uae/src/main.cpp",
    "schema": {

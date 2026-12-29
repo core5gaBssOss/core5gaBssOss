@@ -2,7 +2,7 @@
 find_package(redis++ CONFIG REQUIRED)
 find_package(LibXml2 REQUIRED)
 add_library(uae_core STATIC 
-    src/drones.cpp src/nearby.cpp src/positions.cpp src/resources.cpp src/tracker.cpp
+    src/drones.cpp src/nearby.cpp src/positions.cpp src/resources.cpp src/routes.cpp src/tracker.cpp
     src/uae_info.cpp)
 target_include_directories(uae_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(uae_core 
