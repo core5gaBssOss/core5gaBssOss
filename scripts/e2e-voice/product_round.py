@@ -536,30 +536,31 @@ def initial_dp(service_key, imsi):
                     tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\0"), argument))))
 
 
-def charging_report(seconds, active):
+def charging_report(seconds, active, call=b"\0\0\0\x01"):
+    """call: the transaction ID that the CHF gave it."""
     # timeDurationChargingResult: the party, timeIfNoTariffSwitch in 100 ms, legActive when it is not
     result = tlv(0xA0, tlv(0xA0, tlv(0x81, b"\x01")), tlv(0xA1, tlv(0x80, number_octets(seconds * 10))),
                  b"" if active else tlv(0x82, b"\0"))
-    return tcap(tlv(0x65, tlv(0x48, b"\0\0\x04\x02"), tlv(0x49, b"\0\0\0\x01"),
+    return tcap(tlv(0x65, tlv(0x48, b"\0\0\x04\x02"), tlv(0x49, call),
                     tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\x24"), tlv(0x04, result)))))
 
 
 def cap_answer(data):
-    """The seconds that an ApplyCharging (operation 35) grants, "end" for the end of the dialogue."""
+    """(what, the CHF's transaction ID). what: the seconds that an ApplyCharging (operation 35) grants, or "end"."""
     if data[2:4] != b"\x01\x01":
         raise SystemExit("CAP: not an M3UA data message")
     unit = data[8 + 4 + 12:]  # M3UA header, parameter header, Protocol Data header
     message = unit[4 + unit[4] + 1:][:unit[4 + unit[4]]]
     (tag, body), = tlvs(message)
     if tag == 0x64:
-        return "end"
+        return "end", None
     for _, invoke in tlvs(inside(body, 0x6C) or b""):
         fields = tlvs(invoke)
         if (0x02, b"\x23") in fields[1:]:
             # The billing characteristics are an octet string that holds timeDurationCharging [0], maxCallPeriodDuration [0].
             period = inside(fields[-1][1], 0x80, 0xA0, 0x80)
-            return int.from_bytes(period, "big") // 10 if period else None
-    return None
+            return int.from_bytes(period, "big") // 10 if period else None, inside(body, 0x48)
+    return None, inside(body, 0x48)
 
 
 def cap(customers):
@@ -576,7 +577,7 @@ def cap(customers):
             used, reports, message = 0, 0, initial_dp(service_key, supi.removeprefix("imsi-"))
             while True:
                 sock.sendall(message)
-                granted = cap_answer(sock.recv(4096))
+                granted, call = cap_answer(sock.recv(4096))
                 messages += 1
                 if used == seconds:
                     if granted != "end":
@@ -586,7 +587,7 @@ def cap(customers):
                     raise SystemExit("%s: no time granted over CAP" % supi)
                 reports += 1
                 used = min(seconds, used + (1 if reports <= more else granted))
-                message = charging_report(used, used < seconds)
+                message = charging_report(used, used < seconds, call)
     return messages
 
 
