@@ -933,6 +933,7 @@ target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/n
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     UPF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/upf.json")
 gtest_discover_tests(upf_idle_datapath_tests PROPERTIES TIMEOUT 120 RESOURCE_LOCK pfcp_8805)
 
@@ -1255,6 +1256,14 @@ gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)
 # ADR-0756: UE_COMMUNICATION from the UPF's USER_DATA_USAGE_MEASURES reports. No processes, no
 # network.
 add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
+    test_nwdaf_dn_performance.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dn_performance.cpp
+    test_nwdaf_sm_congestion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/sm_congestion.cpp
+    test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
+    test_nwdaf_nsi_load.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/nsi_load.cpp
+    test_nwdaf_movement_behaviour.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/movement_behaviour.cpp
+    test_nwdaf_signalling_storm.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/signalling_storm.cpp
+    test_nwdaf_pdu_session_traffic.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/pdu_session_traffic.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)
 target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core
@@ -1307,6 +1316,7 @@ target_link_libraries(smf_no_grant_tests PRIVATE
     pfcp_core sbi_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(smf_no_grant_tests nrf smf pcf)
 target_compile_definitions(smf_no_grant_tests PRIVATE
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     SMF_PATH="$<TARGET_FILE:smf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
@@ -1351,6 +1361,35 @@ add_executable(nef_ims_events_tests test_nef_ims_events.cpp
 target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0937
+add_executable(nef_analytics_exposure_tests test_nef_analytics_exposure.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/analytics_exposure.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)
+target_include_directories(nef_analytics_exposure_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_analytics_exposure_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_analytics_exposure_tests PROPERTIES TIMEOUT 60)
+add_executable(nef_analytics_e2e_tests test_nef_analytics_e2e.cpp)
+target_link_libraries(nef_analytics_e2e_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nef_analytics_e2e_tests nrf nef nwdaf)
+target_compile_definitions(nef_analytics_e2e_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_analytics_e2e_tests PROPERTIES TIMEOUT 300)
+add_executable(nwdaf_sm_congestion_e2e_tests test_nwdaf_sm_congestion_e2e.cpp)
+target_link_libraries(nwdaf_sm_congestion_e2e_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_sm_congestion_e2e_tests nrf smf nwdaf)
+target_compile_definitions(nwdaf_sm_congestion_e2e_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nwdaf_sm_congestion_e2e_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0921: the network time over the radio (N89) with scripted peers.
 add_executable(time_distribution_tests test_time_distribution.cpp

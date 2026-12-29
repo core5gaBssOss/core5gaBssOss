@@ -108,6 +108,28 @@
       "title": "UCMF that takes the radio capabilities a phone's maker gives (N56); empty: not offered",
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "nwdaf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "NWDAF whose analytics applications may ask for (empty: none)",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
+    "analytics_exposure": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "What analytics tell an application about the network (N33)",
+      "properties": {
+        "hide_dnn_and_slice": {
+          "type": "boolean",
+          "title": "Do not tell the DNN and the slice"
+        },
+        "hide_network_area": {
+          "type": "boolean",
+          "title": "Do not tell cells and tracking areas"
+        }
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "af_services": {
       "type": "object",
       "title": "Slice behind each AF service identifier, for AFs that are not told the slice",

@@ -827,6 +827,16 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0934](decisions/ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md) The NSSF maps slices for visitors and knows restricted slices and slice groups
 - [0935](decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md) Slice subnets of the 5G core are ordered over a management interface
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
+- [0937](decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md) An application asks the NEF for the NWDAF's analytics
+- [0938](decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md) NWDAF DN_PERFORMANCE: the traffic rate per DNN and slice from the UPF's usage reports
+- [0939](decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md) The SMF refuses sessions under congestion and says how long to wait
+- [0940](decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md) NWDAF SM_CONGESTION: how long congestion control kept each phone waiting
+- [0941](decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md) NWDAF DISPERSION: at which cells and on which slices phones use their data
+- [0942](decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md) NWDAF PDU_SESSION_TRAFFIC from volumes per flow, and calls in the UPF's usage reports
+- [0943](decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md) NWDAF NSI_LOAD_LEVEL: the load of a slice and its instance
+- [0944](decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md) NWDAF MOVEMENT_BEHAVIOUR: how many phones are in an area and how many move
+- [0945](decisions/ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md) AMF counts the requests of each phone and reports them (SIGNALLING_MEASUREMENT_UE_RELATED_REPORT)
+- [0946](decisions/ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md) NWDAF SIGNALLING_STORM: which AMF gets too many requests, and from which phones
 - [0947](decisions/ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md) The speed limit of a session without a subscribed one is a setting of the PCF
 - [0948](decisions/ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md) The NWDAF stops in seconds although a peer or a query does not answer
 - [0949](decisions/ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md) Each service of a session has its own final charging record

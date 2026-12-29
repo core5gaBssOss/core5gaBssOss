@@ -151,6 +151,7 @@
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
 #include "chf_requests.hpp"
+#include "congestion.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
 #include "edge_dns.hpp"
@@ -2876,10 +2877,18 @@ sbi_core::http2::Response refuse_session(const std::string& supi,
                                          std::uint8_t pti,
                                          std::uint8_t sm_cause,
                                          const std::string& title,
-                                         const std::string& detail) {
-    const auto reject = smf::nas5gsm::encode_establishment_reject(pdu_session_id, pti, sm_cause);
+                                         const std::string& detail,
+                                         const smf::congestion::Refusal* congested = nullptr) {
+    const auto reject = smf::nas5gsm::encode_establishment_reject(
+        pdu_session_id,
+        pti,
+        sm_cause,
+        congested != nullptr ? std::optional(congested->back_off.octet) : std::nullopt);
     sbi_gen::ExtProblemDetails_Nsmf_PDUSession problem{};
-    problem.status = 403;
+    problem.status = congested != nullptr ? 503 : 403; // TS 29.502 table 6.1.7.3-1
+    if (congested != nullptr) {
+        problem.cause = congested->error();
+    }
     problem.title = title;
     problem.detail = detail;
     sbi_gen::SmContextCreateError error{};
@@ -2901,7 +2910,7 @@ sbi_core::http2::Response refuse_session(const std::string& supi,
                  detail,
                  static_cast<int>(sm_cause));
     sbi_core::http2::Response resp;
-    resp.status = 403;
+    resp.status = static_cast<int>(*problem.status);
     resp.headers.emplace("content-type", encoded.content_type_header);
     resp.body = encoded.body;
     return resp;
@@ -3318,6 +3327,27 @@ void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
     });
     if (!queued) {
         spdlog::warn("smf: event exposure queue full, PDU_SES_EST work dropped");
+    }
+}
+
+// ADR-0939: SMCC_EXP, what the UE asked for and, under congestion control, what it was told.
+void on_session_asked_for(EeDeps& d,
+                          smf::ee::SessionInfo session,
+                          const std::optional<smf::congestion::Refusal>& refusal) {
+    // The YAML leaves smNasType open; these are the names of the messages in TS 24.501.
+    const auto now = ee_timestamp();
+    session.more["smNasFromUe"] = {{"smNasType", "PDU SESSION ESTABLISHMENT REQUEST"},
+                                   {"timeStamp", now}};
+    if (refusal) {
+        session.more["smNasFromSmf"] = {{"smNasType", "PDU SESSION ESTABLISHMENT REJECT"},
+                                        {"timeStamp", now},
+                                        {"backoffTimer", refusal->back_off.time.count()},
+                                        {"appliedSmccType", refusal->type()}};
+    }
+    if (!d.dispatcher.post([&d, session = std::move(session)] {
+            report_session_event(d, smf::ee::kSmccExp, session);
+        })) {
+        spdlog::warn("smf: event exposure queue full, SMCC_EXP work dropped");
     }
 }
 
@@ -7532,6 +7562,11 @@ int main() {
     if (!vn_settings.has_value()) {
         nf_config::fatal("smf: " + vn_settings.error());
     }
+    auto congestion_limits = smf::congestion::parse_limits(config); // ADR-0939
+    if (!congestion_limits.has_value()) {
+        nf_config::fatal("smf: " + congestion_limits.error());
+    }
+    smf::congestion::Control congestion(std::move(*congestion_limits));
     smf::vn::Groups vn_groups(std::move(*vn_settings), vn_n4(pfcp_peer), state.map("vn-groups"));
     const bool require_upf =
         nf_config::optional<bool>(config, "require_upf", "SMF_REQUIRE_UPF").value_or(true);
@@ -7702,6 +7737,8 @@ int main() {
          &pcf_sm_policy_create_counter,
          &upf_pool,
          &vn_groups,
+         &congestion,
+         &ee_deps,
          &release_deps_of_create,
          require_upf,
          &subscriptions,
@@ -7863,6 +7900,36 @@ int main() {
 
             // ADR-0872, TS 23.501 6.3.3: the UPF first. Without one there is no session.
             constexpr std::uint8_t kSmCauseInsufficientResources = 26;
+            // ADR-0939, TS 23.501 5.19.7.3 and 5.19.7.4. Not for emergency calls and priority
+            // users; a session that the phone has already is not taken from it either.
+            if (anchored == nullptr) {
+                const auto type = body->requestType ? body->requestType->value : std::string{};
+                const bool exempt = body->priorityUserInd.has_value() ||
+                                    type == sbi_gen::RequestType::EXISTING_PDU_SESSION ||
+                                    type.contains("EMERGENCY");
+                const auto refusal =
+                    exempt ? std::nullopt
+                           : congestion.ask(
+                                 *body->dnn, snssai, smf::congestion::Control::Clock::now());
+                smf::ee::SessionInfo asked;
+                asked.supi = *body->supi;
+                asked.pdu_session_id = static_cast<int>(*body->pduSessionId);
+                asked.dnn = *body->dnn;
+                asked.snssai = snssai;
+                on_session_asked_for(ee_deps, std::move(asked), refusal);
+                if (refusal) {
+                    return refuse_session(*body->supi,
+                                          static_cast<std::uint8_t>(*body->pduSessionId),
+                                          extract_request_pti(req).value_or(0),
+                                          refusal->sm_cause,
+                                          "Session management congestion",
+                                          "Too many new sessions for DNN " + *body->dnn +
+                                              " on S-NSSAI " + snssai.dump() + "; back-off " +
+                                              std::to_string(refusal->back_off.time.count()) + " s",
+                                          &*refusal);
+                }
+            }
+
             // Where the UE is, when the AMF says so. Behind a serving SMF it is outside the area of
             // this one's UPFs (ADR-0922).
             json tai;

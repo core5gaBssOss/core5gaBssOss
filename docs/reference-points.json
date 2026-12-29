@@ -23,6 +23,9 @@
      "nas_security",
      "ims_voice_over_ps_3gpp",
      "reachability"
+    ],
+    "smf": [
+     "congestion_control"
     ]
    }
   },
@@ -945,7 +948,9 @@
     "nef": [
      "store_max_entries_per_consumer",
      "subscription_max_lifetime_seconds",
-     "uss_base_urls"
+     "uss_base_urls",
+     "nwdaf_base_url",
+     "analytics_exposure"
     ]
    }
   },

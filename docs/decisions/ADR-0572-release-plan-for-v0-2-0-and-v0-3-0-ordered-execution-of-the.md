@@ -639,3 +639,13 @@ Update 2026-12-30: ADR-0987 (limits of a company's departments and employees) go
 Update 2026-12-30: ADR-0988 (an offering names its network profile) goes into v0.5.0.
 Update 2026-12-30: ADR-0989 (several minutes of a call granted at once) goes into v0.5.0.
 Update 2026-12-29: ADR-0965 (the search for missing CDRs keeps to the interval of the loads) is for the version after v0.4.0 (branch `fix/cdr-check-loads`).
+Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0939 (session management congestion control at the SMF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0940 (NWDAF SM_CONGESTION) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0941 (NWDAF DISPERSION (data volume)) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0942 (NWDAF PDU_SESSION_TRAFFIC, UPF usage reports per flow) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0943 (NWDAF NSI_LOAD_LEVEL) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0944 (NWDAF MOVEMENT_BEHAVIOUR) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0945 (AMF signalling measurement per UE) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0946 (NWDAF SIGNALLING_STORM) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).

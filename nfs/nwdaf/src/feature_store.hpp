@@ -74,9 +74,10 @@ public:
     refresh_days(std::int64_t from, bool cumulative, Part part, const std::atomic<bool>& running);
     // The start of the last window there is; 0: none.
     std::expected<std::int64_t, std::string> last_usage_window(std::int64_t window_seconds);
-    // How many windows of use there are from `from` on.
-    std::expected<std::int64_t, std::string> count_usage(std::int64_t from,
-                                                         std::int64_t window_seconds);
+    // How many windows of use the series from `from` on have, of those that last `min_span` seconds
+    // (see UsageQuery).
+    std::expected<std::int64_t, std::string>
+    count_usage(std::int64_t from, std::int64_t window_seconds, std::int64_t min_span);
     // Series with at least `min_octets` in a window from `active_from` on, with their windows from
     // `from` on. `first_start` looks back to `history_from`. The same `limit` series each time.
     struct UsageQuery {
@@ -86,6 +87,9 @@ public:
         std::int64_t active_from = 0;
         double min_octets = 1;
         std::int64_t limit = 0;
+        // Only series whose first and last window are at least so many seconds apart. For training:
+        // a subscriber with a single window gives nothing to learn from, and would take a place.
+        std::int64_t min_span = 0;
     };
     std::expected<std::vector<UsageSeries>, std::string> read_usage(const UsageQuery& wanted);
 

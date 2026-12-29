@@ -112,11 +112,16 @@ std::vector<std::uint8_t> encode_establishment_accept(std::uint8_t pdu_session_i
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp's ESmCause, the same real source this
 // file's message types come from.
 //
+// back_off: the Back-off timer value IE (8.3.3.2, IEI 0x37), a GPRS timer 3 (ADR-0939).
+//
 // Unsecured by construction, like the Accept: a 5GSM message is carried inside a 5GMM
 // DlNasTransport, and it is that OUTER message AMF protects with the NAS security context. This
 // container is the payload, not a NAS message on the wire by itself.
 std::vector<std::uint8_t>
-encode_establishment_reject(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t sm_cause);
+encode_establishment_reject(std::uint8_t pdu_session_id,
+                            std::uint8_t pti,
+                            std::uint8_t sm_cause,
+                            std::optional<std::uint8_t> back_off = std::nullopt);
 
 // ADR-0523: the UE- and network-requested PDU session release messages (TS 24.501 6.3.3, 6.4.3).
 // Message types from TS 24.501 table 9.7.2: RELEASE REQUEST 0xD1, RELEASE COMMAND 0xD3, RELEASE

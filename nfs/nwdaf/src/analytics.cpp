@@ -493,10 +493,10 @@ std::string slice_key(const sbi_gen::Snssai& snssai) {
     return key;
 }
 
-std::vector<sbi_gen::SliceLoadLevelInformation>
-slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
-                 const std::map<std::string, SliceQuota>& quotas,
-                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
+std::vector<SliceLoad>
+slice_loads(const std::vector<nlohmann::json>& sac_event_reports,
+            const std::map<std::string, SliceQuota>& quotas,
+            const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
     std::set<std::string> wanted;
     if (snssai_filter.has_value()) {
         for (const auto& s : *snssai_filter) {
@@ -509,6 +509,7 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         std::optional<std::int64_t> pdu_sessions;
         double load_sum = 0.0;
         std::size_t samples = 0;
+        SliceLoad out;
     };
     std::map<std::string, State> by_slice;
 
@@ -555,9 +556,11 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         }
         if (ues.has_value()) {
             st.ues = *ues;
+            st.out.ues.push_back(static_cast<double>(*ues));
         }
         if (pdus.has_value()) {
             st.pdu_sessions = *pdus;
+            st.out.pdu_sessions.push_back(static_cast<double>(*pdus));
         }
         double load = 0.0;
         if (st.ues.has_value() && quota->second.max_ues > 0) {
@@ -585,31 +588,33 @@ slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
         }
     }
 
-    std::vector<sbi_gen::SliceLoadLevelInformation> out;
+    std::vector<SliceLoad> out;
     for (auto& [key, st] : by_slice) {
         if (st.samples == 0) {
             continue;
         }
-        sbi_gen::SliceLoadLevelInformation info;
-        info.loadLevelInformation =
+        st.out.level =
             static_cast<std::int64_t>(std::lround(st.load_sum / static_cast<double>(st.samples)));
-        info.snssais = {st.snssai};
+        st.out.snssai = st.snssai;
+        out.push_back(std::move(st.out));
+    }
+    return out;
+}
+
+std::vector<sbi_gen::SliceLoadLevelInformation>
+slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,
+                 const std::map<std::string, SliceQuota>& quotas,
+                 const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter) {
+    std::vector<sbi_gen::SliceLoadLevelInformation> out;
+    for (auto& load : slice_loads(sac_event_reports, quotas, snssai_filter)) {
+        sbi_gen::SliceLoadLevelInformation info;
+        info.loadLevelInformation = load.level;
+        info.snssais = {std::move(load.snssai)};
         out.push_back(std::move(info));
     }
     return out;
 }
 
-namespace {
-
-// One stay of a UE: where it entered (its NR TAI and NCGI) and when.
-struct LocationStay {
-    std::chrono::system_clock::time_point at;
-    nlohmann::json where; // {"tai": ..., "ncgi": ...}
-};
-
-// ADR-0652: the TS 29.518 LOCATION_REPORTs with an `nrLocation` and a parseable `timeStamp`, per
-// SUPI, in time order, with consecutive reports of the same TAI and NCGI merged into one stay.
-// `only_supi` restricts it to one UE.
 std::map<std::string, std::vector<LocationStay>>
 nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
                   const std::string* only_supi) {
@@ -656,8 +661,6 @@ nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
     return out;
 }
 
-} // namespace
-
 std::vector<sbi_gen::UeMobility>
 ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
             const std::string& supi,
@@ -700,10 +703,6 @@ ue_mobility(const std::vector<nlohmann::json>& amf_event_notifications,
     return out;
 }
 
-namespace {
-
-// A TAI as a comparable key: MCC, MNC and the TAC in upper-case hex (TS 29.571 Tai; the TAC
-// pattern accepts either case).
 std::string tai_key(const nlohmann::json& tai) {
     if (!tai.is_object() || !tai.contains("plmnId") || !tai.at("plmnId").is_object() ||
         !tai.contains("tac") || !tai.at("tac").is_string()) {
@@ -715,8 +714,6 @@ std::string tai_key(const nlohmann::json& tai) {
     });
     return tai.at("plmnId").value("mcc", "") + "-" + tai.at("plmnId").value("mnc", "") + "-" + tac;
 }
-
-} // namespace
 
 std::vector<sbi_gen::NetworkPerfInfo>
 num_of_ue_per_ta(const std::vector<nlohmann::json>& amf_event_notifications,

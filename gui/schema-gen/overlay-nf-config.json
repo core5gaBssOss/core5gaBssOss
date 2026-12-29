@@ -1116,6 +1116,71 @@
     }
    }
   },
+  "congestion_control": {
+   "source": "nfs/smf/src/congestion.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Congestion: how many new sessions a data network or a slice may have, and how long phones wait",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sessions_per_minute",
+      "back_off_seconds"
+     ],
+     "anyOf": [
+      {
+       "required": [
+        "dnn"
+       ]
+      },
+      {
+       "required": [
+        "snssai"
+       ]
+      }
+     ],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network (DNN); without it: all"
+      },
+      "snssai": {
+       "$yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+      },
+      "sessions_per_minute": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "New sessions a minute at this SMF; 0 refuses all"
+      },
+      "back_off_seconds": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "from",
+        "to"
+       ],
+       "title": "A refused phone waits a random time from this range",
+       "properties": {
+        "from": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1116000,
+         "title": "Shortest wait, seconds"
+        },
+        "to": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 1116000,
+         "title": "Longest wait, seconds"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "vn_groups": {
    "source": "nfs/smf/src/vn_groups.cpp",
    "schema": {
@@ -2385,6 +2450,32 @@
   }
  },
  "nef": {
+  "nwdaf_base_url": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NWDAF whose analytics applications may ask for (empty: none)"
+   }
+  },
+  "analytics_exposure": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "What analytics tell an application about the network (N33)",
+    "properties": {
+     "hide_dnn_and_slice": {
+      "type": "boolean",
+      "title": "Do not tell the DNN and the slice"
+     },
+     "hide_network_area": {
+      "type": "boolean",
+      "title": "Do not tell cells and tracking areas"
+     }
+    }
+   }
+  },
   "uss_base_urls": {
    "source": "nfs/nef/src/main.cpp",
    "schema": {
@@ -4040,6 +4131,149 @@
   }
  },
  "nwdaf": {
+  "data_collection.slice_quotas": {
+   "source": "nfs/nwdaf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Slices whose load is told, with the maximums of the slice admission control (NSACF)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "sst"
+     ],
+     "anyOf": [
+      {
+       "required": [
+        "max_ues"
+       ]
+      },
+      {
+       "required": [
+        "max_pdus"
+       ]
+      }
+     ],
+     "properties": {
+      "sst": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255,
+       "title": "Slice type (SST)"
+      },
+      "sd": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "Slice differentiator (SD)"
+      },
+      "max_ues": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "Most registered phones"
+      },
+      "max_pdus": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "Most data sessions"
+      },
+      "nsi_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Its slice instance, if it has exactly one (nsi_id of the NSSF)"
+      }
+     }
+    }
+   }
+  },
+  "dispersion": {
+   "source": "nfs/nwdaf/src/dispersion.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Where phones use their data: shares, in percent of a phone's data",
+    "properties": {
+     "fixed_above_percent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "Fixed: more than this share at one cell or slice"
+     },
+     "camper_above_percent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "Camper: more than this share (less: traveller)"
+     },
+     "high_above_percent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "High use: more than this share"
+     },
+     "low_below_percent": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "title": "Low use: less than this share"
+     }
+    }
+   }
+  },
+  "signalling_storm": {
+   "source": "nfs/nwdaf/src/signalling_storm.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Signalling storm: when phones send an AMF too many requests",
+    "properties": {
+     "report_period_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Counts come from the AMF every so many seconds (0: off)"
+     },
+     "threshold_period_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Period of the limits below, a multiple of the one above"
+     },
+     "requests": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Storm: more requests of all phones than this"
+     },
+     "ue_requests": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "A phone is busy: more requests than this"
+     },
+     "ues": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Storm: more busy phones than this"
+     }
+    }
+   }
+  },
+  "sm_congestion": {
+   "source": "nfs/nwdaf/src/sm_congestion.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Congestion experience: when a phone counts as kept waiting much, some or little",
+    "properties": {
+     "medium_back_off_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Some: told to wait this many seconds in all"
+     },
+     "high_back_off_seconds": {
+      "type": "integer",
+      "minimum": 2,
+      "title": "Much: told to wait this many seconds in all"
+     }
+    }
+   }
+  },
   "scp_base_url": {
    "source": "libs/nf-config/include/nf_config/nf_config.hpp",
    "schema": {

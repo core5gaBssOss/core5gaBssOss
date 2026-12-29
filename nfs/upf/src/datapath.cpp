@@ -730,10 +730,16 @@ struct Datapath::Impl {
         if (sdf_match.has_value() && sdf_match->urr_id.has_value()) {
             const auto decided = sdf.admit(teid, *sdf_match->urr_id, uplink, octets);
             report_sdf(teid, decided.crossing);
+            if (decided.forward) {
+                sdf.count_flow(teid, *sdf_match, uplink, octets); // ADR-0942
+            }
             return decided.forward;
         }
         const auto decided = usage_meter.admit(teid, uplink, octets);
         report(teid, decided.crossing);
+        if (decided.forward && sdf_match.has_value()) {
+            sdf.count_flow(teid, *sdf_match, uplink, octets);
+        }
         return decided.forward;
     }
     void give_back(std::uint32_t teid,
@@ -744,6 +750,9 @@ struct Datapath::Impl {
             sdf.give_back(teid, *sdf_match->urr_id, uplink, octets);
         } else {
             usage_meter.give_back(teid, uplink, octets);
+        }
+        if (sdf_match.has_value()) {
+            sdf.count_flow(teid, *sdf_match, uplink, octets, false);
         }
     }
 
@@ -1160,7 +1169,21 @@ std::optional<usage::Volumes> Datapath::remove_teid(std::uint32_t teid) {
 }
 
 std::optional<usage::Volumes> Datapath::session_volumes(std::uint32_t teid) const {
-    return impl_->usage_meter.volumes(teid); // ADR-0661
+    // ADR-0661, ADR-0942: what the flows' own URRs counted is not in the session's.
+    const auto own = impl_->sdf.own_urr_volumes(teid);
+    auto volumes = impl_->usage_meter.volumes(teid);
+    if (own.total > 0) {
+        auto& all = volumes.has_value() ? *volumes : volumes.emplace();
+        all.total += own.total;
+        all.uplink += own.uplink;
+        all.downlink += own.downlink;
+    }
+    return volumes;
+}
+
+std::vector<std::pair<std::string, usage::Volumes>>
+Datapath::flow_volumes(std::uint32_t teid) const {
+    return impl_->sdf.flow_volumes(teid);
 }
 
 void Datapath::set_reporting_mode(usage::ReportingMode mode) {

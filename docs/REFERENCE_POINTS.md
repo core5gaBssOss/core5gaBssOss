@@ -106,7 +106,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
-| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp`, `reachability` | ✅ Ready |  |
+| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp`, `reachability`; SMF: `congestion_control` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices`, `handover` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_bind_address`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`, `state_name`, `n4u`, `handover`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority`, `report_retry_seconds`, `report_retries` | ✅ Ready |  |
@@ -138,7 +138,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N31 | NSSF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn`, `inter_plmn_nrf_api_root` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
-| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
+| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls`, `nwdaf_base_url`, `analytics_exposure` | ✅ Ready |  |
 | N34 | NSSF: `slice_load`; NWDAF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |

@@ -284,6 +284,61 @@
         "observation_window_seconds": {
           "type": "integer"
         },
+        "slice_quotas": {
+          "type": "array",
+          "title": "Slices whose load is told, with the maximums of the slice admission control (NSACF)",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sst"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "max_ues"
+                ]
+              },
+              {
+                "required": [
+                  "max_pdus"
+                ]
+              }
+            ],
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "title": "Slice type (SST)"
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$",
+                "title": "Slice differentiator (SD)"
+              },
+              "max_ues": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Most registered phones"
+              },
+              "max_pdus": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Most data sessions"
+              },
+              "nsi_id": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Its slice instance, if it has exactly one (nsi_id of the NSSF)"
+              }
+            }
+          },
+          "x-parsed-by": "nfs/nwdaf/src/main.cpp"
+        },
+        "nsacf_report_period_seconds": {
+          "type": "integer"
+        },
         "max_collected_events": {
           "type": "integer"
         },
@@ -498,6 +553,89 @@
       "type": "string",
       "x-env-override": "NWDAF_SMF_BASE_URL",
       "x-cpp-type": "std::string"
+    },
+    "dispersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Where phones use their data: shares, in percent of a phone's data",
+      "properties": {
+        "fixed_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Fixed: more than this share at one cell or slice"
+        },
+        "camper_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Camper: more than this share (less: traveller)"
+        },
+        "high_above_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "High use: more than this share"
+        },
+        "low_below_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Low use: less than this share"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/dispersion.cpp"
+    },
+    "signalling_storm": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Signalling storm: when phones send an AMF too many requests",
+      "properties": {
+        "report_period_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Counts come from the AMF every so many seconds (0: off)"
+        },
+        "threshold_period_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Period of the limits below, a multiple of the one above"
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Storm: more requests of all phones than this"
+        },
+        "ue_requests": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "A phone is busy: more requests than this"
+        },
+        "ues": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Storm: more busy phones than this"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/signalling_storm.cpp"
+    },
+    "sm_congestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Congestion experience: when a phone counts as kept waiting much, some or little",
+      "properties": {
+        "medium_back_off_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Some: told to wait this many seconds in all"
+        },
+        "high_back_off_seconds": {
+          "type": "integer",
+          "minimum": 2,
+          "title": "Much: told to wait this many seconds in all"
+        }
+      },
+      "x-parsed-by": "nfs/nwdaf/src/sm_congestion.cpp"
     },
     "oam_pm_base_url": {
       "type": "string",

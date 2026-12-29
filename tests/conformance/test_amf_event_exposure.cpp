@@ -80,6 +80,78 @@ TEST(AmfEventExposure, RegistrationOfASubscribedUeReportsRmStateAndNrLocation) {
         << "subscriptionId is only for an AMF-change notification (Table 6.2.6.2.5-1)";
 }
 
+// ADR-0945: how many requests each UE sent, once per repPeriod.
+TEST(AmfEventExposure, SignallingOfEachUeIsCountedPerPeriod) {
+    using T = sbi_gen::UeSignallingType;
+    const auto start = std::chrono::system_clock::now();
+    const auto at = [&](int seconds) { return start + std::chrono::seconds(seconds); };
+    const json event{{"type", "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT"}};
+    const auto one = subscription(
+        {{"eventList", json::array({event})},
+         {"supi", kSupi},
+         {"options", {{"trigger", "PERIODIC"}, {"repPeriod", 10}, {"maxReports", 2}}}});
+    amf::SignallingCounts counts;
+    counts.note(kSupi, T::SERVICE_REQUEST); // nobody asked yet
+    EXPECT_TRUE(counts.due({{"sub-1", one}}, kAmfId, at(0)).empty());
+    counts.note(kSupi, T::SERVICE_REQUEST);
+    counts.note(kSupi, T::SERVICE_REQUEST);
+    counts.note(kSupi, T::SERVICE_REQUEST, /*rejected=*/true);
+    counts.note("imsi-999700000000099", T::SERVICE_REQUEST);
+    EXPECT_TRUE(counts.due({{"sub-1", one}}, kAmfId, at(9)).empty());
+
+    auto told = counts.due({{"sub-1", one}}, kAmfId, at(10));
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_FALSE(told[0].last);
+    ASSERT_EQ(told[0].notifications.size(), 1U);
+    const json first = json(told[0].notifications[0]).at("reportList").at(0);
+    EXPECT_EQ(first.at("state").at("remainReports"), 1);
+    EXPECT_EQ(first.at("signallingMeasurementUeRelatedInfo"),
+              json::parse(R"({"ueRelatedInfoList":[{"supi":"imsi-999700000000001",
+                  "ueSignallingInfoList":[{"ueSignallingType":"SERVICE_REQUEST",
+                                           "numOfReq":2,"numOfReqReject":1}]}]})"));
+
+    told = counts.due({{"sub-1", one}}, kAmfId, at(20));
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_TRUE(told[0].last) << "maxReports";
+    EXPECT_TRUE(json(told[0].notifications.at(0))
+                    .at("reportList")[0]
+                    .at("signallingMeasurementUeRelatedInfo")
+                    .empty())
+        << "none since the first report";
+}
+
+TEST(AmfEventExposure, SignallingOfManyUesIsToldInParts) {
+    const json event{{"type", "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT"}};
+    const auto all = subscription({{"eventList", json::array({event})},
+                                   {"anyUE", true},
+                                   {"options", {{"trigger", "PERIODIC"}, {"repPeriod", 1}}}});
+    amf::SignallingCounts counts;
+    const auto start = std::chrono::system_clock::now();
+    EXPECT_TRUE(counts.due({{"sub-1", all}}, kAmfId, start).empty());
+    for (std::size_t i = 0; i < amf::SignallingCounts::kUes + 1; ++i) {
+        counts.note("imsi-" + std::to_string(i), sbi_gen::UeSignallingType::UL_NAS_TRANSPORT);
+    }
+    const auto told = counts.due({{"sub-1", all}}, kAmfId, start + std::chrono::seconds(1));
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_EQ(told[0].notifications.size(), 2U);
+}
+
+TEST(AmfEventExposure, SignallingNeedsAPeriod) {
+    const auto why = [](const json& more, const json& options) {
+        json event{{"type", "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT"}};
+        event.update(more);
+        return amf::signalling_error(subscription(
+            {{"eventList", json::array({event})}, {"anyUE", true}, {"options", options}}));
+    };
+    const json good{{"trigger", "PERIODIC"}, {"repPeriod", 60}};
+    EXPECT_FALSE(why(json::object(), good).has_value());
+    EXPECT_TRUE(why(json::object(), {{"trigger", "PERIODIC"}}).has_value());
+    EXPECT_TRUE(why(json::object(), {{"trigger", "CONTINUOUS"}, {"repPeriod", 60}}).has_value());
+    json window{{"startTime", "2026-12-27T10:00:00Z"}, {"stopTime", "2026-12-27T11:00:00Z"}};
+    EXPECT_TRUE(why({{"twList", json::array({window})}}, good).has_value());
+    EXPECT_FALSE(amf::signalling_error(subscription({{"supi", kSupi}})).has_value());
+}
+
 TEST(AmfEventExposure, AbsentOptionsMeansOneTimeAndEndsTheSubscription) {
     bool last = false;
     const auto n = amf::build_notification(

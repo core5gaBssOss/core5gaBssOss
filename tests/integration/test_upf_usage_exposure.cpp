@@ -98,7 +98,9 @@ TEST(UpfUsageExposure, NotificationCarriesTheSessionVolumes) {
     const auto start = ue::Clock::from_time_t(1'800'000'000);
     const auto now = start + 30s;
     const auto data = ue::notification_data(
-        plan, ue::notification_item(plan, upf::usage::Volumes{1500, 1000, 500}, now, start));
+        plan,
+        ue::notification_item(
+            plan, ue::Measured{{1500, 1000, 500}, {{"f", {9, 9, 0}}}}, now, start));
     EXPECT_EQ(data.at("correlationId"), "corr-1");
     ASSERT_EQ(data.at("notificationItems").size(), 1U);
     const auto& item = data["notificationItems"][0];
@@ -116,6 +118,24 @@ TEST(UpfUsageExposure, NotificationCarriesTheSessionVolumes) {
     for (const auto* k : {"totalVolume", "ulVolume", "dlVolume"}) {
         EXPECT_TRUE(std::regex_match(vm.at(k).get<std::string>(), traffic_volume)) << k;
     }
+    EXPECT_EQ(item.at("userDataUsageMeasurements").size(), 1U) << "PER_SESSION";
+}
+
+// ADR-0942: TS29564 UserDataUsageMeasurements, "either for the PDU session, or the app-id, or the
+// data flow".
+TEST(UpfUsageExposure, PerFlowTellsTheSessionAndEachFlowWithTraffic) {
+    const auto plan = plan_of(subscription(
+        json{{"trigger", "ONE_TIME"}},
+        json{{"type", "USER_DATA_USAGE_MEASURES"}, {"granularityOfMeasurement", "PER_FLOW"}}));
+    const auto now = ue::Clock::from_time_t(1'800'000'000);
+    const auto item = ue::notification_item(
+        plan, ue::Measured{{30, 10, 20}, {{"flow a", {7, 3, 4}}, {"idle", {}}}}, now, now);
+    const auto& told = item.at("userDataUsageMeasurements");
+    ASSERT_EQ(told.size(), 2U) << told;
+    EXPECT_FALSE(told[0].contains("flowInfo"));
+    EXPECT_EQ(told[0]["volumeMeasurement"]["totalVolume"], "30 B");
+    EXPECT_EQ(told[1]["flowInfo"], json({{"flowDescription", "flow a"}}));
+    EXPECT_EQ(told[1]["volumeMeasurement"]["dlVolume"], "4 B");
 }
 
 TEST(UpfUsageExposure, DateTimeRoundTripsInUtc) {
@@ -202,7 +222,7 @@ TEST(UpfUsageExposure, ASessionIsFoundAndReportedByItsIpv6Prefix) {
         sessions.put({std::nullopt, prefix}, 0x77);
         EXPECT_EQ(sessions.get(plan.ue), 0x77U) << address;
         const auto now = ue::Clock::from_time_t(1'800'000'000);
-        const auto item = ue::notification_item(plan, upf::usage::Volumes{3, 1, 2}, now, now);
+        const auto item = ue::notification_item(plan, ue::Measured{{3, 1, 2}}, now, now);
         EXPECT_EQ(item.at("ueIpv6Prefix"), "2001:db8:45:1::/64");
         EXPECT_FALSE(item.contains("ueIpv4Addr"));
     }
