@@ -316,6 +316,12 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "aiot_max_sessions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most Ambient IoT sessions at a time",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "ucmf_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -862,6 +868,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "aiot_max_sessions",
     "amf_pointer",
     "amf_region_id",
     "amf_set_id",

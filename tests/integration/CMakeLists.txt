@@ -645,6 +645,36 @@ target_compile_definitions(vae_tests PRIVATE
 )
 gtest_discover_tests(vae_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0979: the ADM for Ambient IoT devices through the real nrf, udr and adm.
+add_executable(adm_tests test_adm.cpp)
+target_link_libraries(adm_tests PRIVATE adm_core sbi_core GTest::gtest_main)
+add_dependencies(adm_tests nrf udr adm)
+target_compile_definitions(adm_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    ADM_PATH="$<TARGET_FILE:adm>"
+    ADM_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/adm.json"
+)
+gtest_discover_tests(adm_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0980, ADR-0981: Ambient IoT through the real nrf, udr, adm, amf and aiotf.
+add_executable(aiotf_tests test_aiotf.cpp ngap_test_gnb.cpp)
+target_link_libraries(aiotf_tests PRIVATE
+    aiot_core ngap_core ngap_generated sbi_core sbi_generated GTest::gtest_main)
+add_dependencies(aiotf_tests nrf udr adm amf aiotf nef)
+target_compile_definitions(aiotf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    ADM_PATH="$<TARGET_FILE:adm>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    AIOTF_PATH="$<TARGET_FILE:aiotf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+)
+gtest_discover_tests(aiotf_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
 # and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
 add_executable(ddnmf_tests test_ddnmf.cpp)

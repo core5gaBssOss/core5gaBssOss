@@ -52,6 +52,9 @@ add_fuzz_target(fuzz_ike SOURCES fuzz_ike.cpp LIBS non3gpp_gateway)
 # ADR-0930: what an MME sends the AMF on N26.
 add_fuzz_target(fuzz_gtpv2c SOURCES fuzz_gtpv2c.cpp LIBS gtpv2c_core)
 
+# ADR-0979: what an Ambient IoT device sends, and the identifiers an application asks with.
+add_fuzz_target(fuzz_aiot SOURCES fuzz_aiot.cpp LIBS aiot_core)
+
 # Not yet fuzzed, real disclosed deferred item: libs/ngap-generated (asn1c-generated Aligned PER,
 # Phase "AMF/NGAP") and the NAS codecs also decode untrusted wire bytes; the PFCP message-level
 # parsers inside nfs/smf and nfs/upf (beyond pfcp-core's decoders) are not reached either.

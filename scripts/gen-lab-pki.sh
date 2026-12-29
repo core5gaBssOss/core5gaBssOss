@@ -113,6 +113,20 @@ for nf in "${NF_NAMES[@]}"; do
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
     fi
+    if [ "${nf}" = "adm" ] && [ ! -s "${nf_dir}/device-keys.json" ]; then
+        # ADR-0979: the root keys KAIOT_root of the four Ambient IoT devices that the lab's UDR
+        # knows: 88 (PLMN ID, 32 bits unstructured), PLMN 999-70, 1 to 4 (TS 23.003 31.2).
+        (
+            umask 027
+            sep="{"
+            for device in iJmfcAAAAAE= iJmfcAAAAAI= iJmfcAAAAAM= iJmfcAAAAAQ=; do
+                printf '%s\n  "%s": "%s"' "${sep}" "${device}" "$(openssl rand -hex 16)"
+                sep=","
+            done > "${nf_dir}/device-keys.json"
+            printf '\n}\n' >> "${nf_dir}/device-keys.json"
+        )
+        echo "  generated ${nf_dir}/device-keys.json"
+    fi
     if [ "${nf}" = "nssaaf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
         # ADR-0907: what the NSSAAF and the AAA server of a slice share.
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")

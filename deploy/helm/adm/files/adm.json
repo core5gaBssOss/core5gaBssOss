@@ -1,0 +1,13 @@
+{
+  "port": 7852,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9561",
+  "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "udr_base_url": "https://udr:7781",
+  "device_keys_file": "device-keys.json",
+  "max_authentication_vectors": 20000,
+  "oauth2_required": true
+}

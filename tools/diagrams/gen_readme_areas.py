@@ -37,7 +37,7 @@ AREAS = [
     ("UAS — drones · UAE", ["r19-uas"], [], "ADR-0541", 
      "🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798; next step built 2026-12-29: the AMF authenticates a drone at registration, the SMF when it sets up a session, ADR-0971; the UAE server with two of its 8 APIs, ADR-0972)"),
     ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", 
-     "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797)"),
+     "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797; built 2026-12-29: the ADM, ADR-0979, NGAP in the AMF, ADR-0980, the AIOTF and the way through the NEF, ADR-0981)"),
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544",
      "✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927) + 🕒 the ECS and the rest Already in Pipeline"),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544", None),

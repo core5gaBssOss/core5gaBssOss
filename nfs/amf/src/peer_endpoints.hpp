@@ -41,6 +41,7 @@ namespace amf {
 class AmfReallocation;
 class UeArrivals;
 class SliceAvailability;
+class AiotRelay;
 class WarningRelay;
 } // namespace amf
 
@@ -93,6 +94,7 @@ struct PeerEndpoints {
     // ADR-0909: set when `radio_capability_ids` is on; null, there are no UE Radio Capability IDs.
     std::shared_ptr<amf::RadioCapabilities> radio_capabilities;
     amf::WarningRelay* warnings = nullptr; // ADR-0910, N50
+    amf::AiotRelay* aiot = nullptr;        // ADR-0980, the AIOTF; main() owns both
     // N1N2MessageSubscribe (ADR-0976: of the PCF, for UE policies). main() owns it.
     amf::UeN1N2SubscriptionStore* n1n2_subscriptions = nullptr;
     // ADR-0932: null when `nssf_slices.report_availability` is off. main() owns it.

@@ -39,6 +39,7 @@
     "t3555_ms": 6000,
     "retry_seconds": 60
   },
+  "aiot_max_sessions": 1000,
   "ucmf_base_url": "https://127.0.0.1:7835",
   "radio_capability_ids": {
     "enabled": false,

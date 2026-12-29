@@ -5854,3 +5854,6 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0976 | nfs/amf/src/v2x.cpp, nfs/amf/src/ngap_task.cpp, nfs/amf/src/main.cpp; tests: `AmfV2x.*` (test_amf_initial_context_setup.cpp), `V2xOverPc5.*` (test_radio_capability.cpp) |
 | ADR-0977 | nfs/nrf/src/profile_filter.cpp, nfs/nrf/src/main.cpp, nfs/pcf/src/main.cpp; test: `NrfDiscoveryFilter.APcfIsFoundByItsV2xSupport` (test_nrf_profile_filter.cpp), `V2xOverPc5.ThePcfIsFoundByItsSupport` |
 | ADR-0978 | nfs/vae/src/main.cpp, libs/ue-tracking, config/vae.json; tests: `VaeServer.TellsWhichVehiclesAreNear`, `VaeServer.SaysWhereAServiceIsOffered`, `VaeServer.RefusesWhatItShould` (test_vae.cpp) |
+| ADR-0979 | libs/aiot-core/, nfs/adm/, config/adm.json; tests: `AiotIdentity.*`, `AiotKeys.*`, `AiotNas.*` (test_aiot_core.cpp), `AdmDeviceKeys.*`, `Adm.*` (test_adm.cpp) |
+| ADR-0980 | specs/NGAP/ngap-17.9.asn, libs/ngap-core/src/aiot.cpp, nfs/amf/src/aiot_relay.cpp; tests: `NgapAiot.*` (test_ngap_aiot.cpp), `Aiotf.TheAmfDeliversBothWays` (test_aiotf.cpp) |
+| ADR-0981 | nfs/aiotf/, nfs/nef/src/ambient_iot.cpp, config/aiotf.json, config/nef.json; tests: `Aiotf.*` (test_aiotf.cpp), `NefAmbientIot.*` (test_nef_ambient_iot.cpp) |

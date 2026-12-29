@@ -11,6 +11,7 @@
 #   entries.kek         (ddnmf only) seals its entries  -> ddnmf/entries.kek      (ADR-0928)
 #   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
 #   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
+#   device-keys.json    (adm) of the Ambient IoT devices -> adm/device-keys.json       (ADR-0979)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
@@ -64,6 +65,10 @@ EOF
     if [ "${nf}" = "tngf" ]; then # ADR-0887: shared with the access points
         need "${CERTS_DIR}/tngf/radius-secret"
         echo "  radius-secret: $(b64 "${CERTS_DIR}/tngf/radius-secret")"
+    fi
+    if [ "${nf}" = "adm" ]; then # ADR-0979: the keys of the Ambient IoT devices
+        need "${CERTS_DIR}/adm/device-keys.json"
+        echo "  device-keys.json: $(b64 "${CERTS_DIR}/adm/device-keys.json")"
     fi
     if [ "${nf}" = "nrf" ]; then
         echo "  nrf-jwt-private.pem: $(b64 "${CERTS_DIR}/nrf-jwt/private.pem")"

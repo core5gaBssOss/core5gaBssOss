@@ -26,6 +26,7 @@
     "mode": "PEC",
     "no_answer": "reject",
     "rating_group": 0,
+    "rating_groups": {},
     "apis": [],
     "charge": [
       "INVOCATION",
@@ -50,6 +51,42 @@
     "x1_keepalive_p2_seconds": 180,
     "x1_keepalive_p3_seconds": 300,
     "x1_allow_deactivate_all": true
+  },
+  "ambient_iot": {
+    "aiotfs": [
+      {
+        "base_url": "https://aiotf:7853",
+        "areas": [
+          {
+            "plmnId": {
+              "mcc": "999",
+              "mnc": "70"
+            },
+            "aiotAreaCode": "000001"
+          },
+          {
+            "plmnId": {
+              "mcc": "999",
+              "mnc": "70"
+            },
+            "aiotAreaCode": "000002"
+          }
+        ]
+      }
+    ],
+    "external_areas": {
+      "warehouse-1": [
+        {
+          "plmnId": {
+            "mcc": "999",
+            "mnc": "70"
+          },
+          "aiotAreaCode": "000002"
+        }
+      ]
+    },
+    "max_operations": 1000,
+    "max_duration_seconds": 3600
   },
   "tsctsf_base_url": "https://tsctsf:7825",
   "oauth2_required": true,

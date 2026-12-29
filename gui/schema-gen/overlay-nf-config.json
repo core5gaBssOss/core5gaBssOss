@@ -1926,6 +1926,14 @@
      }
     }
    }
+  },
+  "aiot_max_sessions": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most Ambient IoT sessions at a time"
+   }
   }
  },
  "nsacf": {
@@ -2465,6 +2473,16 @@
       "type": "integer",
       "title": "Most events that wait for the CHF",
       "minimum": 1
+     },
+     "rating_groups": {
+      "type": "object",
+      "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot)",
+      "additionalProperties": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4294967295,
+       "title": "Rating group"
+      }
      }
     }
    }
@@ -2545,6 +2563,133 @@
     "type": "string",
     "pattern": "^https://.+$",
     "title": "HSS that watches the data channels of named users for applications (N91)"
+   }
+  },
+  "ambient_iot": {
+   "source": "nfs/nef/src/ambient_iot.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Ambient IoT for application functions",
+    "properties": {
+     "aiotfs": {
+      "type": "array",
+      "title": "AIOTFs",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "base_url",
+        "areas"
+       ],
+       "properties": {
+        "base_url": {
+         "type": "string",
+         "pattern": "^https://.+$",
+         "title": "AIOTF"
+        },
+        "areas": {
+         "type": "array",
+         "minItems": 1,
+         "title": "AIoT areas that it serves",
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "plmnId",
+           "aiotAreaCode"
+          ],
+          "title": "AIoT area",
+          "properties": {
+           "plmnId": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+             "mcc",
+             "mnc"
+            ],
+            "title": "PLMN",
+            "properties": {
+             "mcc": {
+              "type": "string",
+              "pattern": "^[0-9]{3}$",
+              "title": "MCC"
+             },
+             "mnc": {
+              "type": "string",
+              "pattern": "^[0-9]{2,3}$",
+              "title": "MNC"
+             }
+            }
+           },
+           "aiotAreaCode": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{6}$",
+            "title": "AIoT area code"
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "external_areas": {
+      "type": "object",
+      "title": "AIoT areas of each External Area Identifier",
+      "additionalProperties": {
+       "type": "array",
+       "minItems": 1,
+       "title": "AIoT areas",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "plmnId",
+         "aiotAreaCode"
+        ],
+        "title": "AIoT area",
+        "properties": {
+         "plmnId": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "mcc",
+           "mnc"
+          ],
+          "title": "PLMN",
+          "properties": {
+           "mcc": {
+            "type": "string",
+            "pattern": "^[0-9]{3}$",
+            "title": "MCC"
+           },
+           "mnc": {
+            "type": "string",
+            "pattern": "^[0-9]{2,3}$",
+            "title": "MNC"
+           }
+          }
+         },
+         "aiotAreaCode": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{6}$",
+          "title": "AIoT area code"
+         }
+        }
+       }
+      }
+     },
+     "max_operations": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most operations at a time"
+     },
+     "max_duration_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest operation (seconds)"
+     }
+    }
    }
   }
  },
@@ -6686,6 +6831,288 @@
       "type": "number",
       "minimum": 0,
       "title": "Uplink (ms)"
+     }
+    }
+   }
+  }
+ },
+ "adm": {
+  "udr_base_url": {
+   "source": "nfs/adm/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "UDR that keeps the profiles of the devices"
+   }
+  },
+  "device_keys_file": {
+   "source": "nfs/adm/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "File of the device keys, in the certificate folder of the ADM"
+   }
+  },
+  "max_authentication_vectors": {
+   "source": "nfs/adm/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most authentication vectors in one answer"
+   }
+  }
+ },
+ "aiotf": {
+  "adm_base_url": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "ADM: device data and keys (AIOT6)"
+   }
+  },
+  "self_base_url": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that the AMFs reach this AIOTF at"
+   }
+  },
+  "af_authorization": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Ask the ADM what each application may do"
+   }
+  },
+  "cipher_commands": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Cipher the commands to the devices"
+   }
+  },
+  "min_time_interval_seconds": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Shortest reporting interval that an application may ask for (seconds)"
+   }
+  },
+  "session_timeout_seconds": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest inventory at one gNB (seconds)"
+   }
+  },
+  "max_operations": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most operations at a time"
+   }
+  },
+  "max_named_devices": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most named devices in one request"
+   }
+  },
+  "workers": {
+   "source": "nfs/aiotf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Threads that work on operations",
+    "maximum": 64
+   }
+  },
+  "ng_ran_nodes": {
+   "source": "nfs/aiotf/src/request.cpp",
+   "schema": {
+    "type": "array",
+    "title": "gNBs with Ambient IoT readers",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "ran_node_id",
+      "amf_base_url"
+     ],
+     "properties": {
+      "ran_node_id": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "plmnId",
+        "gNbId"
+       ],
+       "title": "Global gNB ID",
+       "properties": {
+        "plmnId": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "mcc",
+          "mnc"
+         ],
+         "title": "PLMN",
+         "properties": {
+          "mcc": {
+           "type": "string",
+           "pattern": "^[0-9]{3}$",
+           "title": "MCC"
+          },
+          "mnc": {
+           "type": "string",
+           "pattern": "^[0-9]{2,3}$",
+           "title": "MNC"
+          }
+         }
+        },
+        "gNbId": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "bitLength",
+          "gNBValue"
+         ],
+         "title": "gNB ID",
+         "properties": {
+          "bitLength": {
+           "type": "integer",
+           "minimum": 22,
+           "maximum": 32,
+           "title": "Bits of the gNB ID"
+          },
+          "gNBValue": {
+           "type": "string",
+           "pattern": "^[A-Fa-f0-9]{6,8}$",
+           "title": "gNB ID (hexadecimal)"
+          }
+         }
+        }
+       }
+      },
+      "amf_base_url": {
+       "type": "string",
+       "pattern": "^https://.+$",
+       "title": "AMF that this gNB is connected to"
+      },
+      "areas": {
+       "type": "array",
+       "minItems": 0,
+       "title": "AIoT areas of the gNB, outside those of its readers",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "plmnId",
+         "aiotAreaCode"
+        ],
+        "title": "AIoT area",
+        "properties": {
+         "plmnId": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "mcc",
+           "mnc"
+          ],
+          "title": "PLMN",
+          "properties": {
+           "mcc": {
+            "type": "string",
+            "pattern": "^[0-9]{3}$",
+            "title": "MCC"
+           },
+           "mnc": {
+            "type": "string",
+            "pattern": "^[0-9]{2,3}$",
+            "title": "MNC"
+           }
+          }
+         },
+         "aiotAreaCode": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{6}$",
+          "title": "AIoT area code"
+         }
+        }
+       }
+      },
+      "readers": {
+       "type": "array",
+       "title": "Readers",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "index"
+        ],
+        "properties": {
+         "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "title": "Reader index"
+         },
+         "areas": {
+          "type": "array",
+          "minItems": 0,
+          "title": "AIoT areas of this reader",
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "plmnId",
+            "aiotAreaCode"
+           ],
+           "title": "AIoT area",
+           "properties": {
+            "plmnId": {
+             "type": "object",
+             "additionalProperties": false,
+             "required": [
+              "mcc",
+              "mnc"
+             ],
+             "title": "PLMN",
+             "properties": {
+              "mcc": {
+               "type": "string",
+               "pattern": "^[0-9]{3}$",
+               "title": "MCC"
+              },
+              "mnc": {
+               "type": "string",
+               "pattern": "^[0-9]{2,3}$",
+               "title": "MNC"
+              }
+             }
+            },
+            "aiotAreaCode": {
+             "type": "string",
+             "pattern": "^[A-Fa-f0-9]{6}$",
+             "title": "AIoT area code"
+            }
+           }
+          }
+         },
+         "location": {
+          "type": "object",
+          "title": "Location that is told for its devices (AIoTDeviceLoc)"
+         }
+        }
+       }
+      }
      }
     }
    }

@@ -93,6 +93,7 @@ add_subdirectory(libs/ims-sip) # ADR-0823: after aka-crypto, which it links
 add_subdirectory(libs/tap3-core)
 add_subdirectory(libs/event-bus)
 add_subdirectory(libs/ike-core) # ADR-0887
+add_subdirectory(libs/aiot-core) # ADR-0979
 add_subdirectory(libs/non3gpp-gateway)
 add_subdirectory(nfs/nrf)
 add_subdirectory(nfs/amf)
@@ -121,6 +122,8 @@ add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
 add_subdirectory(nfs/uae) # ADR-0972: the application enabler for drones
 add_subdirectory(nfs/vae) # ADR-0978
+add_subdirectory(nfs/adm) # ADR-0979
+add_subdirectory(nfs/aiotf) # ADR-0981
 add_subdirectory(nfs/nssms) # ADR-0935: network slice subnet management
 add_subdirectory(nfs/nsms) # ADR-0936: network slice management
 add_subdirectory(nfs/ddnmf)
