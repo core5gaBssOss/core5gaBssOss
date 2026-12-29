@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render docs/diagrams/architecture.json to docs/diagrams/architecture{,-dark}.svg.
+"""Render docs/diagrams/architecture.json to docs/diagrams/architecture{,-dark}-<release>.svg.
 
 The JSON is the source of truth: every tile, every service line, every reference point on the
 diagram is an entry there, and the entries are meant to be checked against the code (a served
@@ -349,11 +349,17 @@ def render(data, theme_name: str) -> str:
     return "\n".join(out) + "\n"
 
 
+def outputs(data: dict) -> tuple[tuple[str, str], tuple[str, str]]:
+    """Theme and file name of each picture; the name ends with the release it shows (ADR-0966)."""
+    release = data["release"]
+    return ("light", f"architecture-{release}.svg"), ("dark", f"architecture-dark-{release}.svg")
+
+
 def main() -> int:
     data = json.loads(SRC.read_text())
     check = "--check" in sys.argv
     ok = True
-    for theme, name in (("light", "architecture.svg"), ("dark", "architecture-dark.svg")):
+    for theme, name in outputs(data):
         svg = render(data, theme)
         target = ROOT / "docs/diagrams" / name
         if check:

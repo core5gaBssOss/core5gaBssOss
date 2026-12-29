@@ -57,8 +57,8 @@
 </h1>
 
 <p align="center">
-  <img src="docs/diagrams/web/hero-diagram-v0.3.2.webp"
-       alt="Hero diagram (v0.3.2): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.3.2 release status for charging, analytics and AMF. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
+  <img src="docs/diagrams/web/hero-diagram-v0.4.0.webp"
+       alt="Hero diagram (v0.4.0): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. The stack in v0.4.0: access, 5G core, voice and messaging, charging, BSS, OSS, AI plane, data and observability, with 52 network functions and 84 of 84 reference points. Measured v0.4.0 rate test: 84,000 calls and SMS, 0 failed, 132,580 CDRs. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.4.0 release status for quota, Wi-Fi, voice, slices, roaming, edge and recovery. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
 <p align="center">
@@ -167,49 +167,50 @@ Totals: 70 built tiles, 34 in pipeline — the same tiles as the complete archit
 <h2 align="center">Architecture</h2>
 
 <p align="center">
-  <a href="docs/diagrams/crystal/readme-architecture.svg">
-    <img src="docs/diagrams/web/readme-architecture.webp"
+  <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.svg">
+    <img src="docs/diagrams/web/readme-architecture-v0.4.0.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
 
-<p align="center"><sub>Full resolution: <a href="docs/diagrams/crystal/readme-architecture.png">PNG</a> · <a href="docs/diagrams/crystal/readme-architecture.svg">SVG</a></sub></p>
+<p align="center"><sub>Full resolution: <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.png">PNG</a> · <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.svg">SVG</a></sub></p>
 
 The overview follows a subscriber from network access through service activation, charging and analytics.
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
-The overview and the core, NWDAF, deployment and charging diagrams show the v0.4.0 state (2026-12-25), with the Wi-Fi gateways, local breakout and voice.
+The overview and the core, NWDAF, deployment and charging diagrams show the v0.4.0 state (2026-12-29), with the Wi-Fi gateways, local breakout and voice; so do all other diagrams on this page.
+The name of each diagram file ends with the release it shows, such as `-v0.4.0`. [Earlier editions](docs/diagrams/releases/README.md) are kept by release, to compare.
 
 <p align="center">
-  <a href="docs/diagrams/the-road-to-6g-32k.png">
-    <img src="docs/diagrams/web/the-road-to-6g-preview.webp"
+  <a href="docs/diagrams/the-road-to-6g-32k-v0.4.0.png">
+    <img src="docs/diagrams/web/the-road-to-6g-preview-v0.4.0.webp"
          alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 220 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
 </p>
 
-[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k.png)
-· [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k.svg)
+[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](docs/diagrams/the-road-to-6g-32k-v0.4.0.png)
+· [SVG edition with the clickable protocol and reference-point register](docs/diagrams/the-road-to-6g-32k-v0.4.0.svg)
 (select a connection to highlight its route; 170 nodes and peers, 220 mapped connections, 13 domains)
 · the earlier edition, shown while v0.3.3 was the latest release, stays [in its own folder](docs/diagrams/releases/v0.3.3/) to compare
 
 | Diagram | What it shows | Download |
 |---|---|---|
-| 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](docs/diagrams/crystal/5gc-interface-map.svg) · [PNG](docs/diagrams/crystal/5gc-interface-map.png) |
-| NWDAF and AI flow | Event delivery, analytics, training, inference and CHF quota advice | [SVG](docs/diagrams/crystal/nwdaf-ai-flow.svg) · [PNG](docs/diagrams/crystal/nwdaf-ai-flow.png) |
-| Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](docs/diagrams/crystal/deployment-topology.svg) · [PNG](docs/diagrams/crystal/deployment-topology.png) |
-| Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](docs/diagrams/crystal/charging-bss-oss-flow.svg) · [PNG](docs/diagrams/crystal/charging-bss-oss-flow.png) |
+| 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](docs/diagrams/crystal/5gc-interface-map-v0.4.0.svg) · [PNG](docs/diagrams/crystal/5gc-interface-map-v0.4.0.png) |
+| NWDAF and AI flow | Event delivery, analytics, training, inference and CHF quota advice | [SVG](docs/diagrams/crystal/nwdaf-ai-flow-v0.4.0.svg) · [PNG](docs/diagrams/crystal/nwdaf-ai-flow-v0.4.0.png) |
+| Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](docs/diagrams/crystal/deployment-topology-v0.4.0.svg) · [PNG](docs/diagrams/crystal/deployment-topology-v0.4.0.png) |
+| Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](docs/diagrams/crystal/charging-bss-oss-flow-v0.4.0.svg) · [PNG](docs/diagrams/crystal/charging-bss-oss-flow-v0.4.0.png) |
 
 ### Release 19 reference points from N0 through N100
 
-[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](docs/diagrams/r19-nf-connections-4k.png)](docs/diagrams/r19-nf-connections-4k.svg)
+[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](docs/diagrams/r19-nf-connections-4k-v0.4.0.png)](docs/diagrams/r19-nf-connections-4k-v0.4.0.svg)
 
 | 4K view | PNG | Zoomable SVG |
 |---|---|---|
-| All 104 project tiles alongside the N0–N100 reference points | [Architecture](docs/diagrams/architecture-protocols-4k.png) | [Architecture](docs/diagrams/architecture-protocols-4k.svg) |
-| Connections grouped by network function | [NF connections](docs/diagrams/r19-nf-connections-4k.png) | [NF connections](docs/diagrams/r19-nf-connections-4k.svg) |
-| Endpoints, protocols and specifications in number order | [N0–N100](docs/diagrams/r19-n0-n100-4k.png) | [N0–N100](docs/diagrams/r19-n0-n100-4k.svg) |
+| All 104 project tiles alongside the N0–N100 reference points | [Architecture](docs/diagrams/architecture-protocols-4k-v0.4.0.png) | [Architecture](docs/diagrams/architecture-protocols-4k-v0.4.0.svg) |
+| Connections grouped by network function | [NF connections](docs/diagrams/r19-nf-connections-4k-v0.4.0.png) | [NF connections](docs/diagrams/r19-nf-connections-4k-v0.4.0.svg) |
+| Endpoints, protocols and specifications in number order | [N0–N100](docs/diagrams/r19-n0-n100-4k-v0.4.0.png) | [N0–N100](docs/diagrams/r19-n0-n100-4k-v0.4.0.svg) |
 
 The diagrams show 84 reference points across 82 numbers plus N16a and N88a. Each double-ended arrow joins two peers and identifies a protocol or representative service. A single reference point can support several procedures. The solid and dashed architecture tiles track project implementation separately.
 
@@ -217,22 +218,22 @@ The numbering follows 3GPP TS 23.501 §§4.2.7, 4.3 and 4.4.2.2. TS 32.240 assig
 
 On **N40**, SMF reports usage and requests quota from CHF through `Nchf_ConvergedCharging` (TS 32.291). On **N28**, PCF subscribes to spending-limit changes through `Nchf_SpendingLimitControl` (TS 29.594). A CHF notification can trigger a policy update from PCF to SMF on **N7** (TS 29.512). The project records the charging lifecycle and policy callback in ADR-0050 and ADR-0286. Since 2026-12-20 the CHF can keep policy counters per subscriber that follow their spending and notify the PCF by themselves ([ADR-0833](docs/decisions/ADR-0833-policy-counters-follow-the-subscriber-s-spending.md)).
 
-The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; by 20 December its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), counted 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Drawn again for v0.4.0 on 28 December, it counts 70 built and 34 pipeline tiles; the earlier edition stays [in its own folder](docs/diagrams/releases/README.md) to compare. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
+The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; by 20 December its checked source, [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json), counted 51 built and 42 pipeline, because the CAPIF core moved to built in part ([ADR-0794](docs/decisions/ADR-0794-capif-core-function-pr-1-api-provider-management-and-api.md)) and the HSS has its UDM interworking services ([ADR-0796](docs/decisions/ADR-0796-hss-the-udm-hss-interworking-services-ts-29-563-nhss-ueau.md)). Drawn again for v0.4.0 on 28 December, it counts 70 built and 34 pipeline tiles, as the coverage atlas does since 29 December; the earlier edition stays [in its own folder](docs/diagrams/releases/README.md) to compare. Individual functions have narrower coverage. SEPP supports TLS and PRINS on N32 with roaming intermediaries still in the pipeline. TSCTSF supports AF-requested QoS, with time synchronization in the pipeline. See [component status](docs/COMPONENT_STATUS.md) for the capability-level record.
 
 Additional architecture views.
 
-- [Release 19 coverage atlas](docs/diagrams/crystal/coverage-atlas.svg) · [PNG](docs/diagrams/crystal/coverage-atlas.png)
+- [Release 19 coverage atlas](docs/diagrams/crystal/coverage-atlas-v0.4.0.svg) · [PNG](docs/diagrams/crystal/coverage-atlas-v0.4.0.png)
 
 <p align="center">
-  <a href="docs/diagrams/crystal/coverage-atlas.svg">
-    <img src="docs/diagrams/web/coverage-atlas.webp"
+  <a href="docs/diagrams/crystal/coverage-atlas-v0.4.0.svg">
+    <img src="docs/diagrams/web/coverage-atlas-v0.4.0.webp"
          alt="Release 19 coverage atlas: the tile and connection inventory of the architecture map — core platform, Release 19 extensions (solid tile = in the repository, dashed = pipeline) and the connection register"
          width="100%">
   </a>
 </p>
 
-- [SBI trust and authorization](docs/diagrams/crystal/sbi-trust-flow.svg) · [PNG](docs/diagrams/crystal/sbi-trust-flow.png)
-- [5G-AKA and UE registration](docs/diagrams/crystal/5g-aka-registration.svg) · [PNG](docs/diagrams/crystal/5g-aka-registration.png)
+- [SBI trust and authorization](docs/diagrams/crystal/sbi-trust-flow-v0.4.0.svg) · [PNG](docs/diagrams/crystal/sbi-trust-flow-v0.4.0.png)
+- [5G-AKA and UE registration](docs/diagrams/crystal/5g-aka-registration-v0.4.0.svg) · [PNG](docs/diagrams/crystal/5g-aka-registration-v0.4.0.png)
 
 <details>
 <summary>Complete architecture map (CI-checked, light and dark)</summary>
@@ -240,10 +241,10 @@ Additional architecture views.
 The detailed map preserves the full function and roadmap inventory, wired reference points, and their sources. It shows the v0.4.0 state (2026-12-28); the edition of v0.3.3 is [kept to compare](docs/diagrams/releases/README.md).
 
 <p align="center">
-  <a href="docs/diagrams/architecture.svg">
+  <a href="docs/diagrams/architecture-v0.4.0.svg">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-      <img src="docs/diagrams/architecture.svg"
+      <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark-v0.4.0.svg">
+      <img src="docs/diagrams/architecture-v0.4.0.svg"
            alt="Architecture: 5GC control plane, SBI framework, charging, datastores, BSS, AI plane and observability, with the reference points wired in code"
            width="100%">
     </picture>

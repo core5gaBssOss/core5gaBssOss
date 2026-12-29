@@ -614,3 +614,4 @@ Update 2026-12-28: ADR-0961 (the CDR journal is on disk every second whatever th
 Update 2026-12-28: ADR-0962 (a PDU session release is repeated until the SMF answers; a session set up anew replaces the old one) goes into v0.4.0.
 Update 2026-12-28: ADR-0963 (the SMF repeats the opening and closing of charging sessions until the CHF answers) goes into v0.4.0.
 Update 2026-12-29: ADR-0964 (the UPF starts a new flow, its counter and its gate together) goes into v0.4.0.
+Update 2026-12-29: ADR-0966 (every diagram shows v0.4.0 and has the release in its file name) goes into v0.4.0.

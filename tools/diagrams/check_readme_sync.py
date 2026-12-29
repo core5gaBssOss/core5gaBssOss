@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep the README architecture diagram honest. Runs in CI's lint job and locally.
 
-Three checks, each a way the diagram could drift from the code (ADR-0356, ADR-0361):
+Four checks, each a way the diagram could drift from the code (ADR-0356, ADR-0361):
 
 1. The committed SVGs are byte-identical to what render_architecture.py produces from
    docs/diagrams/architecture.json -- so a JSON edit without a re-render, or a hand edit of the
@@ -12,6 +12,8 @@ Three checks, each a way the diagram could drift from the code (ADR-0356, ADR-03
    or a service in deploy/docker/docker-compose.yml -- and that source exists. A solid tile for
    something that is not in the tree is the overclaim CLAUDE.md forbids; this makes it a build
    failure rather than a review finding.
+4. The name of every picture ends with the release it shows; earlier editions are in
+   docs/diagrams/releases/<release>/ (ADR-0966).
 """
 import json
 import pathlib
@@ -26,7 +28,9 @@ data = json.loads((root / "docs/diagrams/architecture.json").read_text())
 sys.path.insert(0, str(root / "tools/diagrams"))
 import render_architecture  # noqa: E402
 
-for theme, name in (("light", "architecture.svg"), ("dark", "architecture-dark.svg")):
+release = data["release"]  # each picture's name ends with the release it shows (ADR-0966)
+maps = render_architecture.outputs(data)
+for theme, name in maps:
     committed = root / "docs/diagrams" / name
     if not committed.exists():
         failures.append(f"{name} is missing -- run tools/diagrams/render_architecture.py")
@@ -41,11 +45,11 @@ first_image = re.search(r'<img\s+src="([^"]+)"', architecture)
 # The overview may be shown as its web-sized preview (docs/diagrams/web/, page-load size); the
 # full-resolution PNG must then still be linked (checked with the other crystal assets below).
 if not first_image or first_image[1] not in (
-    "docs/diagrams/crystal/readme-architecture.png",
-    "docs/diagrams/web/readme-architecture.webp",
+    f"docs/diagrams/crystal/readme-architecture-{release}.png",
+    f"docs/diagrams/web/readme-architecture-{release}.webp",
 ):
     failures.append("README Architecture must lead with the overview image")
-for name in ("docs/diagrams/architecture.svg", "docs/diagrams/architecture-dark.svg"):
+for name in (f"docs/diagrams/{name}" for _, name in maps):
     if name not in architecture:
         failures.append(f"README Architecture does not embed the checked map {name}")
 for name in (
@@ -53,9 +57,18 @@ for name in (
     "charging-bss-oss-flow", "coverage-atlas", "sbi-trust-flow", "5g-aka-registration",
 ):
     for ext in ("svg", "png"):
-        asset = f"docs/diagrams/crystal/{name}.{ext}"
+        asset = f"docs/diagrams/crystal/{name}-{release}.{ext}"
         if asset not in architecture or not (root / asset).is_file():
             failures.append(f"README Architecture is missing {asset}")
+# Every picture in these folders says which release it shows, in its name.
+for folder in ("docs/diagrams", "docs/diagrams/crystal", "docs/diagrams/web"):
+    for picture in sorted((root / folder).iterdir()):
+        if picture.suffix in (".svg", ".png", ".webp") and not picture.stem.endswith(f"-{release}"):
+            failures.append(f"{folder}/{picture.name}: the name must end with -{release}; "
+                            "an earlier edition belongs in docs/diagrams/releases/")
+for picture in sorted((root / "docs/diagrams/releases").glob("v*/*")):
+    if not picture.stem.endswith(f"-{picture.parent.name}"):
+        failures.append(f"{picture.relative_to(root)}: the name must end with its folder's release")
 if "```mermaid\nflowchart TB" in readme:
     failures.append("README.md still carries the old Mermaid architecture block (ADR-0361 replaced it)")
 

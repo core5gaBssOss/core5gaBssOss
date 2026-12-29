@@ -2,7 +2,7 @@
      role="img" aria-label="AI-built. Sovereign by design. Spec-bound. Human-governed.">
   <title>AI-built. Sovereign by design. Spec-bound. Human-governed.</title>
   <!-- Four clauses, cyan, blue, ink, purple (the artifact's hero headline), matching the four steps of "The promise" in
-       docs/assets/hero-diagram.svg (AI-built, Sovereign by design, Spec-bound, Human-governed). -->
+       docs/diagrams/releases/v0.2.0/hero-diagram-v0.2.0.svg (AI-built, Sovereign by design, Spec-bound, Human-governed). -->
   <style>
     .m { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
                       "Helvetica Neue", Arial, sans-serif;

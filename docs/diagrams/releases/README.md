@@ -1,12 +1,46 @@
-# Earlier editions of the poster and the architecture map
+# Earlier editions of the diagrams
 
-When the Road to 6G poster or the architecture map changes for a release, the edition before it moves here, so that two releases can be compared side by side. The current poster is
-[`../the-road-to-6g-32k.png`](../the-road-to-6g-32k.png).
+The name of every picture ends with the release it shows. When a picture changes for a release, the edition before moves here, into the folder of its release, so that two releases can be
+compared side by side (ADR-0966). An edition is named after the release that was the latest one while GitHub showed the picture; the tag of that release can hold an older one.
+
+## All diagrams
+
+| Hero, the first picture of the README | Files |
+|---|---|
+| v0.4.0 (current) | [PNG](../../assets/hero-diagram-v0.4.0.png) · [SVG](../../assets/hero-diagram-v0.4.0.svg) |
+| v0.3.2, shown until v0.4.0 | [PNG](v0.3.2/hero-diagram-v0.3.2.png) |
+| v0.2.0 | [PNG](v0.2.0/hero-diagram-v0.2.0.png) · [SVG](v0.2.0/hero-diagram-v0.2.0.svg) |
+
+| Diagram | v0.3.3 | v0.4.0 (current) |
+|---|---|---|
+| README overview | [PNG](v0.3.3/readme-architecture-v0.3.3.png) · [SVG](v0.3.3/readme-architecture-v0.3.3.svg) | [PNG](../crystal/readme-architecture-v0.4.0.png) · [SVG](../crystal/readme-architecture-v0.4.0.svg) |
+| 5G Core interface map | [PNG](v0.3.3/5gc-interface-map-v0.3.3.png) · [SVG](v0.3.3/5gc-interface-map-v0.3.3.svg) | [PNG](../crystal/5gc-interface-map-v0.4.0.png) · [SVG](../crystal/5gc-interface-map-v0.4.0.svg) |
+| NWDAF and AI flow | [PNG](v0.3.3/nwdaf-ai-flow-v0.3.3.png) · [SVG](v0.3.3/nwdaf-ai-flow-v0.3.3.svg) | [PNG](../crystal/nwdaf-ai-flow-v0.4.0.png) · [SVG](../crystal/nwdaf-ai-flow-v0.4.0.svg) |
+| Deployment topology | [PNG](v0.3.3/deployment-topology-v0.3.3.png) · [SVG](v0.3.3/deployment-topology-v0.3.3.svg) | [PNG](../crystal/deployment-topology-v0.4.0.png) · [SVG](../crystal/deployment-topology-v0.4.0.svg) |
+| Charging, BSS and OSS | [PNG](v0.3.3/charging-bss-oss-flow-v0.3.3.png) · [SVG](v0.3.3/charging-bss-oss-flow-v0.3.3.svg) | [PNG](../crystal/charging-bss-oss-flow-v0.4.0.png) · [SVG](../crystal/charging-bss-oss-flow-v0.4.0.svg) |
+| Coverage atlas | [PNG](v0.3.3/coverage-atlas-v0.3.3.png) · [SVG](v0.3.3/coverage-atlas-v0.3.3.svg) | [PNG](../crystal/coverage-atlas-v0.4.0.png) · [SVG](../crystal/coverage-atlas-v0.4.0.svg) |
+| SBI trust and authorization | [PNG](v0.3.3/sbi-trust-flow-v0.3.3.png) · [SVG](v0.3.3/sbi-trust-flow-v0.3.3.svg) | [PNG](../crystal/sbi-trust-flow-v0.4.0.png) · [SVG](../crystal/sbi-trust-flow-v0.4.0.svg) |
+| 5G-AKA and UE registration | [PNG](v0.3.3/5g-aka-registration-v0.3.3.png) · [SVG](v0.3.3/5g-aka-registration-v0.3.3.svg) | [PNG](../crystal/5g-aka-registration-v0.4.0.png) · [SVG](../crystal/5g-aka-registration-v0.4.0.svg) |
+| Reference points in number order | [PNG](v0.3.3/r19-n0-n100-4k-v0.3.3.png) · [SVG](v0.3.3/r19-n0-n100-4k-v0.3.3.svg) | [PNG](../r19-n0-n100-4k-v0.4.0.png) · [SVG](../r19-n0-n100-4k-v0.4.0.svg) |
+| Connections by network function | [PNG](v0.3.3/r19-nf-connections-4k-v0.3.3.png) · [SVG](v0.3.3/r19-nf-connections-4k-v0.3.3.svg) | [PNG](../r19-nf-connections-4k-v0.4.0.png) · [SVG](../r19-nf-connections-4k-v0.4.0.svg) |
+
+What changed in these from v0.3.3 to v0.4.0:
+
+- Hero: the stack with its functions, counts, the rate test and what is new.
+- Overview, core and deployment: Wi-Fi gateways, local breakout, roaming over N32, slice management, IMS and messaging; the core map has fifteen of the new interfaces.
+- Charging: roaming, MMS, edge, API, ProSe and registration charging, and which of them ship off.
+- NWDAF: the way from the charging record to the policy, and the nine analytics it serves.
+- Coverage atlas: 70 built and 34 pipeline tiles, after 49 and 44.
+- SBI trust: two networks over their SEPPs, and the trust boundaries of phones, applications, slices and companies.
+- Registration: the steps at the UDM, the NSACF and the PCF, and the optional ones at the 5G-EIR and the SMSF.
+- Reference points: the services of N22, N23 and N43 are the ones in the code.
+
+## The Road to 6G poster
 
 | Edition | Drawn | Files |
 |---|---|---|
-| v0.4.0 (current) | 2026-12-28 | [PNG](../the-road-to-6g-32k.png) · [SVG](../the-road-to-6g-32k.svg) · [preview](../the-road-to-6g-preview.png) |
-| v0.3.3 | 2026-12-19 | [PNG](v0.3.3/the-road-to-6g-32k.png) · [SVG](v0.3.3/the-road-to-6g-32k.svg) · [preview](v0.3.3/the-road-to-6g-preview.png) |
+| v0.4.0 (current) | 2026-12-28 | [PNG](../the-road-to-6g-32k-v0.4.0.png) · [SVG](../the-road-to-6g-32k-v0.4.0.svg) · [preview](../the-road-to-6g-preview-v0.4.0.png) |
+| v0.3.3 | 2026-12-19 | [PNG](v0.3.3/the-road-to-6g-32k-v0.3.3.png) · [SVG](v0.3.3/the-road-to-6g-32k-v0.3.3.svg) · [preview](v0.3.3/the-road-to-6g-preview-v0.3.3.png) |
 
 The v0.3.3 edition was drawn six days after that release was tagged, and was the one on GitHub until v0.4.0. The tag itself does not contain it.
 
@@ -33,8 +67,8 @@ A solid line means that both ends have code, not that every procedure of the spe
 
 | Edition | Drawn | Files |
 |---|---|---|
-| v0.4.0 (current) | 2026-12-28 | [light](../architecture.svg) · [dark](../architecture-dark.svg) · [with the reference points, 4K PNG](../architecture-protocols-4k.png) · [SVG](../architecture-protocols-4k.svg) · [source](../architecture.json) |
-| v0.3.3 | 2026-12-20; the 4K picture 2026-12-14 | [light](v0.3.3/architecture.svg) · [dark](v0.3.3/architecture-dark.svg) · [with the reference points, 4K PNG](v0.3.3/architecture-protocols-4k.png) · [SVG](v0.3.3/architecture-protocols-4k.svg) · [source](v0.3.3/architecture.json) |
+| v0.4.0 (current) | 2026-12-28 | [light](../architecture-v0.4.0.svg) · [dark](../architecture-dark-v0.4.0.svg) · [with the reference points, 4K PNG](../architecture-protocols-4k-v0.4.0.png) · [SVG](../architecture-protocols-4k-v0.4.0.svg) · [source](../architecture.json) |
+| v0.3.3 | 2026-12-20; the 4K picture 2026-12-14 | [light](v0.3.3/architecture-v0.3.3.svg) · [dark](v0.3.3/architecture-dark-v0.3.3.svg) · [with the reference points, 4K PNG](v0.3.3/architecture-protocols-4k-v0.3.3.png) · [SVG](v0.3.3/architecture-protocols-4k-v0.3.3.svg) · [source](v0.3.3/architecture-v0.3.3.json) |
 
 | | v0.3.3 | v0.4.0 |
 |---|---|---|
