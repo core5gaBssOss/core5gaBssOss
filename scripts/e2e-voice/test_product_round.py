@@ -57,6 +57,9 @@ class Products(unittest.TestCase):
             for before, after in zip([0] + used, used):
                 self.assertLessEqual(after - before, 512)
 
+    def test_a_session_ends_once(self):
+        self.assertEqual([pr.step(n, 3) for n in range(1, 6)], ["create", "update", "release", None, None])
+
     def test_every_named_test_exists(self):
         bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
         tested = {offering for _, offering, _, _ in pr.CASES}

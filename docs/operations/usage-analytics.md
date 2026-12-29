@@ -47,7 +47,7 @@ Without `maxSessionAmbr` the PCF only logs the report. That is the default. Try 
 | A spending limit (N28) holds too | the lower of the two |
 | No report any more | `holdSeconds` after the last one the session has its own rules again |
 | The NWDAF or Doris is away | the same; nobody keeps a limit because of it |
-| A large quota | the SMF reports usage late, so the burst is seen late. The time from burst to limit is that delay, plus one refresh, plus `notification_interval_seconds` |
+| A large quota | the CHF grants at most 512 MB at once (`max_volume_grant_megabytes`, ADR-0970), so the SMF reports at least that often. With a higher limit, or with a price that pools data, minutes and SMS (it is not limited), the SMF reports usage late, so the burst is seen late. The time from burst to limit is that delay, plus one refresh, plus `notification_interval_seconds` |
 | A new model is worse than the one in use | the old one stays; the MTLF logs both accuracies |
 
 ## Look at it

@@ -148,7 +148,7 @@ TEST(LimitedGrant, ASmallGrantAndNoLimitChangeNothing) {
 }
 
 TEST(LimitedGrant, APartCostsWholeMicrosAndNeverExceedsTheLimit) {
-    for (const double price : {7.0, 0.8, 4.0, 15.0, 19.99, 0.000003}) {
+    for (const double price : {7.0, 0.8, 4.0, 15.0, 19.99, 0.01}) {
         for (const std::uint64_t size : {600'000'000U, 1'000'000'000U, 3'000'000'000U}) {
             const auto part = chf::limited_grant(size, price, 512'000'000U);
             ASSERT_LE(part.volume, 512'000'000U);
@@ -167,4 +167,11 @@ TEST(LimitedGrant, AFreeBundleStaysFree) {
     const auto part = chf::limited_grant(10'000'000'000U, 0.0, 512'000'000U);
     EXPECT_EQ(part.volume, 512'000'000U);
     EXPECT_DOUBLE_EQ(part.cost, 0.0);
+}
+
+// Less than one micro-unit for a part: it is not made free, and the price per octet stays.
+TEST(LimitedGrant, APartCheaperThanMoneyCanSayKeepsThePricePerOctet) {
+    const auto part = chf::limited_grant(3'000'000'000U, 0.000003, 512'000'000U);
+    EXPECT_EQ(part.volume, 512'000'000U);
+    EXPECT_DOUBLE_EQ(part.cost, 0.000000512);
 }

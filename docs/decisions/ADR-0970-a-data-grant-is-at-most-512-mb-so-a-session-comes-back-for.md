@@ -6,7 +6,7 @@
 
 **Decision:** The CHF grants at most `max_volume_grant_megabytes` (512, that is 512,000,000 octets) at once, on N40 and on Gy. The session comes back for the next part, and its speed can be changed from then on.
 
-- The money held is the same share of the price, so the price per octet stays the catalogue's. A part costs a whole number of micro-units of money (ADR-0445), so that many parts add up to the price exactly.
+- The money held is the same share of the price, so the price per octet stays the catalogue's. A part costs a whole number of micro-units of money (ADR-0445), so that many parts add up to the price exactly. A part that is worth less than one micro-unit keeps the price per octet instead.
 - The limit holds before the predictive quota sizing (ADR-0074) and after it: the model cannot exceed it.
 - A price for less than the limit is granted as before. 0 means no limit, which is the behaviour until now. A configuration without the setting has 512.
 - It is on the CHF's operator screen, and listed under N40 in `docs/REFERENCE_POINTS.md`.
