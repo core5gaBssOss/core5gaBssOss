@@ -91,6 +91,7 @@ add_subdirectory(libs/tbcd-core)
 add_subdirectory(libs/sms-core) # ADR-0486
 add_subdirectory(libs/event-charging) # ADR-0926
 add_subdirectory(libs/app-keys) # ADR-0928
+add_subdirectory(libs/uas-core) # UUAA, TS 23.256
 add_subdirectory(libs/ims-sip) # ADR-0823: after aka-crypto, which it links
 add_subdirectory(libs/tap3-core)
 add_subdirectory(libs/event-bus)

@@ -92,6 +92,13 @@ inline std::string deregistration_callback(std::string_view self_base,
            sbi_core::uri::encode_path_segment(supi) + "/" + std::string(registration_id);
 }
 
+// The authNotificationURI the AMF gives the NEF for the UUAA of a UE: its own route
+// `/namf-callback/v1/uuaa/{supi}` in main.cpp.
+inline std::string uuaa_callback(std::string_view self_base, std::string_view supi) {
+    return std::string(self_base) + "/namf-callback/v1/uuaa/" +
+           sbi_core::uri::encode_path_segment(supi);
+}
+
 // N5g-eir_EquipmentIdentityCheck_Get: GET {apiRoot}/n5g-eir-eic/v1/equipment-status?pei=&supi=
 // (TS29511_N5g-eir_EquipmentIdentityCheck.yaml).
 inline std::string

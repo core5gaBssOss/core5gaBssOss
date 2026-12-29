@@ -434,6 +434,9 @@ struct UeAuthState {
     Nssai pending_nssai;
     Nssai untold_nssai;
     std::chrono::steady_clock::time_point ask_slices_after;
+    // UUAA: whether the record in the UE context still has to be looked at, and not before when.
+    bool look_at_uuaa = true;
+    std::chrono::steady_clock::time_point ask_uss_after;
     // No slice was allowed, so the gNB got no INITIAL CONTEXT SETUP REQUEST yet. KgNB comes from
     // this uplink NAS COUNT then.
     bool context_setup_due = false;
@@ -554,6 +557,60 @@ std::shared_ptr<SliceChecks> running_slice_checks();
 // True when the message was one of it.
 bool take_slice_uplink(SliceChecks& checks, UeAuthState& ue, const InitiatingMessage_t& msg);
 void start_slice_checks(SliceChecks& checks, const std::shared_ptr<UeQueue>& queue);
+
+// UUAA-MM: the authentication of drones by their USS, in the same way.
+class DroneChecks;
+std::shared_ptr<DroneChecks> running_drone_checks();
+bool take_drone_uplink(DroneChecks& checks, UeAuthState& ue, const InitiatingMessage_t& msg);
+void start_drone_checks(DroneChecks& checks, const std::shared_ptr<UeQueue>& queue);
+
+// TS 23.256 5.2.2.1 steps 3 and 4. nullopt: the UDM did not answer. Anything but a rejection is
+// kept in the UE context.
+std::optional<amf::UuaaDecision> uuaa_at_registration(const PeerEndpoints& peers,
+                                                      UeContextStore& ue_contexts,
+                                                      const std::string& supi,
+                                                      amf::Access access,
+                                                      const std::vector<std::uint8_t>& container,
+                                                      const Nssai& allowed,
+                                                      bool initial) {
+    amf::UuaaDecision out;
+    if (peers.uav_authentication == nullptr) {
+        return out;
+    }
+    const auto asked = uas::decode_service_level_aa(container);
+    if (!asked.has_value()) {
+        spdlog::warn("amf-ngap: SUPI {} sent a malformed Service-level-AA container", supi);
+    }
+    if (asked.has_value() && !asked->device_id.empty() && access == amf::Access::ThreeGpp &&
+        has_aerial_slice(peers.uuaa, allowed)) {
+        const auto subscription = peers.slice_subscriptions->aerial(supi);
+        if (!subscription.has_value()) {
+            spdlog::error(
+                "amf-ngap: no aerial subscription of SUPI {}: {}", supi, subscription.error());
+            return std::nullopt;
+        }
+        // The USS knows a UE by its GPSI only.
+        out = decide_uuaa(*asked,
+                          subscription->allowed && !subscription->gpsi.empty(),
+                          subscription->gpsi,
+                          uuaa_of(ue_contexts.get(supi)));
+        spdlog::info("amf-ngap: SUPI {} is the UAV {}: {}",
+                     supi,
+                     asked->device_id,
+                     out.rejected             ? "it has no aerial subscription"
+                     : out.record.has_value() ? "its USS is asked"
+                                              : "it is authorized");
+    }
+    if (!out.rejected && (out.record.has_value() || (initial && out.for_accept.empty()))) {
+        ue_contexts.change(supi, [&](nlohmann::json& c) {
+            c.erase("uuaa"); // one from before does not hold for a UE that names no UAV now
+            if (out.record.has_value()) {
+                c["uuaa"] = to_json(*out.record);
+            }
+        });
+    }
+    return out;
+}
 
 // TS 33.501 Annex A.7's SUPI input for KAMF derivation is the bare identity digits, NOT the
 // "imsi-"-prefixed SBI string representation this project otherwise uses for auth_state.supi
@@ -2485,6 +2542,18 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
         }
         extras.allowed_nssai = allowed;
     }
+    // Disclosed: an update of a UE without an aerial subscription is accepted, without UAS
+    // services, and not rejected with cause #79 (TS 24.501 5.5.1.3.5).
+    if (const auto uuaa = uuaa_at_registration(peers,
+                                               ue_contexts,
+                                               ctx->supi,
+                                               ctx->access,
+                                               info->service_level_aa,
+                                               allowed,
+                                               /*initial=*/false)) {
+        extras.service_level_aa = uuaa->for_accept;
+    }
+    auth_state.look_at_uuaa = true;
     // ADR-0907: this Accept tells the UE what has changed since it was here.
     if (!pending.empty() || !ctx->untold_nssai.empty()) {
         extras.allowed_nssai = allowed;
@@ -3981,6 +4050,31 @@ void finish_registration(const PeerEndpoints& peers,
         return;
     }
 
+    const auto uuaa = uuaa_at_registration(peers,
+                                           ue_contexts,
+                                           auth_state.supi,
+                                           auth_state.access,
+                                           outcome.service_level_aa,
+                                           slices->allowed,
+                                           /*initial=*/true);
+    if (!uuaa.has_value() || uuaa->rejected) {
+        for (const auto& slice : slices->allowed) { // their places
+            report_ue_to_nsacf(peers,
+                               nsacf_client,
+                               nsacf_oauth,
+                               auth_state.supi,
+                               auth_state.access,
+                               slice,
+                               /*increase=*/false);
+        }
+        constexpr std::uint8_t kMmCauseUasServicesNotAllowed = 79;
+        reject_known(uuaa.has_value() ? kMmCauseUasServicesNotAllowed
+                                      : kMmCauseProtocolErrorUnspecified,
+                     {});
+        return;
+    }
+    auth_state.look_at_uuaa = true;
+
     auth_state.allowed_nssai = slices->allowed;
     auth_state.pending_nssai = slices->pending;
 
@@ -4010,6 +4104,7 @@ void finish_registration(const PeerEndpoints& peers,
     accept_extras.rejected_nssai = slices->rejected;
     accept_extras.configured_nssai = slices->configured;
     accept_extras.pending_nssai = slices->pending;
+    accept_extras.service_level_aa = uuaa->for_accept;
     radio_at_registration(peers,
                           ue_contexts,
                           auth_state,
@@ -4460,7 +4555,7 @@ void establish_am_policy(const PeerEndpoints& peers,
             }
             // ADR-0903: a UE from another AMF has sessions already.
             auto sessions = nlohmann::json::object();
-            for (const char* key : {"smContextRefs", "smContextSnssais", "smContextDnns"}) {
+            for (const char* key : {"smContextRefs", "smContextSnssais", "smContextDnns", "uuaa"}) {
                 if (c.contains(key)) {
                     sessions[key] = c.at(key);
                 }
@@ -4940,6 +5035,16 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
                      auth_state.supi,
                      to_string(auth_state.allowed_nssai));
         send_back(amf::SmfSelector::Refusal::PayloadNotForwarded);
+        return;
+    }
+    if (peers.uav_authentication != nullptr &&
+        is_aerial_service(peers.uuaa, *outcome->dnn, *slice) &&
+        !may_use_aerial_services(ue_contexts.get(auth_state.supi), auth_state.access)) {
+        spdlog::warn("amf-ngap: SUPI {} asks for the UAS services of {} without the authorization "
+                     "of a USS",
+                     auth_state.supi,
+                     *outcome->dnn);
+        send_back(amf::SmfSelector::Refusal::UasServicesNotAllowed);
         return;
     }
 
@@ -6055,6 +6160,7 @@ void handle_association(const PeerEndpoints& peers,
                               .smsf_oauth = smsf_oauth};
 
     const auto slice_checks = running_slice_checks(); // ADR-0907
+    const auto drone_checks = running_drone_checks();
 
     // ADR-0933: UEs that another AMF handed to this one, until their first message comes.
     std::mutex handed_mutex;
@@ -6210,6 +6316,10 @@ void handle_association(const PeerEndpoints& peers,
                 radio_id_acknowledged(ue_contexts, *ue_state, *pdu->choice.initiatingMessage);
             if (slice_checks != nullptr &&
                 take_slice_uplink(*slice_checks, *ue_state, *pdu->choice.initiatingMessage)) {
+                return;
+            }
+            if (drone_checks != nullptr &&
+                take_drone_uplink(*drone_checks, *ue_state, *pdu->choice.initiatingMessage)) {
                 return;
             }
             if (radio_id_kept) {
@@ -6615,6 +6725,7 @@ void handle_association(const PeerEndpoints& peers,
                   [&handle,
                    &ue_queues,
                    &slice_checks,
+                   &drone_checks,
                    pdu,
                    bytes = std::move(bytes),
                    ue_state,
@@ -6639,6 +6750,9 @@ void handle_association(const PeerEndpoints& peers,
                           ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
                           if (slice_checks != nullptr) {
                               start_slice_checks(*slice_checks, queue);
+                          }
+                          if (drone_checks != nullptr) {
+                              start_drone_checks(*drone_checks, queue);
                           }
                       }
                   });
@@ -6935,7 +7049,8 @@ bool NgapUeRegistry::send_deregistration_request(const std::string& supi,
                                                  std::uint32_t amf_ue_id,
                                                  Access access,
                                                  bool re_registration_required,
-                                                 const Nssai& not_authorized) {
+                                                 const Nssai& not_authorized,
+                                                 bool uas_not_allowed) {
     const std::lock_guard lock(mutex_);
     const auto it = entries_.find(supi);
     if (it == entries_.end() || it->second.socket == nullptr || it->second.amf_ue_id != amf_ue_id) {
@@ -6950,7 +7065,8 @@ bool NgapUeRegistry::send_deregistration_request(const std::string& supi,
                                                                         entry.next_downlink_count,
                                                                         access,
                                                                         re_registration_required,
-                                                                        not_authorized));
+                                                                        not_authorized,
+                                                                        uas_not_allowed));
     used_downlink_count(entry);
     return true;
 }
@@ -7121,6 +7237,7 @@ void run_association_thread(ngap_core::SctpSocket assoc,
                        *ue_queues);
 }
 
+constexpr const char* kDroneNotAllowed = "UAS services not allowed";
 constexpr const char* kMovedToOtherAmf = "moved to another AMF"; // ADR-0903, beside the UDM's own
 
 // ADR-0896: the network ends a registration (TS 23.502 4.2.2.3.3) when the UDM says so. The work of
@@ -7251,11 +7368,14 @@ private:
             known = *live;
         }
 
-        const bool told = action.tell_ue && connection.has_value() &&
-                          n_.ue_ngap_registry.send_deregistration_request(
-                              supi, *connection, access, action.re_register, not_authorized);
+        const bool uas_not_allowed = reason == kDroneNotAllowed;
+        const bool told =
+            action.tell_ue && connection.has_value() &&
+            n_.ue_ngap_registry.send_deregistration_request(
+                supi, *connection, access, action.re_register, not_authorized, uas_not_allowed);
         if (told) {
-            repeat_until_accepted(supi, *connection, access, action.re_register, not_authorized, 1);
+            repeat_until_accepted(
+                supi, *connection, access, action.re_register, not_authorized, uas_not_allowed, 1);
         }
         const PeerClients clients{.smf = http_,
                                   .smf_oauth = smf_,
@@ -7320,6 +7440,7 @@ private:
                                Access access,
                                bool re_register,
                                const Nssai& not_authorized,
+                               bool uas_not_allowed,
                                int sent) {
         const auto timer = std::make_shared<boost::asio::steady_timer>(
             n_.ue_queues.sessions().get_executor(),
@@ -7332,6 +7453,7 @@ private:
                            access,
                            re_register,
                            not_authorized,
+                           uas_not_allowed,
                            sent](const auto& error) {
             const auto self = weak.lock();
             if (error || self == nullptr) {
@@ -7350,10 +7472,19 @@ private:
                                      supi,
                                      sent);
                     }
-                } else if (registry.send_deregistration_request(
-                               supi, connection, access, re_register, not_authorized)) {
-                    self->repeat_until_accepted(
-                        supi, connection, access, re_register, not_authorized, sent + 1);
+                } else if (registry.send_deregistration_request(supi,
+                                                                connection,
+                                                                access,
+                                                                re_register,
+                                                                not_authorized,
+                                                                uas_not_allowed)) {
+                    self->repeat_until_accepted(supi,
+                                                connection,
+                                                access,
+                                                re_register,
+                                                not_authorized,
+                                                uas_not_allowed,
+                                                sent + 1);
                 }
             } catch (const std::exception& e) { // its gNB has gone
                 spdlog::warn("amf-ngap: DEREGISTRATION REQUEST to SUPI {}: {}", supi, e.what());
@@ -8005,7 +8136,430 @@ void start_slice_checks(SliceChecks& checks, const std::shared_ptr<UeQueue>& que
     checks.start(queue);
 }
 
+// UUAA-MM (TS 23.256 5.2.2.2) and what the USS wants of it later (5.2.4, 5.2.7). What belongs to a
+// UE runs on its queue; the NEF, which waits for the USS, is asked beside it. The state is the
+// record in the UE context: a notice for an idle UE changes it, and the UE hears of it when it
+// comes back.
+class DroneChecks : public std::enable_shared_from_this<DroneChecks> {
+public:
+    using Needs = NetworkDeregistration::Needs;
+
+    explicit DroneChecks(Needs needs)
+        : n_(std::move(needs)), http_({.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}}),
+          smf_(http_, n_.nrf_base + "/oauth2/token", n_.amf_instance_id, "nsmf-pdusession", "SMF") {
+    }
+
+    // On the UE's queue, after each message: begins what is due. The slices come first (TS 23.256
+    // 5.2.2.1 steps 5 and 6).
+    void start(const std::shared_ptr<UeQueue>& queue) {
+        const auto ue = std::static_pointer_cast<UeAuthState>(queue->ue_state.lock());
+        if (ue == nullptr || !ue->look_at_uuaa || ue->supi.empty() || ue->deregistered ||
+            ue->deregistering ||
+            (ue->phase != UeAuthState::Phase::AwaitingPduSessionEstablishmentRequest &&
+             ue->phase != UeAuthState::Phase::Done) ||
+            !ue->pending_nssai.empty() || !ue->untold_nssai.empty() ||
+            ue->ask_uss_after > std::chrono::steady_clock::now()) {
+            return;
+        }
+        const auto connection = static_cast<std::uint32_t>(ue->amf_ue_id);
+        if (const auto known = run_of(ue->supi);
+            known != nullptr && known->connection == connection && known->queue == queue) {
+            return; // what is under way ends first
+        }
+        if (n_.ue_ngap_registry.amf_ue_id(ue->supi) != connection) {
+            return;
+        }
+        ue->look_at_uuaa = false;
+        const auto record = uuaa_of(n_.ue_contexts.get(ue->supi));
+        if (!record.has_value() ||
+            (record->status != UuaaRecord::Status::Pending && !record->again && !record->untold)) {
+            return;
+        }
+        auto run = std::make_shared<Run>();
+        run->queue = queue;
+        run->supi = ue->supi;
+        run->connection = connection;
+        {
+            const std::lock_guard lock(mutex_);
+            if (stopped_) {
+                return;
+            }
+            runs_[ue->supi] = run;
+        }
+        if (record->untold) {
+            tell(run, *record);
+            return;
+        }
+        run->login.gpsi = record->gpsi;
+        run->login.device_id = record->device_id;
+        run->login.server_address = record->server_address;
+        run->login.notification_uri = amf::peer_uris::uuaa_callback(n_.peers.self_base, ue->supi);
+        run->login.pei = ue->pei;
+        ask_uss(run, record->payload);
+    }
+
+    // On the UE's queue. True when the message was the answer to one of these.
+    bool take(UeAuthState& ue, const InitiatingMessage_t& msg) {
+        const auto run = run_of(ue.supi);
+        if (run == nullptr || run->connection != ue.amf_ue_id || !ue.knas_int.has_value() ||
+            !ue.knas_enc.has_value()) {
+            return false;
+        }
+        const auto nas = extract_uplink_nas_pdu(msg);
+        if (!nas.has_value()) {
+            return false;
+        }
+        const auto message = amf::nas::decode_service_level_aa_uplink(
+            *ue.knas_int, *ue.knas_enc, ue.next_uplink_count, *nas);
+        if (!message.has_value()) {
+            return false;
+        }
+        ue.next_uplink_count = message->uplink_count + 1;
+        if (!message->contents.has_value() && run->waits == Waits::ForUpdate) {
+            answered(run);
+            change(run->supi, [](UuaaRecord& record) {
+                record.untold = false;
+                record.payload.reset();
+            });
+            forget(run);
+        } else if (message->contents.has_value() && run->waits == Waits::ForUe) {
+            const auto aa = uas::decode_service_level_aa(*message->contents);
+            if (!aa.has_value() || aa->payloads.empty()) {
+                spdlog::warn("amf-ngap: SUPI {} sent no payload for its USS", ue.supi);
+                return true;
+            }
+            answered(run);
+            ask_uss(run, aa->payloads.front());
+        }
+        return true;
+    }
+
+    bool notice(const std::string& supi, const uas::UavNotice& notice) {
+        const auto ue_context = n_.ue_contexts.get(supi);
+        const auto record = uuaa_of(ue_context);
+        if (!record.has_value() || record->status != UuaaRecord::Status::Success ||
+            record->notify_corr_id != notice.notify_corr_id ||
+            !ue_context->contains("registration") ||
+            !ue_context->at("registration").contains("tmsi")) {
+            return false;
+        }
+        auto queue =
+            n_.ue_queues.of_tmsi(ue_context->at("registration").at("tmsi").get<std::uint32_t>());
+        if (queue == nullptr) {
+            queue = n_.ue_queues.make();
+        }
+        return post(queue->strand, [this, queue, supi, notice] {
+            queue->starting.wait_all();
+            using What = uas::UavNotice::What;
+            spdlog::info("amf-ngap: the USS of SUPI {} {}",
+                         supi,
+                         notice.what == What::Revoke           ? "takes its authorization back"
+                         : notice.what == What::Reauthenticate ? "wants it authenticated again"
+                                                               : "has something for it");
+            if (notice.what == What::Revoke) {
+                refused(supi, notice.payload, /*release=*/true);
+            } else {
+                change(supi, [&](UuaaRecord& known) {
+                    known.payload = notice.payload;
+                    known.again = notice.what == What::Reauthenticate;
+                    known.untold = !known.again;
+                });
+            }
+            if (const auto ue = std::static_pointer_cast<UeAuthState>(queue->ue_state.lock());
+                ue != nullptr && ue->supi == supi) {
+                ue->look_at_uuaa = true;
+                ue->ask_uss_after = {};
+                start(queue);
+            }
+        });
+    }
+
+    // After it nothing of this runs any more.
+    void stop() {
+        {
+            const std::lock_guard lock(mutex_);
+            stopped_ = true;
+        }
+        work_.wait_all();
+        askers_.join();
+        const std::lock_guard lock(mutex_);
+        runs_.clear();
+    }
+
+private:
+    enum class Waits { ForNothing, ForUe, ForUpdate };
+
+    // One UE on one connection.
+    struct Run {
+        std::shared_ptr<UeQueue> queue;
+        std::string supi;
+        std::uint32_t connection = 0;
+        uas::UavLogin login;
+        Waits waits = Waits::ForNothing;
+        std::uint64_t step = 0; // what a timer was started for
+        std::vector<std::uint8_t> message;
+        int sent = 0;
+    };
+    using RunPtr = std::shared_ptr<Run>;
+
+    // False when this is stopping. The work is counted before it is known to be wanted, so that
+    // stop() waits for all of it.
+    template <typename Executor> bool post(const Executor& executor, std::function<void()> work) {
+        const std::lock_guard lock(mutex_);
+        if (stopped_) {
+            return false;
+        }
+        work_.post_from_work(executor, std::move(work));
+        return true;
+    }
+    RunPtr run_of(const std::string& supi) {
+        const std::lock_guard lock(mutex_);
+        const auto it = runs_.find(supi);
+        return it == runs_.end() ? nullptr : it->second;
+    }
+    void forget(const RunPtr& run) {
+        const std::lock_guard lock(mutex_);
+        if (const auto it = runs_.find(run->supi); it != runs_.end() && it->second == run) {
+            runs_.erase(it);
+        }
+    }
+    // The UE of a run, on its queue; null when the run is over.
+    std::shared_ptr<UeAuthState> alive(const RunPtr& run) {
+        const auto ue = run_of(run->supi) == run
+                            ? std::static_pointer_cast<UeAuthState>(run->queue->ue_state.lock())
+                            : nullptr;
+        if (ue == nullptr || ue->supi != run->supi || ue->amf_ue_id != run->connection ||
+            ue->deregistered || ue->deregistering) {
+            forget(run);
+            return nullptr;
+        }
+        return ue;
+    }
+    static void answered(const RunPtr& run) {
+        run->waits = Waits::ForNothing;
+        ++run->step;
+    }
+
+    void change(const std::string& supi, const std::function<void(UuaaRecord&)>& apply) {
+        n_.ue_contexts.change(supi, [&](nlohmann::json& c) {
+            if (auto record = uuaa_of(std::optional<nlohmann::json>(std::in_place, c))) {
+                apply(*record);
+                c["uuaa"] = to_json(*record);
+            }
+        });
+    }
+
+    void send(const RunPtr& run, Waits waits, std::vector<std::uint8_t> message) {
+        run->waits = waits;
+        run->message = std::move(message);
+        run->sent = 0;
+        ++run->step;
+        send_again(run);
+    }
+    void send_again(const RunPtr& run) {
+        ++run->sent;
+        if (!n_.ue_ngap_registry.send_nas(run->supi, run->connection, run->message)) {
+            forget(run); // the UE has left the connection
+            return;
+        }
+        const auto timer =
+            std::make_shared<boost::asio::steady_timer>(n_.ue_queues.sessions().get_executor());
+        timer->expires_after(run->waits == Waits::ForUe ? n_.peers.uuaa.ue_answer
+                                                        : n_.peers.uuaa.t3555);
+        timer->async_wait(
+            [timer, weak = weak_from_this(), run, step = run->step](const auto& error) {
+                const auto self = weak.lock();
+                if (error || self == nullptr) {
+                    return;
+                }
+                self->post(run->queue->strand, [self, run, step] { self->expired(run, step); });
+            });
+    }
+    void expired(const RunPtr& run, std::uint64_t step) {
+        constexpr int kMostSent = 5; // TS 24.501 5.4.4.6 a)
+        if (run->step != step) {
+            return; // answered
+        }
+        const auto ue = alive(run);
+        if (ue == nullptr) {
+            return;
+        }
+        if (run->waits == Waits::ForUpdate && run->sent < kMostSent) {
+            send_again(run);
+            return;
+        }
+        spdlog::warn(
+            "amf-ngap: SUPI {} did not answer {} message(s) about its UUAA", run->supi, run->sent);
+        ++run->step;
+        later(run, *ue);
+    }
+    // The record stays as it is, and the UE without UAS services.
+    void later(const RunPtr& run, UeAuthState& ue) {
+        ue.ask_uss_after = std::chrono::steady_clock::now() + n_.peers.uuaa.retry;
+        ue.look_at_uuaa = true;
+        forget(run);
+    }
+
+    void ask_uss(const RunPtr& run, const std::optional<uas::AaPayload>& payload) {
+        // The run keeps still until the answer: it waits for nothing.
+        post(askers_.get_executor(), [this, run, payload] {
+            const auto answer = n_.peers.uav_authentication->next(run->login, payload);
+            post(run->queue->strand, [this, run, answer] { uss_says(run, answer); });
+        });
+    }
+
+    void uss_says(const RunPtr& run, const uas::UavLoginStep& answer) {
+        const auto ue = alive(run);
+        if (ue == nullptr) {
+            return;
+        }
+        using Result = uas::UavLoginResult;
+        if (answer.result == Result::NoAnswer) {
+            later(run, *ue);
+            return;
+        }
+        if (answer.result == Result::GoesOn) {
+            uas::ServiceLevelAa aa;
+            aa.payloads.push_back(*answer.payload);
+            send(run,
+                 Waits::ForUe,
+                 amf::nas::service_level_aa_transport(uas::encode_service_level_aa(aa)));
+            return;
+        }
+        if (answer.result == Result::Failure) {
+            spdlog::info("amf-ngap: SUPI {} is not authorized by its USS", run->supi);
+            const auto kept = uuaa_of(n_.ue_contexts.get(run->supi));
+            if (refused(run->supi,
+                        answer.payload,
+                        answer.release_resources || (kept.has_value() && kept->again))) {
+                forget(run);
+                return;
+            }
+        } else {
+            spdlog::info("amf-ngap: SUPI {} is authorized by its USS as {}",
+                         run->supi,
+                         answer.authorized_id);
+            change(run->supi, [&](UuaaRecord& record) {
+                record.status = UuaaRecord::Status::Success;
+                record.device_id = answer.authorized_id;
+                record.notify_corr_id = answer.notify_corr_id;
+                record.payload = answer.payload;
+                record.again = false;
+                record.untold = true;
+            });
+        }
+        if (const auto record = uuaa_of(n_.ue_contexts.get(run->supi))) {
+            tell(run, *record);
+        } else {
+            forget(run);
+        }
+    }
+
+    // TS 23.256 5.2.2.1 step 6, 5.2.2.2 step 11 and 5.2.7. True when the UE is deregistered.
+    bool
+    refused(const std::string& supi, const std::optional<uas::AaPayload>& payload, bool release) {
+        change(supi, [&](UuaaRecord& record) {
+            record.status = UuaaRecord::Status::Failed;
+            record.payload = payload;
+            record.again = false;
+            record.untold = true;
+        });
+        const auto ue_context = n_.ue_contexts.get(supi);
+        if (!ue_context.has_value()) {
+            return true;
+        }
+        if (n_.peers.uuaa.deregister_on_failure) {
+            const auto id = ue_context->value("/registration/id"_json_pointer, std::string{});
+            if (deregister_on_notice(supi, id, kDroneNotAllowed) ==
+                DeregistrationNoticeAnswer::Accepted) {
+                return true;
+            }
+            spdlog::error("amf-ngap: SUPI {} could not be deregistered", supi);
+        }
+        if (release) {
+            end_sessions(supi, *ue_context);
+        }
+        return false;
+    }
+
+    void end_sessions(const std::string& supi, const nlohmann::json& ue_context) {
+        for (const auto& [psi, ref] :
+             ue_context.value("smContextRefs", nlohmann::json::object()).items()) {
+            const auto dnn =
+                ue_context.value("smContextDnns", nlohmann::json::object()).value(psi, "");
+            const auto slice =
+                recorded_session_slice(std::optional<nlohmann::json>(std::in_place, ue_context),
+                                       psi,
+                                       n_.peers.supported_slices->now()->front());
+            if (!is_aerial_service(n_.peers.uuaa, dnn, slice)) {
+                continue;
+            }
+            sbi_gen::SmContextUpdateData_Nsmf_PDUSession update{};
+            update.release = true;
+            const auto resp =
+                post_sm_context_update(n_.peers, http_, smf_, ref.get<std::string>(), update);
+            if (!resp.has_value() || resp->status >= 300) {
+                spdlog::error("amf-ngap: PDU session {} of SUPI {} for UAS services was not "
+                              "ended: {}",
+                              psi,
+                              supi,
+                              resp.has_value() ? "HTTP " + std::to_string(resp->status)
+                                               : resp.error());
+            }
+        }
+    }
+
+    // TS 24.501 5.4.4.2.
+    void tell(const RunPtr& run, const UuaaRecord& record) {
+        uas::ServiceLevelAa aa;
+        const bool success = record.status == UuaaRecord::Status::Success;
+        aa.result = success ? uas::AaResult::Successful : uas::AaResult::Failed;
+        if (success) {
+            aa.device_id = record.device_id;
+        }
+        if (record.payload.has_value()) {
+            aa.payloads.push_back(*record.payload);
+        }
+        send(run,
+             Waits::ForUpdate,
+             amf::nas::service_level_aa_update(uas::encode_service_level_aa(aa)));
+    }
+
+    const Needs n_;
+    sbi_core::http2::Client http_;
+    sbi_core::OAuth2Client smf_;
+    AssociationWork work_{8192};
+    boost::asio::thread_pool askers_{8};
+    std::mutex mutex_;
+    bool stopped_ = false;
+    std::unordered_map<std::string, RunPtr> runs_; // by SUPI
+};
+
+std::mutex g_drone_checks_mutex;
+std::shared_ptr<DroneChecks> g_drone_checks;
+
+std::shared_ptr<DroneChecks> running_drone_checks() {
+    const std::lock_guard lock(g_drone_checks_mutex);
+    return g_drone_checks;
+}
+
+bool take_drone_uplink(DroneChecks& checks, UeAuthState& ue, const InitiatingMessage_t& msg) {
+    return checks.take(ue, msg);
+}
+
+void start_drone_checks(DroneChecks& checks, const std::shared_ptr<UeQueue>& queue) {
+    checks.start(queue);
+}
+
 } // namespace
+
+bool uuaa_notice(const std::string& supi, const uas::UavNotice& notice) {
+    const auto checks = running_drone_checks();
+    return checks != nullptr && checks->notice(supi, notice);
+}
 
 bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoked) {
     const auto checks = running_slice_checks();
@@ -8136,6 +8690,24 @@ void run_ngap_lifecycle(const std::string& bind_address,
         g_slice_checks = slice_checks;
     }
 
+    std::shared_ptr<DroneChecks> drone_checks;
+    if (peers.uav_authentication != nullptr) {
+        drone_checks = std::make_shared<DroneChecks>(
+            NetworkDeregistration::Needs{.peers = peers,
+                                         .nrf_base = nrf_base,
+                                         .amf_instance_id = amf_instance_id,
+                                         .ue_contexts = ue_contexts,
+                                         .ue_ngap_registry = ue_ngap_registry,
+                                         .ue_security_contexts = ue_security_contexts,
+                                         .amf_ue_id_index = amf_ue_id_index,
+                                         .ue_queues = *ue_queues,
+                                         .amf_region_id = amf_region_id,
+                                         .amf_set_id = amf_set_id,
+                                         .amf_pointer = amf_pointer});
+        const std::lock_guard lock(g_drone_checks_mutex);
+        g_drone_checks = drone_checks;
+    }
+
     while (!shutdown_coordinator.stop_requested()) {
         auto maybe_assoc = listener.accept_or_timeout();
         if (network_deregistration != nullptr) {
@@ -8177,6 +8749,13 @@ void run_ngap_lifecycle(const std::string& bind_address,
             g_slice_checks.reset();
         }
         slice_checks->stop();
+    }
+    if (drone_checks != nullptr) {
+        {
+            const std::lock_guard lock(g_drone_checks_mutex);
+            g_drone_checks.reset();
+        }
+        drone_checks->stop();
     }
     if (network_deregistration != nullptr) {
         {

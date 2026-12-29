@@ -264,6 +264,7 @@ struct RegistrationRequestOptionalIes {
     std::vector<std::uint8_t> s1_ue_network_capability;             // IEI 0x17
     std::vector<std::uint8_t> eps_nas;                              // IEI 0x70
     bool registered_in_eps = false;                                 // IEI 0x2B, 9.11.3.56
+    std::vector<std::uint8_t> service_level_aa;                     // IEI 0x72, 9.11.2.10
 };
 
 // NSSAI (9.11.3.37): S-NSSAIs coded as in 9.11.2.8 from its length octet on. The length says what
@@ -341,6 +342,20 @@ void push_rejected_nssai(std::vector<std::uint8_t>& out,
     out[length_at] = static_cast<std::uint8_t>(out.size() - length_at - 1);
 }
 
+constexpr std::uint8_t kIeiServiceLevelAa = 0x72;
+
+void push_service_level_aa(std::vector<std::uint8_t>& out,
+                           std::uint8_t iei,
+                           const std::vector<std::uint8_t>& contents) {
+    if (contents.empty()) {
+        return;
+    }
+    out.push_back(iei);
+    out.push_back(static_cast<std::uint8_t>(contents.size() >> 8));
+    out.push_back(static_cast<std::uint8_t>(contents.size()));
+    out.insert(out.end(), contents.begin(), contents.end());
+}
+
 void push_radio_capability_id(std::vector<std::uint8_t>& out, const std::string& digits) {
     if (!digits.empty()) {
         const auto ie = radio_id::element(digits);
@@ -412,6 +427,8 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.eps_nas.assign(value, value + len);
         } else if (iei == kIeiUeStatus && len >= 1) {
             out.registered_in_eps = (value[0] & 0x01) != 0;
+        } else if (iei == kIeiServiceLevelAa) {
+            out.service_level_aa.assign(value, value + len);
         } else if (iei == radio_id::kIei) {
             out.radio_capability_id = radio_id::unpack({value, value + len}).value_or("");
         }
@@ -725,6 +742,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.racs = ies.racs;
     out.radio_update_needed = ies.radio_update_needed;
     out.radio_capability_id = ies.radio_capability_id;
+    out.service_level_aa = std::move(ies.service_level_aa);
     return out;
 }
 
@@ -1017,6 +1035,7 @@ bool read_whole_request(const std::vector<std::uint8_t>& request,
     out.racs = ies.racs;
     out.radio_update_needed = ies.radio_update_needed;
     out.radio_capability_id = ies.radio_capability_id;
+    out.service_level_aa = ies.service_level_aa;
     out.request = request;
     return true;
 }
@@ -1188,6 +1207,7 @@ std::vector<std::uint8_t> encode_registration_accept(const aka_crypto::NasIntKey
     if (extras.delete_radio_capability_ids) {
         inner.push_back(0xE1); // 9.11.3.69, "Network-assigned UE radio capability IDs deletion ..."
     }
+    push_service_level_aa(inner, 0x7B, extras.service_level_aa);
 
     return encode_secured_downlink(knas_int,
                                    knas_enc,
@@ -1784,15 +1804,21 @@ std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasInt
                                                         std::uint32_t downlink_count,
                                                         Access access,
                                                         bool re_registration_required,
-                                                        const Nssai& not_authorized) {
+                                                        const Nssai& not_authorized,
+                                                        bool uas_not_allowed) {
     const std::uint8_t type = static_cast<std::uint8_t>(access) |
                               static_cast<std::uint8_t>(re_registration_required ? 0b0100 : 0);
     std::vector<std::uint8_t> inner{kEpdMobilityManagement,
                                     kSecurityHeaderNotProtected,
                                     kMessageTypeDeregistrationRequestUeTerminated,
                                     type};
-    if (!not_authorized.empty()) {
-        constexpr std::uint8_t kIei5gmmCause = 0x58, kIeiRejectedNssai = 0x6D;
+    constexpr std::uint8_t kIei5gmmCause = 0x58;
+    if (uas_not_allowed) { // TS 24.501 5.5.2.3.1
+        constexpr std::uint8_t kUasServicesNotAllowed = 79;
+        inner.push_back(kIei5gmmCause);
+        inner.push_back(kUasServicesNotAllowed);
+    } else if (!not_authorized.empty()) {
+        constexpr std::uint8_t kIeiRejectedNssai = 0x6D;
         constexpr std::uint8_t kNoNetworkSlicesAvailable = 62;
         inner.push_back(kIei5gmmCause);
         inner.push_back(kNoNetworkSlicesAvailable);
@@ -1868,6 +1894,59 @@ std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
 std::vector<std::uint8_t> configuration_update_command(const std::string& radio_capability_id) {
     auto out = configuration_update_command(Nssai{}, Nssai{}, Nssai{});
     push_radio_capability_id(out, radio_capability_id);
+    return out;
+}
+
+namespace {
+constexpr std::uint8_t kPayloadContainerTypeServiceLevelAa = 9; // table 9.11.3.40.1
+}
+
+std::vector<std::uint8_t> service_level_aa_transport(const std::vector<std::uint8_t>& contents) {
+    std::vector<std::uint8_t> out{kEpdMobilityManagement,
+                                  kSecurityHeaderNotProtected,
+                                  kMessageTypeDlNasTransport,
+                                  kPayloadContainerTypeServiceLevelAa,
+                                  static_cast<std::uint8_t>(contents.size() >> 8),
+                                  static_cast<std::uint8_t>(contents.size())};
+    out.insert(out.end(), contents.begin(), contents.end());
+    return out;
+}
+
+std::vector<std::uint8_t> service_level_aa_update(const std::vector<std::uint8_t>& contents) {
+    auto out = configuration_update_command(Nssai{}, Nssai{}, Nssai{});
+    push_service_level_aa(out, kIeiServiceLevelAa, contents);
+    return out;
+}
+
+std::optional<ServiceLevelAaUplink>
+decode_service_level_aa_uplink(const aka_crypto::NasIntKey& knas_int,
+                               const aka_crypto::NasEncKey& knas_enc,
+                               std::uint32_t uplink_count,
+                               const std::vector<std::uint8_t>& nas_pdu) {
+    const auto message = decode_secured_uplink(knas_int,
+                                               knas_enc,
+                                               kShtIntegrityProtectedAndCiphered,
+                                               /*ciphered=*/true,
+                                               uplink_count,
+                                               nas_pdu);
+    if (!message.has_value() || !message->mac_valid || message->plain_inner.size() < 3 ||
+        message->plain_inner[0] != kEpdMobilityManagement) {
+        return std::nullopt;
+    }
+    const auto& p = message->plain_inner;
+    ServiceLevelAaUplink out{.uplink_count = message->uplink_count, .contents = std::nullopt};
+    if (p[2] == kMessageTypeConfigurationUpdateComplete) {
+        return out;
+    }
+    if (p[2] != kMessageTypeUlNasTransport || p.size() < 6 ||
+        (p[3] & 0x0F) != kPayloadContainerTypeServiceLevelAa) {
+        return std::nullopt;
+    }
+    const std::size_t size = (static_cast<std::size_t>(p[4]) << 8) | p[5];
+    out.contents.emplace();
+    if (p.size() >= 6 + size) { // else empty: no answer that could be used
+        out.contents->assign(p.begin() + 6, p.begin() + 6 + static_cast<std::ptrdiff_t>(size));
+    }
     return out;
 }
 

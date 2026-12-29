@@ -226,6 +226,47 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "nef_base_url": {
+      "type": "string",
+      "x-env-override": "AMF_NEF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
+    "uas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dnn": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "on_failure": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "ue_answer_ms": {
+          "type": "integer"
+        },
+        "t3555_ms": {
+          "type": "integer"
+        },
+        "retry_seconds": {
+          "type": "integer"
+        }
+      }
+    },
     "ucmf_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -778,6 +819,7 @@
     "ausf_base_url",
     "eir_base_url",
     "metrics_bind_address",
+    "nef_base_url",
     "ngap_bind_address",
     "ngap_bind_port",
     "nrf_base_url",
@@ -799,6 +841,8 @@
   ],
   "x-apply": "restart",
   "x-review": [
+    "uas: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "uas.services[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

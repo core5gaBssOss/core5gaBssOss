@@ -83,6 +83,13 @@ public:
 
     // ADR-0907: a GPSI of the UE, for the AAA server of a slice; nullopt when it has none.
     tl::expected<std::optional<std::string>, std::string> gpsi(const std::string& supi);
+    // The Aerial UE Indication (TS 29.503 6.1.6.2.4, aerialUeSubInfo) and a GPSI, empty without
+    // one.
+    struct Aerial {
+        bool allowed = false;
+        std::string gpsi;
+    };
+    tl::expected<Aerial, std::string> aerial(const std::string& supi);
     // The SUPI of a GPSI; nullopt when the UDM knows none or does not answer.
     tl::expected<std::optional<std::string>, std::string> supi_of(const std::string& gpsi);
 

@@ -141,6 +141,7 @@ struct GutiRegistrationRequestInfo {
     bool radio_update_needed = false;
     std::string radio_capability_id;
     bool nas_message_container_present = false;
+    std::vector<std::uint8_t> service_level_aa; // 9.11.2.10, IEI 0x72: its contents
 };
 
 // Step 2: verifies the MAC with the context the caller found for the peeked 5G-TMSI, then
@@ -206,6 +207,7 @@ struct RegistrationAcceptExtras {
     // this network (0xE-).
     std::string radio_capability_id;
     bool delete_radio_capability_ids = false;
+    std::vector<std::uint8_t> service_level_aa; // IEI 0x7B: its contents
 };
 
 // ngksi: 0-6, a fresh key set identifier this AMF is allocating for this authentication run (no
@@ -324,6 +326,7 @@ struct SecurityModeCompleteOutcome {
     // ID (9.11.3.68) as digits; empty without a usable one.
     bool radio_update_needed = false;
     std::string radio_capability_id;
+    std::vector<std::uint8_t> service_level_aa; // 9.11.2.10, IEI 0x72: its contents
 };
 
 // Verifies MAC (128-NIA2) and deciphers (128-NEA2) a NAS-PDU carried in UplinkNASTransport,
@@ -681,7 +684,8 @@ std::vector<std::uint8_t> encode_deregistration_request(const aka_crypto::NasInt
                                                         std::uint32_t downlink_count,
                                                         Access access,
                                                         bool re_registration_required,
-                                                        const Nssai& not_authorized = {});
+                                                        const Nssai& not_authorized = {},
+                                                        bool uas_not_allowed = false); // cause #79
 
 // DEREGISTRATION ACCEPT (UE terminated), 8.2.15. The uplink NAS COUNT it came with, or nothing when
 // the message is not one or does not verify.
@@ -708,6 +712,23 @@ std::vector<std::uint8_t> configuration_update_command(const Nssai& allowed,
                                                        const Nssai& not_available);
 // The same with a UE Radio Capability ID (ADR-0909).
 std::vector<std::uint8_t> configuration_update_command(const std::string& radio_capability_id);
+
+// UUAA, TS 24.501 5.4.4 and 5.4.5: plain DL NAS TRANSPORT and CONFIGURATION UPDATE COMMAND, which
+// the UE has to acknowledge, with the contents of a Service-level-AA container.
+std::vector<std::uint8_t> service_level_aa_transport(const std::vector<std::uint8_t>& contents);
+std::vector<std::uint8_t> service_level_aa_update(const std::vector<std::uint8_t>& contents);
+
+// UL NAS TRANSPORT with a Service-level-AA container or, without `contents`, CONFIGURATION UPDATE
+// COMPLETE. nullopt: another message.
+struct ServiceLevelAaUplink {
+    std::uint32_t uplink_count = 0;
+    std::optional<std::vector<std::uint8_t>> contents;
+};
+std::optional<ServiceLevelAaUplink>
+decode_service_level_aa_uplink(const aka_crypto::NasIntKey& knas_int,
+                               const aka_crypto::NasEncKey& knas_enc,
+                               std::uint32_t uplink_count,
+                               const std::vector<std::uint8_t>& nas_pdu);
 
 // NETWORK SLICE-SPECIFIC AUTHENTICATION COMPLETE (8.2.32) or CONFIGURATION UPDATE COMPLETE
 // (8.2.20). nullopt: another message.
