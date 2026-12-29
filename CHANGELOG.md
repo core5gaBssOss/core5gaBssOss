@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **An offering names its network profile**
+  ([ADR-0988](docs/decisions/ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md)):
+  `serviceCandidate.id` in the catalogue chooses the entry of `network_profiles`, so a new product with speed steps needs
+  no new setting and no restart.
 - **Limits in a company**
   ([ADR-0987](docs/decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md)):
   each department and each employee can have a limit on the

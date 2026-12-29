@@ -5850,3 +5850,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0982 | `CMakeLists.txt`, `tests/integration/test_amf_deregistration.cpp`; check: `ctest -N` lists 3,062 tests, none twice |
 | ADR-0986 | TMF620 productOfferingTerm, priceType oneTime; TS 32.291 resultCode, validityTime. bss/provisioning/src/customer_change.cpp, bss/subscriber-management/src/store.cpp, nfs/chf/src/customer_products.cpp; tests: `CustomerOrders.AProductIsBoughtForATimePaidOnceAndEndsByItself`, `CustomerProducts.APassIsPaidOnceAndItsSessionDoesNotOutliveIt`, `SubscriberManagementPostgresTest.*` |
 | ADR-0987 | A company's departments and employees have limits on its shared balance (`CompanyLimits.*`, `BffSecurity.OnlyTheBackOfficeSetsTheLimitsOfACompany`, product cases 126 to 131) |
+| ADR-0988 | An offering's `serviceCandidate` names the network profile of its customers (`CustomerOrders.AnOfferingNamesItsNetworkProfile`, product cases 132 to 135) |

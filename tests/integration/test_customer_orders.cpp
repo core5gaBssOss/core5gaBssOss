@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <future>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <pqxx/pqxx>
@@ -204,6 +205,11 @@ protected:
              {{"default",
                {{"snssais", json::array({{{"sst", 1}, {"sd", "000001"}}})},
                 {"dnn", "internet"},
+                {"ue_ambr", {{"uplink", "1 Gbps"}, {"downlink", "1 Gbps"}}}}},
+              {"rfs-speed-steps",
+               {{"snssais", json::array({{{"sst", 1}, {"sd", "000001"}}})},
+                {"dnn", "internet"},
+                {"policy_counter", "speed-limit"},
                 {"ue_ambr", {{"uplink", "1 Gbps"}, {"downlink", "1 Gbps"}}}}}}}}),
         tls("provisioning")};
     provisioning::ProvisioningStore store_{orchestration_, charging_, 4, adapter_};
@@ -255,6 +261,53 @@ TEST_F(CustomerOrders, EveryOrderCountsOnceAndOnlyWhereItFits) {
                      "substr(id, 6) = $1",
                      who),
               "20");
+}
+
+// ADR-0988: the catalogue says which network profile a product has; no setting names the offering.
+TEST_F(CustomerOrders, AnOfferingNamesItsNetworkProfile) {
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        for (const auto& [id, candidate] : std::map<std::string, std::string>{
+                 {"po-0988-steps", "rfs-speed-steps"}, {"po-0988-other", "no-such-profile"}}) {
+            t.exec("INSERT INTO product_catalog.product_offering (id, name, service_candidate_id) "
+                   "VALUES ($1, $1, $2) ON CONFLICT (id) DO NOTHING",
+                   pqxx::params{id, candidate});
+        }
+        t.commit();
+    }
+    const auto who = supi();
+    const auto has_steps = [&](const std::string& who) {
+        const auto r = call("GET",
+                            "https://127.0.0.1:7781/nudr-dr/v2/policy-data/ues/" + who + "/sm-data",
+                            "nudr-dr",
+                            "UDR");
+        EXPECT_TRUE(r && r->status == 200);
+        return r && r->body.find("speed-limit") != std::string::npos;
+    };
+    ASSERT_EQ(activate(who, who + ".1").status, "completed"); // names none: the default
+    EXPECT_FALSE(has_steps(who));
+    EXPECT_EQ(change(who, who + ".2", "modify", "po-0988-steps").status, "completed");
+    EXPECT_TRUE(has_steps(who));
+    EXPECT_EQ(change(who, who + ".3", "suspend").status, "completed");
+    EXPECT_EQ(change(who, who + ".4", "resume").status, "completed");
+    EXPECT_TRUE(has_steps(who)) << "lost by a suspension";
+    EXPECT_EQ(change(who, who + ".5", "modify", "po-0988-other").status, "completed");
+    EXPECT_FALSE(has_steps(who));
+
+    const auto fresh = supi(); // from the first order
+    EXPECT_EQ(store_
+                  .create_customer_order(
+                      {{"supi", fresh},
+                       {"idempotencyKey", fresh + ".1"},
+                       {"productOfferingId", "po-0988-steps"},
+                       {"individual", {{"givenName", "Test"}, {"familyName", "Customer"}}},
+                       {"sim",
+                        {{"k", "0f1e2d3c4b5a69788796a5b4c3d2e1f0"},
+                         {"opc", "a0b1c2d3e4f5061728394a5b6c7d8e9f"}}}})
+                  .status,
+              "completed");
+    EXPECT_TRUE(has_steps(fresh));
 }
 
 TEST_F(CustomerOrders, WhatIsNotAnOrderIsRejected) {

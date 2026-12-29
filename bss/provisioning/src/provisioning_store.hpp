@@ -102,6 +102,10 @@ private:
     std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
 
+    // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else the
+    // service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
+    std::string network_profile(const std::string& offering);
+
     void
     provision_bss(const nlohmann::json& request, const ProvisionResult& r, const std::string& k);
     // One transaction in the charging database; a repeat finds its own event and does nothing.

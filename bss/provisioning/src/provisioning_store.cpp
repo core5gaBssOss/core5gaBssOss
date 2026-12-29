@@ -3,6 +3,7 @@
 #include <pqxx/pqxx>
 
 #include <regex>
+#include <spdlog/spdlog.h>
 
 namespace provisioning {
 
@@ -147,6 +148,30 @@ void ProvisioningStore::finish_order(ProvisionResult& r) {
     }
 }
 
+std::string ProvisioningStore::network_profile(const std::string& offering) {
+    if (udr_.has_profile(offering)) {
+        return offering;
+    }
+    std::string candidate;
+    {
+        auto lease = charging_->acquire();
+        pqxx::nontransaction n(lease.conn());
+        const auto row = n.exec("SELECT service_candidate_id FROM product_catalog.product_offering "
+                                "WHERE id = $1 AND service_candidate_id IS NOT NULL",
+                                pqxx::params{offering});
+        candidate = row.empty() ? "" : row[0][0].as<std::string>();
+    }
+    if (udr_.has_profile(candidate)) {
+        return candidate;
+    }
+    if (!candidate.empty()) {
+        spdlog::warn("provisioning: offering {} names the service candidate {}, for which there is no "
+                     "network profile; its customers get the default one",
+                     offering, candidate);
+    }
+    return udr_.profile_of(offering);
+}
+
 ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
     ProvisionResult r;
     const std::string idem = jval(request, "idempotencyKey");
@@ -245,6 +270,9 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
     }
     // ---- Task 2: UDR subscription/auth/policy (only after BSS succeeded). ----
     if (task_done(bss_task) && !task_done(udr_task)) {
+        if (auto profile = network_profile(offering); !profile.empty()) {
+            spec.offering_id = std::move(profile); // the key the adapter looks for
+        }
         auto outcome = udr_.provision(spec);
         if (outcome.has_value()) {
             record_task(udr_task, true,

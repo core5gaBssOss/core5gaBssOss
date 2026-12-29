@@ -256,7 +256,7 @@ tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionRes
     if (!now.has_value()) {
         return tl::unexpected(std::string("the customer is gone"));
     }
-    const auto profile = udr_.profile_of(now->offering);
+    const auto profile = network_profile(now->offering);
     if (profile.empty()) {
         return tl::unexpected("no network profile for offering '" + now->offering + "'");
     }
