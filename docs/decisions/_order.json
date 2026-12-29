@@ -858,7 +858,8 @@
   "ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md",
   "ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md",
   "ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md",
-  "ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md"
+  "ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md",
+  "ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md"
  ],
  "split_commit": "0530e4f"
 }

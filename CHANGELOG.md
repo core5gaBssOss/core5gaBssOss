@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- An analysis of sensing with the 5G radio (ISAC, TS 22.137): Release 19 has requirements but no
+  architecture or API, so nothing is built yet: [`docs/ISAC_ANALYSIS.md`](docs/ISAC_ANALYSIS.md)
+  ([ADR-0984](docs/decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md)).
 - The NEF can charge each northbound API on its own rating group: `rating_groups` in
   `exposure_charging`
   ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).

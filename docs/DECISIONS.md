@@ -860,6 +860,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0979](decisions/ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md) Ambient IoT: the ADM keeps the keys of the devices
 - [0980](decisions/ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md) Ambient IoT: the AMF carries NGAP between the AIOTF and the gNBs
 - [0981](decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md) Ambient IoT: the AIOTF takes inventories and sends commands
+- [0984](decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md) Sensing (ISAC) waits for a 3GPP architecture
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
