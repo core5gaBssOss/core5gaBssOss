@@ -102,6 +102,17 @@ public:
         return {items_.begin(), items_.end()};
     }
 
+    // The first (id, value) that `wanted` accepts.
+    template <typename Wanted> std::optional<std::pair<std::string, T>> find(const Wanted& wanted) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [id, value] : items_) {
+            if (wanted(value)) {
+                return std::pair{id, value};
+            }
+        }
+        return std::nullopt;
+    }
+
     bool remove(const std::string& id) {
         std::lock_guard<std::mutex> lock(mutex_);
         const bool known = items_.erase(id) > 0;

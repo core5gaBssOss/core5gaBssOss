@@ -414,7 +414,8 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
                        std::uint16_t port,
-                       const std::string& inter_plmn_fqdn) {
+                       const std::string& inter_plmn_fqdn,
+                       bool v2x) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/pcf/cert.pem",
         .key_path = CERTS_DIR "/pcf/key.pem",
@@ -466,6 +467,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
 
     if (!inter_plmn_fqdn.empty()) {
         profile["interPlmnFqdn"] = inter_plmn_fqdn;
+    }
+    if (v2x) { // ADR-0977: the policies are those of the UDR, for either radio
+        profile["pcfInfo"] = {{"v2xSupportInd", true},
+                              {"v2xCapability", {{"lteV2x", true}, {"nrV2x", true}}},
+                              {"a2xSupportInd", true},
+                              {"a2xCapability", {{"lteA2x", true}, {"nrA2x", true}}}};
     }
 
     while (!stop.stop_requested()) {
@@ -3427,8 +3434,13 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(
-        run_nrf_lifecycle, pcf_instance_id, nrf_base_url, profile_ipv4, port, inter_plmn_fqdn);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle,
+                               pcf_instance_id,
+                               nrf_base_url,
+                               profile_ipv4,
+                               port,
+                               inter_plmn_fqdn,
+                               v2x_enabled);
 
     // N24 (ADR-0918): another network may use the UE policies of its own associations, no more.
     server.set_interceptor([&networks, &updp_store](

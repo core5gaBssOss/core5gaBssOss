@@ -323,6 +323,14 @@ SliceSubscriptions::gpsi(const std::string& supi) {
     return std::nullopt;
 }
 
+tl::expected<nlohmann::json, std::string> SliceSubscriptions::v2x(const std::string& supi) {
+    const auto body = ask(peer_uris::udm_v2x_data(udm_base_, supi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    return body->value_or(nlohmann::json::object());
+}
+
 tl::expected<SliceSubscriptions::Aerial, std::string>
 SliceSubscriptions::aerial(const std::string& supi) {
     const auto body = ask(peer_uris::udm_am_data(udm_base_, supi));

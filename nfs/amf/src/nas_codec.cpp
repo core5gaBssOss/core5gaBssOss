@@ -119,6 +119,7 @@ constexpr const char* kGutiMnc = "70";
 constexpr std::uint8_t kPayloadContainerTypeN1SmInformation = 0x01;
 // TS 24.501 §9.11.3.40: "0 0 1 0  SMS" (ADR-0486).
 constexpr std::uint8_t kPayloadContainerTypeSms = 0x02;
+constexpr std::uint8_t kPayloadContainerTypeUePolicy = 0x05; // table 9.11.3.40.1
 
 constexpr std::uint8_t kDirectionUplink = 0;
 constexpr std::uint8_t kDirectionDownlink = 1;
@@ -258,6 +259,7 @@ struct RegistrationRequestOptionalIes {
     std::optional<Nssai> requested_nssai;                           // IEI 0x2F
     bool slice_authentication = false;                              // IEI 0x10, 9.11.3.1
     bool racs = false;                                              // the same
+    amf::Pc5Radio pc5;                                              // the same
     bool radio_update_needed = false;                               // IEI 0x53, octet 3 bit 2
     std::string radio_capability_id;                                // IEI 0x67, 9.11.3.68
     bool s1_mode = false;                                           // IEI 0x10, 9.11.3.1
@@ -421,6 +423,9 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
             out.s1_mode = (value[0] & 0x01) != 0;                          // octet 3 bit 1
             out.slice_authentication = len >= 2 && (value[1] & 0x40) != 0; // octet 4 bit 7, NSSAA
             out.racs = len >= 2 && (value[1] & 0x80) != 0;                 // octet 4 bit 8, RACS
+            // Octet 4 bits 4 and 5, V2XCEPC5 and V2XCNPC5.
+            out.pc5 = {.lte = len >= 2 && (value[1] & 0x08) != 0,
+                       .nr = len >= 2 && (value[1] & 0x10) != 0};
         } else if (iei == kIeiS1UeNetworkCapability && len >= 2 && len <= 13) {
             out.s1_ue_network_capability.assign(value, value + len);
         } else if (iei == kIeiEpsNasMessageContainer) {
@@ -447,6 +452,7 @@ static void add_optional_ies(RegistrationRequestInfo& info,
     info.sms_requested = ies.sms_requested;
     info.slice_authentication = ies.slice_authentication;
     info.racs = ies.racs;
+    info.pc5 = ies.pc5;
     info.radio_update_needed = ies.radio_update_needed;
     info.radio_capability_id = ies.radio_capability_id;
     info.message = p;
@@ -740,6 +746,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
     out.sms_requested = ies.sms_requested;
     out.slice_authentication = ies.slice_authentication;
     out.racs = ies.racs;
+    out.pc5 = ies.pc5;
     out.radio_update_needed = ies.radio_update_needed;
     out.radio_capability_id = ies.radio_capability_id;
     out.service_level_aa = std::move(ies.service_level_aa);
@@ -1033,6 +1040,7 @@ bool read_whole_request(const std::vector<std::uint8_t>& request,
     out.sms_requested = ies.sms_requested;
     out.slice_authentication = ies.slice_authentication;
     out.racs = ies.racs;
+    out.pc5 = ies.pc5;
     out.radio_update_needed = ies.radio_update_needed;
     out.radio_capability_id = ies.radio_capability_id;
     out.service_level_aa = ies.service_level_aa;
@@ -1306,8 +1314,9 @@ std::optional<UlNasTransportInfo> decode_ul_nas_transport(const aka_crypto::NasI
     }
     out.payload_container_type = inner[3] & 0x0F;
     if (out.payload_container_type != kPayloadContainerTypeN1SmInformation &&
-        out.payload_container_type != kPayloadContainerTypeSms) {
-        out.mac_valid = false; // LPP/UE policy container etc. -- out of scope
+        out.payload_container_type != kPayloadContainerTypeSms &&
+        out.payload_container_type != kPayloadContainerTypeUePolicy) {
+        out.mac_valid = false; // LPP etc. -- out of scope
         return out;
     }
 
@@ -1434,25 +1443,47 @@ std::vector<std::uint8_t> encode_dl_nas_transport(const aka_crypto::NasIntKey& k
                                    inner);
 }
 
-std::vector<std::uint8_t> encode_dl_nas_transport_sms(const aka_crypto::NasIntKey& knas_int,
-                                                      const aka_crypto::NasEncKey& knas_enc,
-                                                      std::uint32_t downlink_count,
-                                                      const std::vector<std::uint8_t>& sms) {
+namespace {
+
+// DL NAS TRANSPORT (TS 24.501 8.2.11) with a payload container alone.
+std::vector<std::uint8_t> dl_nas_transport_of(std::uint8_t type,
+                                              const aka_crypto::NasIntKey& knas_int,
+                                              const aka_crypto::NasEncKey& knas_enc,
+                                              std::uint32_t downlink_count,
+                                              const std::vector<std::uint8_t>& container) {
     std::vector<std::uint8_t> inner;
     inner.push_back(kEpdMobilityManagement);
     inner.push_back(kSecurityHeaderNotProtected);
     inner.push_back(kMessageTypeDlNasTransport);
-    inner.push_back(kPayloadContainerTypeSms);
-    const auto container_len = static_cast<std::uint16_t>(sms.size());
+    inner.push_back(type);
+    const auto container_len = static_cast<std::uint16_t>(container.size());
     inner.push_back(static_cast<std::uint8_t>(container_len >> 8));
     inner.push_back(static_cast<std::uint8_t>(container_len & 0xFF));
-    inner.insert(inner.end(), sms.begin(), sms.end());
+    inner.insert(inner.end(), container.begin(), container.end());
     return encode_secured_downlink(knas_int,
                                    knas_enc,
                                    kShtIntegrityProtectedAndCiphered,
                                    /*ciphered=*/true,
                                    downlink_count,
                                    inner);
+}
+
+} // namespace
+
+std::vector<std::uint8_t> encode_dl_nas_transport_sms(const aka_crypto::NasIntKey& knas_int,
+                                                      const aka_crypto::NasEncKey& knas_enc,
+                                                      std::uint32_t downlink_count,
+                                                      const std::vector<std::uint8_t>& sms) {
+    return dl_nas_transport_of(kPayloadContainerTypeSms, knas_int, knas_enc, downlink_count, sms);
+}
+
+std::vector<std::uint8_t>
+encode_dl_nas_transport_ue_policy(const aka_crypto::NasIntKey& knas_int,
+                                  const aka_crypto::NasEncKey& knas_enc,
+                                  std::uint32_t downlink_count,
+                                  const std::vector<std::uint8_t>& container) {
+    return dl_nas_transport_of(
+        kPayloadContainerTypeUePolicy, knas_int, knas_enc, downlink_count, container);
 }
 
 namespace {

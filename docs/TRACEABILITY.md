@@ -5853,3 +5853,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0972 | nfs/uae/, config/uae.json, deploy/docker/uae.Dockerfile, deploy/helm/uae/, gui/web/src/schemas/nf-config/uae.schema.json; tests: `uae_tests` (test_uae.cpp) |
 | ADR-0973 | nfs/uae/src/uae_info.cpp, nfs/uae/src/drones.cpp, nfs/uae/src/main.cpp, libs/app-keys/src/phone_listener.cpp, libs/app-keys/src/key_source.cpp; tests: `UaeInfo.*`, `UaeDrones.*`, `UaeServer.ADroneRegistersItselfOnly` (test_uae.cpp), `ddnmf_tests` |
 | ADR-0975 | nfs/uae/src/routes.cpp, nfs/uae/src/main.cpp, config/uae.json; tests: `UaeRoutes.*`, `UaeServer.PlansAFlightRoute` (test_uae.cpp) |
+| ADR-0976 | nfs/amf/src/v2x.cpp, nfs/amf/src/ngap_task.cpp, nfs/amf/src/main.cpp; tests: `AmfV2x.*` (test_amf_initial_context_setup.cpp), `V2xOverPc5.*` (test_radio_capability.cpp) |
+| ADR-0977 | nfs/nrf/src/profile_filter.cpp, nfs/nrf/src/main.cpp, nfs/pcf/src/main.cpp; test: `NrfDiscoveryFilter.APcfIsFoundByItsV2xSupport` (test_nrf_profile_filter.cpp), `V2xOverPc5.ThePcfIsFoundByItsSupport` |

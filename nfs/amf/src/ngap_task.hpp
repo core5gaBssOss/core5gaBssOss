@@ -19,6 +19,7 @@
 #include "uas_core/uav_authentication.hpp"
 #include "ue_context_store.hpp"
 #include "ue_security_context_store.hpp"
+#include "v2x.hpp"
 
 // AMF's NGAP/N2 termination (TS 38.413) + minimal NAS-5GS (TS 24.501), per docs/DECISIONS.md's
 // staged NGAP/NAS plan (Stage 1: NG Setup; Stage 2: InitialUEMessage -> RegistrationRequest ->
@@ -144,6 +145,7 @@ public:
     // ADR-0486: same, for an SMS payload (DL NAS TRANSPORT, payload container type SMS) -- the
     // SMSF's CP-ACK / CP-DATA arriving as N1N2MessageTransfer n1MessageClass SMS.
     bool send_dl_nas_sms(const std::string& supi, const std::vector<std::uint8_t>& sms);
+    bool send_dl_nas_ue_policy(const std::string& supi, const std::vector<std::uint8_t>& policy);
 
     // ADR-0393: encodes (amf::nas::encode_deregistration_accept) and sends a secured
     // DEREGISTRATION ACCEPT over the registered UE's live association, get-and-incrementing its
@@ -186,6 +188,8 @@ public:
 
     // ADR-0917, ADR-0921: a new RFSP index, or network time over the radio, for a connected UE.
     // False when it has no connection.
+    // ADR-0976: what the UE may do over PC5, for its gNB. False: it is not connected.
+    bool send_v2x(const std::string& supi, const amf::V2xForGnb& v2x);
     bool send_policy(const std::string& supi,
                      std::optional<long> rfsp,
                      const std::optional<amf::AccessTime>& time);

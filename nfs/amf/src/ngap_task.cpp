@@ -179,6 +179,11 @@ constexpr std::uint8_t kMmCauseProtocolErrorUnspecified = 111;
 constexpr const char* kMcc = kOwnMcc;
 constexpr const char* kMnc = kOwnMnc;
 
+// The services of the PCF, and the scope of the tokens for it (ADR-0976: the UE policy).
+constexpr const char* kAmPolicy = "npcf-am-policy-control";
+constexpr const char* kUePolicy = "npcf-ue-policy-control";
+constexpr const char* kPcfServices = "npcf-am-policy-control npcf-ue-policy-control";
+
 // Task #109 (ADR-0273): AUSF's, PCF's and SMF's base URLs, and this AMF's own advertised base,
 // were four compile-time literals here (https://127.0.0.1:7782/7783/7779/7778). They now arrive
 // in `peers` (amf::ngap::PeerEndpoints), loaded from config/amf.json in main() -- the standing
@@ -463,6 +468,8 @@ struct UeAuthState {
     // has a CONFIGURATION UPDATE COMMAND with its ID.
     amf::UeRadio radio;
     bool radio_id_sent = false;
+    amf::Pc5Radio pc5;                             // ADR-0976
+    nlohmann::json v2x = nlohmann::json::object(); // V2xContext
     // Allocated in Stage 2 (handle_initial_ue_message) and reused for every later
     // DownlinkNASTransport this association sends (Stage 4's SecurityModeCommand, and beyond) --
     // this lab's single-UE-at-a-time scope (ADR-0031) makes storing them here, once, correct.
@@ -1540,12 +1547,14 @@ amf::UeRadio stored_radio(UeContextStore& ue_contexts, const std::string& supi) 
 struct RadioPolicy {
     std::optional<long> rfsp;
     std::optional<amf::AccessTime> time;
+    amf::V2xForGnb v2x;
 };
 RadioPolicy stored_policy(UeContextStore& ue_contexts, const std::string& supi) {
     const auto context = ue_contexts.get(supi);
-    return context.has_value()
-               ? RadioPolicy{.rfsp = amf::rfsp_of(*context), .time = amf::access_time_of(*context)}
-               : RadioPolicy{};
+    return context.has_value() ? RadioPolicy{.rfsp = amf::rfsp_of(*context),
+                                             .time = amf::access_time_of(*context),
+                                             .v2x = amf::v2x_of(*context)}
+                               : RadioPolicy{};
 }
 void store_radio(UeContextStore& ue_contexts, const UeAuthState& ue) {
     ue_contexts.change(ue.supi, [&](nlohmann::json& c) { c["radio"] = amf::to_json(ue.radio); });
@@ -1559,6 +1568,25 @@ std::string tac_of(const std::optional<std::string>& pei) {
         }
     }
     return {};
+}
+
+// TS 23.287 6.5.2: the V2xContext of a UE that can use PC5. Without an answer of the UDM the UE is
+// registered and not authorized.
+nlohmann::json v2x_at_registration(const PeerEndpoints& peers,
+                                   const std::string& supi,
+                                   const amf::Pc5Radio& radio) {
+    if ((!radio.lte && !radio.nr) || peers.slice_subscriptions == nullptr) {
+        return nlohmann::json::object();
+    }
+    const auto subscription = peers.slice_subscriptions->v2x(supi);
+    if (!subscription.has_value()) {
+        spdlog::warn("amf-ngap: no V2X subscription of SUPI {}: {}", supi, subscription.error());
+        return nlohmann::json::object();
+    }
+    auto out = amf::v2x_context(*subscription, radio);
+    spdlog::info(
+        "amf-ngap: SUPI {} is {}authorized for V2X over PC5", supi, out.empty() ? "not " : "");
+    return out;
 }
 
 // What a REGISTRATION REQUEST changes, and what its Accept says of it.
@@ -1709,6 +1737,7 @@ std::vector<std::uint8_t> encode_reconnect_initial_context_setup(
     add_radio(ics, peers, radio);
     ics.rfsp = policy.rfsp;
     ics.time = policy.time;
+    ics.v2x = policy.v2x;
     return amf::ngap::encode_initial_context_setup_request(ics);
 }
 
@@ -2980,6 +3009,7 @@ void begin_registration(const PeerEndpoints& peers,
     const auto had = static_cast<std::uint8_t>(reg_info.message.at(3) >> 4 & 7);
     auth_state.ngksi = had == kNoKey ? 0 : static_cast<std::uint8_t>((had + 1) % kNoKey);
     auth_state.radio = {.capability = {}, .racs = reg_info.racs, .id = {}, .id_told = false};
+    auth_state.pc5 = reg_info.pc5;
     // Stage 4 reuses both IDs to send SecurityModeCommand on this same association once
     // authentication succeeds -- see UeAuthState's own comment.
     if (auth_state.amf_ue_id == 0) {
@@ -3823,29 +3853,32 @@ Nssai nssai_of(const nlohmann::json& registration) {
     return out;
 }
 
-// Npcf_AMPolicyControl_Delete. Best effort, as all of the end of a registration: it must not hang
-// on a peer.
-void delete_am_policy_association(const PeerEndpoints& peers,
-                                  sbi_core::http2::Client& pcf_client,
-                                  sbi_core::OAuth2Client& pcf_oauth,
-                                  const std::string& supi,
-                                  const std::string& pol_asso_id) {
+// Npcf_AMPolicyControl_Delete, Npcf_UEPolicyControl_Delete. Best effort, as all of the end of a
+// registration: it must not hang on a peer.
+void delete_policy_association(const PeerEndpoints& peers,
+                               const char* service,
+                               sbi_core::http2::Client& pcf_client,
+                               sbi_core::OAuth2Client& pcf_oauth,
+                               const std::string& supi,
+                               const std::string& pol_asso_id) {
     const auto token = pcf_oauth.get_bearer_token();
     if (!token.has_value()) {
-        spdlog::warn("amf-ngap: no PCF token, AM Policy Association {} of SUPI {} not deleted: {}",
+        spdlog::warn("amf-ngap: no PCF token, association {} of {} of SUPI {} not deleted: {}",
                      pol_asso_id,
+                     service,
                      supi,
                      token.error());
         return;
     }
     sbi_core::http2::ClientRequest req;
     req.method = "DELETE";
-    req.url = peers.pcf_base + "/npcf-am-policy-control/v1/policies/" + pol_asso_id;
+    req.url = peers.pcf_base + "/" + service + "/v1/policies/" + pol_asso_id;
     req.headers.emplace("authorization", "Bearer " + *token);
     const auto resp = pcf_client.send(req);
     if (!resp.has_value() || (resp->status != 204 && resp->status != 404)) {
-        spdlog::warn("amf-ngap: AM Policy Association {} of SUPI {} not deleted: {}",
+        spdlog::warn("amf-ngap: association {} of {} of SUPI {} not deleted: {}",
                      pol_asso_id,
+                     service,
                      supi,
                      resp.has_value() ? std::to_string(resp->status) : resp.error());
     }
@@ -3869,13 +3902,22 @@ void end_sessions_and_policy(const PeerEndpoints& peers,
     }
     const auto registration = ue_context.value("registration", nlohmann::json::object());
     if (registration.contains("polAssoId")) {
-        delete_am_policy_association(peers,
-                                     clients.pcf,
-                                     clients.pcf_oauth,
-                                     supi,
-                                     registration.at("polAssoId").get<std::string>());
+        delete_policy_association(peers,
+                                  kAmPolicy,
+                                  clients.pcf,
+                                  clients.pcf_oauth,
+                                  supi,
+                                  registration.at("polAssoId").get<std::string>());
     } else {
         spdlog::warn("amf-ngap: no AM Policy Association is known for SUPI {}", supi);
+    }
+    if (registration.contains("uePolAssoId")) {
+        delete_policy_association(peers,
+                                  kUePolicy,
+                                  clients.pcf,
+                                  clients.pcf_oauth,
+                                  supi,
+                                  registration.at("uePolAssoId").get<std::string>());
     }
 }
 
@@ -3964,17 +4006,26 @@ void finish_registration(const PeerEndpoints& peers,
     // is known here before the UDM hears of it: a notice for the one before does not end it.
     const auto registration_id = sbi_core::generate_uuid_v4();
     std::optional<std::string> old_policy;
+    std::optional<std::string> old_ue_policy;
     ue_contexts.change(
         auth_state.supi,
         [&](nlohmann::json& c) {
             if (c.contains("registration") && c.at("registration").contains("polAssoId")) {
                 old_policy = c.at("registration").at("polAssoId").get<std::string>();
             }
+            if (c.contains("registration") && c.at("registration").contains("uePolAssoId")) {
+                old_ue_policy = c.at("registration").at("uePolAssoId").get<std::string>();
+            }
             c["registration"] = registration_json(auth_state, registration_id);
         },
         /*create=*/true);
     if (old_policy.has_value()) {
-        delete_am_policy_association(peers, pcf_client, pcf_oauth, auth_state.supi, *old_policy);
+        delete_policy_association(
+            peers, kAmPolicy, pcf_client, pcf_oauth, auth_state.supi, *old_policy);
+    }
+    if (old_ue_policy.has_value()) {
+        delete_policy_association(
+            peers, kUePolicy, pcf_client, pcf_oauth, auth_state.supi, *old_ue_policy);
     }
     const auto reject_known = [&](std::uint8_t cause, const Nssai& rejected) {
         reject(cause, rejected);
@@ -4112,6 +4163,9 @@ void finish_registration(const PeerEndpoints& peers,
                            .racs = outcome.racs || auth_state.radio.racs,
                            .id = outcome.radio_capability_id},
                           accept_extras);
+    auth_state.pc5.lte = auth_state.pc5.lte || outcome.pc5.lte;
+    auth_state.pc5.nr = auth_state.pc5.nr || outcome.pc5.nr;
+    auth_state.v2x = v2x_at_registration(peers, auth_state.supi, auth_state.pc5);
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      smc_count + 1,
@@ -4148,6 +4202,7 @@ void finish_registration(const PeerEndpoints& peers,
         const auto policy = stored_policy(ue_contexts, auth_state.supi);
         ics.rfsp = policy.rfsp;
         ics.time = policy.time;
+        ics.v2x.context = auth_state.v2x;
         ics.old_amf = auth_state.old_amf;
         ics_bytes = amf::ngap::encode_initial_context_setup_request(ics);
     }
@@ -4563,6 +4618,9 @@ void establish_am_policy(const PeerEndpoints& peers,
             c = std::move(association_json);
             c.update(sessions);
             c["registration"] = std::move(registration);
+            if (!auth_state.v2x.empty()) { // a new registration: the PCF sends its part again
+                c[amf::kV2xContext] = auth_state.v2x;
+            }
         },
         /*create=*/true);
     if (!auth_state.pol_asso_id.has_value()) {
@@ -4576,6 +4634,53 @@ void establish_am_policy(const PeerEndpoints& peers,
     spdlog::info("amf-ngap: AM Policy Association established with PCF for SUPI {} -- UE "
                  "registration procedure fully complete",
                  auth_state.supi);
+}
+
+// ADR-0976, TS 23.287 6.2.2: the UE Policy Association of a UE that may use V2X over PC5. The PCF
+// then sends the PC5 QoS parameters for its gNB (6.5.7).
+void establish_ue_policy(const PeerEndpoints& peers,
+                         sbi_core::http2::Client& pcf_client,
+                         sbi_core::OAuth2Client& pcf_oauth,
+                         UeContextStore& ue_contexts,
+                         const UeAuthState& auth_state) {
+    if (auth_state.v2x.empty()) {
+        return;
+    }
+    const auto token = pcf_oauth.get_bearer_token();
+    if (!token.has_value()) {
+        spdlog::warn("amf-ngap: no PCF token for the UE policy: {}", token.error());
+        return;
+    }
+    const auto& pc5 = auth_state.pc5;
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = peers.pcf_base + "/" + kUePolicy + "/v1/policies";
+    req.headers.emplace("content-type", "application/json");
+    req.headers.emplace("authorization", "Bearer " + *token);
+    // TS 29.525 5.8: feature 4, V2X.
+    req.body = nlohmann::json{
+        {"notificationUri", amf::peer_uris::ue_policy_callback(peers.self_base, auth_state.supi)},
+        {"supi", auth_state.supi},
+        {"accessType", amf::sbi_name(auth_state.access)},
+        {"pc5Capab", pc5.lte && pc5.nr ? "LTE_NR_PC5" : (pc5.lte ? "LTE_PC5" : "NR_PC5")},
+        {"suppFeat",
+         "8"}}.dump();
+    const auto resp = pcf_client.send(req);
+    if (!resp.has_value() || resp->status != 201) {
+        spdlog::warn("amf-ngap: no UE Policy Association for SUPI {}: {}",
+                     auth_state.supi,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+        return;
+    }
+    const auto location = resp->headers.find("location");
+    if (location == resp->headers.end()) {
+        spdlog::warn("amf-ngap: the PCF gave a UE Policy Association without a Location");
+        return;
+    }
+    const auto id = location->second.substr(location->second.rfind('/') + 1);
+    ue_contexts.change(auth_state.supi,
+                       [&](nlohmann::json& c) { c["registration"]["uePolAssoId"] = id; });
+    spdlog::info("amf-ngap: UE Policy Association with the PCF for SUPI {}", auth_state.supi);
 }
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #100/ADR-0075): real RegistrationComplete
@@ -4660,6 +4765,7 @@ void handle_uplink_nas_transport_registration_complete(const PeerEndpoints& peer
     }
 
     establish_am_policy(peers, pcf_client, pcf_oauth, ue_contexts, auth_state);
+    establish_ue_policy(peers, pcf_client, pcf_oauth, ue_contexts, auth_state);
     tell_radio_id(ue_ngap_registry, auth_state); // the gNB may have been faster than the UE
 }
 
@@ -4749,6 +4855,60 @@ bool try_relay_uplink_sms(const PeerEndpoints& peers,
     spdlog::info("amf-ngap: uplink SMS ({} octets) from SUPI {} relayed to the SMSF",
                  ul->payload_container.size(),
                  auth_state.supi);
+    return true;
+}
+
+// ADR-0976, TS 24.501 5.4.5.2.3 e): the UE policy container of the UE goes to the PCF that
+// subscribed to the class UPDP (TS 29.518 N1MessageNotify). True iff the message was one.
+bool try_relay_ue_policy(const PeerEndpoints& peers,
+                         sbi_core::http2::Client& pcf_client,
+                         UeAuthState& auth_state,
+                         const InitiatingMessage_t& msg) {
+    if (!auth_state.knas_int.has_value() || !auth_state.knas_enc.has_value()) {
+        return false;
+    }
+    const auto nas = extract_uplink_nas_pdu(msg);
+    if (!nas.has_value()) {
+        return false;
+    }
+    const auto ul = amf::nas::decode_ul_nas_transport(
+        *auth_state.knas_int, *auth_state.knas_enc, auth_state.next_uplink_count, *nas);
+    if (!ul.has_value() || !ul->mac_valid || ul->payload_container_type != 0x05) {
+        return false;
+    }
+    auth_state.next_uplink_count = ul->uplink_count + 1;
+    const auto subscription = peers.n1n2_subscriptions->find([&](const auto& s) {
+        return s.ue_context_id == auth_state.supi && s.data.n1MessageClass.has_value() &&
+               s.data.n1MessageClass->value == sbi_gen::N1MessageClass::UPDP &&
+               s.data.n1NotifyCallbackUri.has_value();
+    });
+    if (!subscription.has_value()) { // 5.4.5.2.5 d): the procedure is aborted
+        spdlog::warn("amf-ngap: no PCF takes the UE policy container of SUPI {}", auth_state.supi);
+        return true;
+    }
+    sbi_core::multipart::Part json_part;
+    json_part.content_type = "application/json";
+    json_part.body = nlohmann::json{{"n1NotifySubscriptionId", subscription->first},
+                                    {"n1MessageContainer",
+                                     {{"n1MessageClass", "UPDP"},
+                                      {"n1MessageContent", {{"contentId", "n1UePol"}}}}}}
+                         .dump();
+    sbi_core::multipart::Part policy;
+    policy.content_type = "application/vnd.3gpp.5gnas";
+    policy.content_id = "n1UePol";
+    policy.body.assign(ul->payload_container.begin(), ul->payload_container.end());
+    const auto encoded = sbi_core::multipart::encode({json_part, policy});
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = *subscription->second.data.n1NotifyCallbackUri;
+    req.headers.emplace("content-type", encoded.content_type_header);
+    req.body = encoded.body;
+    const auto resp = pcf_client.send(req);
+    if (!resp.has_value() || resp->status != 204) {
+        spdlog::warn("amf-ngap: the UE policy container of SUPI {} did not reach the PCF: {}",
+                     auth_state.supi,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+    }
     return true;
 }
 
@@ -6393,6 +6553,10 @@ void handle_association(const PeerEndpoints& peers,
                                              *pdu->choice.initiatingMessage)) {
                         break;
                     }
+                    if (try_relay_ue_policy(
+                            peers, pcf_client, *ue_state, *pdu->choice.initiatingMessage)) {
+                        break;
+                    }
                     if (is_deregistration_request(*ue_state, *pdu->choice.initiatingMessage)) {
                         handle_uplink_nas_transport_deregistration(peers,
                                                                    clients,
@@ -6421,6 +6585,10 @@ void handle_association(const PeerEndpoints& peers,
                                              smsf_oauth,
                                              *ue_state,
                                              *pdu->choice.initiatingMessage)) {
+                        break;
+                    }
+                    if (try_relay_ue_policy(
+                            peers, pcf_client, *ue_state, *pdu->choice.initiatingMessage)) {
                         break;
                     }
                     // ADR-0523: a 5GSM message for an existing PDU session (release).
@@ -7033,6 +7201,21 @@ bool NgapUeRegistry::send_dl_nas_sms(const std::string& supi,
     return true;
 }
 
+bool NgapUeRegistry::send_dl_nas_ue_policy(const std::string& supi,
+                                           const std::vector<std::uint8_t>& policy) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr) {
+        return false;
+    }
+    Entry& entry = it->second;
+    const auto nas_bytes = amf::nas::encode_dl_nas_transport_ue_policy(
+        entry.knas_int, entry.knas_enc, entry.next_downlink_count, policy);
+    send_downlink_nas_transport(*entry.socket, entry.amf_ue_id, entry.ran_ue_id, nas_bytes);
+    used_downlink_count(entry);
+    return true;
+}
+
 bool NgapUeRegistry::send_deregistration_accept(const std::string& supi) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = entries_.find(supi);
@@ -7131,6 +7314,21 @@ bool NgapUeRegistry::send_raw(const std::string& supi, const std::vector<std::ui
     return true;
 }
 
+bool NgapUeRegistry::send_v2x(const std::string& supi, const amf::V2xForGnb& v2x) {
+    const std::lock_guard lock(mutex_);
+    const auto it = entries_.find(supi);
+    if (it == entries_.end() || it->second.socket == nullptr) {
+        return false;
+    }
+    const auto bytes =
+        amf::ngap::encode_v2x_change(it->second.amf_ue_id, it->second.ran_ue_id, v2x);
+    if (bytes.empty()) {
+        return false;
+    }
+    it->second.socket->send(bytes);
+    return true;
+}
+
 bool NgapUeRegistry::send_policy(const std::string& supi,
                                  std::optional<long> rfsp,
                                  const std::optional<amf::AccessTime>& time) {
@@ -7188,7 +7386,7 @@ void run_association_thread(ngap_core::SctpSocket assoc,
     };
     sbi_core::http2::Client pcf_client(std::move(pcf_client_tls));
     sbi_core::OAuth2Client pcf_oauth(
-        pcf_client, nrf_base + "/oauth2/token", amf_instance_id, "npcf-am-policy-control", "PCF");
+        pcf_client, nrf_base + "/oauth2/token", amf_instance_id, kPcfServices, "PCF");
 
     // ADR-0277: this association's own NSACF client, same per-association ownership as every other
     // client here (see this function's own comment) rather than a shared one.
@@ -7274,7 +7472,7 @@ public:
                                        .key_path = CERTS_DIR "/amf/key.pem",
                                        .ca_path = CERTS_DIR "/ca/ca.crt",
                                        .verify = {}}),
-          smf_(oauth("nsmf-pdusession", "SMF")), pcf_(oauth("npcf-am-policy-control", "PCF")),
+          smf_(oauth("nsmf-pdusession", "SMF")), pcf_(oauth(kPcfServices, "PCF")),
           nsacf_(oauth("nnsacf-nsac", "NSACF")), smsf_(oauth("nsmsf-sms", "SMSF")) {}
 
     DeregistrationNoticeAnswer start(const std::string& supi,
