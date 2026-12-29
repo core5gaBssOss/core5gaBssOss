@@ -398,6 +398,7 @@ IMS calls, 4G, 3G and 2G voice and SMS join this run with the first release that
 ([ADR-0836](docs/decisions/ADR-0836-release-qualification-runs-include-ims-4g-3g-and-2g-calls.md)). No run has tested them yet.
 v0.4.0 is the first release with IMS calls and SMS. It is published before its run; the results will be
 added here. Update 2026-12-24: v0.4.0 is not published yet (see [New for v0.4.0](#new-for-v040)).
+Update 2026-12-29: v0.4.0 was tested before it is published, with IMS calls, 3G and 2G calls and SMS; its results are below, after those of the first run.
 
 **The path under test:** UERANSIM UEs and gNBs → AMF and SMF (N1/N2/N4) → UPF (XDP datapath,
 usage reporting) → SMF → CHF (`Nchf_ConvergedCharging` over HTTP/2 with mTLS) → CDRs in Apache
