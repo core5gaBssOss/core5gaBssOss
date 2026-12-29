@@ -48,7 +48,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | Release | Cases | Customers | Consumer / enterprise | CDRs | State |
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
-| v0.5.0 | 123 written, 134 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
+| v0.5.0 | 125 written, 134 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -93,8 +93,9 @@ The 107 cases above, and at least these 27. Written so far:
 | vehicle services | 3 |
 | analytics | 3 |
 | 2G and 3G calls | 4 |
+| day pass, one price | 2 |
 
-All 123 were tried on 2026-12-29 with 3 customers for each case and segment on the real CHF, in containers: 738 customers, 0 wrong.
+The first 123 were tried on 2026-12-29 with 3 customers for each case and segment on the real CHF, in containers: 738 customers, 0 wrong.
 
 Still to write:
 
@@ -102,7 +103,6 @@ Still to write:
 |---|---|
 | Speed steps of 100, 10 and 1 Mbps | 3 |
 | Company hierarchy: limits of company, department and employee, each kept and each reached | 6 |
-| Day pass with one fixed price, used a little and used fully | 2 |
 
 Drones ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)) add 3 more: a drone session that is authorized and charged,
 one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back. The table

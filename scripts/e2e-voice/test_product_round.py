@@ -27,6 +27,7 @@ class Products(unittest.TestCase):
         with open(sb.ROOT + "/README.md") as f:
             readme = f.read()
         for number, (case, offering, _, eur) in enumerate(pr.CASES, 1):
+            eur += pr.PASSES.get(offering, (0, 0.0))[1]
             self.assertIn("| %d | %s | %s | %s | %s |" % (number, offering, case, pr.amount(eur), pr.amount(eur / 2)), readme)
 
     def test_there_are_at_least_100_cases_for_100_customers_of_each_segment(self):
@@ -104,7 +105,7 @@ class Check(unittest.TestCase):
         self.left = {}
         for c in self.customers:
             self.left.setdefault(c["bucket"], pr.START if c["prepaid"] else 0.0)
-            self.left[c["bucket"]] -= c["eur"] if c["prepaid"] else 0
+            self.left[c["bucket"]] -= c["eur"] + c["once"] if c["prepaid"] else 0
 
     def result(self, cdr=None, balance=None, held=0):
         first = self.customers[0]["supi"]
