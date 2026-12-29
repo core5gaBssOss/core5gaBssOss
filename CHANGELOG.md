@@ -15,8 +15,10 @@ and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow 
 are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
 SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
 limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
-the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
-sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
+the product they bought, and 2G/3G calls reach the bill. All 84 reference points from N0 to N100 have code
+at both ends, not yet every procedure of each, and can be configured at each node from the operator screens
+([what is missing](docs/REFERENCE_POINTS.md)). The UPF forwards no data beyond the granted amount, a session gets at most
+512 MB at once, and phones on Wi-Fi reach the core through our own N3IWF and TNGF. Postpaid bills now
 ask for what was used, not for what was reserved.
 
 **Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
