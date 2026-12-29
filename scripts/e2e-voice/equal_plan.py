@@ -38,7 +38,7 @@ def grant(offering, act):
         if rating_group in groups and fits(price.get("scope"), protocol, {"Gy.Called-Station-Id": apn}):
             number, unit = price["per"]
             size = number * {"GB": pr.GB, "MB": pr.MB, "MIN": pr.MINUTE, "HOUR": pr.HOUR}[unit]
-            return min(size, pr.GRANT) if unit in ("GB", "MB") else size
+            return min(size, pr.GRANT) if unit in ("GB", "MB") else size * price["at_once"]
     raise ValueError("no price of %s fits" % offering)
 
 

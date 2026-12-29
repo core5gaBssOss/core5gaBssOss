@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of equal_plan.py: all cases get the same, nothing is lost by rounding, and what cannot be done is named."""
 import unittest
+import unittest.mock
 
 import equal_plan as ep
 import equal_traffic as et
@@ -32,12 +33,18 @@ class Plan(unittest.TestCase):
 
     def test_the_rows_of_a_round_are_those_that_the_chf_wrote(self):
         # Retest of v0.4.0 on the test machine, 2026-12-29: 83,400 rows for 200 customers of each case.
-        rows = [ep.rows_of_visit(offering, act) for _, offering, act, _ in pr.CASES[:107]]
+        # Calls were granted a minute at a time then (ADR-0989).
+        prices = [{**price, "at_once": 1} for price in pr.OFFERINGS["calls"]]
+        with unittest.mock.patch.dict(pr.OFFERINGS, {"calls": prices}):
+            rows = [ep.rows_of_visit(offering, act) for _, offering, act, _ in pr.CASES[:107]]
         self.assertEqual(200 * sum(rows), 83400)
+
+    def test_the_first_part_of_a_release_test_fits(self):
+        self.assertEqual(ep.plan(2110000, 100000)[1], [])
 
     def test_a_case_with_too_many_rows_for_each_customer_is_named(self):
         _, wrong = ep.plan(2000000, 100000)
-        self.assertIn("calls | VoNR, 1 hour", {case for case, _, _ in wrong})
+        self.assertIn("Data 10 GB | all 10 GB", {case for case, _, _ in wrong})
         with self.assertRaises(ValueError):
             ep.cell(100, 50, 3)
 
@@ -62,7 +69,7 @@ class Traffic(unittest.TestCase):
 
     def test_nobody_runs_out_of_money(self):
         for c in self.customers:
-            self.assertGreaterEqual(c["start"], c["visits"] * c["eur"] + 100)
+            self.assertGreaterEqual(c["start"], c["visits"] * c["eur"] + (0 if c["limited"] else 100))
 
     def test_a_session_that_reports_once_more_uses_the_same(self):
         for case, _, act, _ in pr.CASES:
@@ -80,7 +87,7 @@ class Traffic(unittest.TestCase):
             offering, act = pr.CASES[c["case"]][1:3]
             cdrs[c["supi"]] = (c["visits"] * ep.rows_of_visit(offering, act) + c["more"], c["visits"], c["visits"] * c["eur"])
             if c["prepaid"]:
-                left[c["bucket"]] = left.get(c["bucket"], 0) + c["start"] - c["visits"] * c["eur"]
+                left[c["bucket"]] = left.get(c["bucket"], 0) + c["start"] - c["visits"] * c["eur"] - c["once"]
         balances = {b: (v, 0.0) for b, v in left.items()}
 
         def bad(cdrs, balances):
