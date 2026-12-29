@@ -631,3 +631,4 @@ Update 2026-12-29: ADR-0979 (Ambient IoT: the ADM) goes into v0.5.0.
 Update 2026-12-29: ADR-0980 (Ambient IoT: NGAP in the AMF) goes into v0.5.0.
 Update 2026-12-29: ADR-0981 (Ambient IoT: the AIOTF and the NEF) goes into v0.5.0.
 Update 2026-12-29: ADR-0983 (RedCap devices are recognised) goes into v0.5.0.
+Update 2026-12-29: ADR-0984 (sensing, ISAC: an analysis only, 3GPP has no architecture for it in Release 19) goes into v0.5.0.

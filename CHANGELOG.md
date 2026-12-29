@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- An analysis of sensing with the 5G radio (ISAC, TS 22.137): Release 19 has requirements but no
+  architecture or API, so nothing is built yet: [`docs/ISAC_ANALYSIS.md`](docs/ISAC_ANALYSIS.md)
+  ([ADR-0984](docs/decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md)).
 - The AMF recognises RedCap and eRedCap devices, such as watches and sensors, and tells the SMF, the
   SMSF, the UDM, the PCF and the CHF, so they can have their own price and policy
   ([ADR-0983](docs/decisions/ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md)).

@@ -5860,3 +5860,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0980 | specs/NGAP/ngap-17.9.asn, libs/ngap-core/src/aiot.cpp, nfs/amf/src/aiot_relay.cpp; tests: `NgapAiot.*` (test_ngap_aiot.cpp), `Aiotf.TheAmfDeliversBothWays` (test_aiotf.cpp) |
 | ADR-0981 | nfs/aiotf/, nfs/nef/src/ambient_iot.cpp, config/aiotf.json, config/nef.json; tests: `Aiotf.*` (test_aiotf.cpp), `NefAmbientIot.*` (test_nef_ambient_iot.cpp) |
 | ADR-0983 | `nfs/amf/src/reduced_capability.cpp`, `nfs/amf/src/ngap_task.cpp`; test: `AmfReducedCapability.*`, `AmfReallocation.TheNextAmfHearsThatThePhoneIsASimpleDevice` |
+| ADR-0984 | docs/ISAC_ANALYSIS.md; an analysis, no code |
