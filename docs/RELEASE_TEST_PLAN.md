@@ -10,7 +10,8 @@ This plan grows with every release. It is the plan for the run on the test machi
 3. **The CDRs are divided equally** over the cases, whatever their total: 2, 5, 10 or 20 million.
 4. **2 million CDRs with every case before the tag.** Then, if there is time before the next release, 8 million more.
 5. **One table for each release** in this file. The tables of earlier releases stay, so releases can be compared.
-6. A case that cannot run is named in the release notes with the reason. A wrong charge, balance or bill stops the release.
+6. **Diagrams and presentations show the totals since the first release**, from the register below.
+7. A case that cannot run is named in the release notes with the reason. A wrong charge, balance or bill stops the release.
 
 The shares follow from the number of cases, so they are worked out again for each release: customers for each case and segment = 50,000 / cases, CDRs for each case and
 segment = total / (2 x cases). When that leaves a remainder, two cases differ by one at most.
@@ -21,6 +22,24 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 2. Add the product to the README and the table of the release here.
 3. Run the cases small (`scripts/test/products-in-containers.sh`), then on the test machine by [`RUN.md`](../scripts/e2e-voice/RUN.md).
 4. Write the results into the table: customers, CDRs and wrong charges for each case and segment.
+5. Add the run to the total below, then draw the diagrams with the new total.
+
+## Total since the first release
+
+**Diagrams and presentations show these totals, never the figures of the latest release alone** (user-directed, 2026-12-29). They say "since the first release".
+
+| Run | Ended | Customers set up | CDRs |
+|---|---|---|---|
+| before v0.3.0 | 5 December 2026 | 100,000 | 10,008,711 |
+| v0.3.0 and v0.3.1 | 10 December 2026 | 200,000 | 19,316,168 |
+| v0.3.2 | 14 December 2026 | 200,000 | 21,093,963 |
+| v0.3.3 | 24 December 2026 | 1,000,000 | 32,731,356 |
+| **Total** | | **1,500,000** | **83,150,198** |
+
+- A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. v0.4.0 is still running and not in the total.
+- Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Say "customers set up", not "customers with traffic".
+- CDRs are all records of the main run: those written at the start and during a session too. Pilots, smoke tests and rate steps are not counted.
+- The figures before v0.4.0 come from the reports of the test machine; only the first is in the README. The v0.3.3 run had 193 sessions without their last record, which v0.4.0 repairs (ADR-0861, ADR-0880).
 
 ## Cases by release
 

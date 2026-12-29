@@ -18,6 +18,7 @@ The user does not want that again: the cases are to cover all 100,000 customers,
 - Counted is the final CDR of a session or event. A long session writes more records, so the rows in Doris are more than the total.
 - With another number of cases the counts of two cases differ by one at most. The checks fail when a case has more or fewer.
 - `docs/RELEASE_TEST_PLAN.md` has the rule and one table for each release. It is not static (user-directed): what a release adds brings its cases before the tag, and a release has never fewer cases than the one before.
+- Diagrams and presentations show the customers and CDRs of all runs since the first release (user-directed); the register is in the same file. A run counts once it has ended.
 - The run reports customers, CDRs, charges and wrong charges for each case and segment.
 
 **Rejected alternatives.**

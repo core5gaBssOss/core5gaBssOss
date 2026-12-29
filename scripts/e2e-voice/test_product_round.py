@@ -76,6 +76,14 @@ class Plan(unittest.TestCase):
         self.assertEqual(cases, sorted(cases))
 
 
+    def test_the_total_since_the_first_release_is_the_sum_of_the_runs(self):
+        part = self.plan.split("## Total since the first release")[1].split("## Cases by release")[0]
+        rows = [[int(x.replace(",", "")) for x in re.findall(r"\*{0,2}([0-9][0-9,]*)\*{0,2} \|", line)[-2:]]
+                for line in part.splitlines() if re.search(r"\d,\d{3}.*\|$", line)]
+        self.assertGreater(len(rows), 4)
+        self.assertEqual(rows[-1], [sum(r[i] for r in rows[:-1]) for i in (0, 1)])
+
+
 class Check(unittest.TestCase):
     def setUp(self):
         self.customers = pr.customers_of(1, 1)
