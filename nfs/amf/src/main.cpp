@@ -479,6 +479,32 @@ int main() {
             });
     }
 
+    // UUAA-MM, TS 23.256 5.2.2.
+    const auto uuaa = amf::parse_uuaa(config.value("uas", json::object()));
+    if (!uuaa.has_value()) {
+        spdlog::critical("amf: uas: {}", uuaa.error());
+        return 1;
+    }
+    peers.uuaa = *uuaa;
+    if (uuaa->enabled) {
+        if (peers.slice_subscriptions == nullptr) {
+            spdlog::critical("amf: uas needs slice_admission \"subscription\": the UDM knows which "
+                             "UE is a drone");
+            return 1;
+        }
+        peers.uav_authentication = std::make_shared<uas::UavAuthentication>(
+            nf_config::require<std::string>(config, "nef_base_url", "AMF_NEF_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            "AMF",
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            },
+            uuaa->timeout);
+    }
+
     // ADR-0909: TS 23.501 5.4.4.1a, N55.
     const auto radio_capability_ids =
         amf::parse_radio_capability_ids(config.value("radio_capability_ids", json::object()));
@@ -1529,6 +1555,27 @@ int main() {
             return body.has_value()
                        ? slice_notice(body->supi, body->gpsi, json(body->snssai), false)
                        : err;
+        },
+        sbi_core::http2::RouteAuth::None);
+    // Nnef_Authentication_AuthNotify, TS 29.256 5.2.2.3, at the authNotificationURI of the UE.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/uuaa/{supi}",
+        [](const sbi_core::http2::Request& req) {
+            const auto type = req.headers.find("content-type");
+            const auto notice = uas::parse_uav_notice(
+                type == req.headers.end() ? std::string{} : type->second, req.body);
+            if (!notice.has_value()) {
+                return problem_response(
+                    400, "Bad Request", notice.error(), "MANDATORY_IE_INCORRECT");
+            }
+            if (!amf::ngap::uuaa_notice(req.path_params.at("supi"), *notice)) {
+                return problem_response(
+                    404, "Not Found", "No such UAV is authorized here", "CONTEXT_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
         },
         sbi_core::http2::RouteAuth::None);
     // ADR-0909, TS 29.673 5.2.2.6; the callback is this AMF's own, so there is no token.

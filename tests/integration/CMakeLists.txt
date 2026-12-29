@@ -1572,3 +1572,31 @@ target_compile_definitions(amf_reallocation_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(amf_reallocation_tests PROPERTIES TIMEOUT 300)
+
+# UUAA-MM, TS 23.256 5.2.2: a drone, its USS and the core between them.
+add_executable(uas_core_tests test_uas_core.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(uas_core_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(uas_core_tests PRIVATE uas_core sbi_core sbi_generated ngap_core
+    ngap_generated aka_crypto GTest::gtest GTest::gtest_main)
+gtest_discover_tests(uas_core_tests PROPERTIES TIMEOUT 60)
+
+add_executable(drone_authentication_tests
+    test_drone_authentication.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(drone_authentication_tests PRIVATE
+    sbi_core ngap_core ngap_generated aka_crypto libpqxx::pqxx OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(drone_authentication_tests nrf udr udm ausf pcf smf nef amf)
+target_compile_definitions(drone_authentication_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(drone_authentication_tests PROPERTIES TIMEOUT 300)

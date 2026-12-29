@@ -10235,13 +10235,18 @@ int main() {
                 sm_contexts.update(sm_context_ref, *stored_ctx);
             }
 
-            // ADR-0907, TS 29.502 5.2.2.3.17: the UE may not use the slice any more.
-            if (body->release.value_or(false) && body->cause.has_value() &&
-                body->cause->value == "REL_DUE_TO_SLICE_NOT_AUTHORIZED") {
-                constexpr std::uint8_t kUserAuthorizationFailed = 29;
-                spdlog::info("smf: smContextRef {} ends, its slice is not authorized",
-                             sm_context_ref);
-                network_releases.end(sm_context_ref, kUserAuthorizationFailed);
+            // TS 29.502 5.2.2.3.17: the AMF wants the session gone, for whatever reason. ADR-0907:
+            // the UE may not use the slice any more.
+            if (body->release.value_or(false)) {
+                constexpr std::uint8_t kUserAuthorizationFailed = 29, kRegularDeactivation = 36;
+                const auto cause = body->cause.has_value() ? body->cause->value : std::string{};
+                spdlog::info("smf: smContextRef {} ends, the AMF asks for it ({})",
+                             sm_context_ref,
+                             cause.empty() ? "no cause given" : cause);
+                network_releases.end(sm_context_ref,
+                                     cause == "REL_DUE_TO_SLICE_NOT_AUTHORIZED"
+                                         ? kUserAuthorizationFailed
+                                         : kRegularDeactivation);
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
