@@ -15,8 +15,10 @@ and call each other through the P-CSCF, I-CSCF and S-CSCF with a voice QoS flow 
 are charged per minute, on Nchf and on Diameter Ro. SMS goes from phone to phone through the new
 SMSC and is charged on N46. The UPF holds a session to its speed in both directions, so spending
 limits (N28) throttle downloads too, in steps of 100, 10 and 1 Mbps. Each customer can be charged for
-the product they bought, and 2G/3G calls reach the bill. 32 of the 84 reference points from N0 to N100 are built on both
-sides, and all of those can be configured at each node from the operator screens. Postpaid bills now
+the product they bought, and 2G/3G calls reach the bill. All 84 reference points from N0 to N100 have code
+at both ends, not yet every procedure of each, and can be configured at each node from the operator screens
+([what is missing](docs/REFERENCE_POINTS.md)). The UPF forwards no data beyond the granted amount, a session gets at most
+512 MB at once, and phones on Wi-Fi reach the core through our own N3IWF and TNGF. Postpaid bills now
 ask for what was used, not for what was reserved.
 
 **Before upgrading:** use this release's configuration files; the CHF and the SMSF need new
@@ -33,7 +35,9 @@ the octets of the UPF, the CHF and the CDRs are equal. 107 product cases for 21,
 **What the test does not show.** The target was 2 million CDRs in place of the 30 million planned before, so faults that need days are not shown. Data comes from 250 simulated phones; calls,
 SMS and the product cases are requests to the CHF, without radio. 80 % of the customers of the main run are consumers; half and half begins with v0.5.0. 12.7 % of the calls and SMS started
 more than a second late, cause unknown. The model for abnormal use had too little data to be trained: the analytics judged by the average of the day. That slowed a running session of a bundle with 100 MB quotas from 212 to 4.7 Mbit/s; with the 10 GB
-bundle, then one single quota, it did not act before the session ended. That is why the CHF now grants at most 512 MB at once (ADR-0970), a change made after the main run: the run itself was not repeated with it.
+bundle, then one single quota, it did not act before the session ended. That is why the CHF now grants at most 512 MB at once (ADR-0970), a change made after the main run. A retest with it charged
+the 107 cases for 21,614 new customers with 0 wrong, kept the full speed (186.8 Mbit/s with and without the limit, on a simulated radio that gives about 200) and slowed a session of the 10 GB bundle from
+194.2 to 4.7 Mbit/s, 62.6 seconds and 1.53 GB after its burst began. The main run was not repeated.
 
 **Not built:** settlement with roaming partners, delivery of bills, a day pass with one fixed price, a company hierarchy with limits, and shared balances in GB or minutes (they share money).
 
