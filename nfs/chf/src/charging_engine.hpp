@@ -310,6 +310,19 @@ AiScaledGrant ai_scaled_grant(std::uint64_t base_volume,
                               double min_multiplier,
                               double max_multiplier);
 
+// ADR-0970: no more than `max_volume` octets are granted at once, so a session comes back for the
+// next part and a new speed or price reaches it. The part costs a whole number of micro-units of
+// money (ADR-0445), so that the parts of a session add up to the price exactly; it is the largest
+// such part. 0: no limit.
+struct LimitedGrant {
+    std::uint64_t volume = 0;
+    double cost = 0.0;
+};
+LimitedGrant limited_grant(std::uint64_t volume, double cost, std::uint64_t max_volume);
+
+// `max_volume_grant_megabytes` of config/chf.json, in octets. Read once.
+std::uint64_t max_volume_grant();
+
 double proportional_debit(double total_reserved,
                           double granted_volume,
                           double used_volume,

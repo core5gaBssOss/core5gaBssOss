@@ -62,6 +62,8 @@ FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
+# The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
+GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
 # S-NSSAIs. The slice types 1 to 5 are eMBB, URLLC, MIoT, V2X and HMTC (TS 23.501 table 5.15.2.2-1); the differentiators
 # are the operator's.
 S1, S2, S3 = ({"sst": 1, "sd": "00000%d" % n} for n in (1, 2, 3))
@@ -121,22 +123,26 @@ OFFERINGS = {
 
 
 def n40(rating_group=DATA, dnn="internet", upf=None, rat=None, slice_=None, serving=None, **used):
-    """A PDU session: Create, Update, Release. used: one unit (totalVolume, time) with its amount at the end; the
-    Update reports 40 percent of it."""
+    """A PDU session: Create, Updates, Release. used: one unit (totalVolume, time) with its amount at the end. One Update
+    reports 40 percent of it; more data than the CHF grants at once (ADR-0970) is reported grant by grant, as the SMF does."""
     (unit, amount), = used.items()
+    reports = [amount * 2 // 5]
+    if unit == "totalVolume" and amount > GRANT:
+        reports = list(range(GRANT, amount, GRANT))
+    reports.append(amount)
 
     def body(supi, sequence):
         usage = {"ratingGroup": rating_group, **({"uPFID": upf} if upf else {})}
-        if sequence < 3:
+        if sequence <= len(reports):
             usage["requestedUnit"] = {}
         if sequence > 1:
-            usage["usedUnitContainer"] = [{"localSequenceNumber": sequence, unit: amount if sequence == 3 else amount * 2 // 5}]
+            usage["usedUnitContainer"] = [{"localSequenceNumber": sequence, unit: reports[sequence - 2]}]
         session = {"pduSessionID": 5, "dnnId": dnn, "hPlmnId": rs.HOME, "servingCNPlmnId": serving or rs.HOME,
                    "networkSlicingInfo": {"sNSSAI": slice_ or S1}, **({"ratType": rat} if rat else {})}
         return {"nfConsumerIdentification": {"nodeFunctionality": "SMF"}, "invocationTimeStamp": now(),
                 "invocationSequenceNumber": sequence, "subscriberIdentifier": supi, "multipleUnitUsage": [usage],
                 "pDUSessionChargingInformation": {"pduSessionInformation": session}}
-    return ("session", rating_group, body)
+    return ("session", rating_group, body, len(reports) + 1)
 
 
 def event(node, rating_group, units, information):
@@ -520,18 +526,22 @@ def cmd_run(args):
     for c in customers:
         by_kind[CASES[c["case"]][2][0]].append(c)
     rs.token()  # registers this client at the NRF
-    refs = {}
-    for kind, sequence, action, want in (("event", 1, "", "201"), ("session", 1, "", "201"), ("session", 2, "/update", "200"),
-                                         ("session", 3, "/release", "204")):
-        requests = {}
-        for c in by_kind[kind]:
-            url = refs[c["supi"]] if sequence > 1 else rs.SESSIONS
-            requests[c["supi"]] = ((url if url.startswith("http") else rs.CHF + url) + action,
-                                   CASES[c["case"]][2][2](c["supi"], sequence))
-        answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
-        if kind == "session" and sequence == 1:
-            refs = answers
-        print("%6d %s %s" % (len(answers), kind, action.strip("/") or "create"), flush=True)
+    answers = post_many({c["supi"]: (rs.SESSIONS, CASES[c["case"]][2][2](c["supi"], 1)) for c in by_kind["event"]}, "201",
+                        rs.tls(), "nchf-convergedcharging")
+    print("%6d event create" % len(answers), flush=True)
+    refs, sessions = {}, [(c["supi"], *CASES[c["case"]][2][2:]) for c in by_kind["session"]]
+    for sequence in range(1, max((last for _, _, last in sessions), default=0) + 1):
+        for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
+            requests = {}
+            for supi, body, last in sessions:
+                if action == ("create" if sequence == 1 else "release" if sequence == last else "update"):
+                    url = refs.get(supi, rs.SESSIONS)
+                    requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
+                                      + ("" if action == "create" else "/" + action), body(supi, sequence))
+            if requests:
+                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
+                refs.update(answers if action == "create" else {})
+                print("%6d session %s, request %d" % (len(answers), action, sequence), flush=True)
     peers = [(c["supi"], c["rg"], CASES[c["case"]][2][2]) for c in by_kind["diameter"]]
     requests = parallel_diameter(peers, 8)
     print("%6d Diameter sessions, %d requests; all charged in %d s" % (len(peers), requests, time.time() - began))

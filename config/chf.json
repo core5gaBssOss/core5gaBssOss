@@ -52,6 +52,7 @@
   "rating_db_pool_size": 8,
   "catalog_snapshot_refresh_interval_seconds": 30,
   "usage_settlement_mode": "release_figure",
+  "max_volume_grant_megabytes": 512,
   "sms_rating_group": 5,
   "policy_counters": [
     {
