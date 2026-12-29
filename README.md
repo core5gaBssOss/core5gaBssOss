@@ -456,6 +456,7 @@ What this run does **not** show:
 - **Slow faults.** It ran 8.5 hours, not days.
 - **Late starts.** 12.7 % of the calls and SMS started more than a second late. All were completed and charged; the cause is not found.
 - **The model for abnormal use.** It had 151 of the 500 usage windows it needs, so the analytics worked by the average of the day. A burst of 300 MB after 30 sessions of 1 MB brought one session from 212 to 4.7 Mbit/s by the 5 Mbps rule of the PCF, and back after its 600 seconds. With the 10 GB bundle it did **not** act within the session: the whole bundle is one quota, so the analytics saw the use only at the end. Since then the CHF grants at most 512 MB at once ([ADR-0970](docs/decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md)); the retest above shows a session of that bundle slowed while it runs. The main run was not repeated with this change.
+- **A real 2G or 3G exchange (MSC).** 2G and 3G calls were charged for this project's test client only. A real exchange packs two CAP parameters in another way and cannot be charged with v0.4.0; the correction comes with v0.5.0.
 - **The mix of the later rule.** From v0.5.0 half of the customers are enterprise and all cases are equal ([test plan](docs/RELEASE_TEST_PLAN.md)).
 
 **Since the first release: 1,642,998 customers set up and 85,335,442 CDRs** ([register](docs/RELEASE_TEST_PLAN.md#total-since-the-first-release)).
