@@ -59,6 +59,23 @@ class Products(unittest.TestCase):
                 self.assertIn(name, known[kind], product)
 
 
+class Plan(unittest.TestCase):
+    """docs/RELEASE_TEST_PLAN.md keeps up with the cases (ADR-0969)."""
+    def setUp(self):
+        with open(sb.ROOT + "/docs/RELEASE_TEST_PLAN.md") as f:
+            self.plan = f.read()
+
+    def test_each_product_of_the_round_is_in_the_plan_with_its_cases(self):
+        for offering in pr.OFFERINGS:
+            cases = sum(c[1] == offering for c in pr.CASES)
+            self.assertIn("| %s | %d |" % (offering, cases), self.plan)
+
+    def test_the_cases_are_those_of_a_release_and_no_release_has_fewer_than_the_one_before(self):
+        cases = [int(n) for n in re.findall(r"^\| v[0-9.]+ \| (\d+)", self.plan, re.M)]
+        self.assertIn(len(pr.CASES), cases)
+        self.assertEqual(cases, sorted(cases))
+
+
 class Check(unittest.TestCase):
     def setUp(self):
         self.customers = pr.customers_of(1, 1)

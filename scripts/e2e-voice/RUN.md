@@ -1,5 +1,7 @@
 # The load run of a release
 
+What each release must test, and how many customers and CDRs each case has: [`RELEASE_TEST_PLAN.md`](../../docs/RELEASE_TEST_PLAN.md), which grows with every release.
+
 100,000 customers, 2 million CDRs, consumer and enterprise, every product of the README (ADR-0744, ADR-0857, ADR-0967).
 The run was planned for 30 million; the user set 2 million on 2026-12-29, while it ran.
 The core is the commit of main that becomes v0.4.0: the run comes first, the tag after it. A fix made after the run is named in the
