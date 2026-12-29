@@ -49,7 +49,7 @@ v0.1.0, the first release, was published this way on 2026-10-31 (version 0.1.0 w
 
 **[`RELEASE_TEST_PLAN.md`](RELEASE_TEST_PLAN.md) has the rule and the cases of each release; it grows with every release.**
 
-**From v0.5.0** the cases are spread over all 100,000 customers, 400 consumers and 400 enterprise customers for each of 125 cases, and the CDRs equally over the cases,
+**From v0.5.0** the cases are spread over all 100,000 customers, about 373 consumers and 373 enterprise customers for each of 134 cases, and the CDRs equally over the cases,
 whatever their total ([ADR-0969](decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
 
 A release that adds something that can be charged adds its product to the README and its case to `scripts/e2e-voice/product_round.py`. This replaces "may be tagged

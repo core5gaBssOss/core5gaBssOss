@@ -27,10 +27,11 @@ def fits(scope, protocol, information):
     return True
 
 
-def diameter_grant(offering, act):
-    """What the CHF grants a Diameter client at once: the amount of the first price that fits, data up to its limit."""
-    _, rating_group, (context, _, _, _, _, extra) = act
-    protocol = "Ro" if context.startswith("32260") else "Gy"
+def grant(offering, act):
+    """What the CHF grants a Diameter or CAP client at once: the amount of the first price that fits, data up to its limit."""
+    kind, rating_group, use = act
+    context, extra = (use[0], use[5]) if kind == "diameter" else ("", b"")
+    protocol = "CAP" if kind == "cap" else "Ro" if context.startswith("32260") else "Gy"
     apn = pr.avps(extra).get(30, b"").decode() if extra else ""
     for price in pr.OFFERINGS[offering]:
         groups = price["rating_group"] if isinstance(price["rating_group"], list) else [price["rating_group"]]
@@ -46,8 +47,8 @@ def rows_of_visit(offering, act):
         return 1
     if act[0] == "session":
         return act[3]
-    _, _, _, amount, report, _ = act[2]
-    return 1 + math.ceil(amount / min(report, diameter_grant(offering, act)))
+    amount, report = act[2][3:5] if act[0] == "diameter" else (act[2], act[2])
+    return 1 + math.ceil(amount / min(report, grant(offering, act)))
 
 
 def cell(rows, customers, each):
