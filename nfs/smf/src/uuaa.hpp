@@ -44,11 +44,18 @@ bool is_aerial_service(const UuaaSettings& settings,
 // The Service-level-AA container in the 5GSM messages (TS 24.501 V19.8.0 8.3). nullopt: another
 // message, or none in it.
 std::optional<Bytes> service_level_aa_of_request(const Bytes& establishment_request);
+std::optional<Bytes> service_level_aa_of_modification(const Bytes& modification_request);
 std::optional<Bytes> service_level_aa_of_complete(const Bytes& authentication_complete);
 Bytes service_level_authentication_command(std::uint8_t pdu_session_id, const Bytes& contents);
 // A PDU SESSION MODIFICATION COMMAND that changes nothing.
-Bytes service_level_aa_modification(std::uint8_t pdu_session_id, const Bytes& contents);
+Bytes service_level_aa_modification(std::uint8_t pdu_session_id,
+                                    std::uint8_t pti,
+                                    const Bytes& contents);
+Bytes modification_reject(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t cause);
 void append_service_level_aa(Bytes& message, const Bytes& contents); // as optional IE
+
+// What the UE hears of the end of it. SLAR and C2AR are each there when they were asked for.
+uas::ServiceLevelAa result_for_ue(const uas::UavLoginStep& result, bool only_c2);
 
 class SessionUuaa {
 public:
@@ -57,6 +64,8 @@ public:
         std::uint8_t pdu_session_id = 0;
         uas::UavLogin login;
         bool again = false;                              // it is set up already
+        bool only_c2 = false;                            // TS 23.256 5.2.5.2.3
+        std::optional<std::uint8_t> modification_pti;    // 5.2.5.2.2, of the UE's request
         std::optional<sbi_core::http2::Request> request; // for the session, that goes on with it
     };
     // To the UE. False: it cannot be reached.
@@ -72,11 +81,12 @@ public:
     SessionUuaa(const SessionUuaa&) = delete;
     SessionUuaa& operator=(const SessionUuaa&) = delete;
 
-    void ask_uss(Session session, std::optional<uas::AaPayload> payload);
-    void ask_ue(Session session, uas::AaPayload payload);
+    void ask_uss(Session session, std::vector<uas::AaPayload> payloads);
+    void ask_ue(Session session, std::vector<uas::AaPayload> payloads);
     // A SERVICE-LEVEL AUTHENTICATION COMPLETE. False: nothing waits for it.
     bool answered(const std::string& ref, const Bytes& contents);
     void forget(const std::string& ref);
+    bool busy_with(const std::string& ref);
 
 private:
     struct Run {
@@ -88,8 +98,9 @@ private:
     using RunPtr = std::shared_ptr<Run>;
 
     bool current(const RunPtr& run, std::uint64_t step); // with mutex_ held
-    void next(const RunPtr& run, std::uint64_t step, const std::optional<uas::AaPayload>& payload);
-    void tell_ue(const RunPtr& run, std::uint64_t step, const uas::AaPayload& payload);
+    void next(const RunPtr& run, std::uint64_t step, const std::vector<uas::AaPayload>& payloads);
+    void
+    tell_ue(const RunPtr& run, std::uint64_t step, const std::vector<uas::AaPayload>& payloads);
     void send(const RunPtr& run, std::uint64_t step);
     void end(const RunPtr& run, std::uint64_t step, const uas::UavLoginStep& result);
 

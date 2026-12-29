@@ -2928,6 +2928,16 @@ struct AuthorizedDrone {
 };
 // Of an SM context: the authorization, or "pending" before it.
 constexpr const char* kUuaaKey = "uuaa";
+// Of the PDU session, as TS 29.571 IpAddr.
+std::optional<json> address_of(const json& stored) {
+    for (const auto& [key, name] :
+         {std::pair{"ueIpv4", "ipv4Addr"}, std::pair{"ueIpv6Prefix", "ipv6Prefix"}}) {
+        if (const auto address = stored.value(key, std::string{}); !address.empty()) {
+            return std::optional<json>(std::in_place, json{{name, address}});
+        }
+    }
+    return std::nullopt;
+}
 bool waits_for_uss(const json& stored) {
     return stored.contains(kUuaaKey) && stored.at(kUuaaKey).value("pending", false);
 }
@@ -7841,9 +7851,8 @@ int main() {
                 session.login.snssai = snssai;
                 spdlog::info(
                     "smf: smContextRef {}: the USS of the UAV {} is asked", ref, aa->device_id);
-                session_uuaa->ask_uss(std::move(session),
-                                      aa->payloads.empty() ? std::nullopt
-                                                           : std::optional(aa->payloads.front()));
+                session.only_c2 = uas::only_for_c2(aa->payloads);
+                session_uuaa->ask_uss(std::move(session), aa->payloads);
                 sbi_gen::SmContextCreatedData_Nsmf_PDUSession created;
                 created.pduSessionId = body->pduSessionId;
                 created.sNssai = body->sNssai;
@@ -9066,26 +9075,31 @@ int main() {
             return; // released meanwhile
         }
         const bool success = result.result == uas::UavLoginResult::Success;
-        uas::ServiceLevelAa aa;
-        aa.result = success ? uas::AaResult::Successful : uas::AaResult::Failed;
-        if (success) {
-            aa.device_id = result.authorized_id;
-        }
-        if (result.payload.has_value()) {
-            aa.payloads.push_back(*result.payload);
-        }
-        const auto for_ue = uas::encode_service_level_aa(aa);
+        const auto for_ue =
+            uas::encode_service_level_aa(smf::result_for_ue(result, session.only_c2));
         const json record{{"gpsi", session.login.gpsi},
                           {"deviceId", result.authorized_id},
-                          {"corrId", result.notify_corr_id}};
+                          {"corrId", result.notify_corr_id},
+                          {"onlyC2", session.only_c2}};
         const auto tell = [&](const std::vector<std::uint8_t>& message) {
             return send_to_ue(release_deps, *stored, message);
         };
+        if (session.modification_pti.has_value()) { // TS 23.256 5.2.5.2.2: the session stays
+            spdlog::info("smf: smContextRef {}: its USS {} C2 communication",
+                         ref,
+                         success ? "authorized" : "did not authorize");
+            tell(success ? smf::service_level_aa_modification(
+                               session.pdu_session_id, *session.modification_pti, for_ue)
+                         : smf::modification_reject(session.pdu_session_id,
+                                                    *session.modification_pti,
+                                                    kUserAuthenticationFailed));
+            return;
+        }
         if (session.again) {
             if (success) {
                 spdlog::info("smf: smContextRef {}: its USS authorized the UAV again", ref);
                 sm_contexts.merge(ref, {{kUuaaKey, record}});
-                tell(smf::service_level_aa_modification(session.pdu_session_id, for_ue));
+                tell(smf::service_level_aa_modification(session.pdu_session_id, 0, for_ue));
             } else if (result.result == uas::UavLoginResult::Failure) {
                 spdlog::info("smf: smContextRef {} ends, its USS refuses the UAV", ref);
                 network_releases.end(ref, kUserAuthenticationFailed, std::nullopt, for_ue);
@@ -9617,16 +9631,15 @@ int main() {
                     404, "Not Found", "No such UAV has a session here", "CONTEXT_NOT_FOUND");
             }
             uas::ServiceLevelAa aa;
-            if (notice->payload.has_value()) {
-                aa.payloads.push_back(*notice->payload);
-            }
+            aa.payloads = notice->payloads;
+            const bool only_c2 = known.value("onlyC2", false);
             const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
             using What = uas::UavNotice::What;
             if (notice->what == What::Revoke) {
                 spdlog::info("smf: smContextRef {} ends, its USS takes the authorization back",
                              ref);
                 session_uuaa->forget(ref);
-                aa.result = uas::AaResult::Failed;
+                (only_c2 ? aa.c2_result : aa.result) = uas::AaResult::Failed;
                 network_releases.end(
                     ref, kUserAuthenticationFailed, std::nullopt, uas::encode_service_level_aa(aa));
             } else if (notice->what == What::Reauthenticate) {
@@ -9639,18 +9652,20 @@ int main() {
                 session.login.notification_uri = self_base_url + "/nsmf-callback/v1/uuaa/" + ref;
                 session.login.dnn = stored->value("dnn", std::string{});
                 session.login.snssai = stored->at("sNssai");
-                if (notice->payload.has_value()) {
-                    session_uuaa->ask_ue(std::move(session), *notice->payload);
+                session.login.ip = address_of(*stored);
+                session.only_c2 = only_c2;
+                if (notice->payloads.empty()) {
+                    session_uuaa->ask_uss(std::move(session), {});
                 } else {
-                    session_uuaa->ask_uss(std::move(session), std::nullopt);
+                    session_uuaa->ask_ue(std::move(session), notice->payloads);
                 }
             } else {
-                aa.result = uas::AaResult::Successful;
+                (only_c2 ? aa.c2_result : aa.result) = uas::AaResult::Successful;
                 aa.device_id = known.value("deviceId", std::string{});
                 send_to_ue(release_deps,
                            *stored,
-                           smf::service_level_aa_modification(pdu_session_id,
-                                                              uas::encode_service_level_aa(aa)));
+                           smf::service_level_aa_modification(
+                               pdu_session_id, 0, uas::encode_service_level_aa(aa)));
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -10457,7 +10472,8 @@ int main() {
          &handover_settings,
          &network_releases,
          &later,
-         &session_uuaa](const sbi_core::http2::Request& req) {
+         &session_uuaa,
+         self_base_url](const sbi_core::http2::Request& req) {
             // Real, both-real-shapes content negotiation (TS29502_Nsmf_PDUSession.yaml's own
             // UpdateSmContext requestBody: application/json "message without binary body part" OR
             // multipart/related "message with binary body part(s)") -- unlike CreateSMContext,
@@ -10558,6 +10574,41 @@ int main() {
                         spdlog::warn("smf: smContextRef {}: an answer to its USS that nobody waits "
                                      "for",
                                      sm_context_ref);
+                    }
+                    sbi_core::http2::Response resp;
+                    resp.status = 204;
+                    return resp;
+                }
+                // TS 23.256 5.2.5.2.2: the drone wants C2 communication on the session it has.
+                const auto wanted = smf::service_level_aa_of_modification(*n1_sm_msg_bytes);
+                const auto authorized = stored_ctx->value(kUuaaKey, json::object());
+                if (wanted.has_value() && session_uuaa != nullptr && !authorized.empty() &&
+                    !waits_for_uss(*stored_ctx)) {
+                    constexpr std::uint8_t kRequestRejected = 31;
+                    auto aa = uas::decode_service_level_aa(*wanted);
+                    const auto& message = *n1_sm_msg_bytes;
+                    if (!aa.has_value() || aa->device_id.empty()) {
+                        send_to_ue(
+                            release_deps,
+                            *stored_ctx,
+                            smf::modification_reject(message[1], message[2], kRequestRejected));
+                    } else if (!session_uuaa->busy_with(sm_context_ref)) { // else it is repeated
+                        smf::SessionUuaa::Session session;
+                        session.ref = sm_context_ref;
+                        session.pdu_session_id = message[1];
+                        session.only_c2 = true;
+                        session.modification_pti = message[2];
+                        session.login.gpsi = authorized.value("gpsi", std::string{});
+                        session.login.device_id = aa->device_id;
+                        session.login.notification_uri =
+                            self_base_url + "/nsmf-callback/v1/uuaa/" + sm_context_ref;
+                        session.login.dnn = stored_ctx->value("dnn", std::string{});
+                        session.login.snssai = stored_ctx->at("sNssai");
+                        session.login.ip = address_of(*stored_ctx);
+                        if (aa->payloads.empty()) { // the USS may know the pair without it
+                            aa->payloads.push_back({.type = uas::kC2Payload, .data = {}});
+                        }
+                        session_uuaa->ask_uss(std::move(session), aa->payloads);
                     }
                     sbi_core::http2::Response resp;
                     resp.status = 204;

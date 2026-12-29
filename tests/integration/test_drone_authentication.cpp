@@ -48,6 +48,9 @@ Bytes text(const std::string& s) {
 Bytes payload(const std::string& s) {
     return Bytes{0x40, 1, 1, 0x70, 0, static_cast<std::uint8_t>(s.size())} + text(s);
 }
+Bytes c2(const std::string& s) { // the same for C2 authorization
+    return Bytes{0x40, 1, 2, 0x70, 0, static_cast<std::uint8_t>(s.size())} + text(s);
+}
 Bytes device(const std::string& s) {
     return Bytes{0x10, static_cast<std::uint8_t>(s.size())} + text(s);
 }
@@ -104,6 +107,21 @@ protected:
             const auto said =
                 request.binary_parts.empty() ? std::string{} : request.binary_parts.front().body;
             json root{{"gpsi", request.root.at("gpsi")}};
+            const auto asked = request.root.value("authContainer", json::array());
+            if (!asked.empty() && asked.back().value("authMsgType", "") == "C2AUTH") {
+                corr_id = request.root.at("notifyCorrId").get<std::string>();
+                const auto pair =
+                    request.binary_parts.empty() ? "pair" : request.binary_parts.back().body;
+                json paired{{"authMsgType", "C2AUTH"},
+                            {"authMsgPayload", {{"contentId", "a"}}},
+                            {"authResult", pair == "pair" ? "AUTH_SUCCESS" : "AUTH_FAIL"}};
+                root["authContainer"] = json::array({paired});
+                if (asked.size() > 1) { // the first of them is for UUAA, and right at once
+                    root["authContainer"].push_back(
+                        {{"authMsgType", "UUAA"}, {"authResult", "AUTH_SUCCESS"}});
+                }
+                return UssTestDouble::multipart_response(200, root, "a", "keys");
+            }
             const auto answer = [&](const char* result, const std::string& message) {
                 json one{{"authMsgPayload", {{"contentId", "a"}}}};
                 if (result != nullptr) {
@@ -440,6 +458,12 @@ protected:
     static Bytes question(const std::string& message) { // SERVICE-LEVEL AUTHENTICATION COMMAND
         return Bytes{0x2E, 5, 0, 0xD8} + lv_e(payload(message));
     }
+    // PDU SESSION MODIFICATION REQUEST, PTI 9.
+    Bytes modify_with(const Bytes& container) {
+        send_plain(nf_test::build_ul_nas_transport_sm(
+            keys, uplink++, 5, Bytes{0x2E, 5, 9, 0xC9, 0x59, 36} + tlv_e(0x72, container)));
+        return hear_sm();
+    }
     void reply(const std::string& message) { // ... COMPLETE
         send_plain(nf_test::build_ul_nas_transport_sm(
             keys, uplink++, 5, Bytes{0x2E, 5, 0, 0xD9} + lv_e(payload(message))));
@@ -513,5 +537,64 @@ TEST_F(DroneSession, IsAuthenticatedAgain) {
     EXPECT_EQ(uss_wants("REAUTHENTICATE", "who?"), 204);
     EXPECT_EQ(hear_sm(), question("who?"));
     reply("wrong");
+    EXPECT_EQ(hear_sm(), released());
+}
+
+// TS 23.256 5.2.5.2: the USS decides about C2 communication too.
+TEST_F(DroneSession, IsAuthorizedForC2TogetherWithItsAuthentication) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    const auto accept = ask_with(device("uav-1") + payload("plan") + c2("pair"));
+    ASSERT_GT(accept.size(), 4U);
+    ASSERT_EQ(accept[3], 0xC2);
+    EXPECT_TRUE(holds(accept, tlv_e(0x72, device("uav-1") + Bytes{0x30, 1, 0x05} + c2("keys"))));
+}
+
+TEST_F(DroneSession, KeepsItsAuthenticationWhenOnlyC2IsRefused) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    const auto accept = ask_with(device("uav-1") + payload("plan") + c2("stranger"));
+    ASSERT_GT(accept.size(), 4U);
+    ASSERT_EQ(accept[3], 0xC2);
+    EXPECT_TRUE(holds(accept, tlv_e(0x72, device("uav-1") + Bytes{0x30, 1, 0x09} + c2("keys"))));
+}
+
+TEST_F(DroneSession, IsChangedForC2) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(set_up());
+    const auto authorized =
+        Bytes{0x2E, 5, 9, 0xCB} + tlv_e(0x72, device("uav-7") + Bytes{0x30, 1, 4} + c2("keys"));
+    EXPECT_EQ(modify_with(device("uav-7") + c2("pair")), authorized);
+    EXPECT_TRUE(uss.received().back().root.at("ipAddr").contains("ipv4Addr"));
+    EXPECT_EQ(modify_with(device("uav-7")), authorized) << "the USS knows the pair";
+    EXPECT_EQ(modify_with(device("uav-7") + c2("stranger")), (Bytes{0x2E, 5, 9, 0xCA, 29}));
+    EXPECT_EQ(modify_with(c2("pair")), (Bytes{0x2E, 5, 9, 0xCA, 31})) << "which UAV?";
+    // The session and its authentication are still there.
+    EXPECT_EQ(uss_wants("REVOKE"), 204);
+    EXPECT_EQ(hear_sm(), released());
+}
+
+TEST_F(DroneSession, NeedsAnAuthenticationBeforeC2Alone) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    EXPECT_EQ(ask_with(device("uav-1") + c2("pair")),
+              (Bytes{0x2E, 5, 1, 0xC3, 29} + tlv_e(0x72, {0x30, 1, 8})));
+    EXPECT_TRUE(uss.received().empty()) << "the NEF does not ask it";
+}
+
+TEST_F(DroneSession, HasASessionOfItsOwnForC2) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(set_up());
+    const auto of_uss = corr_id;
+    send_plain(nf_test::build_pdu_session_establishment_request(
+        keys, uplink++, 6, 1, "internet", 1, 0x000001, tlv_e(0x72, device("uav-7") + c2("pair"))));
+    const auto accept = hear_sm();
+    ASSERT_GT(accept.size(), 4U);
+    ASSERT_EQ(accept[1], 6);
+    ASSERT_EQ(accept[3], 0xC2);
+    EXPECT_TRUE(holds(accept, tlv_e(0x72, device("uav-7") + Bytes{0x30, 1, 4} + c2("keys"))));
+    // Each session has its own authorization.
+    ASSERT_NE(corr_id, of_uss);
+    EXPECT_EQ(uss_wants("REVOKE"), 204);
+    EXPECT_EQ(hear_sm(), (Bytes{0x2E, 6, 0, 0xD3, 29} + tlv_e(0x72, {0x30, 1, 8})));
+    corr_id = of_uss;
+    EXPECT_EQ(uss_wants("REVOKE"), 204);
     EXPECT_EQ(hear_sm(), released());
 }

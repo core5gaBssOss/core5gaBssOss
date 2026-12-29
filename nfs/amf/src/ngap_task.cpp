@@ -8276,10 +8276,10 @@ public:
                          : notice.what == What::Reauthenticate ? "wants it authenticated again"
                                                                : "has something for it");
             if (notice.what == What::Revoke) {
-                refused(supi, notice.payload, /*release=*/true);
+                refused(supi, first_of(notice.payloads), /*release=*/true);
             } else {
                 change(supi, [&](UuaaRecord& known) {
-                    known.payload = notice.payload;
+                    known.payload = first_of(notice.payloads);
                     known.again = notice.what == What::Reauthenticate;
                     known.untold = !known.again;
                 });
@@ -8412,6 +8412,10 @@ private:
         ++run->step;
         later(run, *ue);
     }
+    // Of what the USS sends the drone only the first message is kept.
+    static std::optional<uas::AaPayload> first_of(const std::vector<uas::AaPayload>& payloads) {
+        return payloads.empty() ? std::nullopt : std::optional(payloads.front());
+    }
     // The record stays as it is, and the UE without UAS services.
     void later(const RunPtr& run, UeAuthState& ue) {
         ue.ask_uss_after = std::chrono::steady_clock::now() + n_.peers.uuaa.retry;
@@ -8422,7 +8426,9 @@ private:
     void ask_uss(const RunPtr& run, const std::optional<uas::AaPayload>& payload) {
         // The run keeps still until the answer: it waits for nothing.
         post(askers_.get_executor(), [this, run, payload] {
-            const auto answer = n_.peers.uav_authentication->next(run->login, payload);
+            const auto answer = n_.peers.uav_authentication->next(
+                run->login,
+                payload.has_value() ? std::vector{*payload} : std::vector<uas::AaPayload>{});
             post(run->queue->strand, [this, run, answer] { uss_says(run, answer); });
         });
     }
@@ -8439,7 +8445,7 @@ private:
         }
         if (answer.result == Result::GoesOn) {
             uas::ServiceLevelAa aa;
-            aa.payloads.push_back(*answer.payload);
+            aa.payloads = answer.payloads;
             send(run,
                  Waits::ForUe,
                  amf::nas::service_level_aa_transport(uas::encode_service_level_aa(aa)));
@@ -8449,7 +8455,7 @@ private:
             spdlog::info("amf-ngap: SUPI {} is not authorized by its USS", run->supi);
             const auto kept = uuaa_of(n_.ue_contexts.get(run->supi));
             if (refused(run->supi,
-                        answer.payload,
+                        first_of(answer.payloads),
                         answer.release_resources || (kept.has_value() && kept->again))) {
                 forget(run);
                 return;
@@ -8462,7 +8468,7 @@ private:
                 record.status = UuaaRecord::Status::Success;
                 record.device_id = answer.authorized_id;
                 record.notify_corr_id = answer.notify_corr_id;
-                record.payload = answer.payload;
+                record.payload = first_of(answer.payloads);
                 record.again = false;
                 record.untold = true;
             });

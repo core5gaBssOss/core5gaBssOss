@@ -17,12 +17,16 @@ namespace {
 constexpr std::uint8_t kIei = 0x72;
 // TS 24.501 table 9.7.2.
 constexpr std::uint8_t kEstablishmentRequest = 0xC1;
+constexpr std::uint8_t kModificationRequest = 0xC9;
+constexpr std::uint8_t kModificationReject = 0xCA;
 constexpr std::uint8_t kModificationCommand = 0xCB;
 constexpr std::uint8_t kAuthenticationCommand = 0xD8;
 constexpr std::uint8_t kAuthenticationComplete = 0xD9;
 
-Bytes header(std::uint8_t pdu_session_id, std::uint8_t type) {
-    return {0x2E, pdu_session_id, 0 /* no PTI */, type};
+constexpr std::uint8_t kNoPti = 0;
+
+Bytes header(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t type) {
+    return {0x2E, pdu_session_id, pti, type};
 }
 void append_lv_e(Bytes& out, const Bytes& contents) {
     out.push_back(static_cast<std::uint8_t>(contents.size() >> 8));
@@ -78,20 +82,22 @@ bool is_aerial_service(const UuaaSettings& settings, const std::string& dnn, con
     });
 }
 
-std::optional<Bytes> service_level_aa_of_request(const Bytes& p) {
-    // Table 8.3.1.1.1: header and the integrity protection maximum data rate, then optional IEs.
-    if (p.size() < 6 || p[3] != kEstablishmentRequest) {
-        return std::nullopt;
-    }
-    std::size_t at = 6;
+namespace {
+
+// The container among the optional IEs of tables 8.3.1.1.1 and 8.3.7.1.1, from `at` on.
+std::optional<Bytes> find_container(const Bytes& p, std::size_t at) {
     while (at < p.size()) {
         const auto iei = p[at];
         if ((iei & 0x80) != 0) {
             at += 1; // type 1 and 2
             continue;
         }
-        if (iei == 0x55) {
-            at += 3; // maximum number of supported packet filters, TV
+        if (iei == 0x59) {
+            at += 2; // 5GSM cause, TV
+            continue;
+        }
+        if (iei == 0x55 || iei == 0x13) {
+            at += 3; // maximum number of packet filters, integrity protection data rate, TV
             continue;
         }
         const bool long_length = (iei & 0xF0) == 0x70; // TLV-E
@@ -114,6 +120,18 @@ std::optional<Bytes> service_level_aa_of_request(const Bytes& p) {
     return std::nullopt;
 }
 
+} // namespace
+
+std::optional<Bytes> service_level_aa_of_request(const Bytes& p) {
+    // The integrity protection maximum data rate is mandatory here, without IEI.
+    return p.size() < 6 || p[3] != kEstablishmentRequest ? std::nullopt : find_container(p, 6);
+}
+
+std::optional<Bytes> service_level_aa_of_modification(const Bytes& p) {
+    return p.size() < 4 || p[0] != 0x2E || p[3] != kModificationRequest ? std::nullopt
+                                                                        : find_container(p, 4);
+}
+
 std::optional<Bytes> service_level_aa_of_complete(const Bytes& p) {
     if (p.size() < 6 || p[0] != 0x2E || p[3] != kAuthenticationComplete) {
         return std::nullopt;
@@ -126,14 +144,39 @@ std::optional<Bytes> service_level_aa_of_complete(const Bytes& p) {
 }
 
 Bytes service_level_authentication_command(std::uint8_t pdu_session_id, const Bytes& contents) {
-    auto out = header(pdu_session_id, kAuthenticationCommand);
+    auto out = header(pdu_session_id, kNoPti, kAuthenticationCommand);
     append_lv_e(out, contents);
     return out;
 }
 
-Bytes service_level_aa_modification(std::uint8_t pdu_session_id, const Bytes& contents) {
-    auto out = header(pdu_session_id, kModificationCommand);
+Bytes service_level_aa_modification(std::uint8_t pdu_session_id,
+                                    std::uint8_t pti,
+                                    const Bytes& contents) {
+    auto out = header(pdu_session_id, pti, kModificationCommand);
     append_service_level_aa(out, contents);
+    return out;
+}
+
+Bytes modification_reject(std::uint8_t pdu_session_id, std::uint8_t pti, std::uint8_t cause) {
+    auto out = header(pdu_session_id, pti, kModificationReject);
+    out.push_back(cause);
+    return out;
+}
+
+uas::ServiceLevelAa result_for_ue(const uas::UavLoginStep& result, bool only_c2) {
+    const bool success = result.result == uas::UavLoginResult::Success;
+    const auto overall = success ? uas::AaResult::Successful : uas::AaResult::Failed;
+    uas::ServiceLevelAa out;
+    out.payloads = result.payloads;
+    if (success) {
+        out.device_id = result.authorized_id;
+    }
+    if (only_c2) {
+        out.c2_result = overall;
+    } else {
+        out.result = overall;
+        out.c2_result = result.c2_result;
+    }
     return out;
 }
 
@@ -157,7 +200,7 @@ SessionUuaa::~SessionUuaa() {
     threads_.join();
 }
 
-void SessionUuaa::ask_uss(Session session, std::optional<uas::AaPayload> payload) {
+void SessionUuaa::ask_uss(Session session, std::vector<uas::AaPayload> payloads) {
     auto run = std::make_shared<Run>();
     run->session = std::move(session);
     {
@@ -165,10 +208,10 @@ void SessionUuaa::ask_uss(Session session, std::optional<uas::AaPayload> payload
         runs_[run->session.ref] = run;
     }
     boost::asio::post(threads_,
-                      [this, run, payload = std::move(payload)] { next(run, 0, payload); });
+                      [this, run, payloads = std::move(payloads)] { next(run, 0, payloads); });
 }
 
-void SessionUuaa::ask_ue(Session session, uas::AaPayload payload) {
+void SessionUuaa::ask_ue(Session session, std::vector<uas::AaPayload> payloads) {
     auto run = std::make_shared<Run>();
     run->session = std::move(session);
     {
@@ -176,7 +219,7 @@ void SessionUuaa::ask_ue(Session session, uas::AaPayload payload) {
         runs_[run->session.ref] = run;
     }
     boost::asio::post(threads_,
-                      [this, run, payload = std::move(payload)] { tell_ue(run, 0, payload); });
+                      [this, run, payloads = std::move(payloads)] { tell_ue(run, 0, payloads); });
 }
 
 bool SessionUuaa::answered(const std::string& ref, const Bytes& contents) {
@@ -192,8 +235,8 @@ bool SessionUuaa::answered(const std::string& ref, const Bytes& contents) {
     }
     const auto run = it->second;
     run->message.clear();
-    boost::asio::post(threads_, [this, run, step = ++run->step, payload = aa->payloads.front()] {
-        next(run, step, payload);
+    boost::asio::post(threads_, [this, run, step = ++run->step, payloads = aa->payloads] {
+        next(run, step, payloads);
     });
     return true;
 }
@@ -203,6 +246,11 @@ void SessionUuaa::forget(const std::string& ref) {
     runs_.erase(ref);
 }
 
+bool SessionUuaa::busy_with(const std::string& ref) {
+    const std::lock_guard lock(mutex_);
+    return runs_.contains(ref);
+}
+
 bool SessionUuaa::current(const RunPtr& run, std::uint64_t step) {
     const auto it = runs_.find(run->session.ref);
     return it != runs_.end() && it->second == run && run->step == step;
@@ -210,19 +258,21 @@ bool SessionUuaa::current(const RunPtr& run, std::uint64_t step) {
 
 void SessionUuaa::next(const RunPtr& run,
                        std::uint64_t step,
-                       const std::optional<uas::AaPayload>& payload) {
+                       const std::vector<uas::AaPayload>& payloads) {
     // Only this step uses the login, and the next one comes after it.
-    const auto result = nef_->next(run->session.login, payload);
+    const auto result = nef_->next(run->session.login, payloads);
     if (result.result == uas::UavLoginResult::GoesOn) {
-        tell_ue(run, step, *result.payload);
+        tell_ue(run, step, result.payloads);
     } else {
         end(run, step, result);
     }
 }
 
-void SessionUuaa::tell_ue(const RunPtr& run, std::uint64_t step, const uas::AaPayload& payload) {
+void SessionUuaa::tell_ue(const RunPtr& run,
+                          std::uint64_t step,
+                          const std::vector<uas::AaPayload>& payloads) {
     uas::ServiceLevelAa aa;
-    aa.payloads.push_back(payload);
+    aa.payloads = payloads;
     {
         const std::lock_guard lock(mutex_);
         if (!current(run, step)) {

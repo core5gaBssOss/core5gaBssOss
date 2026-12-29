@@ -25,6 +25,7 @@ struct UavLogin {
     std::optional<std::string> dnn;
     std::optional<nlohmann::json> snssai;   // TS 29.571 Snssai
     std::optional<nlohmann::json> location; // TS 29.571 UserLocation
+    std::optional<nlohmann::json> ip;       // of the PDU session, TS 29.571 IpAddr
     bool begun = false;
 };
 
@@ -33,11 +34,13 @@ enum class UavLoginResult { GoesOn, Success, Failure, NoAnswer };
 
 struct UavLoginStep {
     UavLoginResult result = UavLoginResult::NoAnswer;
-    std::optional<AaPayload> payload; // for the UE
-    std::string authorized_id;        // the CAA-level UAV ID the USS has authorized
-    std::string notify_corr_id;       // names this UUAA in the notices of the NEF
-    std::string profile_index;        // DN Authorization Profile Index, for the PCF
-    bool release_resources = false;   // of a failure: the sessions for UAS services may go
+    std::vector<AaPayload> payloads; // for the UE
+    // Of a C2 authorization (TS 23.256 5.2.5.2). Asked for alone, `result` says the same.
+    AaResult c2_result = AaResult::NoInformation;
+    std::string authorized_id;      // the CAA-level UAV ID the USS has authorized
+    std::string notify_corr_id;     // names this UUAA in the notices of the NEF
+    std::string profile_index;      // DN Authorization Profile Index, for the PCF
+    bool release_resources = false; // of a failure: the sessions for UAS services may go
 };
 
 // A notice of the NEF, TS 29.256 5.2.2.3.
@@ -45,7 +48,7 @@ struct UavNotice {
     enum class What { Reauthenticate, Update, Revoke };
     What what = What::Revoke;
     std::string gpsi, device_id, notify_corr_id;
-    std::optional<AaPayload> payload;
+    std::vector<AaPayload> payloads;
 };
 // The text of the error is for the ProblemDetails.
 tl::expected<UavNotice, std::string> parse_uav_notice(const std::string& content_type,
@@ -62,7 +65,7 @@ public:
                       sbi_core::http2::TlsConfig tls,
                       std::chrono::milliseconds timeout);
 
-    UavLoginStep next(UavLogin& login, const std::optional<AaPayload>& payload);
+    UavLoginStep next(UavLogin& login, const std::vector<AaPayload>& payloads);
 
 private:
     const std::string nef_base_, nf_type_;

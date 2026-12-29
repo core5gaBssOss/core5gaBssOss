@@ -1840,11 +1840,22 @@ int main() {
             }
             uav_auth_counter->Add(1);
 
-            const auto ongoing = uuaa_contexts.find(info.gpsi, info.serviceLevelId);
+            const auto ongoing =
+                uuaa_contexts.find(info.gpsi, info.serviceLevelId, info.authNotificationURI);
+            const auto known = uuaa_contexts.find_any(info.gpsi, info.serviceLevelId);
+            const bool only_c2 = nef::uav::only_c2(info);
+            if (only_c2 && (!known.has_value() || !known->authorized)) {
+                // TS 23.256 5.2.5.2.3 step 3: only a UAV with a valid UUAA.
+                return uav_failure(403,
+                                   "AUTHENTICATION_FAILURE",
+                                   "C2 authorization of a UAV without a valid UUAA",
+                                   std::nullopt);
+            }
             const auto uss = nef::uav::resolve_uss(
                 uss_routing,
                 info.authServerAddress,
                 ongoing.has_value() ? std::optional<std::string>(ongoing->uss_base_url)
+                : known.has_value() ? std::optional<std::string>(known->uss_base_url)
                                     : std::nullopt);
             if (!uss.has_value()) {
                 return uav_failure(403,
@@ -1863,9 +1874,9 @@ int main() {
                 ctx.service_level_id = info.serviceLevelId;
             }
             ctx.nf_type = info.nfType.value;
-            if (info.authNotificationURI.has_value()) {
-                ctx.consumer_notify_uri = info.authNotificationURI;
-            }
+            ctx.consumer_notify_uri = info.authNotificationURI;
+            // A refused C2 authorization leaves the UUAA of the same PDU session as it is.
+            const bool keeps_uuaa = only_c2 && ctx.authorized;
 
             nef::uav::Message out_msg;
             out_msg.root = json(nef::uav::to_uss_request(
@@ -1889,7 +1900,9 @@ int main() {
                                    std::nullopt);
             }
             if (uss_resp->status == 403) {
-                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                if (!keeps_uuaa) {
+                    uuaa_contexts.erase(ctx);
+                }
                 const auto problem = json::parse(uss_resp->body, nullptr, false);
                 std::optional<bool> release;
                 if (problem.is_object() && problem.contains("uasResRelInd") &&
@@ -1927,13 +1940,20 @@ int main() {
             if (result.has_value() &&
                 *result != sbi_gen::AuthResult_Naf_Authentication::AUTH_SUCCESS) {
                 // TS 29.256 5.2.2.2.1 2b: a failed UAV authentication is a 403.
-                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                if (!keeps_uuaa) {
+                    uuaa_contexts.erase(ctx);
+                }
                 return uav_failure(403,
                                    "AUTHENTICATION_FAILURE",
                                    "the USS returned authResult " + *result,
                                    std::nullopt);
             }
-            ctx.authorized = result.has_value();
+            ctx.authorized = result.has_value() || keeps_uuaa;
+            if (result.has_value() && uss_answer.serviceLevelId.has_value() &&
+                *uss_answer.serviceLevelId != ctx.service_level_id) {
+                uuaa_contexts.erase(ctx); // the UAV goes by the identity the USS gives it
+                ctx.service_level_id = *uss_answer.serviceLevelId;
+            }
             if (!uuaa_contexts.put(ctx)) {
                 return sbi_core::http2::problem_response(500,
                                                          "Internal Server Error",
@@ -1978,7 +1998,7 @@ int main() {
             }
             auto ctx = notify.notifyCorrId.has_value()
                            ? uuaa_contexts.find_by_corr(*notify.notifyCorrId)
-                           : uuaa_contexts.find(notify.gpsi, notify.serviceLevelId);
+                           : uuaa_contexts.find_any(notify.gpsi, notify.serviceLevelId);
             if (!ctx.has_value() || !ctx->authorized) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
@@ -2015,7 +2035,7 @@ int main() {
             }
             if (out->notifType.value == sbi_gen::NotifType::REVOKE) {
                 // TS 29.256 5.2.2.3.1 step 2a: on revocation the NEF removes the UUAA context.
-                uuaa_contexts.erase(ctx->gpsi, ctx->service_level_id);
+                uuaa_contexts.erase(*ctx);
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
