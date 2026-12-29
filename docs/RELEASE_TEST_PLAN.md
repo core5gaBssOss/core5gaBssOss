@@ -48,7 +48,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | Release | Cases | Customers | Consumer / enterprise | CDRs | State |
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
-| v0.5.0 | 119 written, 125 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
+| v0.5.0 | 123 written, 134 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -84,7 +84,7 @@ The [README](../README.md) has each case with its two prices.
 
 ### v0.5.0, planned
 
-The 107 cases above, and at least these 18. Written so far:
+The 107 cases above, and at least these 27. Written so far:
 
 | Product | Cases |
 |---|---|
@@ -92,12 +92,12 @@ The 107 cases above, and at least these 18. Written so far:
 | drone services | 3 |
 | vehicle services | 3 |
 | analytics | 3 |
+| 2G and 3G calls | 4 |
 
 Still to write:
 
 | New cases | Cases |
 |---|---|
-| 2G calls and 3G calls, by length | 4 |
 | Speed steps of 100, 10 and 1 Mbps | 3 |
 | Company hierarchy: limits of company, department and employee, each kept and each reached | 6 |
 | Day pass with one fixed price, used a little and used fully | 2 |
@@ -106,9 +106,9 @@ Drones ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-reg
 one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back. The table
 below is for 125 cases and is made again when the list is final.
 
-| Total CDRs, with 125 cases | Customers for each case | CDRs for each case and segment |
+| Total CDRs, with 134 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|
-| 2,000,000 | 400 consumer, 400 enterprise | 8,000 |
-| 5,000,000 | 400 consumer, 400 enterprise | 20,000 |
-| 10,000,000 | 400 consumer, 400 enterprise | 40,000 |
-| 20,000,000 | 400 consumer, 400 enterprise | 80,000 |
+| 2,000,000 | about 373 consumer, 373 enterprise | about 7,460 |
+| 5,000,000 | about 373 consumer, 373 enterprise | about 18,660 |
+| 10,000,000 | about 373 consumer, 373 enterprise | about 37,310 |
+| 20,000,000 | about 373 consumer, 373 enterprise | about 74,630 |

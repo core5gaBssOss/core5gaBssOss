@@ -36,7 +36,7 @@ and its lines with their CDRs. bills.tsv, from Doris, for the same period:
   AND invocation_time_stamp >= S AND invocation_time_stamp < S GROUP BY subscriber_identifier
 
 Exits with 1 when something differs. CERT_DIR, NRF_BASE, CHF_BASE, CATALOG_BASE and PROVISIONING_BASE as in the
-other scripts here; CHF_DIAMETER (default 127.0.0.1:3868).
+other scripts here; CHF_DIAMETER (default 127.0.0.1:3868); CHF_CAP (default 127.0.0.1:2905, SCTP).
 """
 import argparse
 import collections
@@ -61,6 +61,7 @@ SEGMENTS = (CONSUMER, ENTERPRISE)
 FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
+CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs of the NEF with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981).
 TAGS, DRONES, VEHICLES, ANALYTICS = 14, 15, 16, 17
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
@@ -110,6 +111,7 @@ OFFERINGS = {
                 gb("partner network", 5.0, {"servingCNPlmnId": PARTNER}), gb("abroad", 20.0, {"roaming": True}),
                 gb("home", 1.0, {"roaming": False})],
     "calls": [p("VoNR", VONR, 1, "MIN", 0.06, {"protocol": "Ro"}), p("VoLTE", VOLTE, 1, "MIN", 0.03, {"protocol": "Ro"})],
+    "2G and 3G calls": [p("2G", CALL_2G, 1, "MIN", 0.08), p("3G", CALL_3G, 1, "MIN", 0.05)],
     "data, minutes and SMS as one": [p("5 GB", [DATA, VONR, SMS], 5, "GB", 10.0,
                                        pooling={"octetsPerSecond": 100000, "octetsPerServiceUnit": 1000000})],
     "SMS 100": [p("SMS", SMS, 100, "unit", 4.0)],
@@ -203,6 +205,11 @@ def gy(octets, report=GB, apn="internet"):
 def call(rating_group, seconds):
     """A call that an IMS node charges over Diameter Ro (TS 32.260). It asks again whenever the granted time is used."""
     return ("diameter", rating_group, ("32260@3gpp.org", 420, "!I", seconds, seconds, b""))
+
+
+def old_call(rating_group, seconds):
+    """A 2G or 3G call that an MSC charges over CAP (TS 29.078). It reports whenever the granted time is used."""
+    return ("cap", rating_group, seconds)
 
 
 def avp(code, data):
@@ -344,6 +351,10 @@ CASES += [
     ("1 request", "analytics", api_call(1, ANALYTICS), 0.05),
     ("20 requests", "analytics", api_call(20, ANALYTICS), 1.0),
     ("all 1,000 requests", "analytics", api_call(1000, ANALYTICS), 50.0),
+    ("2G, 1 minute", "2G and 3G calls", old_call(CALL_2G, 60), 0.08),
+    ("2G, 10 minutes", "2G and 3G calls", old_call(CALL_2G, 600), 0.8),
+    ("3G, 1 minute", "2G and 3G calls", old_call(CALL_3G, 60), 0.05),
+    ("3G, 10 minutes", "2G and 3G calls", old_call(CALL_3G, 600), 0.5),
 ]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
@@ -373,6 +384,7 @@ README_PRODUCTS = {
     "Drone services": ["round:drone services"],
     "Vehicle services": ["round:vehicle services"],
     "Analytics": ["round:analytics"],
+    "2G and 3G calls": ["round:2G and 3G calls"],
 }
 
 
@@ -467,12 +479,123 @@ def diameter(customers):
     return requests
 
 
-def parallel_diameter(customers, connections):
+def tlv(tag, *parts):
+    """BER (X.690). tag: its octets as a number."""
+    value = b"".join(parts)
+    size = len(value)
+    length = bytes([size]) if size < 128 else bytes([0x81, size])  # nothing here is longer than 255
+    return tag.to_bytes((tag.bit_length() + 7) // 8, "big") + length + value
+
+
+def number_octets(n):
+    return n.to_bytes(n.bit_length() // 8 + 1, "big")
+
+
+def tlvs(data):
+    """[(first octet of the tag, value)]. The CHF sends no tag number above 30."""
+    out, at = [], 0
+    while at + 2 <= len(data):
+        size, head = data[at + 1], 2
+        if size & 0x80:
+            head += size & 0x7F
+            size = int.from_bytes(data[at + 2:at + head], "big")
+        out.append((data[at], data[at + head:at + head + size]))
+        at += head + size
+    return out
+
+
+def inside(data, *path):
+    """The value at the end of a path of tags, else None."""
+    for tag in path:
+        data = next((value for t, value in tlvs(data) if t == tag), None)
+        if data is None:
+            return None
+    return data
+
+
+def m3ua(kind, body=b""):
+    return b"\x01\0" + kind + struct.pack("!I", 8 + len(body)) + body
+
+
+def tcap(message):
+    """In an SCCP unitdata message from the MSC (SSN 8) to the CHF (SSN 6), in M3UA (RFC 4666)."""
+    unit = struct.pack("!IIBBBB", 1, 2, 3, 2, 0, 0) + bytes([9, 0, 3, 5, 7, 2, 0x42, 6, 2, 0x42, 8, len(message)]) + message
+    return m3ua(b"\x01\x01", struct.pack("!HH", 0x0210, 4 + len(unit)) + unit + b"\0" * (-len(unit) % 4))
+
+
+def initial_dp(service_key, imsi):
+    digits = imsi + "f" * (len(imsi) % 2)
+    tbcd = bytes.fromhex("".join(digits[i + 1] + digits[i] for i in range(0, len(digits), 2)))
+    # serviceKey, calledPartyNumber, callingPartyNumber, eventTypeBCSM collectedInfo, iMSI
+    argument = tlv(0x30, tlv(0x80, number_octets(service_key)), tlv(0x82, b"\0\x11\x22"), tlv(0x83, b"\0\x33\x44"),
+                   tlv(0x9C, b"\x0c"), tlv(0x9F32, tbcd))
+    # The dialogue request with capssf-scfGenericAC, 0.4.0.0.1.23.3.4, in the structured dialogue of Q.773, 0.0.17.773.1.1.1.
+    context = tlv(0x60, tlv(0xA1, tlv(0x06, bytes([4, 0, 0, 1, 23, 3, 4]))))
+    dialogue = tlv(0x6B, tlv(0x28, tlv(0x06, bytes([0, 17, 0x86, 5, 1, 1, 1])), tlv(0xA0, context)))
+    return tcap(tlv(0x62, tlv(0x48, b"\0\0\x04\x02"), dialogue,
+                    tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\0"), argument))))
+
+
+def charging_report(seconds, active):
+    # timeDurationChargingResult: the party, timeIfNoTariffSwitch in 100 ms, legActive when it is not
+    result = tlv(0xA0, tlv(0xA0, tlv(0x81, b"\x01")), tlv(0xA1, tlv(0x80, number_octets(seconds * 10))),
+                 b"" if active else tlv(0x82, b"\0"))
+    return tcap(tlv(0x65, tlv(0x48, b"\0\0\x04\x02"), tlv(0x49, b"\0\0\0\x01"),
+                    tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\x24"), tlv(0x04, result)))))
+
+
+def cap_answer(data):
+    """The seconds that an ApplyCharging (operation 35) grants, "end" for the end of the dialogue."""
+    if data[2:4] != b"\x01\x01":
+        raise SystemExit("CAP: not an M3UA data message")
+    unit = data[8 + 4 + 12:]  # M3UA header, parameter header, Protocol Data header
+    message = unit[4 + unit[4] + 1:][:unit[4 + unit[4]]]
+    (tag, body), = tlvs(message)
+    if tag == 0x64:
+        return "end"
+    for _, invoke in tlvs(inside(body, 0x6C) or b""):
+        fields = tlvs(invoke)
+        if (0x02, b"\x23") in fields[1:]:
+            # The billing characteristics are an octet string that holds timeDurationCharging [0], maxCallPeriodDuration [0].
+            period = inside(fields[-1][1], 0x80, 0xA0, 0x80)
+            return int.from_bytes(period, "big") // 10 if period else None
+    return None
+
+
+def cap(customers):
+    """[(supi, rating group, seconds, visit, more)]: one call each, in turn."""
+    host, port = os.environ.get("CHF_CAP", "127.0.0.1:2905").rsplit(":", 1)
+    messages = 0
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP) as sock:
+        sock.settimeout(20)
+        sock.connect((host, int(port)))
+        for start in (m3ua(b"\x03\x01"), m3ua(b"\x04\x01", struct.pack("!HHI", 0x000B, 8, 1))):  # ASP Up, ASP Active
+            sock.sendall(start)
+            sock.recv(4096)
+        for supi, service_key, seconds, _, more in customers:
+            used, reports, message = 0, 0, initial_dp(service_key, supi.removeprefix("imsi-"))
+            while True:
+                sock.sendall(message)
+                granted = cap_answer(sock.recv(4096))
+                messages += 1
+                if used == seconds:
+                    if granted != "end":
+                        raise SystemExit("%s: the CHF does not end the call" % supi)
+                    break
+                if not granted or granted == "end":
+                    raise SystemExit("%s: no time granted over CAP" % supi)
+                reports += 1
+                used = min(seconds, used + (1 if reports <= more else granted))
+                message = charging_report(used, used < seconds)
+    return messages
+
+
+def in_parallel(protocol, customers, connections):
     results, failures = [], []
 
     def work(part):
         try:
-            results.append(diameter(part))
+            results.append(protocol(part))
         except (SystemExit, OSError) as e:
             failures.append(str(e))
     threads = [threading.Thread(target=work, args=(customers[n::connections],)) for n in range(connections)]
@@ -579,10 +702,11 @@ def charge(uses, visit, say=print):
                 refs.update(answers if action == "create" else {})
                 done += len(answers)
                 say("%6d session %s, request %d" % (len(answers), action, sequence))
-    if of["diameter"]:
-        requests = parallel_diameter([(supi, act[1], act[2], visit, more) for supi, act, more in of["diameter"]], 8)
-        say("%6d Diameter sessions, %d requests" % (len(of["diameter"]), requests))
-        done += requests
+    for kind, protocol in (("diameter", diameter), ("cap", cap)):
+        if of[kind]:
+            requests = in_parallel(protocol, [(supi, act[1], act[2], visit, more) for supi, act, more in of[kind]], 8)
+            say("%6d sessions over %s, %d requests" % (len(of[kind]), protocol.__name__, requests))
+            done += requests
     return done
 
 
