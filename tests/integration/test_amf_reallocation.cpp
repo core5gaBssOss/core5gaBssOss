@@ -144,6 +144,18 @@ TEST(AmfReallocation, TheContextComesOutAsItWentIn) {
     EXPECT_FALSE(amf::read_reallocation(count, ue.registration).has_value());
 }
 
+// ADR-0983, TS 23.501 5.41.
+TEST(AmfReallocation, TheNextAmfHearsThatThePhoneIsASimpleDevice) {
+    const auto told = [](const char* rat) {
+        return amf::ue_context_for_transfer(
+            a_ue().ue.security, 1, 1, {{"registration", {{"nrRatType", rat}}}}, "");
+    };
+    EXPECT_EQ(told("NR_REDCAP").at("redCapInd"), true);
+    EXPECT_EQ(told("NR_EREDCAP").at("eRedCapInd"), true);
+    EXPECT_FALSE(told("NR").contains("redCapInd"));
+    EXPECT_FALSE(told("NR").contains("eRedCapInd"));
+}
+
 TEST(AmfReallocation, TheLocationComesOutAsItWentIn) {
     const auto ies = amf::location_ies(location());
     ASSERT_NE(ies, nullptr);

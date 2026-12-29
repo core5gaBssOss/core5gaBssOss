@@ -12,6 +12,7 @@
 #include <fmt/format.h>
 #include <utility>
 
+#include "reduced_capability.hpp"
 #include "udm_registration.hpp"
 
 namespace amf {
@@ -109,6 +110,13 @@ json ue_context_for_transfer(const UeSecurityContext& security,
         {"mmContextList", json::array({std::move(mm)})}};
     if (security.pei.has_value()) {
         out["pei"] = *security.pei;
+    }
+    // ADR-0983, TS 23.501 5.41.
+    const auto rat = known.value("registration", json::object()).value(kNrRatType, "NR");
+    if (rat == "NR_REDCAP") {
+        out["redCapInd"] = true;
+    } else if (rat == "NR_EREDCAP") {
+        out["eRedCapInd"] = true;
     }
     const auto snssais = known.value("smContextSnssais", json::object());
     const auto dnns = known.value("smContextDnns", json::object());

@@ -4005,7 +4005,7 @@ while running a broad `ctest -R` during this pass.
 
 | Requirement | Test |
 |---|---|
-| AIoT `MessageDelivery`, both real encodings + required-field validation | `AmfAiotIntegration.MessageDeliveryJsonAndMultipartAnd400`: real `204` via `application/json` and `multipart/related`, real `400` on missing `correlationId` |
+| AIoT `MessageDelivery`, both real encodings + required-field validation | `AmfAiotIntegration.MessageDeliveryJsonAndMultipartAnd400`: real `204` via `application/json` and `multipart/related`, real `400` on missing `correlationId` (since ADR-0980: `AmfAiotIntegration.ARequestWithoutItsNgapMessageIsRefused`, and `test_aiotf.cpp` for the messages that are passed on) |
 | MBS `N2MessageTransfer` real response shape | `AmfMbsCommunicationIntegration.N2MessageTransferReturnsInitiated`: real `200`, verified `N2_INFO_TRANSFER_INITIATED` |
 | MBS Broadcast full context lifecycle + isolation | `AmfMbsBroadcastIntegration.ContextCreateUpdateDeleteLifecycle`: real `201`->`204` update->`404` update-on-unknown-ref->`204` delete->`404` delete-again |
 | MT domain selection, no-context vs. found | `AmfMtIntegration.ProvideDomainSelectionInfo404ThenHonestlyEmpty200`: real `404` before `CreateUEContext`, real `200` with a verified-empty `UeContextInfo` after |
@@ -5859,3 +5859,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0979 | libs/aiot-core/, nfs/adm/, config/adm.json; tests: `AiotIdentity.*`, `AiotKeys.*`, `AiotNas.*` (test_aiot_core.cpp), `AdmDeviceKeys.*`, `Adm.*` (test_adm.cpp) |
 | ADR-0980 | specs/NGAP/ngap-17.9.asn, libs/ngap-core/src/aiot.cpp, nfs/amf/src/aiot_relay.cpp; tests: `NgapAiot.*` (test_ngap_aiot.cpp), `Aiotf.TheAmfDeliversBothWays` (test_aiotf.cpp) |
 | ADR-0981 | nfs/aiotf/, nfs/nef/src/ambient_iot.cpp, config/aiotf.json, config/nef.json; tests: `Aiotf.*` (test_aiotf.cpp), `NefAmbientIot.*` (test_nef_ambient_iot.cpp) |
+| ADR-0983 | `nfs/amf/src/reduced_capability.cpp`, `nfs/amf/src/ngap_task.cpp`; test: `AmfReducedCapability.*`, `AmfReallocation.TheNextAmfHearsThatThePhoneIsASimpleDevice` |

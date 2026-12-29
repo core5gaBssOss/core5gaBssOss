@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The AMF recognises RedCap and eRedCap devices, such as watches and sensors, and tells the SMF, the
+  SMSF, the UDM, the PCF and the CHF, so they can have their own price and policy
+  ([ADR-0983](docs/decisions/ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md)).
 - The NEF can charge each northbound API on its own rating group: `rating_groups` in
   `exposure_charging`
   ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).
