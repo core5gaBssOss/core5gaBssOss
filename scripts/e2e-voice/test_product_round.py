@@ -135,5 +135,21 @@ class Check(unittest.TestCase):
         self.assertEqual(self.result(balance=pr.START - 2 * first["eur"]), 1, "the balance paid twice")
 
 
+class Cap(unittest.TestCase):
+    """The octets of 2G and 3G calls, by hand from TS 29.078 (ADR-0985)."""
+
+    def test_a_report_is_an_octet_string(self):
+        self.assertIn(bytes.fromhex("0410a00ea003810101a1048002025882 0100"), pr.charging_report(60, active=False))
+        self.assertIn(bytes.fromhex("040da00ba003810101a10480020258"), pr.charging_report(60, active=True))
+
+    def test_the_answers_of_the_chf(self):
+        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex(
+            "651e" "480400000001" "490400000402" "6c10" "a10e" "020103" "020123" "3006" "8004" "a002" "8000"))), None)
+        apply = bytes.fromhex("6525" "480400000001" "490400000402" "6c17" "a115" "020103" "020123"
+                              "300b" "8009" "a007" "80020bb8" "8101ff")
+        self.assertEqual(pr.cap_answer(pr.tcap(apply)), 300)
+        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex("6406490400000402"))), "end")
+
+
 if __name__ == "__main__":
     unittest.main()
