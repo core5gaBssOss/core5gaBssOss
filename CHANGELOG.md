@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The test plan of v0.5.0: cases and CDRs spread equally over 50,000 consumer and 50,000 enterprise customers ([ADR-0969](docs/decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
 - **Slice prices (S-NSSAI) and enterprise bundles shared by a department**, and the rule for the test of each release: 100,000 customers, half enterprise, 2 million CDRs, every product ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)).
 - **Six new products** (4G data, Wi-Fi data, MMS, edge services, nearby discovery, API calls), and every product of the README is charged and checked in every load run ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)).
 - **Every diagram shows v0.4.0 and has the release in its file name**; the editions of earlier releases are [kept to compare](docs/diagrams/releases/README.md) ([ADR-0966](docs/decisions/ADR-0966-the-name-of-each-diagram-ends-with-the-release-it-shows.md))

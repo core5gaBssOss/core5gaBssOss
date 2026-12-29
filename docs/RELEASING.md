@@ -47,6 +47,9 @@ v0.1.0, the first release, was published this way on 2026-10-31 (version 0.1.0 w
    (`scripts/e2e-voice/RUN.md`, [ADR-0968](decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). If a check fails, the release is not published.
 2. **After it, if there is time before the next release:** 8,000,000 CDRs more, 10,000,000 in all.
 
+**From v0.5.0** the cases are spread over all 100,000 customers, 400 consumers and 400 enterprise customers for each of 125 cases, and the CDRs equally over the cases,
+whatever their total ([ADR-0969](decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
+
 A release that adds something that can be charged adds its product to the README and its case to `scripts/e2e-voice/product_round.py`. This replaces "may be tagged
 before its run ends" below for step 1. The run of v0.4.0 began before this rule, with 80,000 and 20,000 customers.
 

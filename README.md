@@ -629,7 +629,8 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 107 | all services | shared: 1 API call | 0.01 | 0.005 |
 
 **The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
-without it. Then, if there is time before the next release, 8 million more, 10 million in all. The run of v0.4.0 began before this rule, with 80,000 consumer
+without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
+belongs to a test case, and each case has the same number of consumers, enterprise customers and CDRs ([ADR-0969](docs/decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)). The run of v0.4.0 began before this rule, with 80,000 consumer
 and 20,000 enterprise customers.
 
 **New products of each release.** Every release adds the products that its new functions make possible:
