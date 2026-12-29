@@ -10,6 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- A new network function for drones, the UAE server (`nfs/uae`, TS 29.257): a drone operator's
+  system hears where its drones are, whether they are connected, and which other drones are near; 2
+  of the 8 APIs
+  ([ADR-0972](docs/decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md)).
 - A drone is authenticated by its USS over the NEF, at registration (AMF) or when it sets up a
   session (SMF). The USS can ask again or take the authorization back, and decides about C2
   communication with the controller. Off by default: `uas` in `amf.json` and `smf.json`

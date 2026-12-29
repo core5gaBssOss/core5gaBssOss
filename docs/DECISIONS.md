@@ -851,6 +851,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0969](decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md) From v0.5.0 the test cases and the CDRs are spread equally over all customers
 - [0970](decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md) a data grant is at most 512 MB, so a session comes back for the next part
 - [0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md) a drone is authenticated by its USS at registration or when it sets up a session
+- [0972](decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md) The UAE server tells drone systems where their drones are and which are near
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

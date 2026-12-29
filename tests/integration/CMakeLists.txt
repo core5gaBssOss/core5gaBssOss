@@ -614,6 +614,21 @@ target_compile_definitions(ees_tests PRIVATE
 )
 gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0972: the UAE server for drones through the real nrf, nef and uae; its subscriptions are in
+# Valkey (UAE_REDIS_URL) or the last tests skip.
+add_executable(uae_tests test_uae.cpp)
+target_link_libraries(uae_tests PRIVATE uae_core GTest::gtest_main)
+add_dependencies(uae_tests nrf nef uae)
+target_compile_definitions(uae_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    UAE_PATH="$<TARGET_FILE:uae>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    UAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/uae.json"
+)
+gtest_discover_tests(uae_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
 # and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
 add_executable(ddnmf_tests test_ddnmf.cpp)
