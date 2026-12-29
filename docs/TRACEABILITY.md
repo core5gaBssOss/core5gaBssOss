@@ -5847,3 +5847,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0968 | docs/RELEASING.md, CLAUDE.md, scripts/e2e-voice/bundles.json, scripts/e2e-voice/product_round.py; check: `test_seed_bundles.py`, `test_product_round.py` in CI's lint job, `products-in-containers.sh` |
 | ADR-0969 | docs/RELEASING.md, CLAUDE.md, README.md; plan only, no test yet |
 | ADR-0970 | nfs/chf/src/charging_engine.cpp, nfs/chf/src/proportional_debit.cpp, config/chf.json, scripts/e2e-voice/product_round.py; tests: `LimitedGrant.*` (test_proportional_debit.cpp), `test_product_round.py`, `products-in-containers.sh`, `analytics-in-containers.sh` |
+| ADR-0982 | `CMakeLists.txt`, `tests/integration/test_amf_deregistration.cpp`; check: `ctest -N` lists 3,062 tests, none twice |
