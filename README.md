@@ -447,16 +447,18 @@ What this run does **not** show:
 | Roaming | 5,000 sessions in another network, 0 failed, all at the roaming price |
 | Speed steps, up / down | 203.4 / 201.7 Mbit/s without a limit; 98.3 / 96.3 in the 100 step; 9.6 / 9.6 in the 10 step; 1.0 / 1.0 in the 1 step, also over 60 seconds |
 | Usage by analytics | equal to the CDRs to the octet |
+| Retest with grants of at most 512 MB (ADR-0970) | the 107 cases again for 21,614 new customers, 201 shared and 100 enterprise bills: 0 wrong; 186.8 Mbit/s on the 10 GB bundle with the limit and without it |
+| Slowdown during a session of the 10 GB bundle | 194.2 to 4.7 Mbit/s by a 5 Mbps rule, 62.6 seconds and 1.53 GB after the burst began; back to 204.5 afterwards |
 
 What this run does **not** show:
 
 - **Radio.** Data and voice media come from 250 simulated phones. Calls, SMS and the product cases are the requests that the network functions send the CHF.
 - **Slow faults.** It ran 8.5 hours, not days.
 - **Late starts.** 12.7 % of the calls and SMS started more than a second late. All were completed and charged; the cause is not found.
-- **The model for abnormal use.** It had 151 of the 500 usage windows it needs, so the analytics worked by the average of the day. A burst of 300 MB after 30 sessions of 1 MB brought one session from 212 to 4.7 Mbit/s by the 5 Mbps rule of the PCF, and back after its 600 seconds. With the 10 GB bundle it did **not** act within the session: the whole bundle is one quota, so the analytics saw the use only at the end. Since then the CHF grants at most 512 MB at once ([ADR-0970](docs/decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md)); in the lab a session on one 10 GB price is slowed while it runs, and the 107 product cases were charged again with 0 wrong.
+- **The model for abnormal use.** It had 151 of the 500 usage windows it needs, so the analytics worked by the average of the day. A burst of 300 MB after 30 sessions of 1 MB brought one session from 212 to 4.7 Mbit/s by the 5 Mbps rule of the PCF, and back after its 600 seconds. With the 10 GB bundle it did **not** act within the session: the whole bundle is one quota, so the analytics saw the use only at the end. Since then the CHF grants at most 512 MB at once ([ADR-0970](docs/decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md)); the retest above shows a session of that bundle slowed while it runs. The main run was not repeated with this change.
 - **The mix of the later rule.** From v0.5.0 half of the customers are enterprise and all cases are equal ([test plan](docs/RELEASE_TEST_PLAN.md)).
 
-**Since the first release: 1,621,384 customers set up and 85,251,129 CDRs** ([register](docs/RELEASE_TEST_PLAN.md#total-since-the-first-release)).
+**Since the first release: 1,642,998 customers set up and 85,335,442 CDRs** ([register](docs/RELEASE_TEST_PLAN.md#total-since-the-first-release)).
 
 <h2 align="center">Open-source products</h2>
 

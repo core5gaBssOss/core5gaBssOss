@@ -31,4 +31,11 @@
 - `products-in-containers.sh` with the shipped 512 MB: 107 cases, 642 customers, 0 wrong charges, 107 bills, 0 wrong. Using all of the 10 GB bundle costs EUR 10.00 and 5.00.
 - `analytics-in-containers.sh`, one price for 10 GB, granted 2 MB at a time to keep the test short: a session in use was held to 3.8 Mbit/s by a limit of 4 Mbit/s, and got its speed back. With `MAX_GRANT_MB=0` (no limit) the same test fails: nothing is reported during the session.
 
-With parts of 2 MB that phone reached 22 Mbit/s in place of 60, because it waits for each new grant; that is why the limit is not small. The speed with parts of 512 MB is not measured yet.
+With parts of 2 MB that phone reached 22 Mbit/s in place of 60, because it waits for each new grant; that is why the limit is not small.
+
+On the test machine, 2026-12-29, with 512 MB:
+
+- The 107 cases for 21,400 customers, and a trial with 214: 0 wrong; 201 shared bills and 100 enterprise bills, 0 wrong.
+- Speed of a session of 3.2 GB on the 10 GB bundle: 186.8 Mbit/s, and 186.8 without the limit. One run each; the simulated radio gives about 200, so higher speeds are not shown. The SMF reported every 409.6 MB (80 % of a part).
+- The PCF's 5 Mbps rule slowed a running session of the 10 GB bundle from 194.2 to 4.7 Mbit/s, 62.6 seconds and 1.53 GB after the burst began, judged by the average of the day and not by a trained model.
+- The octets of the UPF, the CHF and the CDRs are equal; no CDR is missing or stored twice.
