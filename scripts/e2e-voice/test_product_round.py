@@ -144,11 +144,11 @@ class Cap(unittest.TestCase):
 
     def test_the_answers_of_the_chf(self):
         self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex(
-            "651e" "480400000001" "490400000402" "6c10" "a10e" "020103" "020123" "3006" "8004" "a002" "8000"))), None)
+            "651e" "480400000001" "490400000402" "6c10" "a10e" "020103" "020123" "3006" "8004" "a002" "8000")))[0], None)
         apply = bytes.fromhex("6525" "480400000001" "490400000402" "6c17" "a115" "020103" "020123"
                               "300b" "8009" "a007" "80020bb8" "8101ff")
-        self.assertEqual(pr.cap_answer(pr.tcap(apply)), 300)
-        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex("6406490400000402"))), "end")
+        self.assertEqual(pr.cap_answer(pr.tcap(apply)), (300, b"\0\0\0\x01"))
+        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex("6406490400000402"))), ("end", None))
 
 
 if __name__ == "__main__":

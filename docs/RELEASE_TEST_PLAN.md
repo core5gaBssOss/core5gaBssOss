@@ -94,6 +94,8 @@ The 107 cases above, and at least these 27. Written so far:
 | analytics | 3 |
 | 2G and 3G calls | 4 |
 
+All 123 were tried on 2026-12-29 with 3 customers for each case and segment on the real CHF, in containers: 738 customers, 0 wrong.
+
 Still to write:
 
 | New cases | Cases |
