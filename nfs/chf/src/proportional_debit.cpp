@@ -85,4 +85,20 @@ AiScaledGrant ai_scaled_grant(std::uint64_t base_volume,
     return out;
 }
 
+LimitedGrant limited_grant(std::uint64_t volume, double cost, std::uint64_t max_volume) {
+    if (max_volume == 0 || volume <= max_volume) {
+        return {volume, cost};
+    }
+    const double part = static_cast<double>(max_volume) / static_cast<double>(volume);
+    // The small addition keeps an exact product such as 0.512 from being cut to 0.511999.
+    const double micros = std::floor(cost * part * 1e6 + 1e-6);
+    if (micros < 1.0) { // free, or cheaper than money can say: the price per octet stays
+        return {max_volume, cost * part};
+    }
+    const double limited = micros / 1e6;
+    const auto octets =
+        static_cast<std::uint64_t>(std::llround(static_cast<double>(volume) * (limited / cost)));
+    return {std::min(octets, max_volume), limited};
+}
+
 } // namespace chf

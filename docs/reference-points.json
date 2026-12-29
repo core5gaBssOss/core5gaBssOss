@@ -1097,6 +1097,7 @@
     ],
     "chf": [
      "usage_settlement_mode",
+     "max_volume_grant_megabytes",
      "ai_quota_sizing_enabled",
      "idempotency_key_ttl_seconds"
     ]

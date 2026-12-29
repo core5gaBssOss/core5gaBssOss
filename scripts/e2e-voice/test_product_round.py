@@ -47,6 +47,16 @@ class Products(unittest.TestCase):
             self.assertEqual([n for n, _ in members], list(range(pr.OWN_CASES, len(pr.CASES))))
             self.assertEqual(len({s for _, s in members}), 1)
 
+    def test_a_session_reports_at_each_grant_and_uses_no_more(self):
+        for megabytes, reports in ((500, [200]), (512, [204.8]), (1000, [512]), (5000, [512 * n for n in range(1, 10)])):
+            _, _, body, last = pr.volume(megabytes)
+            used = [body("imsi-1", n)["multipleUnitUsage"][0]["usedUnitContainer"][0]["totalVolume"] / pr.MB
+                    for n in range(2, last + 1)]
+            self.assertEqual(used, reports + [megabytes])
+            self.assertNotIn("requestedUnit", body("imsi-1", last)["multipleUnitUsage"][0])
+            for before, after in zip([0] + used, used):
+                self.assertLessEqual(after - before, 512)
+
     def test_every_named_test_exists(self):
         bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
         tested = {offering for _, offering, _, _ in pr.CASES}
