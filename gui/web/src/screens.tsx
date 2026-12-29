@@ -63,7 +63,7 @@ export function OnboardingScreen() {
   const submitChange = async () => {
     const body = (prune(change) ?? {}) as Record<string, unknown>;
     const errs = valid(changeForm, body);
-    if ((body.action === 'modify') !== Boolean(body.productOfferingId)) errs.push('productOfferingId: needed for modify, and only then');
+    if ((body.action === 'modify' || body.action === 'buy') !== Boolean(body.productOfferingId)) errs.push('productOfferingId: needed for modify and buy, and only then');
     setChangeErrors(errs);
     if (errs.length) return;
     if (body.action === 'terminate' && !window.confirm(`End the service of ${String(body.supi)}? The SIM keys are deleted.`)) return;
@@ -110,7 +110,7 @@ export function OnboardingScreen() {
       )}
       <button onClick={() => void submit()}>Submit order</button>
       <Result r={result} />
-      <h3>Change, suspend, resume or end a service</h3>
+      <h3>Change, suspend, resume or end a service, or add a product for a time</h3>
       <p className="note">
         Works at once: open sessions are closed. After a change of product they come back at the new price.
       </p>
