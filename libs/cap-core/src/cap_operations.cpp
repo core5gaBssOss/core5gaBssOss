@@ -85,7 +85,9 @@ const Tlv* find_tag(const std::vector<Tlv>& parts, TagClass cls, std::uint32_t t
 std::vector<std::uint8_t> encode_initial_dp_arg(const InitialDpArg& arg) {
     std::vector<Tlv> fields;
     fields.push_back(make_context_int(0, arg.service_key));
-    fields.push_back(make_primitive(TagClass::kContext, 2, arg.called_party_number));
+    if (!arg.called_party_number.empty()) {
+        fields.push_back(make_primitive(TagClass::kContext, 2, arg.called_party_number));
+    }
     if (arg.calling_party_number.has_value()) {
         fields.push_back(make_primitive(TagClass::kContext, 3, *arg.calling_party_number));
     }
@@ -108,7 +110,7 @@ std::optional<InitialDpArg> decode_initial_dp_arg(const std::vector<std::uint8_t
     InitialDpArg arg;
     const auto* service_key = find_tag(*parts, TagClass::kContext, 0);
     const auto* called = find_tag(*parts, TagClass::kContext, 2);
-    if (service_key == nullptr || called == nullptr) {
+    if (service_key == nullptr) {
         return std::nullopt;
     }
     const auto sk = decode_integer(service_key->value);
@@ -116,21 +118,22 @@ std::optional<InitialDpArg> decode_initial_dp_arg(const std::vector<std::uint8_t
         return std::nullopt;
     }
     arg.service_key = *sk;
-    arg.called_party_number = called->value;
+    if (called != nullptr) { // a call from a mobile has calledPartyBCDNumber [56] instead
+        arg.called_party_number = called->value;
+    }
 
     if (const auto* calling = find_tag(*parts, TagClass::kContext, 3); calling != nullptr) {
         arg.calling_party_number = calling->value;
     }
 
     const auto* evt = find_tag(*parts, TagClass::kContext, 28);
-    if (evt == nullptr) {
-        return std::nullopt;
+    if (evt != nullptr) {
+        const auto evt_val = decode_integer(evt->value);
+        if (!evt_val.has_value()) {
+            return std::nullopt;
+        }
+        arg.event_type_bcsm = *evt_val;
     }
-    const auto evt_val = decode_integer(evt->value);
-    if (!evt_val.has_value()) {
-        return std::nullopt;
-    }
-    arg.event_type_bcsm = *evt_val;
 
     if (const auto* cause = find_tag(*parts, TagClass::kContext, 17); cause != nullptr) {
         arg.cause = decode_cause(*cause);
@@ -143,9 +146,8 @@ std::optional<InitialDpArg> decode_initial_dp_arg(const std::vector<std::uint8_t
 }
 
 // --- ApplyChargingArg ---
-// aChBillingChargingCharacteristics [0] is a CHOICE-typed field -> EXPLICIT wrap (see
-// cap_types.hpp's own header comment on this real ASN.1 rule). Only the timeDurationCharging
-// variant is modeled.
+// ADR-0985: aChBillingChargingCharacteristics [0] is an OCTET STRING that holds the BER of the
+// CHOICE CAMEL-AChBillingChargingCharacteristics. Its only alternative is timeDurationCharging.
 
 std::vector<std::uint8_t> encode_apply_charging_arg(const ApplyChargingArg& arg) {
     std::vector<Tlv> tdc_fields;
@@ -163,7 +165,9 @@ std::vector<std::uint8_t> encode_apply_charging_arg(const ApplyChargingArg& arg)
     }
 
     std::vector<Tlv> fields;
-    fields.push_back(wrap_explicit(0, tdc_seq));
+    std::vector<std::uint8_t> characteristics;
+    encode_tlv(characteristics, tdc_seq);
+    fields.push_back(make_primitive(TagClass::kContext, 0, characteristics));
     if (arg.party_to_charge.has_value()) {
         fields.push_back(wrap_explicit(2, encode_sending_side_id(*arg.party_to_charge)));
     }
@@ -181,8 +185,10 @@ decode_apply_charging_arg(const std::vector<std::uint8_t>& parameter) {
     if (achbcc == nullptr) {
         return std::nullopt;
     }
-    const auto tdc = unwrap_explicit(*achbcc, 0);
-    if (!tdc.has_value() || tdc->tag_class != TagClass::kContext || tdc->tag_number != 0) {
+    std::size_t offset = 0;
+    const auto tdc = decode_tlv(achbcc->value, offset);
+    if (achbcc->constructed || !tdc.has_value() || tdc->tag_class != TagClass::kContext ||
+        tdc->tag_number != 0) {
         return std::nullopt;
     }
     const auto tdc_fields = decode_tlvs(tdc->value);
@@ -216,9 +222,7 @@ decode_apply_charging_arg(const std::vector<std::uint8_t>& parameter) {
 }
 
 // --- ApplyChargingReportArg (= CallResult, timeDurationChargingResult variant) ---
-// CallResult is an untagged CHOICE at the ApplyChargingReportArg alias point, so the parameter's
-// single top-level TLV is the chosen alternative's own tag directly (context [0], constructed) --
-// no extra SEQUENCE wrapper, unlike the SEQUENCE-typed ARGUMENTs above.
+// ADR-0985: CallResult is an OCTET STRING that holds the BER of the CHOICE CAMEL-CallResult.
 
 std::vector<std::uint8_t> encode_apply_charging_report_arg(const ApplyChargingReportArg& arg) {
     Tlv result_seq;
@@ -241,15 +245,26 @@ std::vector<std::uint8_t> encode_apply_charging_report_arg(const ApplyChargingRe
         encode_tlv(result_seq.value, leg_active);
     }
 
+    Tlv call_result;
+    call_result.tag_class = TagClass::kUniversal;
+    call_result.constructed = false;
+    call_result.tag_number = UniversalTag::kOctetString;
+    encode_tlv(call_result.value, result_seq);
     std::vector<std::uint8_t> out;
-    encode_tlv(out, result_seq);
+    encode_tlv(out, call_result);
     return out;
 }
 
 std::optional<ApplyChargingReportArg>
 decode_apply_charging_report_arg(const std::vector<std::uint8_t>& parameter) {
     std::size_t offset = 0;
-    const auto top = decode_tlv(parameter, offset);
+    const auto call_result = decode_tlv(parameter, offset);
+    if (!call_result.has_value() || call_result->tag_class != TagClass::kUniversal ||
+        call_result->constructed || call_result->tag_number != UniversalTag::kOctetString) {
+        return std::nullopt;
+    }
+    offset = 0;
+    const auto top = decode_tlv(call_result->value, offset);
     if (!top.has_value() || top->tag_class != TagClass::kContext || top->tag_number != 0 ||
         !top->constructed) {
         return std::nullopt;

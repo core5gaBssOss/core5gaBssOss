@@ -847,7 +847,8 @@
   "ADR-0966-the-name-of-each-diagram-ends-with-the-release-it-shows.md",
   "ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md",
   "ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md",
-  "ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md"
+  "ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md",
+  "ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md"
  ],
  "split_commit": "0530e4f"
 }

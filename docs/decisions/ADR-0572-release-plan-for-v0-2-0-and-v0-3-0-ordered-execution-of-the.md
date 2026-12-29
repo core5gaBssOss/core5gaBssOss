@@ -618,3 +618,4 @@ Update 2026-12-29: ADR-0966 (every diagram shows v0.4.0 and has the release in i
 Update 2026-12-29: ADR-0967 (every product of the README is tested in every run; the v0.4.0 run has 2 million CDRs) goes into v0.4.0.
 Update 2026-12-29: ADR-0968 (slice prices, enterprise shared bundles, the test of each release) goes into v0.4.0.
 Update 2026-12-29: ADR-0969 (plan of the v0.5.0 test, documents only) goes into v0.4.0.
+Update 2026-12-29: ADR-0985 (the CHF speaks CAP the way an MSC does) goes into v0.5.0.

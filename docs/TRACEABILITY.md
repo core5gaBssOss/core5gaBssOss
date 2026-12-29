@@ -5846,3 +5846,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0967 | scripts/e2e-voice/product_round.py, scripts/test/products-in-containers.sh, README product table; check: `test_product_round.py` in CI's lint job |
 | ADR-0968 | docs/RELEASING.md, CLAUDE.md, scripts/e2e-voice/bundles.json, scripts/e2e-voice/product_round.py; check: `test_seed_bundles.py`, `test_product_round.py` in CI's lint job, `products-in-containers.sh` |
 | ADR-0969 | docs/RELEASING.md, CLAUDE.md, README.md; plan only, no test yet |
+| ADR-0985 | `libs/cap-core/src/cap_operations.cpp`, `nfs/chf/src/cap_server.cpp`, `tools/service-traffic-gen/src/gsmssf.hpp`; test: `CapOperations.ChargingTravelsInOctetStringsAsAnMscExpects`, `ChfCapCalls.*` |

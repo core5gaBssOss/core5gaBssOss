@@ -8,6 +8,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Fixed
+
+- The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,
+  calls from mobiles, and several calls at once on an association. It had worked only with our own
+  test client ([ADR-0985](docs/decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)).
+
 ## [0.4.0] - 2026-12-29
 
 A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS
