@@ -854,6 +854,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0986](decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md) A product for a time is bought once and ends by itself
 - [0987](decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md) A company's shared balance has a limit for each department and employee
 - [0988](decisions/ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md) An offering names its network profile in the catalogue
+- [0989](decisions/ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md) The CHF can grant several minutes of a call at once
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

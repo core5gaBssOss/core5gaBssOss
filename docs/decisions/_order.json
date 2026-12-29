@@ -852,7 +852,8 @@
   "ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md",
   "ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md",
   "ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md",
-  "ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md"
+  "ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md",
+  "ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md"
  ],
  "split_commit": "0530e4f"
 }

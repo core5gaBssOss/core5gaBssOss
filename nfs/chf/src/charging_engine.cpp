@@ -156,6 +156,15 @@ std::optional<nlohmann::json> find_characteristic_value(
     return std::nullopt;
 }
 
+// `times` the time and the money of a rating that has one unit of its price.
+static void scale_time_grant(RatingResult& rating, int times) {
+    const auto unit = static_cast<std::uint32_t>(rating.unitSize);
+    rating.grant->time = unit * static_cast<std::uint32_t>(times);
+    if (rating.cost.has_value() && rating.cost->value.has_value()) {
+        rating.cost->value = rating.unitPrice * times;
+    }
+}
+
 nlohmann::json
 collect_charging_attributes(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request,
                             const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage) {
@@ -377,6 +386,18 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "unitQuotaThreshold");
         v.has_value() && v->is_number_integer()) {
         result.unitQuotaThreshold = v->get<std::int64_t>();
+    }
+
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "unitsPerGrant");
+        v.has_value() && grant.time.has_value()) { // ADR-0989
+        if (v->is_number_integer() && *v >= 1 && *v <= 1000) {
+            result.unitsPerGrant = v->get<int>();
+            scale_time_grant(result, result.unitsPerGrant);
+        } else {
+            spdlog::warn("chf: unitsPerGrant of ProductOfferingPrice {} is no number from 1 to "
+                         "1000, one unit is granted at a time",
+                         price.id.value_or(""));
+        }
     }
 
     // ADR-0970: before the quota sizing, whose bounds are then those of the limited grant, and
@@ -1189,17 +1210,29 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
         // ADR-0888: the CHF that does this request again, after this one died, asks for the same
         // reservation and adds it once.
-        const auto which = fmt::format(
+        auto which = fmt::format(
             "{}:{}:{}", invocation_sequence_number, usage.ratingGroup, usage.uPFID.value_or(""));
-        const auto reservation = charging_data_store.reservation_key(ref, which);
-        const auto outcome =
-            postpaid ? ReserveOutcome::Reserved
-                     : reserve_subscriber_balance(balance_client,
-                                                  supi,
-                                                  *result.rating.cost,
-                                                  "Nchf_ConvergedCharging_" + operation + " " + ref,
-                                                  ref,
-                                                  reservation);
+        auto reservation = charging_data_store.reservation_key(ref, which);
+        const auto reserve = [&] {
+            return postpaid ? ReserveOutcome::Reserved
+                            : reserve_subscriber_balance(balance_client,
+                                                         supi,
+                                                         *result.rating.cost,
+                                                         "Nchf_ConvergedCharging_" + operation +
+                                                             " " + ref,
+                                                         ref,
+                                                         reservation);
+        };
+        auto outcome = reserve();
+        if (outcome == ReserveOutcome::Refused && result.rating.unitsPerGrant > 1) {
+            // ADR-0989: too little for several minutes at once can be enough for one.
+            // A repeat of this request is refused the same and comes here again, with the same
+            // keys.
+            scale_time_grant(result.rating, 1);
+            which += ":one";
+            reservation = charging_data_store.reservation_key(ref, which);
+            outcome = reserve();
+        }
         if (outcome == ReserveOutcome::Failed) {
             charging_data_store.forget_reservation(ref, which); // it is undone, see there
         }

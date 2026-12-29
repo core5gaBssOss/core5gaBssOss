@@ -36,9 +36,11 @@ http2::TlsConfig test_tls() {
             .verify = {}};
 }
 
-enum class Balance { Covers, TooLow, Down };
+enum class Balance { Covers, OneMinute, TooLow, Down };
+constexpr double kMinutePrice = 0.06;
 
-// One price for rating group 10 and a balance the test sets.
+// One price for rating group 10, one a minute for 12, granted five at a time (ADR-0989), and a
+// balance the test sets.
 class ScriptedBss {
 public:
     ScriptedBss() : server_(ioc_, "127.0.0.1", kTmfPort, test_tls()) {
@@ -57,13 +59,34 @@ public:
                             {"isSellable", true},
                             {"lifecycleStatus", "Active"},
                             {"productOfferingPrice", json::array({{{"id", "price-10"}}})}};
+        const auto one = [](const char* name, const json& value) {
+            return json{{"name", name},
+                        {"productSpecCharacteristicValue", json::array({json{{"value", value}}})}};
+        };
+        const json calls{{"id", "price-12"},
+                         {"name", "Calls"},
+                         {"price", {{"value", kMinutePrice}, {"unit", "USD"}}},
+                         {"unitOfMeasure", {{"amount", 1.0}, {"units", "MIN"}}},
+                         {"prodSpecCharValueUse",
+                          json::array({one("ratingGroup", 12), one("unitsPerGrant", 5)})}};
+        json call_offering = offering;
+        call_offering["id"] = "offering-12";
+        call_offering["productOfferingPrice"] = json::array({json{{"id", "price-12"}}});
         const auto ok = [](const json& body) {
             return
                 [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
         };
-        server_.add_route("GET", catalog + "/productOffering", ok(json::array({offering})));
-        server_.add_route("GET", catalog + "/productOfferingPrice", ok(json::array({price})));
-        server_.add_route("GET", catalog + "/productOfferingPrice/{id}", ok(price));
+        server_.add_route(
+            "GET", catalog + "/productOffering", ok(json::array({offering, call_offering})));
+        server_.add_route(
+            "GET", catalog + "/productOfferingPrice", ok(json::array({price, calls})));
+        server_.add_route("GET",
+                          catalog + "/productOfferingPrice/{id}",
+                          [price, calls](const http2::Request& req) {
+                              return http2::Response::json(
+                                  200,
+                                  (req.path_params.at("id") == "price-12" ? calls : price).dump());
+                          });
         server_.add_route("GET", prepay + "/bucket", ok(json::array()));
         server_.add_route("POST", prepay + "/reserveBalance", [this](const http2::Request& req) {
             if (balance == Balance::Down) {
@@ -71,7 +94,14 @@ public:
             }
             auto body = json::parse(req.body);
             body["id"] = "reserve-1";
-            body["status"] = balance == Balance::Covers ? "completed" : "failed";
+            const double amount = body.at("amount").at("amount").get<double>();
+            body["status"] = balance == Balance::Covers || amount < 0 ||
+                                     (balance == Balance::OneMinute && amount <= kMinutePrice)
+                                 ? "completed"
+                                 : "failed";
+            if (amount > 0 && body["status"] == "completed") {
+                held = amount;
+            }
             return http2::Response::json(201, body.dump());
         });
         server_.start();
@@ -85,6 +115,7 @@ public:
     ScriptedBss& operator=(const ScriptedBss&) = delete;
 
     std::atomic<Balance> balance{Balance::Covers};
+    std::atomic<double> held{0.0}; // by the last reservation
 
 private:
     boost::asio::io_context ioc_;
@@ -96,7 +127,8 @@ private:
 json unit_information(http2::Client& client,
                       const std::string& url,
                       int sequence,
-                      std::string* location = nullptr) {
+                      std::string* location = nullptr,
+                      int rating_group = 10) {
     http2::ClientRequest req;
     req.method = "POST";
     req.url = url;
@@ -106,7 +138,7 @@ json unit_information(http2::Client& client,
              {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
              {"invocationSequenceNumber", sequence},
              {"subscriberIdentifier", "imsi-999700000000830"},
-             {"multipleUnitUsage", json::array({{{"ratingGroup", 10}}})}}
+             {"multipleUnitUsage", json::array({{{"ratingGroup", rating_group}}})}}
             .dump();
     const auto resp = client.send(req);
     if (!resp || resp->status / 100 != 2) {
@@ -150,7 +182,18 @@ TEST(ChfNoBalance, OnlyAnEmptyAccountIsReportedAsQuotaLimitReached) {
     EXPECT_EQ(granted.at("grantedUnit").at("totalVolume"), 1'000'000);
     EXPECT_FALSE(granted.contains("resultCode"));
 
+    // ADR-0989: five minutes at once, one when the balance has no more, and the money for just
+    // these.
+    const auto five = unit_information(client, kCharging, 1, nullptr, 12);
+    EXPECT_EQ(five.at("grantedUnit").at("time"), 300);
+    EXPECT_NEAR(bss.held, 5 * kMinutePrice, 1e-9);
+    bss.balance = Balance::OneMinute;
+    const auto last = unit_information(client, kCharging, 1, nullptr, 12);
+    EXPECT_EQ(last.at("grantedUnit").at("time"), 60);
+    EXPECT_NEAR(bss.held, kMinutePrice, 1e-9);
+
     bss.balance = Balance::TooLow;
+    EXPECT_FALSE(unit_information(client, kCharging, 1, nullptr, 12).contains("grantedUnit"));
     for (const auto& answer :
          {unit_information(client, kCharging, 1), unit_information(client, update, 2)}) {
         EXPECT_FALSE(answer.contains("grantedUnit"));

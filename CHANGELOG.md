@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Several minutes of a call granted at once** ([ADR-0989](docs/decisions/ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md)):
+  a price for a time can say how many units the CHF grants together (`unitsPerGrant`). When the balance is too small for
+  them, one is tried before the call is refused.
 - **An offering names its network profile**
   ([ADR-0988](docs/decisions/ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md)):
   `serviceCandidate.id` in the catalogue chooses the entry of `network_profiles`, so a new product with speed steps needs
