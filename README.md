@@ -58,7 +58,7 @@
 
 <p align="center">
   <img src="docs/diagrams/web/hero-diagram-v0.4.0.webp"
-       alt="Hero diagram (v0.4.0): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. The stack in v0.4.0: access, 5G core, voice and messaging, charging, BSS, OSS, AI plane, data and observability, with 52 network functions and 84 of 84 reference points. Measured v0.4.0 rate test: 84,000 calls and SMS, 0 failed, 132,580 CDRs. Measured lab baseline: 100,000 subscribers provisioned, 10,008,711 CDRs, 0 CDR sequence gaps. v0.4.0 release status for quota, Wi-Fi, voice, slices, roaming, edge and recovery. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
+       alt="Hero diagram (v0.4.0): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. The stack in v0.4.0: access, 5G core, voice and messaging, charging, BSS, OSS, AI plane, data and observability, with 52 network functions and 84 of 84 reference points. Measured since the first release, in 5 test runs with simulated phones: 1,642,998 customers set up and 85,335,442 CDRs. Every product is tested for consumer and enterprise customers: 107 product cases, 0 wrong charges in v0.4.0, 0 calls and SMS failed. New in v0.4.0: quota, Wi-Fi, voice, slices, roaming, edge and recovery. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
 <p align="center">
