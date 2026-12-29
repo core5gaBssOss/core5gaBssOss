@@ -15,7 +15,7 @@ every other service, and ADR-0968 planned it for v0.5.0: a reservation that hold
 - **Every service.** Data, calls, SMS, MMS, Wi-Fi, edge, discovery and API calls are charged in money from this balance, so one limit holds for all of them together.
 - **Setting a limit.** `POST /provisioning/v1/companyLimit` and `GET /provisioning/v1/companyLimit/{company}`, an API of this project, not of TM Forum or 3GPP. An unknown member is refused, because a misspelt `amount` would lift a limit. An employee also becomes a member of the balance. The operator
   screen "Company limits" uses it; the permission `company_limit:manage` belongs to the back office, because a company is not the customer of one shop. Every call is in the audit trail.
-- **Product tests.** Cases 126 to 131 of the product round: one below and one above the limit of each level, for families and companies.
+- **Product tests.** Cases 126 to 131 of the product round (they come with its own change): one below and one above the limit of each level, for families and companies.
 
 **Rejected alternatives.**
 
@@ -31,4 +31,5 @@ every other service, and ADR-0968 planned it for v0.5.0: a reservation that hold
 - An employee is not told that a limit is near.
 - A database made before this version needs the permission of `deploy/db/operator_iam/10-roles.sql` added by hand; that database has no migrations.
 
-**Verified.** VERIFIED
+**Verified.** On the real charging database: `CompanyLimits.EachLevelIsKeptAndARefusalHoldsNothing`, `ManyAtOnceNeverPassALimit` (60 requests at once for a limit of 30: 30 are held), `ANewPeriodStartsAtZero` and `WhatIsNotALimitIsRejected`.
+`BffSecurity.OnlyTheBackOfficeSetsTheLimitsOfACompany` for the screen's API. The screen itself was not opened in a browser.
