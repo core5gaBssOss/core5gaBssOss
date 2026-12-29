@@ -61,6 +61,10 @@ SEGMENTS = (CONSUMER, ENTERPRISE)
 FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
+# APIs of the NEF with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981).
+TAGS, DRONES, VEHICLES, ANALYTICS = 14, 15, 16, 17
+API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
+             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure"}
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -115,6 +119,11 @@ OFFERINGS = {
     "API calls": [p("call", API, 1000, "unit", 4.0)],
     "4G data": [gb("company access point", 1.0, {"protocol": "Gy", "Gy.Called-Station-Id": "office"}),
                 gb("4G", 3.0, {"protocol": "Gy"}), gb("5G", 9.0)],
+    "tracking of goods": [p("request", TAGS, 100, "unit", 5.0)],
+    "drone services": [p("request", DRONES, 100, "unit", 10.0), gb("data of a drone", 4.0, {"sNSSAI": URLLC}), gb("other data", 2.0)],
+    "vehicle services": [p("request", VEHICLES, 100, "unit", 8.0), gb("data of a vehicle", 3.0, {"sNSSAI": V2X}),
+                         gb("other data", 2.0)],
+    "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
                      p("MMS", MMS, 100, "unit", 8.0), p("Edge services", EDGE, 100, "unit", 2.0),
@@ -181,9 +190,9 @@ def nearby(units):
         "announcingUeHplmnIdentifier": rs.HOME}})
 
 
-def api_call(units):
-    return event("NEF", API, units, {"nEFChargingInformation": {
-        "aPIName": "3gpp-as-session-with-qos", "aPIDirection": "INVOCATION"}})
+def api_call(units, rating_group=API):
+    return event("NEF", rating_group, units, {"nEFChargingInformation": {
+        "aPIName": API_NAMES[rating_group], "aPIDirection": "INVOCATION"}})
 
 
 def gy(octets, report=GB, apn="internet"):
@@ -318,8 +327,24 @@ EVERY_SERVICE = [
     ("1 edge request", edge(1), 0.02), ("1 nearby match", nearby(1), 0.04), ("1 API call", api_call(1), 0.01),
 ]
 CASES += [(case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
-OWN_CASES = len(CASES)  # the ones from here on pay from the balance of a family or a department
+# These pay from the balance of a family or a department.
+SHARED_CASES = range(len(CASES), len(CASES) + len(EVERY_SERVICE))
 CASES += [("shared: " + case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
+# New in v0.5.0. New cases go to the end, so a case keeps its number.
+CASES += [
+    ("1 request", "tracking of goods", api_call(1, TAGS), 0.05),
+    ("10 requests", "tracking of goods", api_call(10, TAGS), 0.5),
+    ("all 100 requests", "tracking of goods", api_call(100, TAGS), 5.0),
+    ("1 request", "drone services", api_call(1, DRONES), 0.1),
+    ("all 100 requests", "drone services", api_call(100, DRONES), 10.0),
+    ("data of a drone, 500 MB", "drone services", volume(500, slice_=URLLC), 2.0),
+    ("1 request", "vehicle services", api_call(1, VEHICLES), 0.08),
+    ("all 100 requests", "vehicle services", api_call(100, VEHICLES), 8.0),
+    ("data of a vehicle, 500 MB", "vehicle services", volume(500, slice_=V2X), 1.5),
+    ("1 request", "analytics", api_call(1, ANALYTICS), 0.05),
+    ("20 requests", "analytics", api_call(20, ANALYTICS), 1.0),
+    ("all 1,000 requests", "analytics", api_call(1000, ANALYTICS), 50.0),
+]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
 # command that test it. test_product_round.py fails in CI when a row has none.
@@ -344,6 +369,10 @@ README_PRODUCTS = {
     "Edge services": ["round:edge services"],
     "Nearby discovery": ["round:nearby discovery"],
     "API calls": ["round:API calls"],
+    "Tracking of goods": ["round:tracking of goods"],
+    "Drone services": ["round:drone services"],
+    "Vehicle services": ["round:vehicle services"],
+    "Analytics": ["round:analytics"],
 }
 
 
@@ -463,7 +492,7 @@ def customers_of(first_imsi, each):
         for segment in SEGMENTS:
             for k in range(each):
                 supi = "imsi-%015d" % (first_imsi + len(out))
-                shared = number >= OWN_CASES
+                shared = number in SHARED_CASES
                 name = "family" if segment == CONSUMER else "department"
                 out.append({"supi": supi, "case": number, "segment": segment, "rg": act[1], "eur": eur * FACTOR[segment],
                             "bucket": "round-%s-%015d-%d" % (name, first_imsi, k) if shared else supi, "shared": shared,

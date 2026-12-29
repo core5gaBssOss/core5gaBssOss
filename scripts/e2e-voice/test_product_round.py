@@ -44,7 +44,7 @@ class Products(unittest.TestCase):
                 groups.setdefault(c["bucket"], []).append((c["case"], c["segment"]))
         self.assertEqual(len(groups), 200)
         for members in groups.values():
-            self.assertEqual([n for n, _ in members], list(range(pr.OWN_CASES, len(pr.CASES))))
+            self.assertEqual([n for n, _ in members], list(pr.SHARED_CASES))
             self.assertEqual(len({s for _, s in members}), 1)
 
     def test_a_session_reports_at_each_grant_and_uses_no_more(self):
