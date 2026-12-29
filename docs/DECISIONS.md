@@ -845,6 +845,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0962](decisions/ADR-0962-a-pdu-session-that-the-amf-gives-up-is-released-however.md) A PDU session that the AMF gives up is released, however long the SMF does not answer
 - [0963](decisions/ADR-0963-the-smf-repeats-the-opening-and-the-closing-of-a-charging.md) The SMF repeats the opening and the closing of a charging session until the CHF has answered
 - [0964](decisions/ADR-0964-a-new-flow-its-counter-and-its-gate-start-together-at-the.md) A new flow, its counter and its gate start together at the UPF
+- [0966](decisions/ADR-0966-the-name-of-each-diagram-ends-with-the-release-it-shows.md) The name of each diagram ends with the release it shows
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

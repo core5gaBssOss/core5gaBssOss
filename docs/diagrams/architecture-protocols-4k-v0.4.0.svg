@@ -1230,9 +1230,9 @@
 
 <rect x="1700.0" y="0.0" width="2.0" height="2160.0" rx="0" fill="#3e4751" stroke="none"/>
 <text x="1728.0" y="63.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="47.00" fill="#f7aa42" text-anchor="start">Release 19   /   N0–N100</text>
-<text x="3795.0" y="60.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="24.00" fill="#9cc3ff" text-anchor="end">84 REFERENCE POINTS    •    82 NUMBERS + N16a + N88a</text>
+<text x="3795.0" y="60.0" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="24.00" fill="#9cc3ff" text-anchor="end">v0.4.0    •    84 REFERENCE POINTS    •    82 NUMBERS + N16a + N88a</text>
 <text x="1728.0" y="107.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="25.00" fill="#e6edf3" text-anchor="start">Arrows connect peer endpoints. Each link shows a protocol or representative service and its 3GPP TS.</text>
-<text x="1728.0" y="143.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="21.00" fill="#aebed0" text-anchor="start">SBI uses HTTP/2 and JSON (TS 29.500). The reference points describe standards coverage. Project status applies to the architecture tiles.</text>
+<text x="1728.0" y="143.0" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="21.00" fill="#aebed0" text-anchor="start">SBI uses HTTP/2 and JSON (TS 29.500). In v0.4.0 both ends of all 84 have code. This does not mean that every procedure is covered.</text>
 <g id="ref-N1"><title>N1 · UE ↔ AMF · NAS · 5GMM / 5GSM · TS 24.501</title>
 <rect x="1728.0" y="165.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
 <rect x="1736.0" y="176.5" width="101.0" height="38.0" rx="7" fill="#563a71" stroke="#48576a"/>
@@ -1497,7 +1497,7 @@
 <text x="2067.8" y="1551.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nudm_UECM / SDM</text>
 <text x="2067.8" y="1584.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.503</text>
 </g>
-<g id="ref-N22"><title>N22 · AMF ↔ NSSF · Nnssf_NSSelection · TS 29.531</title>
+<g id="ref-N22"><title>N22 · AMF ↔ NSSF · Nnssf_NSSelection / NSSAIAvailability · TS 29.531</title>
 <rect x="1728.0" y="1595.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
 <rect x="1736.0" y="1606.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
 <text x="1786.5" y="1631.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">AMF</text>
@@ -1506,10 +1506,10 @@
 <path d="M2031.8333333333335 1625.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1625.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <path d="M2103.8333333333335 1625.5 H2292.666666666667 l-8 -4 M2292.666666666667 1625.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <text x="2067.8" y="1631.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N22</text>
-<text x="2067.8" y="1616.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssf_NSSelection</text>
+<text x="2067.8" y="1616.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnssf_NSSelection / NSSAIAvailability</text>
 <text x="2067.8" y="1649.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.531</text>
 </g>
-<g id="ref-N23"><title>N23 · PCF ↔ NWDAF · Nnwdaf_AnalyticsInfo · TS 29.520</title>
+<g id="ref-N23"><title>N23 · PCF ↔ NWDAF · Nnwdaf_EventsSubscription / AnalyticsInfo · TS 29.520</title>
 <rect x="1728.0" y="1660.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
 <rect x="1736.0" y="1671.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
 <text x="1786.5" y="1696.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
@@ -1518,7 +1518,7 @@
 <path d="M2031.8333333333335 1690.5 H1843.0000000000002 l8 -4 M1843.0000000000002 1690.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <path d="M2103.8333333333335 1690.5 H2292.666666666667 l-8 -4 M2292.666666666667 1690.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <text x="2067.8" y="1696.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N23</text>
-<text x="2067.8" y="1681.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnwdaf_AnalyticsInfo</text>
+<text x="2067.8" y="1681.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nnwdaf_EventsSubscription / AnalyticsInfo</text>
 <text x="2067.8" y="1714.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.520</text>
 </g>
 <g id="ref-N24"><title>N24 · V-PCF ↔ H-PCF · Npcf_UEPolicyControl · TS 29.525</title>
@@ -1725,7 +1725,7 @@
 <text x="2762.5" y="966.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Nchf · visited charging</text>
 <text x="2762.5" y="999.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 32.291 / 32.256</text>
 </g>
-<g id="ref-N43"><title>N43 · PCF ↔ PCF · Npcf_UEPolicyControl / PolicyAuthorization · TS 29.525 / 29.514</title>
+<g id="ref-N43"><title>N43 · PCF ↔ PCF · Npcf_PolicyAuthorization / AMPolicyControl · TS 29.514 / 29.507</title>
 <rect x="2422.7" y="1010.0" width="679.7" height="61.0" rx="7" fill="#151a21" stroke="none"/>
 <rect x="2430.7" y="1021.5" width="101.0" height="38.0" rx="7" fill="#23436c" stroke="#48576a"/>
 <text x="2481.2" y="1046.5" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="17.00" fill="#f4f8ff" text-anchor="middle">PCF</text>
@@ -1734,8 +1734,8 @@
 <path d="M2726.5 1040.5 H2537.6666666666665 l8 -4 M2537.6666666666665 1040.5 l8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <path d="M2798.5 1040.5 H2987.3333333333335 l-8 -4 M2987.3333333333335 1040.5 l-8 4" stroke="#f0904a" stroke-width="1.6" fill="none"/>
 <text x="2762.5" y="1046.8" font-family="DejaVu Sans, sans-serif" font-weight="700" font-size="18.00" fill="#ffb46e" text-anchor="middle">N43</text>
-<text x="2762.5" y="1031.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_UEPolicyControl / PolicyAuthorization</text>
-<text x="2762.5" y="1064.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.525 / 29.514</text>
+<text x="2762.5" y="1031.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="16.40" fill="#edf2f7" text-anchor="middle">Npcf_PolicyAuthorization / AMPolicyControl</text>
+<text x="2762.5" y="1064.5" font-family="DejaVu Sans, sans-serif" font-weight="400" font-size="15.00" fill="#9ec7ff" text-anchor="middle">TS 29.514 / 29.507</text>
 </g>
 <g id="ref-N44"><title>N44 · NEF ↔ CHF · Nchf · exposure charging · TS 32.291 / 32.254</title>
 <rect x="2422.7" y="1075.0" width="679.7" height="61.0" rx="7" fill="#191f27" stroke="none"/>
