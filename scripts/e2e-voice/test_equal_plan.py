@@ -3,6 +3,7 @@
 import unittest
 
 import equal_plan as ep
+import equal_traffic as et
 import product_round as pr
 
 
@@ -39,6 +40,58 @@ class Plan(unittest.TestCase):
         self.assertIn("calls | VoNR, 1 hour", {case for case, _, _ in wrong})
         with self.assertRaises(ValueError):
             ep.cell(100, 50, 3)
+
+
+class Traffic(unittest.TestCase):
+    def setUp(self):
+        self.cells, _ = ep.plan(10000000, 100000)
+        self.customers = et.customers_of(self.cells, 999700800000001)
+
+    def test_the_rounds_send_exactly_the_planned_cdrs(self):
+        rows = {}
+        for number in range(max(c["visits"] for c in self.customers)):
+            case_of = {}
+            for (supi, act, more), c in zip(et.uses_of(self.customers, number),
+                                            [c for c in self.customers if number < c["visits"]]):
+                self.assertEqual(supi, c["supi"])
+                key = (c["case"], more)
+                if key not in case_of:
+                    case_of[key] = ep.rows_of_visit(pr.CASES[c["case"]][1], act) + more
+                rows[c["case"], c["segment"]] = rows.get((c["case"], c["segment"]), 0) + case_of[key]
+        self.assertEqual(rows, {(c["case"], c["segment"]): c["rows"] for c in self.cells})
+
+    def test_nobody_runs_out_of_money(self):
+        for c in self.customers:
+            self.assertGreaterEqual(c["start"], c["visits"] * c["eur"] + 100)
+
+    def test_a_session_that_reports_once_more_uses_the_same(self):
+        for case, _, act, _ in pr.CASES:
+            if act[0] == "session":
+                for more in (0, 1, 2):
+                    used = [list(act[2]("imsi-1", n, more)["multipleUnitUsage"][0]["usedUnitContainer"][0].values())[1]
+                            for n in range(2, act[3] + more + 1)]
+                    self.assertEqual(used, sorted(used), case)
+                    self.assertEqual(used[-1], list(act[2]("imsi-1", act[3])["multipleUnitUsage"][0]["usedUnitContainer"][0]
+                                                    .values())[1])
+
+    def test_the_check_finds_a_missing_cdr_a_wrong_charge_and_a_wrong_balance(self):
+        cdrs, left = {}, {}
+        for c in self.customers:
+            offering, act = pr.CASES[c["case"]][1:3]
+            cdrs[c["supi"]] = (c["visits"] * ep.rows_of_visit(offering, act) + c["more"], c["visits"], c["visits"] * c["eur"])
+            if c["prepaid"]:
+                left[c["bucket"]] = left.get(c["bucket"], 0) + c["start"] - c["visits"] * c["eur"]
+        balances = {b: (v, 0.0) for b, v in left.items()}
+
+        def bad(cdrs, balances):
+            cells, wrong = et.check(self.customers, cdrs, balances)
+            return sum(plan != rows for _, _, _, plan, rows, _ in cells), sum(c[5] for c in cells), wrong
+        self.assertEqual(bad(cdrs, balances), (0, 0, 0))
+        first = self.customers[0]["supi"]
+        rows, finals, cost = cdrs[first]
+        self.assertEqual(bad({**cdrs, first: (rows - 1, finals, cost)}, balances), (1, 0, 0))
+        self.assertEqual(bad({**cdrs, first: (rows, finals, cost + 0.01)}, balances), (0, 1, 0))
+        self.assertEqual(bad(cdrs, {**balances, first: (balances[first][0], 0.5)}), (0, 0, 1))
 
 
 if __name__ == "__main__":
