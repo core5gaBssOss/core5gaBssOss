@@ -649,3 +649,4 @@ Update 2026-12-27: ADR-0943 (NWDAF NSI_LOAD_LEVEL) is for the version after v0.4
 Update 2026-12-27: ADR-0944 (NWDAF MOVEMENT_BEHAVIOUR) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0945 (AMF signalling measurement per UE) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
 Update 2026-12-27: ADR-0946 (NWDAF SIGNALLING_STORM) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-30: ADR-0990 (the usage model learns only from subscribers with enough history) goes into v0.5.0.

@@ -5878,3 +5878,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0988 | An offering's `serviceCandidate` names the network profile of its customers (`CustomerOrders.AnOfferingNamesItsNetworkProfile`, product cases 132 to 135) |
 | ADR-0989 | TS 32.291 GrantedUnit.time: `unitsPerGrant` of a price grants several units of time at once, one when the balance has no more (`ChfNoBalance.*`, product cases for calls) |
 | ADR-0965 | TS 32.290 CDR generation: loads into Doris per interval; CdrDorisOutage.SessionsThatEndAllTheTimeDoNotShortenTheInterval |
+| ADR-0990 | TS 23.288 6.7.5: training data are series long enough for the model (`NwdafUsageModel.*`) |

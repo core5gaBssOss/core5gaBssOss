@@ -878,7 +878,8 @@
   "ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md",
   "ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md",
   "ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md",
-  "ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md"
+  "ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md",
+  "ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md"
  ],
  "split_commit": "0530e4f"
 }
