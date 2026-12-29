@@ -33,12 +33,13 @@ the octets of the UPF, the CHF and the CDRs are equal. 107 product cases for 21,
 **What the test does not show.** The target was 2 million CDRs in place of the 30 million planned before, so faults that need days are not shown. Data comes from 250 simulated phones; calls,
 SMS and the product cases are requests to the CHF, without radio. 80 % of the customers of the main run are consumers; half and half begins with v0.5.0. 12.7 % of the calls and SMS started
 more than a second late, cause unknown. The model for abnormal use had too little data to be trained: the analytics judged by the average of the day. That slowed a running session of a bundle with 100 MB quotas from 212 to 4.7 Mbit/s; with the 10 GB
-bundle, one quota, it cannot act before the session ends.
+bundle, then one single quota, it did not act before the session ended. That is why the CHF now grants at most 512 MB at once (ADR-0970), a change made after the main run: the run itself was not repeated with it.
 
 **Not built:** settlement with roaming partners, delivery of bills, a day pass with one fixed price, a company hierarchy with limits, and shared balances in GB or minutes (they share money).
 
 ### Added
 
+- The CHF grants at most 512 MB of data at once (`max_volume_grant_megabytes`), so a session comes back for the next part and its speed can be changed while it runs, also on a 10 GB bundle ([ADR-0970](docs/decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md)).
 - The test plan of v0.5.0: cases and CDRs spread equally over 50,000 consumer and 50,000 enterprise customers ([ADR-0969](docs/decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
 - **Slice prices (S-NSSAI) and enterprise bundles shared by a department**, and the rule for the test of each release: 100,000 customers, half enterprise, 2 million CDRs, every product ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)).
 - **Six new products** (4G data, Wi-Fi data, MMS, edge services, nearby discovery, API calls), and every product of the README is charged and checked in every load run ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)).
