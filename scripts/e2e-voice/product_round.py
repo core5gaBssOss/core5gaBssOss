@@ -504,6 +504,11 @@ def make_offerings():
     return ids
 
 
+def step(sequence, last):
+    """What a session with `last` requests does with this one; None: it has ended."""
+    return "create" if sequence == 1 else "update" if sequence < last else "release" if sequence == last else None
+
+
 def cmd_run(args):
     began, ids, customers = time.time(), make_offerings(), customers_of(args.first_imsi, args.each)
     # These customers never register, so their SIM has no real key.
@@ -534,7 +539,7 @@ def cmd_run(args):
         for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
             requests = {}
             for supi, body, last in sessions:
-                if action == ("create" if sequence == 1 else "release" if sequence == last else "update"):
+                if action == step(sequence, last):
                     url = refs.get(supi, rs.SESSIONS)
                     requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
                                       + ("" if action == "create" else "/" + action), body(supi, sequence))
