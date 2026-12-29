@@ -58,6 +58,16 @@ class Products(unittest.TestCase):
             for before, after in zip([0] + used, used):
                 self.assertLessEqual(after - before, 512)
 
+    def test_each_level_of_a_company_has_a_case_below_and_one_above_its_limit(self):
+        grant = pr.GRANT / pr.GB
+        for number, limits in pr.LIMIT_CASES.items():
+            self.assertEqual(pr.CASES[number][1], pr.LIMITED)
+            for visits in (1, 50):  # a grant and the 200 MB reported before, or not even a grant
+                least = min(pr.limits_of(number, pr.CONSUMER, visits).values())
+                fits = pr.CASES[number][3] > 0
+                self.assertTrue(least >= 0.5 * (visits - 1) + 0.2 + grant if fits else least < grant, pr.CASES[number][0])
+        self.assertEqual(len(pr.LIMIT_CASES), 6)
+
     def test_a_session_ends_once(self):
         self.assertEqual([pr.step(n, 3) for n in range(1, 6)], ["create", "update", "release", None, None])
 
@@ -104,7 +114,7 @@ class Check(unittest.TestCase):
         self.cdrs = {c["supi"]: "%s\t%d\t%.9f\tRelease\n" % (c["supi"], c["rg"], c["eur"]) for c in self.customers}
         self.left = {}
         for c in self.customers:
-            self.left.setdefault(c["bucket"], pr.START if c["prepaid"] else 0.0)
+            self.left.setdefault(c["bucket"], c.get("holds", pr.START) if c["prepaid"] else 0.0)
             self.left[c["bucket"]] -= c["eur"] + c["once"] if c["prepaid"] else 0
 
     def result(self, cdr=None, balance=None, held=0):

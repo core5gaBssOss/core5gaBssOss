@@ -550,7 +550,7 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 125: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, and a day pass with one price are new (cases 108 to 125).
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 135: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company and speed steps are new (cases 108 to 135).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -679,6 +679,16 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 123 | 2G and 3G calls | 3G, 10 minutes | 0.5 | 0.25 |
 | 124 | day pass, one price | 1 MB | 3 | 1.5 |
 | 125 | day pass, one price | 10 GB | 3 | 1.5 |
+| 126 | company limits | within the limit of the company | 0.5 | 0.25 |
+| 127 | company limits | over the limit of the company | 0 | 0 |
+| 128 | company limits | within the limit of the department | 0.5 | 0.25 |
+| 129 | company limits | over the limit of the department | 0 | 0 |
+| 130 | company limits | within the limit of the employee | 0.5 | 0.25 |
+| 131 | company limits | over the limit of the employee | 0 | 0 |
+| 132 | speed steps | 1 GB | 10 | 5 |
+| 133 | speed steps | 2 GB | 20 | 10 |
+| 134 | speed steps | 4 GB | 40 | 20 |
+| 135 | speed steps | 6 GB | 60 | 30 |
 
 **The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers

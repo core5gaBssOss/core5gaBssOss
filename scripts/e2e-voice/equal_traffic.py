@@ -33,11 +33,16 @@ def customers_of(cells, first_imsi):
         shared = cell["case"] in pr.SHARED_CASES
         for k, visits in enumerate(ep.shares(cell["visits"], cell["customers"])):
             supi = "imsi-%015d" % (first_imsi + len(out))
+            limited = cell["case"] in pr.LIMIT_CASES
             name = "family" if cell["segment"] == pr.CONSUMER else "department"
             out.append({"supi": supi, "case": cell["case"], "segment": cell["segment"], "visits": visits, "more": 0, "eur": eur,
-                        "shared": shared, "prepaid": shared or cell["segment"] == pr.CONSUMER,
-                        "bucket": "equal-%s-%015d-%d" % (name, first_imsi, k) if shared else supi,
-                        "start": math.ceil(visits * eur) + 100})
+                        "shared": shared, "prepaid": shared or limited or cell["segment"] == pr.CONSUMER,
+                        "bucket": ("limited-" + supi if limited else
+                                   "equal-%s-%015d-%d" % (name, first_imsi, k) if shared else supi),
+                        "once": pr.PASSES.get(pr.CASES[cell["case"]][1], (0, 0.0))[1] * pr.FACTOR[cell["segment"]],
+                        "limited": limited, "start": math.ceil(visits * eur) + 100})
+            if limited:  # what the balance of the company has
+                out[-1]["start"] = pr.limits_of(cell["case"], cell["segment"], visits)["company"]
         for n in range(cell["more"]):  # the visits that report once more, one after the other to the customers
             out[len(out) - cell["customers"] + n % cell["customers"]]["more"] += 1
     return out
@@ -64,10 +69,11 @@ def balances_sql(customers):
         if c["shared"]:
             buckets[c["bucket"]].append(c)
     print("BEGIN;")
+    for c in customers:
+        if c["limited"]:
+            print("\n".join(pr.limits_sql(c, c["visits"])))
     for bucket, members in buckets.items():
-        print("INSERT INTO balance_mgmt.bucket(id,usage_type,remaining_value_unit,remaining_value_amount,status,is_shared) "
-              "VALUES('%s','monetary','EUR',%d,'active',true) ON CONFLICT (id) DO NOTHING;"
-              % (bucket, sum(c["start"] for c in members)))
+        print(pr.balance_sql(bucket, sum(c["start"] for c in members)))
         for n, c in enumerate(members):
             print(pr.sb.PARTY_SQL % {"bucket": bucket, "supi": c["supi"], "n": n})
     print("COMMIT;")
@@ -95,7 +101,8 @@ def cmd_run(args):
         customers = planned(args)
         ids, began = pr.make_offerings(), time.time()
         pr.order(customers, ids, args.first_msisdn)
-        state = {"customers": customers, "rounds": 0, "requests": 0, "cut": False}
+        pr.buy(customers, ids)
+        state = {"customers": customers, "rounds": 0, "requests": 0, "cut": False, "month": pr.now()[:7]}
         save(args.state, state)
         print("%d customers in %d s" % (len(customers), time.time() - began), flush=True)
         time.sleep(args.wait)
@@ -117,6 +124,11 @@ def cmd_run(args):
         save(args.state, state)
         print("%s round %d of %d: %d CDRs, %.0f a second" % (pr.now(), state["rounds"], rounds, state["requests"],
                                                              sent / (time.time() - began)), flush=True)
+    if state.get("month") == pr.now()[:7]:
+        pr.check_speeds([(c["supi"], c["visits"] * c["eur"]) for c in state["customers"]
+                         if pr.CASES[c["case"]][1] == pr.SPEED])
+    else:
+        print("speeds not checked: the month has changed, so what was spent counts from zero")
     return 0
 
 
@@ -133,7 +145,7 @@ def check(customers, cdrs, balances):
         cell[2] += rows
         cell[3] += finals != c["visits"] or abs(cost - c["visits"] * c["eur"]) > pr.TOLERANCE * c["visits"]
         if c["prepaid"]:
-            spent[c["bucket"]] += c["visits"] * c["eur"]
+            spent[c["bucket"]] += c["visits"] * c["eur"] + c.get("once", 0.0)
             start[c["bucket"]] += c["start"]
             shared |= {c["bucket"]} if c["shared"] else set()
     wrong = 0

@@ -48,7 +48,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | Release | Cases | Customers | Consumer / enterprise | CDRs | State |
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
-| v0.5.0 | 125 written, 134 planned, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,000,000, then 10,000,000 | planned |
+| v0.5.0 | 135, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -84,7 +84,7 @@ The [README](../README.md) has each case with its two prices.
 
 ### v0.5.0, planned
 
-The 107 cases above, and at least these 27. Written so far:
+The 107 cases above, and these 28:
 
 | Product | Cases |
 |---|---|
@@ -94,19 +94,16 @@ The 107 cases above, and at least these 27. Written so far:
 | analytics | 3 |
 | 2G and 3G calls | 4 |
 | day pass, one price | 2 |
+| company limits | 6 |
+| speed steps | 4 |
+
+The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CDRs for each session, and each of their customers has at least one session. `equal_plan.py --total 2110000` prints the plan.
 
 The first 123 were tried on 2026-12-29 with 3 customers for each case and segment on the real CHF, in containers: 738 customers, 0 wrong.
 
-Still to write:
-
-| New cases | Cases |
-|---|---|
-| Speed steps of 100, 10 and 1 Mbps | 3 |
-| Company hierarchy: limits of company, department and employee, each kept and each reached | 6 |
-
-| Total CDRs, with 134 cases | Customers for each case | CDRs for each case and segment |
+| Total CDRs, with 135 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|
-| 2,000,000 | about 373 consumer, 373 enterprise | about 7,460 |
-| 5,000,000 | about 373 consumer, 373 enterprise | about 18,660 |
-| 10,000,000 | about 373 consumer, 373 enterprise | about 37,310 |
-| 20,000,000 | about 373 consumer, 373 enterprise | about 74,630 |
+| 2,110,000 | about 370 consumer, 370 enterprise | about 7,810 |
+| 5,000,000 | about 370 consumer, 370 enterprise | about 18,520 |
+| 10,000,000 | about 370 consumer, 370 enterprise | about 37,040 |
+| 20,000,000 | about 370 consumer, 370 enterprise | about 74,070 |
