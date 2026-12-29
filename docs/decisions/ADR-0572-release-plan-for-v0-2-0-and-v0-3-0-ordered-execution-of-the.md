@@ -625,3 +625,4 @@ Update 2026-12-29: ADR-0973 (drones register at the UAE server) goes into v0.5.0
 Update 2026-12-29: ADR-0975 (the UAE server plans flight routes for drones) goes into v0.5.0.
 Update 2026-12-29: ADR-0976 (V2X over PC5 in the AMF) goes into v0.5.0.
 Update 2026-12-29: ADR-0977 (PCF discovery by V2X support) goes into v0.5.0.
+Update 2026-12-29: ADR-0978 (the VAE server, two of its 12 APIs) goes into v0.5.0.

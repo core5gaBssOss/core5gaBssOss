@@ -1,10 +1,10 @@
-#include "resources.hpp"
+#include "ue_tracking/resources.hpp"
 
 #include "sbi_core/uuid.hpp"
 
 #include <utility>
 
-namespace uae {
+namespace ue_tracking {
 
 using nlohmann::json;
 
@@ -56,4 +56,4 @@ std::map<std::string, json> Resources::all() const {
     return resources_;
 }
 
-} // namespace uae
+} // namespace ue_tracking

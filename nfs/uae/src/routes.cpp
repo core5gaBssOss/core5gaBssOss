@@ -28,21 +28,21 @@ double between(const Spot& a, const Spot& b) {
 // Good for the some ten kilometres of a flight.
 class Plane {
 public:
-    explicit Plane(const Coordinates& origin)
+    explicit Plane(const ue_tracking::Coordinates& origin)
         : origin_(origin),
           per_longitude_(kPerDegree * std::cos(origin.latitude * std::numbers::pi / 180)) {}
-    Spot spot(const Coordinates& at) const {
+    Spot spot(const ue_tracking::Coordinates& at) const {
         const double east = std::remainder(at.longitude - origin_.longitude, 360.0);
         return {east * per_longitude_, (at.latitude - origin_.latitude) * kPerDegree};
     }
-    Coordinates coordinates(const Spot& at) const {
+    ue_tracking::Coordinates coordinates(const Spot& at) const {
         return {origin_.latitude + at.north / kPerDegree,
                 std::remainder(origin_.longitude + at.east / per_longitude_, 360.0)};
     }
 
 private:
     static constexpr double kPerDegree = 6371008.8 * std::numbers::pi / 180;
-    Coordinates origin_;
+    ue_tracking::Coordinates origin_;
     double per_longitude_;
 };
 
@@ -197,8 +197,9 @@ private:
     std::vector<Circle> covered_;
 };
 
-Coordinates middle_of(const json& one) {
-    const Coordinates at{one.at("latitude").get<double>(), one.at("longitude").get<double>()};
+ue_tracking::Coordinates middle_of(const json& one) {
+    const ue_tracking::Coordinates at{one.at("latitude").get<double>(),
+                                      one.at("longitude").get<double>()};
     if (std::abs(at.latitude) > 90 || std::abs(at.longitude) > 180) {
         throw std::out_of_range("no place on earth");
     }
@@ -263,7 +264,7 @@ bool good_enough(const Coverage& cell, const json& wanted, std::optional<int> av
 
 tl::expected<std::vector<Place>, std::string>
 plan(const Place& start, const Place& end, const Sky& sky, const std::vector<Coverage>& usable) {
-    if (metres_between(start.at, end.at) > sky.longest) {
+    if (ue_tracking::metres_between(start.at, end.at) > sky.longest) {
         return tl::make_unexpected("the flight is longer than the operator plans");
     }
     const Plane plane(start.at);

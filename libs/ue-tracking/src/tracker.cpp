@@ -1,4 +1,4 @@
-#include "tracker.hpp"
+#include "ue_tracking/tracker.hpp"
 
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/uri.hpp"
@@ -9,7 +9,7 @@
 #include <array>
 #include <utility>
 
-namespace uae {
+namespace ue_tracking {
 
 using nlohmann::json;
 
@@ -21,7 +21,7 @@ constexpr std::array kTypes{kLocation, "LOSS_OF_CONNECTIVITY", "UE_REACHABILITY"
 
 } // namespace
 
-bool apply_reports(UavState& state, const json& notification, const std::string& now) {
+bool apply_reports(UeState& state, const json& notification, const std::string& now) {
     bool changed = false;
     for (const auto& report : notification.value("monitoringEventReports", json::array())) {
         const auto type = report.value("monitoringType", std::string{});
@@ -58,7 +58,7 @@ Tracker::Tracker(sbi_core::http2::Client& client,
         followed.state = {.location = kept.at("location"),
                           .status = kept.at("status").get<std::string>(),
                           .status_time = kept.at("statusTime").get<std::string>()};
-        uavs_.emplace(gpsi, std::move(followed));
+        ues_.emplace(gpsi, std::move(followed));
     }
 }
 
@@ -98,7 +98,8 @@ bool Tracker::subscribe(const std::string& gpsi, const std::string& type) {
     }
     const auto place = resp.headers.find("location");
     if (resp.status != 201 || place == resp.headers.end()) {
-        spdlog::warn("uae: the NEF does not follow {} of {}: HTTP {}", type, gpsi, resp.status);
+        spdlog::warn(
+            "tracking: the NEF does not follow {} of {}: HTTP {}", type, gpsi, resp.status);
         return false;
     }
     const auto& location = place->second;
@@ -106,7 +107,7 @@ bool Tracker::subscribe(const std::string& gpsi, const std::string& type) {
     bool known = false;
     {
         const std::lock_guard lock(mutex_);
-        auto& followed = uavs_[gpsi];
+        auto& followed = ues_[gpsi];
         followed.subscriptions[type] = location.starts_with("/") ? nef_base_ + location : location;
         if (answer.is_object()) {
             if (const auto until =
@@ -140,13 +141,13 @@ bool Tracker::unsubscribe(const std::string& uri) {
 bool Tracker::send(sbi_core::http2::ClientRequest req, sbi_core::http2::ClientResponse& out) {
     const auto token = oauth_.get_bearer_token();
     if (!token.has_value()) {
-        spdlog::warn("uae: no token for the NEF: {}", token.error());
+        spdlog::warn("tracking: no token for the NEF: {}", token.error());
         return false;
     }
     req.headers.emplace("authorization", "Bearer " + *token);
     auto resp = client_.send(req);
     if (!resp.has_value()) {
-        spdlog::warn("uae: no answer of the NEF: {}", resp.error());
+        spdlog::warn("tracking: no answer of the NEF: {}", resp.error());
         return false;
     }
     out = std::move(*resp);
@@ -158,7 +159,7 @@ bool Tracker::follow(const std::set<std::string>& wanted) {
     std::map<std::string, std::map<std::string, std::string>> have;
     {
         const std::lock_guard lock(mutex_);
-        for (auto& [gpsi, followed] : uavs_) {
+        for (auto& [gpsi, followed] : ues_) {
             if (followed.until.has_value() && *followed.until <= Clock::now()) {
                 followed.subscriptions.clear(); // the NEF has ended them
                 followed.until.reset();
@@ -185,7 +186,7 @@ bool Tracker::follow(const std::set<std::string>& wanted) {
         done = done && ended;
         if (ended) {
             const std::lock_guard lock(mutex_);
-            uavs_.erase(gpsi);
+            ues_.erase(gpsi);
             stored_.remove(gpsi);
         }
     }
@@ -196,8 +197,8 @@ bool Tracker::notified(const std::string& gpsi, const json& notification) {
     bool changed = false;
     {
         const std::lock_guard lock(mutex_);
-        const auto it = uavs_.find(gpsi);
-        if (it == uavs_.end()) {
+        const auto it = ues_.find(gpsi);
+        if (it == ues_.end()) {
             return false;
         }
         changed =
@@ -212,19 +213,19 @@ bool Tracker::notified(const std::string& gpsi, const json& notification) {
     return true;
 }
 
-std::optional<UavState> Tracker::state_of(const std::string& gpsi) const {
+std::optional<UeState> Tracker::state_of(const std::string& gpsi) const {
     const std::lock_guard lock(mutex_);
-    const auto it = uavs_.find(gpsi);
-    return it == uavs_.end() ? std::nullopt : std::optional(it->second.state);
+    const auto it = ues_.find(gpsi);
+    return it == ues_.end() ? std::nullopt : std::optional(it->second.state);
 }
 
-std::map<std::string, UavState> Tracker::all() const {
+std::map<std::string, UeState> Tracker::all() const {
     const std::lock_guard lock(mutex_);
-    std::map<std::string, UavState> out;
-    for (const auto& [gpsi, followed] : uavs_) {
+    std::map<std::string, UeState> out;
+    for (const auto& [gpsi, followed] : ues_) {
         out.emplace(gpsi, followed.state);
     }
     return out;
 }
 
-} // namespace uae
+} // namespace ue_tracking

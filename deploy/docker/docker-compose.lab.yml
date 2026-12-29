@@ -560,35 +560,43 @@ services:
         ipv4_address: 172.30.0.87
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
-  valkey:
+  vae:
+    environment:
+      VAE_CONFIG_FILE: /build/deploy/docker/lab/config/vae.json
     networks:
       lab:
         ipv4_address: 172.30.0.88
-  valkey-cluster-1:
+    volumes:
+    - ./lab/config:/build/deploy/docker/lab/config:ro
+  valkey:
     networks:
       lab:
         ipv4_address: 172.30.0.89
-  valkey-cluster-2:
+  valkey-cluster-1:
     networks:
       lab:
         ipv4_address: 172.30.0.90
-  valkey-cluster-3:
+  valkey-cluster-2:
     networks:
       lab:
         ipv4_address: 172.30.0.91
-  valkey-cluster-4:
+  valkey-cluster-3:
     networks:
       lab:
         ipv4_address: 172.30.0.92
-  valkey-cluster-5:
+  valkey-cluster-4:
     networks:
       lab:
         ipv4_address: 172.30.0.93
-  valkey-cluster-6:
+  valkey-cluster-5:
     networks:
       lab:
         ipv4_address: 172.30.0.94
-  valkey-cluster-init:
+  valkey-cluster-6:
     networks:
       lab:
         ipv4_address: 172.30.0.95
+  valkey-cluster-init:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.96

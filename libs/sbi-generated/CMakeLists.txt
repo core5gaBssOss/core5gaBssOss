@@ -178,6 +178,8 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29257_UAE_FlightRouteSupport.yaml
     TS29257_UAE_RealtimeUAVStatus.yaml
     TS29257_UAE_UAVDynamicInfo.yaml
+    TS29486_VAE_HDMapDynamicInfo.yaml
+    TS29486_VAE_ServiceContinuity.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
     TS29517_Naf_EventExposure.yaml
@@ -391,6 +393,8 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_FlightRouteSupport.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_RealtimeUAVStatus.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_UAVDynamicInfo.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_HDMapDynamicInfo.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ServiceContinuity.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29517_Naf_EventExposure.yaml

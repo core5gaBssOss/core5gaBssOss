@@ -61,11 +61,11 @@
 #include "nearby.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
-#include "positions.hpp"
-#include "resources.hpp"
 #include "routes.hpp"
-#include "tracker.hpp"
 #include "uae_info.hpp"
+#include "ue_tracking/positions.hpp"
+#include "ue_tracking/resources.hpp"
+#include "ue_tracking/tracker.hpp"
 
 namespace {
 
@@ -139,9 +139,9 @@ Response no_content() {
 class Service {
 public:
     // Throws when `uavs` cannot be read.
-    Service(uae::Resources& status,
-            uae::Resources& dynamic_info,
-            uae::Cells cells,
+    Service(ue_tracking::Resources& status,
+            ue_tracking::Resources& dynamic_info,
+            ue_tracking::Cells cells,
             const std::string& nef_base,
             const std::string& nrf_base,
             const std::string& instance_id,
@@ -252,11 +252,11 @@ private:
         }
     }
 
-    uae::Resources& status_;
-    uae::Resources& dynamic_info_;
-    const uae::Cells cells_;
+    ue_tracking::Resources& status_;
+    ue_tracking::Resources& dynamic_info_;
+    const ue_tracking::Cells cells_;
     sbi_core::http2::Client nef_client_{uae_tls()};
-    uae::Tracker tracker_;
+    ue_tracking::Tracker tracker_;
     std::mutex mutex_;
     std::map<std::string, json> told_; // by subscription
     sbi_core::http2::Client client_{uae_tls()};
@@ -287,7 +287,7 @@ int main() {
     const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
     // CAA-level UAV ID to GPSI, for callers that name a UAV by the former alone.
     const auto uav_ids = nf_config::require<std::map<std::string, std::string>>(config, "uav_ids");
-    const auto cells = uae::parse_cells(nf_config::require<json>(config, "cells"));
+    const auto cells = ue_tracking::parse_cells(nf_config::require<json>(config, "cells"));
     if (!cells.has_value() || most < 1 || most_uavs < 1) {
         spdlog::critical("uae: the settings cannot be used: {}",
                          cells.has_value() ? "max_subscriptions or max_uavs_per_subscription"
@@ -318,8 +318,8 @@ int main() {
         "uae_requests_total", "Requests by API, method and result");
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
 
-    std::optional<uae::Resources> status;
-    std::optional<uae::Resources> dynamic_info;
+    std::optional<ue_tracking::Resources> status;
+    std::optional<ue_tracking::Resources> dynamic_info;
     std::optional<Service> service;
     std::optional<uae::Drones> drones;
     try {
@@ -419,7 +419,7 @@ int main() {
     };
     const auto serve = [&]<typename Subscription>(const std::string& root,
                                                   int created,
-                                                  uae::Resources& resources,
+                                                  ue_tracking::Resources& resources,
                                                   const auto& check,
                                                   const auto& tell) {
         const auto route = [&, root](const char* method, const std::string& path, auto handler) {
@@ -548,8 +548,8 @@ int main() {
         const auto& flight = wanted.at("flightChars");
         const auto& quality = flight.at("reqMinQos");
         const auto place = [](const json& waypoint) -> std::optional<uae::Place> {
-            const auto at =
-                uae::coordinates_of({{"geographicArea", waypoint.at("location")}}, uae::Cells{});
+            const auto at = ue_tracking::coordinates_of(
+                {{"geographicArea", waypoint.at("location")}}, ue_tracking::Cells{});
             const auto time = sbi_core::parse_rfc3339(waypoint.at("time").get<std::string>());
             if (!at.has_value() || !time.has_value()) {
                 return std::nullopt;

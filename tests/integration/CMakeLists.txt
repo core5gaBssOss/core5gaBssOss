@@ -631,6 +631,20 @@ target_compile_definitions(uae_tests PRIVATE
 )
 gtest_discover_tests(uae_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0978: the VAE server for vehicles, in the same way (VAE_REDIS_URL).
+add_executable(vae_tests test_vae.cpp)
+target_link_libraries(vae_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest_main)
+add_dependencies(vae_tests nrf nef vae)
+target_compile_definitions(vae_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    VAE_PATH="$<TARGET_FILE:vae>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    VAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/vae.json"
+)
+gtest_discover_tests(vae_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
 # and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
 add_executable(ddnmf_tests test_ddnmf.cpp)
