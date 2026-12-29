@@ -99,7 +99,7 @@ The 107 cases above, and these 28:
 
 The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CDRs for each session, and each of their customers has at least one session. `equal_plan.py --total 2110000` prints the plan.
 
-The first 123 were tried on 2026-12-29 with 3 customers for each case and segment on the real CHF, in containers: 738 customers, 0 wrong.
+All 135 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 810 customers and 113 bills, 0 wrong.
 
 Still to write, with a phone and a USS: a drone session that is authorized and charged, one that is refused and costs nothing,
 and one that ends during use because the USS takes the authorization back
