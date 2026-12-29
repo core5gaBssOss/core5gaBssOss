@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The VAE server (`nfs/vae`, TS 29.486) tells V2X services which other vehicles are near one of
+  theirs, and whether a V2X service is offered in an area
+  ([ADR-0978](docs/decisions/ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md))
 - The NRF finds a PCF by the V2X, A2X and ProSe support in its profile; our PCF registers V2X and
   A2X
   ([ADR-0977](docs/decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md)).

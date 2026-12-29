@@ -5855,3 +5855,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0975 | nfs/uae/src/routes.cpp, nfs/uae/src/main.cpp, config/uae.json; tests: `UaeRoutes.*`, `UaeServer.PlansAFlightRoute` (test_uae.cpp) |
 | ADR-0976 | nfs/amf/src/v2x.cpp, nfs/amf/src/ngap_task.cpp, nfs/amf/src/main.cpp; tests: `AmfV2x.*` (test_amf_initial_context_setup.cpp), `V2xOverPc5.*` (test_radio_capability.cpp) |
 | ADR-0977 | nfs/nrf/src/profile_filter.cpp, nfs/nrf/src/main.cpp, nfs/pcf/src/main.cpp; test: `NrfDiscoveryFilter.APcfIsFoundByItsV2xSupport` (test_nrf_profile_filter.cpp), `V2xOverPc5.ThePcfIsFoundByItsSupport` |
+| ADR-0978 | nfs/vae/src/main.cpp, libs/ue-tracking, config/vae.json; tests: `VaeServer.TellsWhichVehiclesAreNear`, `VaeServer.SaysWhereAServiceIsOffered`, `VaeServer.RefusesWhatItShould` (test_vae.cpp) |

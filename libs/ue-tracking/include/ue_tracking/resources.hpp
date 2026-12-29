@@ -10,7 +10,7 @@
 
 #include "nf_config/state_map.hpp"
 
-namespace uae {
+namespace ue_tracking {
 
 // The resources of one API, kept over a restart and bounded.
 class Resources {
@@ -31,4 +31,4 @@ private:
     std::map<std::string, nlohmann::json> resources_;
 };
 
-} // namespace uae
+} // namespace ue_tracking

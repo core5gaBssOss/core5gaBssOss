@@ -15,23 +15,17 @@
 #include <vector>
 
 #include "nf_config/state_map.hpp"
+#include "ue_tracking/positions.hpp"
 
-namespace uae {
-
-// What is known of a UAV.
-struct UavState {
-    nlohmann::json location = nlohmann::json::object(); // LocationInfo, the last one
-    std::string status;                                 // MonitoringType, the last event
-    std::string status_time;                            // DateTime
-};
+namespace ue_tracking {
 
 // A MonitoringNotification of the NEF (TS29122_MonitoringEvent.yaml) as a change of the state.
-// False: nothing in it is about a UAV's place or connection.
-bool apply_reports(UavState& state, const nlohmann::json& notification, const std::string& now);
+// False: nothing in it is about a UE's place or connection.
+bool apply_reports(UeState& state, const nlohmann::json& notification, const std::string& now);
 
-// Follows UAVs (TS 23.255 V19.5.0 7.5.2.1) with the 3gpp-monitoring-event API of the NEF, which
-// stands in for the SEAL servers of TS 23.434 there: location, loss of connectivity and
-// reachability of each.
+// Follows UEs with the 3gpp-monitoring-event API of the NEF, which stands in for the SEAL servers
+// of TS 23.434 (TS 23.255 V19.5.0 7.5.2.1, TS 23.286 V19.1.0 9.16.3): location, loss of
+// connectivity and reachability of each.
 class Tracker {
 public:
     using Clock = std::chrono::system_clock;
@@ -49,16 +43,16 @@ public:
     // Subscribes for those that are wanted and not followed, and ends what is not wanted. Called
     // again until true.
     bool follow(const std::set<std::string>& wanted);
-    // False: nobody follows this UAV.
+    // False: nobody follows this UE.
     bool notified(const std::string& gpsi, const nlohmann::json& notification);
-    std::optional<UavState> state_of(const std::string& gpsi) const;
-    std::map<std::string, UavState> all() const;
+    std::optional<UeState> state_of(const std::string& gpsi) const;
+    std::map<std::string, UeState> all() const;
 
 private:
     struct Followed {
         std::map<std::string, std::string> subscriptions; // MonitoringType: URI at the NEF
         std::optional<Clock::time_point> until;           // the first of them to expire
-        UavState state;
+        UeState state;
     };
 
     bool subscribe(const std::string& gpsi, const std::string& type);
@@ -75,7 +69,7 @@ private:
     const Changed changed_;
     std::mutex following_; // one follow() at a time
     mutable std::mutex mutex_;
-    std::map<std::string, Followed> uavs_;
+    std::map<std::string, Followed> ues_;
 };
 
-} // namespace uae
+} // namespace ue_tracking

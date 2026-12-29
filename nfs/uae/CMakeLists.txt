@@ -2,11 +2,10 @@
 find_package(redis++ CONFIG REQUIRED)
 find_package(LibXml2 REQUIRED)
 add_library(uae_core STATIC 
-    src/drones.cpp src/nearby.cpp src/positions.cpp src/resources.cpp src/routes.cpp src/tracker.cpp
-    src/uae_info.cpp)
+    src/drones.cpp src/nearby.cpp src/routes.cpp src/uae_info.cpp)
 target_include_directories(uae_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(uae_core 
-    PUBLIC sbi_core sbi_generated nf_config app_keys redis++::redis++_static
+    PUBLIC sbi_core sbi_generated nf_config app_keys ue_tracking redis++::redis++_static
     PRIVATE LibXml2::LibXml2)
 
 add_executable(uae src/main.cpp)

@@ -1,11 +1,11 @@
-#include "positions.hpp"
+#include "ue_tracking/positions.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
 
-namespace uae {
+namespace ue_tracking {
 
 using nlohmann::json;
 
@@ -73,4 +73,27 @@ double metres_between(const Coordinates& a, const Coordinates& b) {
     return 2 * kEarthRadius * std::asin(std::min(1.0, std::sqrt(h)));
 }
 
-} // namespace uae
+std::vector<Near> near(const std::string& host,
+                       double range,
+                       const std::map<std::string, UeState>& ues,
+                       const Cells& cells) {
+    const auto it = ues.find(host);
+    const auto here = it == ues.end() ? std::nullopt : coordinates_of(it->second.location, cells);
+    std::vector<Near> out;
+    if (!here.has_value()) {
+        return out;
+    }
+    for (const auto& [gpsi, state] : ues) {
+        const auto there = coordinates_of(state.location, cells);
+        if (gpsi == host || !there.has_value()) {
+            continue;
+        }
+        if (const auto metres = metres_between(*here, *there); metres <= range) {
+            out.push_back({.gpsi = gpsi, .location = state.location, .metres = metres});
+        }
+    }
+    std::ranges::stable_sort(out, {}, &Near::metres);
+    return out;
+}
+
+} // namespace ue_tracking

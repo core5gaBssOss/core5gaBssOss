@@ -5,8 +5,6 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 
-#include <boost/asio/executor_work_guard.hpp>
-#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
@@ -29,14 +27,15 @@
 #include "aka_crypto/hex.hpp"
 #include "app_keys/key_source.hpp"
 #include "drones.hpp"
+#include "enabler_peers.hpp"
 #include "nearby.hpp"
 #include "phone_client.hpp"
-#include "positions.hpp"
 #include "routes.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
-#include "tracker.hpp"
 #include "uae_info.hpp"
+#include "ue_tracking/positions.hpp"
+#include "ue_tracking/tracker.hpp"
 
 #include <gtest/gtest.h>
 
@@ -45,6 +44,11 @@ namespace {
 using namespace std::chrono_literals;
 using nlohmann::json;
 namespace http2 = sbi_core::http2;
+using nf_test::in_cell;
+using nf_test::kCells;
+using nf_test::location_of;
+using nf_test::Peers;
+using nf_test::tls_of;
 
 constexpr const char* kUae = "https://127.0.0.1:7849";
 constexpr const char* kStatus = "/uae-uav-status/v1/subscriptions";
@@ -52,34 +56,21 @@ constexpr const char* kNear = "/uae-udi/v1/subscriptions";
 constexpr const char* kFirst = "msisdn-99970000001";
 constexpr const char* kSecond = "msisdn-99970000002";
 
-// UserLocation of TS29571_CommonData.yaml.
-json in_cell(const std::string& cell) {
-    const json plmn{{"mcc", "999"}, {"mnc", "70"}};
-    return {{"nrLocation",
-             {{"tai", {{"plmnId", plmn}, {"tac", "000001"}}},
-              {"ncgi", {{"plmnId", plmn}, {"nrCellId", cell}}}}}};
-}
 json uav(const char* kind, const char* id) {
     auto out = json::object();
     out[kind] = id;
     return out;
 }
-// A degree of latitude is 111,195 m on a sphere of the mean radius.
-const json kCells = json::array(
-    {{{"nr_cell_id", "000000010"}, {"latitude", 25.000}, {"longitude", 55.0}},
-     {{"nr_cell_id", "000000020"}, {"latitude", 25.009}, {"longitude", 55.0}},   // 1,001 m
-     {{"nr_cell_id", "000000030"}, {"latitude", 25.090}, {"longitude", 55.0}}}); // 10,008 m
-
 TEST(UaePositions, AreKnownFromTheAreaOrTheCell) {
-    const auto cells = uae::parse_cells(kCells);
+    const auto cells = ue_tracking::parse_cells(kCells);
     ASSERT_TRUE(cells);
-    const auto cell = uae::coordinates_of({{"userLocation", in_cell("000000020")}}, *cells);
+    const auto cell = ue_tracking::coordinates_of({{"userLocation", in_cell("000000020")}}, *cells);
     ASSERT_TRUE(cell);
     EXPECT_DOUBLE_EQ(cell->latitude, 25.009);
-    EXPECT_FALSE(uae::coordinates_of({{"userLocation", in_cell("0000000FF")}}, *cells));
-    EXPECT_FALSE(uae::coordinates_of(json::object(), *cells));
+    EXPECT_FALSE(ue_tracking::coordinates_of({{"userLocation", in_cell("0000000FF")}}, *cells));
+    EXPECT_FALSE(ue_tracking::coordinates_of(json::object(), *cells));
     // The area is better than the cell.
-    const auto point = uae::coordinates_of(
+    const auto point = ue_tracking::coordinates_of(
         {{"geographicArea", {{"shape", "POINT"}, {"point", {{"lat", 1.0}, {"lon", 2.0}}}}},
          {"userLocation", in_cell("000000020")}},
         *cells);
@@ -87,32 +78,32 @@ TEST(UaePositions, AreKnownFromTheAreaOrTheCell) {
     EXPECT_DOUBLE_EQ(point->longitude, 2.0);
     const json corners = json::array(
         {{{"lat", 0.0}, {"lon", 0.0}}, {{"lat", 0.0}, {"lon", 3.0}}, {{"lat", 3.0}, {"lon", 0.0}}});
-    const auto polygon = uae::coordinates_of(
+    const auto polygon = ue_tracking::coordinates_of(
         {{"geographicArea", {{"shape", "POLYGON"}, {"pointList", corners}}}}, *cells);
     ASSERT_TRUE(polygon);
     EXPECT_DOUBLE_EQ(polygon->latitude, 1.0);
-    EXPECT_FALSE(uae::parse_cells(json::array({{{"nr_cell_id", "1"}}})));
-    EXPECT_FALSE(
-        uae::parse_cells(json::array({{{"nr_cell_id", "1"}, {"latitude", 91}, {"longitude", 0}}})));
+    EXPECT_FALSE(ue_tracking::parse_cells(json::array({{{"nr_cell_id", "1"}}})));
+    EXPECT_FALSE(ue_tracking::parse_cells(
+        json::array({{{"nr_cell_id", "1"}, {"latitude", 91}, {"longitude", 0}}})));
 }
 
 TEST(UaePositions, DistancesAreInMetres) {
-    EXPECT_NEAR(uae::metres_between({25.0, 55.0}, {25.009, 55.0}), 1000.8, 0.1);
-    EXPECT_NEAR(uae::metres_between({0, 179.999}, {0, -179.999}), 222.4, 0.1);
-    EXPECT_DOUBLE_EQ(uae::metres_between({25.0, 55.0}, {25.0, 55.0}), 0.0);
+    EXPECT_NEAR(ue_tracking::metres_between({25.0, 55.0}, {25.009, 55.0}), 1000.8, 0.1);
+    EXPECT_NEAR(ue_tracking::metres_between({0, 179.999}, {0, -179.999}), 222.4, 0.1);
+    EXPECT_DOUBLE_EQ(ue_tracking::metres_between({25.0, 55.0}, {25.0, 55.0}), 0.0);
 }
 
 TEST(UaeNearby, OnlyThoseInTheRangeAreTold) {
-    const auto cells = uae::parse_cells(kCells).value();
+    const auto cells = ue_tracking::parse_cells(kCells).value();
     const auto at = [](const char* cell) {
-        return uae::UavState{
+        return ue_tracking::UeState{
             .location = {{"userLocation", in_cell(cell)}}, .status = "", .status_time = ""};
     };
-    const std::map<std::string, uae::UavState> uavs{{"host", at("000000010")},
-                                                    {"far", at("000000030")},
-                                                    {"near", at("000000020")},
-                                                    {"same", at("000000010")},
-                                                    {"unknown", at("0000000FF")}};
+    const std::map<std::string, ue_tracking::UeState> uavs{{"host", at("000000010")},
+                                                           {"far", at("000000030")},
+                                                           {"near", at("000000020")},
+                                                           {"same", at("000000010")},
+                                                           {"unknown", at("0000000FF")}};
     const auto near = uae::nearby("host", 5000, uavs, cells);
     ASSERT_EQ(near.size(), 2U);
     EXPECT_EQ(near[0].at("nearbyUavId"), (json{{"gpsi", "same"}}));
@@ -124,20 +115,21 @@ TEST(UaeNearby, OnlyThoseInTheRangeAreTold) {
 }
 
 TEST(UaeTracker, ReportsChangeTheState) {
-    uae::UavState state;
+    ue_tracking::UeState state;
     const auto report = [](json one) {
         return json{{"monitoringEventReports", json::array({one})}};
     };
-    EXPECT_FALSE(uae::apply_reports(state, json{{"subscription", "s"}}, "now"));
-    EXPECT_FALSE(uae::apply_reports(state, report({{"monitoringType", "ROAMING_STATUS"}}), "now"));
-    EXPECT_TRUE(uae::apply_reports(
+    EXPECT_FALSE(ue_tracking::apply_reports(state, json{{"subscription", "s"}}, "now"));
+    EXPECT_FALSE(
+        ue_tracking::apply_reports(state, report({{"monitoringType", "ROAMING_STATUS"}}), "now"));
+    EXPECT_TRUE(ue_tracking::apply_reports(
         state,
         report({{"monitoringType", "LOCATION_REPORTING"}, {"locationInfo", {{"cellId", "c"}}}}),
         "now"));
     EXPECT_EQ(state.location, (json{{"cellId", "c"}}));
     EXPECT_TRUE(state.status.empty());
-    EXPECT_TRUE(
-        uae::apply_reports(state, report({{"monitoringType", "LOSS_OF_CONNECTIVITY"}}), "now"));
+    EXPECT_TRUE(ue_tracking::apply_reports(
+        state, report({{"monitoringType", "LOSS_OF_CONNECTIVITY"}}), "now"));
     EXPECT_EQ(state.status, "LOSS_OF_CONNECTIVITY");
     EXPECT_EQ(state.status_time, "now");
     EXPECT_EQ(state.location, (json{{"cellId", "c"}})) << "the last place is still known";
@@ -268,14 +260,15 @@ TEST(UaeRoutes, GoAroundWhatIsClosed) {
     for (std::size_t i = 1; i < all.size(); ++i) {
         const auto& a = all[i - 1];
         const auto& b = all[i];
-        length += uae::metres_between(a.at, b.at);
+        length += ue_tracking::metres_between(a.at, b.at);
         EXPECT_LT(a.time, b.time);
         EXPECT_LT(*a.altitude, *b.altitude);
         for (int part = 0; part <= 1000; ++part) {
             const double t = part / 1000.0;
-            const uae::Coordinates at{a.at.latitude + t * (b.at.latitude - a.at.latitude),
-                                      a.at.longitude + t * (b.at.longitude - a.at.longitude)};
-            ASSERT_GT(uae::metres_between(at, sky->closed.front().middle), 999.0);
+            const ue_tracking::Coordinates at{a.at.latitude + t * (b.at.latitude - a.at.latitude),
+                                              a.at.longitude +
+                                                  t * (b.at.longitude - a.at.longitude)};
+            ASSERT_GT(ue_tracking::metres_between(at, sky->closed.front().middle), 999.0);
         }
     }
     // 6,038 m straight; round a circle of 1 km in its middle the shortest is 6,376 m.
@@ -341,101 +334,6 @@ TEST(UaeRoutes, ACellMustMeetEveryWish) {
     auto unknown = cell;
     unknown.rsrp.reset();
     EXPECT_FALSE(uae::good_enough(unknown, {{"nrRsrpThrldLow", 1}}, {}));
-}
-
-http2::TlsConfig tls_of(const char* nf) {
-    return {.cert_path = std::string(CERTS_DIR) + "/" + nf + "/cert.pem",
-            .key_path = std::string(CERTS_DIR) + "/" + nf + "/key.pem",
-            .ca_path = CERTS_DIR "/ca/ca.crt",
-            .verify = {}};
-}
-
-// The UDM, and the drone system.
-class Peers {
-public:
-    Peers() : server_(ioc_, "127.0.0.1", 0, tls_of("hello-nf")) {
-        server_.add_route(
-            "POST", "/nudm-ee/v1/{ueIdentity}/ee-subscriptions", [this](const http2::Request& req) {
-                const auto body = json::parse(req.body);
-                const auto type = body.at("monitoringConfigurations").at("0").at("eventType");
-                const std::lock_guard lock(mutex_);
-                const auto id = "ee-" + std::to_string(++last_id_);
-                followed_[id] = {req.path_params.at("ueIdentity"), type.get<std::string>()};
-                callbacks_[followed_[id]] = body.at("callbackReference").get<std::string>();
-                auto resp = http2::Response::json(201, req.body);
-                resp.headers.emplace("location", req.path + "/" + id);
-                return resp;
-            });
-        server_.add_route("DELETE",
-                          "/nudm-ee/v1/{ueIdentity}/ee-subscriptions/{id}",
-                          [this](const http2::Request& req) {
-                              const std::lock_guard lock(mutex_);
-                              followed_.erase(req.path_params.at("id"));
-                              http2::Response resp;
-                              resp.status = 204;
-                              return resp;
-                          });
-        // The UDM names the GPSI of a SUPI: imsi-<n> is msisdn-<n>.
-        server_.add_route(
-            "GET", "/nudm-sdm/v2/{ueId}/id-translation-result", [](const http2::Request& req) {
-                const auto supi = req.path_params.at("ueId");
-                return http2::Response::json(
-                    200, json{{"supi", supi}, {"gpsi", "msisdn-" + supi.substr(5)}}.dump());
-            });
-        for (const std::string path : {"/uss/uav-status", "/near"}) {
-            server_.add_route("POST", path, [this, path](const http2::Request& req) {
-                const std::lock_guard lock(mutex_);
-                told_[path].push_back(json::parse(req.body));
-                http2::Response resp;
-                resp.status = 204;
-                return resp;
-            });
-        }
-        server_.start();
-        for (int i = 0; i < 4; ++i) {
-            threads_.emplace_back([this] { ioc_.run(); });
-        }
-    }
-    ~Peers() {
-        guard_.reset();
-        ioc_.stop();
-        for (auto& t : threads_) {
-            t.join();
-        }
-    }
-    Peers(const Peers&) = delete;
-    Peers& operator=(const Peers&) = delete;
-
-    std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
-    std::size_t followed() {
-        const std::lock_guard lock(mutex_);
-        return followed_.size();
-    }
-    std::string callback(const std::string& gpsi, const std::string& type) {
-        const std::lock_guard lock(mutex_);
-        return callbacks_[{gpsi, type}];
-    }
-    std::vector<json> told(const std::string& path) {
-        const std::lock_guard lock(mutex_);
-        return told_[path];
-    }
-
-private:
-    std::mutex mutex_;
-    int last_id_ = 0;
-    std::map<std::string, std::pair<std::string, std::string>> followed_;
-    std::map<std::pair<std::string, std::string>, std::string> callbacks_;
-    std::map<std::string, std::vector<json>> told_;
-    boost::asio::io_context ioc_;
-    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
-        boost::asio::make_work_guard(ioc_)};
-    http2::Server server_;
-    std::vector<std::thread> threads_;
-};
-
-std::string location_of(const http2::ClientResponse& resp) {
-    const auto it = resp.headers.find("location");
-    return it == resp.headers.end() ? "" : it->second;
 }
 
 class UaeServer : public ::testing::Test {
