@@ -130,15 +130,16 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
                     s.at("chargingMode").get<std::string>()];
     }
     EXPECT_EQ(customers,
-              (std::map<std::string, int>{{"data-10gb PREPAID", 40},
-                                          {"combo PREPAID", 46},
-                                          {"sms-1000 PREPAID", 10},
-                                          {"minutes-100 PREPAID", 20},
-                                          {"family PREPAID", 24},
+              (std::map<std::string, int>{{"data-10gb PREPAID", 20},
+                                          {"combo PREPAID", 24},
+                                          {"sms-1000 PREPAID", 8},
+                                          {"minutes-100 PREPAID", 12},
+                                          {"family PREPAID", 16},
                                           {"speed-steps PREPAID", 20},
-                                          {"business-combo POSTPAID", 20},
-                                          {"business-slice POSTPAID", 10},
-                                          {"business-roaming POSTPAID", 10}}));
+                                          {"business-combo POSTPAID", 32},
+                                          {"business-shared PREPAID", 40},
+                                          {"business-slice POSTPAID", 14},
+                                          {"business-roaming POSTPAID", 14}}));
 
     // Only the bundle with speed steps has the spending counter.
     const auto counter_of = [&](unsigned i) {
@@ -147,10 +148,10 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
                    .dump()
                    .find("speed-limit") != std::string::npos;
     };
-    EXPECT_TRUE(counter_of(70)); // 20 + 23 + 5 + 10 + 12 customers come before it
+    EXPECT_TRUE(counter_of(45)); // 10 + 12 + 4 + 6 + 8 customers come before it
     EXPECT_FALSE(counter_of(0));
 
-    // Families: applying it twice changes nothing.
+    // Families of four and departments of ten: applying it twice changes nothing.
     pqxx::connection db(charging_url());
     out = seed("shared-balances" + range, code);
     ASSERT_EQ(code, 0) << out;
@@ -163,7 +164,7 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
                "balance_mgmt.bucket_related_party p ON p.bucket_id = b.id WHERE "
                "b.is_shared AND b.id LIKE $1",
                pqxx::params{"shared-imsi-" + std::to_string(first / 1000) + "%"});
-    EXPECT_EQ(shared[0][0].as<int>(), 6);
-    EXPECT_EQ(shared[0][1].as<int>(), 24);
+    EXPECT_EQ(shared[0][0].as<int>(), 8);
+    EXPECT_EQ(shared[0][1].as<int>(), 56);
     std::filesystem::remove_all(dir);
 }

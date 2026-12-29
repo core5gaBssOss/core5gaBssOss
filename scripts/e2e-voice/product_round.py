@@ -593,13 +593,16 @@ def billing_api(args, accounts):
 
 
 def compare_bills(bills, want):
-    """want: {account: (EUR, number of lines)}. Returns how many bills are wrong."""
+    """want: {account: (EUR, number of lines)}. Returns how many bills are wrong; names them by their place in `want`."""
     wrong = 0
-    for account, (eur, count) in want.items():
+    for place, (account, (eur, count)) in enumerate(want.items(), 1):
         amount, unit, lines = bills[account]
-        if abs(amount - eur) > TOLERANCE or unit != "EUR" or len(lines) != count or abs(sum(lines) - eur) > TOLERANCE:
+        faults = [text for bad, text in ((abs(amount - eur) > TOLERANCE, "another amount"), (unit != "EUR", "another currency"),
+                                         (len(lines) != count, "another number of lines"),
+                                         (abs(sum(lines) - eur) > TOLERANCE, "the lines do not add up")) if bad]
+        if faults:
             wrong += 1
-            print("WRONG bill of %s: %s %.6f with %d lines, expected EUR %.6f and %d" % (account, unit, amount, len(lines), eur, count))
+            print("WRONG bill %d of %d: %s" % (place, len(want), ", ".join(faults)))
     print("%d bills, EUR %.4f, %d wrong" % (len(want), sum(b[0] for b in bills.values()), wrong))
     return wrong
 
