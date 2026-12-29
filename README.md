@@ -522,6 +522,10 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Edge services** (e.g. 1,000 discoveries for a provider) | **Supported** | the EES charges registration and discovery of edge applications on N49 ([ADR-0927](docs/decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md)); off as shipped (`edge_charging` in `config/ees.json`) |
 | **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](docs/decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](docs/decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
+| **Tracking of goods** (e.g. find and read the tags in a warehouse) | **Supported from v0.5.0** | the NEF charges each Ambient IoT request on its own rating group ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)); set `rating_groups` in `exposure_charging` of `config/nef.json`. Tested with simulated tags and readers |
+| **Drone services** (e.g. flight information for a drone operator, data on a slice of its own) | **Supported from v0.5.0** | the UAV flight assistance API of the NEF has its own price, and the slice scope gives the drone's data another. Tested with simulated drones |
+| **Vehicle services** (e.g. settings and data for a fleet) | **Supported from v0.5.0** | the service parameter API of the NEF, which sets the V2X policy of vehicles, has its own price, and so has data on the V2X slice. Tested with simulated vehicles |
+| **Analytics** (e.g. 1,000 requests about the load of the network) | **Supported from v0.5.0** | the analytics API of the NEF has its own price; every kind of analytics costs the same |
 
 **Every product is tested in every load run** ([ADR-0967](docs/decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
 [`bundles.json`](scripts/e2e-voice/bundles.json); [`product_round.py`](scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
@@ -547,7 +551,7 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers.
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 119: tracking of goods, drones, vehicles and analytics are new (cases 108 to 119).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -658,6 +662,18 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 105 | all services | shared: 1 edge request | 0.02 | 0.01 |
 | 106 | all services | shared: 1 nearby match | 0.04 | 0.02 |
 | 107 | all services | shared: 1 API call | 0.01 | 0.005 |
+| 108 | tracking of goods | 1 request | 0.05 | 0.025 |
+| 109 | tracking of goods | 10 requests | 0.5 | 0.25 |
+| 110 | tracking of goods | all 100 requests | 5 | 2.5 |
+| 111 | drone services | 1 request | 0.1 | 0.05 |
+| 112 | drone services | all 100 requests | 10 | 5 |
+| 113 | drone services | data of a drone, 500 MB | 2 | 1 |
+| 114 | vehicle services | 1 request | 0.08 | 0.04 |
+| 115 | vehicle services | all 100 requests | 8 | 4 |
+| 116 | vehicle services | data of a vehicle, 500 MB | 1.5 | 0.75 |
+| 117 | analytics | 1 request | 0.05 | 0.025 |
+| 118 | analytics | 20 requests | 1 | 0.5 |
+| 119 | analytics | all 1,000 requests | 50 | 25 |
 
 **The test of each release** ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers

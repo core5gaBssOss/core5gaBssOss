@@ -30,7 +30,7 @@ def customers_of(cells, first_imsi):
     out = []
     for cell in cells:
         eur = pr.CASES[cell["case"]][3] * pr.FACTOR[cell["segment"]]
-        shared = cell["case"] >= pr.OWN_CASES
+        shared = cell["case"] in pr.SHARED_CASES
         for k, visits in enumerate(ep.shares(cell["visits"], cell["customers"])):
             supi = "imsi-%015d" % (first_imsi + len(out))
             name = "family" if cell["segment"] == pr.CONSUMER else "department"
