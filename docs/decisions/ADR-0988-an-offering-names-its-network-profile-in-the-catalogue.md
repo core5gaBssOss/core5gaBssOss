@@ -23,4 +23,4 @@ speed steps needed a new entry there and a restart. "Configuration over code" as
 - A change of the candidate in the catalogue reaches a customer with the next order, not at once.
 - The speed itself is measured on a phone in the load run, not in the product round.
 
-**Verified.** VERIFIED
+**Verified.** `CustomerOrders.AnOfferingNamesItsNetworkProfile` with the real UDR and database: first order, change of product, suspend and resume, and a candidate without a profile.
