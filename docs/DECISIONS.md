@@ -858,6 +858,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0976](decisions/ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md) The AMF authorizes V2X over PC5 at the gNB and asks the PCF for its UE policy
 - [0977](decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md) A PCF is found by the V2X, A2X and ProSe support that it registers
 - [0978](decisions/ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md) The VAE server tells V2X services which vehicles are near and where a service is offered
+- [0979](decisions/ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md) Ambient IoT: the ADM keeps the keys of the devices
+- [0980](decisions/ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md) Ambient IoT: the AMF carries NGAP between the AIOTF and the gNBs
+- [0981](decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md) Ambient IoT: the AIOTF takes inventories and sends commands
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

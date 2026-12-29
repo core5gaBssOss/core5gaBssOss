@@ -28,6 +28,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "TS29509_Nausf_UEAuthentication.hpp"
 #include "access.hpp"
+#include "aiot_relay.hpp"
 #include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
@@ -857,6 +858,17 @@ bool is_warning_from_gnb(const NGAP_PDU_t& pdu) {
         return procedure == warning::kWriteReplace || procedure == warning::kPwsCancel;
     }
     return false;
+}
+
+// ADR-0980: a message of the procedures InventoryRequest (82) to AIOTSessionReleaseRequest (86).
+bool is_aiot(const NGAP_PDU_t& pdu) {
+    const auto procedure =
+        pdu.present == NGAP_PDU_PR_initiatingMessage   ? pdu.choice.initiatingMessage->procedureCode
+        : pdu.present == NGAP_PDU_PR_successfulOutcome ? pdu.choice.successfulOutcome->procedureCode
+        : pdu.present == NGAP_PDU_PR_unsuccessfulOutcome
+            ? pdu.choice.unsuccessfulOutcome->procedureCode
+            : 0;
+    return procedure >= 82 && procedure <= 86;
 }
 
 // TS 29.571 Snssai of an S-NSSAI IE; null when it is none.
@@ -6722,6 +6734,9 @@ void handle_association(const PeerEndpoints& peers,
             }
             if (this_gnb_id.has_value()) {
                 gnb_associations.unregister_gnb(*this_gnb_id, &assoc);
+                if (peers.aiot != nullptr) {
+                    peers.aiot->forget(this_global_id);
+                }
                 if (peers.slice_availability != nullptr) {
                     peers.slice_availability->changed();
                 }
@@ -6824,6 +6839,9 @@ void handle_association(const PeerEndpoints& peers,
                 this_rat_type = node.has_value() ? node->rat_type : "";
                 this_global_id = node.has_value() ? node->global_id : nlohmann::json();
                 if (this_gnb_id.has_value()) {
+                    if (peers.aiot != nullptr) {
+                        peers.aiot->forget(this_global_id); // NG Setup erases what it had
+                    }
                     gnb_associations.register_gnb(
                         *this_gnb_id, &assoc, {node->global_id, node->tais, node->areas});
                     if (const auto now = peers.supported_slices->now(); now != told) {
@@ -6855,6 +6873,12 @@ void handle_association(const PeerEndpoints& peers,
                     spdlog::info("amf-ngap: a gNB took the AMF CONFIGURATION UPDATE");
                 } else { // it goes on with the old slices (TS 38.413 8.7.3.3)
                     spdlog::error("amf-ngap: a gNB refused the AMF CONFIGURATION UPDATE");
+                }
+                continue;
+            }
+            if (is_aiot(*pdu)) { // ADR-0980
+                if (peers.aiot == nullptr || !peers.aiot->from_gnb(this_global_id, bytes)) {
+                    spdlog::warn("amf-ngap: an Ambient IoT message that cannot be read, ignoring");
                 }
                 continue;
             }

@@ -10,6 +10,16 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- The NEF can charge each northbound API on its own rating group: `rating_groups` in
+  `exposure_charging`
+  ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).
+- The AIOTF (`nfs/aiotf`, TS 29.569) finds Ambient IoT devices, checks that they are genuine, and
+  reads, writes or disables them. Applications outside ask the NEF, which answered 501 before
+  ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).
+- The AMF carries the NGAP messages of Ambient IoT between the AIOTF and the gNBs
+  ([ADR-0980](docs/decisions/ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md)).
+- The ADM (`nfs/adm`, TS 29.369) has the profiles and the keys of Ambient IoT devices
+  ([ADR-0979](docs/decisions/ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md)).
 - The VAE server (`nfs/vae`, TS 29.486) tells V2X services which other vehicles are near one of
   theirs, and whether a V2X service is offered in an area
   ([ADR-0978](docs/decisions/ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md))

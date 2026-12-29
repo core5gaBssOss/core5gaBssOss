@@ -21,3 +21,4 @@
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
 
 Update 2026-12-13: ADR-0797, first Ambient IoT step: the NRF discovers AIOTFs by `aiot-area-ids` (JSON array per TS 29.501 5.3.13; an AIOTF must serve all listed areas). `aiot-device-id` (ADM) is the next NRF step.
+Update 2026-12-29: the ADM with `Nadm_Sec` (ADR-0979), NGAP for Ambient IoT in the AMF (ADR-0980), the AIOTF and the way through the NEF (ADR-0981) are built. The Release 19 YAMLs have no Ambient IoT field for the NSSF, and for the CHF only the node name AIOTF.

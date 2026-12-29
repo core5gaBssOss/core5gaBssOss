@@ -334,6 +334,15 @@ TEST_F(NefCharging, OnlyTheChosenApisAreCharged) {
     EXPECT_TRUE(pays(kOneCall));
 }
 
+// Each API can have its own price.
+TEST_F(NefCharging, AnApiCanHaveItsOwnRatingGroup) {
+    ASSERT_NO_FATAL_FAILURE(
+        start({{"mode", "PEC"}, {"rating_group", 0}, {"rating_groups", {{"3gpp-bdt", 44}}}}));
+    EXPECT_EQ(send("POST", kMonitoring, monitoring()), 201);
+    EXPECT_EQ(send("GET", kBdt), 200);
+    EXPECT_TRUE(pays(kOneCall)) << "only the API with the priced rating group costs";
+}
+
 // The AF identifier in the path decides who pays, so it must be the caller's own.
 TEST_F(NefCharging, ACallerCannotLetAnotherAfPay) {
     ASSERT_NO_FATAL_FAILURE(start({{"mode", "PEC"}, {"rating_group", 44}},

@@ -41,7 +41,7 @@ ADVERTISED_AUTO = {'upf', 'aanf', 'ausf', 'bsf', 'chf', 'eir', 'gmlc', 'lmf', 'n
                    'scp', 'sepp', 'smf', 'smsf', 'tsctsf', 'akma-af', 'udm', 'udr', 'hss', 'scscf',
                    'icscf', 'pcscf', 'imsgwf', 'imsas', 'dcsf', 'smsc', 'nssaaf', 'easdf', 'ucmf',
                    'cbcf', 'gba-bsf', 'nswof', 'mmsc', 'ees', 'ddnmf',
-                   'uae', 'vae'}
+                   'uae', 'vae', 'adm', 'aiotf'}
 # Each reads <NF>_ADVERTISED_IPV4 before the file; its chart sets it from the pod IP (ADR-0515 for
 # all but the AMF; ADR-0516 for the product catalog, which builds its resource hrefs from it).
 ADVERTISED_FROM_ENV = {nf: nf.upper().replace('-', '_') + '_ADVERTISED_IPV4'

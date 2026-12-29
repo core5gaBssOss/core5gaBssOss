@@ -20,6 +20,7 @@ add_library(ngap_core STATIC
     src/sctp_socket.cpp
     src/ngap_codec.cpp
     src/warning.cpp
+    src/aiot.cpp
 )
 
 target_include_directories(ngap_core PUBLIC

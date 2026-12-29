@@ -22,7 +22,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
 
   nrf:
     build:
@@ -814,6 +814,46 @@ services:
       - "7849:7849"   # UAE_RealtimeUAVStatus, UAE_UAVDynamicInfo (TLS 1.3 + mTLS)
       - "7850:7850"   # U1-AE for drones, when drone_link.enabled (TLS 1.3, key of the SIM)
       - "9559:9559"   # Prometheus /metrics
+
+  # ADR-0979: Ambient IoT Data Management (TS 29.369 Nadm_DM and Nadm_Sec).
+  adm:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/adm.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      udr:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7852:7852"   # Nadm_DM, Nadm_Sec (TLS 1.3 + mTLS)
+      - "9561:9561"   # Prometheus /metrics
+
+  # ADR-0981: Ambient IoT Function (TS 29.569 Naiotf_AIoT).
+  aiotf:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/aiotf.Dockerfile
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      adm:
+        condition: service_started
+      amf:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "7853:7853"   # Naiotf_AIoT (TLS 1.3 + mTLS)
+      - "9562:9562"   # Prometheus /metrics
 
   # ADR-0978: VAE server (TS 29.486), the application enabler for vehicles.
   vae:

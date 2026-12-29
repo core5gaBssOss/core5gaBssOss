@@ -54,9 +54,8 @@
 // - TS29518_Namf_AIoT.yaml (api root /namf-aiot/v1): MessageDelivery, real structural validation
 //   of AiotMessageReq (accepts both its real application/json and multipart/related encodings --
 //   dispatched on the real Content-Type header, reusing sbi_core::multipart::is_multipart_related),
-//   then a real 204 -- disclosed: this lab has no real Ambient IoT device/NG-RAN stack behind it
-//   (TS 23.369 is a Tier 3 R19 feature per CLAUDE.md), so "successfully received" is honest but
-//   nothing is actually forwarded to a device.
+//   then a real 204. Since ADR-0980 the message goes to the gNB, and what the gNB sends goes to
+//   the AIOTF (aiot_relay.hpp).
 // - TS29518_Namf_MBSCommunication.yaml (api root /namf-mbs-comm/v1): N2MessageTransfer, real
 //   multipart/related-only structural validation (MbsN2MessageTransferReqData), then a real 200
 //   with result=N2_INFO_TRANSFER_INITIATED -- same disclosed "no real N2 delivery pipeline"
@@ -118,6 +117,7 @@
 #include "TS29518_Namf_MT.hpp"
 #include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "TS29673_Nucmf_UERCM.hpp"
+#include "aiot_relay.hpp"
 #include "am_policy.hpp"
 #include "amf_reallocation.hpp"
 #include "event_exposure.hpp"
@@ -911,6 +911,14 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    const auto most_aiot_sessions = nf_config::require<std::size_t>(config, "aiot_max_sessions");
+    amf::AiotRelay aiot(gnb_associations, // ADR-0980
+                        most_aiot_sessions,
+                        {.cert_path = CERTS_DIR "/amf/cert.pem",
+                         .key_path = CERTS_DIR "/amf/key.pem",
+                         .ca_path = CERTS_DIR "/ca/ca.crt",
+                         .verify = {}});
+    peers.aiot = &aiot;
     peers.n1n2_subscriptions = &ue_n1n2_subs;
     // ADR-0932: the slices of the tracking areas, for the NSSF (N22).
     const auto nssf_slices = amf::parse_nssf_slices(config.value("nssf_slices", json::object()));
@@ -2397,31 +2405,37 @@ int main() {
                          return resp;
                      });
 
-    // ---- TS29518_Namf_AIoT.yaml (ADR-0200) ----
+    // ---- TS29518_Namf_AIoT.yaml (ADR-0200, ADR-0980) ----
 
     server.add_route("POST",
                      std::string(kAiotApiRoot) + "/transfer",
-                     [&aiot_message_delivery_counter](const sbi_core::http2::Request& req) {
+                     [&aiot_message_delivery_counter, &aiot](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         std::optional<sbi_gen::AiotMessageReq> body;
-                         const auto ct_it = req.headers.find("content-type");
-                         if (ct_it != req.headers.end() &&
-                             sbi_core::multipart::is_multipart_related(ct_it->second)) {
-                             body = parse_multipart_json_body<sbi_gen::AiotMessageReq>(req, err);
-                         } else {
-                             body = parse_json_body<sbi_gen::AiotMessageReq>(req, err);
-                         }
+                         const auto type = req.headers.find("content-type");
+                         const bool multipart =
+                             type != req.headers.end() &&
+                             sbi_core::multipart::is_multipart_related(type->second);
+                         const auto body =
+                             multipart
+                                 ? parse_multipart_json_body<sbi_gen::AiotMessageReq>(req, err)
+                                 : parse_json_body<sbi_gen::AiotMessageReq>(req, err);
                          if (!body.has_value()) {
                              return err;
                          }
                          aiot_message_delivery_counter->Add(1);
-                         // Disclosed gap: this lab has no real Ambient IoT device/NG-RAN stack
-                         // (TS 23.369 is a Tier 3 R19 feature per CLAUDE.md) -- the message is
-                         // structurally validated and accepted, but nothing is actually forwarded
-                         // to a device.
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                         const json data = *body;
+                         std::vector<std::uint8_t> ngap;
+                         if (multipart) {
+                             const auto wanted =
+                                 data.value("/aiotMessage/aiotNgapData/contentId"_json_pointer, "");
+                             for (const auto& part :
+                                  sbi_core::multipart::parse(type->second, req.body).value()) {
+                                 if (part.content_id == wanted) {
+                                     ngap.assign(part.body.begin(), part.body.end());
+                                 }
+                             }
+                         }
+                         return aiot.transfer(data, ngap);
                      });
 
     // ---- TS29518_Namf_MBSCommunication.yaml (ADR-0200) ----

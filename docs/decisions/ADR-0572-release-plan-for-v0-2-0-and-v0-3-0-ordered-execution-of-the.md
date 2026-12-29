@@ -627,3 +627,6 @@ Update 2026-12-29: ADR-0975 (the UAE server plans flight routes for drones) goes
 Update 2026-12-29: ADR-0976 (V2X over PC5 in the AMF) goes into v0.5.0.
 Update 2026-12-29: ADR-0977 (PCF discovery by V2X support) goes into v0.5.0.
 Update 2026-12-29: ADR-0978 (the VAE server, two of its 12 APIs) goes into v0.5.0.
+Update 2026-12-29: ADR-0979 (Ambient IoT: the ADM) goes into v0.5.0.
+Update 2026-12-29: ADR-0980 (Ambient IoT: NGAP in the AMF) goes into v0.5.0.
+Update 2026-12-29: ADR-0981 (Ambient IoT: the AIOTF and the NEF) goes into v0.5.0.

@@ -172,6 +172,7 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "ambient_iot.hpp"
 #include "area_count.hpp"
 #include "expiry.hpp"
 #include "exposure_charging.hpp"
@@ -193,7 +194,7 @@
 #include "TS29256_Nnef_Authentication.hpp"
 #include "TS29522_5GLANParameterProvision.hpp"  // ADR-0323
 #include "TS29522_ACSParameterProvision.hpp"    // ADR-0322
-#include "TS29522_AIoT.hpp"                     // ADR-0327
+#include "TS29522_AIoT_grp.hpp"                 // ADR-0327
 #include "TS29522_AKMA.hpp"                     // ADR-0327
 #include "TS29522_ASTI.hpp"                     // ADR-0324
 #include "TS29522_AddressingParamProvision.hpp" // ADR-0323
@@ -1094,6 +1095,30 @@ int main() {
                 spdlog::warn("nef: time distribution notification for AF {} dropped: queue full",
                              af_id);
             }
+        });
+    // ADR-0981: Ambient IoT, by the AIOTFs.
+    const auto ambient_iot_settings =
+        nef::parse_ambient_iot(config.value("ambient_iot", json::object()));
+    if (!ambient_iot_settings.has_value()) {
+        nf_config::fatal("nef: ambient_iot: " + ambient_iot_settings.error());
+    }
+    sbi_core::http2::Client aiotf_client(ims_tls);
+    nef::AmbientIot ambient_iot(
+        *ambient_iot_settings,
+        self_base_url + "/nnef-callback/v1/aiot-notify",
+        [&aiotf_client](const std::string& url,
+                        const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = "POST";
+            out.url = url;
+            out.headers.emplace("content-type", "application/json");
+            out.body = body.dump();
+            auto resp = aiotf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&notify_af](const std::string& af_id, const std::string& url, const json& notification) {
+            notify_af(
+                af_id, kAfAiotApiRoot, url, notification.dump(), "AIoT operations notification");
         });
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
@@ -3619,34 +3644,35 @@ int main() {
             return sbi_core::http2::Response::json(200, j.dump());
         });
     // --- TS29522_AIoT : /3gpp-aiot/v1 (ADR-0327) ---
+    server.add_route("POST",
+                     std::string(kAfAiotApiRoot) + "/request-cmd",
+                     [&ambient_iot](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::CommandReq_AIoT>(req, err);
+                         return body ? ambient_iot.request("request-cmd", json(*body)) : err;
+                     });
+    server.add_route("POST",
+                     std::string(kAfAiotApiRoot) + "/request-inv",
+                     [&ambient_iot](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::InventoryReq_AIoT>(req, err);
+                         return body ? ambient_iot.request("request-inv", json(*body)) : err;
+                     });
     server.add_route(
         "POST",
-        std::string(kAfAiotApiRoot) + "/request-cmd",
-        [](const sbi_core::http2::Request& req) {
+        "/nnef-callback/v1/aiot-notify/{operation}/{part}",
+        [&ambient_iot](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::CommandReq>(req, err).has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "Ambient IoT request: no downstream is wired for this operation in this core",
-                std::nullopt);
-        });
-    server.add_route(
-        "POST",
-        std::string(kAfAiotApiRoot) + "/request-inv",
-        [](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::InventoryReq>(req, err).has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "Ambient IoT request: no downstream is wired for this operation in this core",
-                std::nullopt);
-        });
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AIoTNotif_Naiotf_AIoT>(req, err);
+            return body ? ambient_iot.notified(req.path_params.at("operation"),
+                                               req.path_params.at("part"),
+                                               json(*body))
+                        : err;
+        },
+        sbi_core::http2::RouteAuth::None); // TS 33.501 13.4.1.0
     // --- TS29522_AKMA : /3gpp-akma/v1 (ADR-0327) ---
     // ADR-0496, TS 33.535 6.3: the AF outside the operator's network gets KAF via the NEF. The NEF
     // asks the AAnF (Naanf_AKMA_ApplicationKey_Get) with its own token -- the SUPI comes back to
@@ -9287,7 +9313,8 @@ int main() {
     // ADR-0538 (REVIEW-5ae0ef1 SUS-02): the expiries the APIs make mandatory, swept on a timer.
     // A removed monitoring subscription's UDM ee-subscription is deleted there too; nothing else
     // swept here has a peer-side resource. Declared after the stores, so it stops first.
-    std::jthread expiry_sweeper([&event_exposure_subs,
+    std::jthread expiry_sweeper([&ambient_iot,
+                                 &event_exposure_subs,
                                  &af_monitoring_subs,
                                  &af_time_sync,
                                  &af_np_config,
@@ -9321,6 +9348,7 @@ int main() {
                 removed += count.removed;
                 rewritten += count.rewritten;
             };
+            ambient_iot.expire();
             tally(af_time_sync.sweep([now](json& d) { return nef::expire_time_sync(d, now); }));
             tally(af_np_config.sweep(
                 [now](json& d) { return nef::expire_np_configuration(d, now); }));
