@@ -16,6 +16,10 @@ spec:
       port: 7849
       targetPort: sbi
       protocol: TCP
+    - name: u1-ae
+      port: 7850
+      targetPort: u1-ae
+      protocol: TCP
     - name: metrics
       port: 9559
       targetPort: metrics

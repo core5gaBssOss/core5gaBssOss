@@ -35,12 +35,13 @@
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "app_keys/key_source.hpp"
+#include "app_keys/phone_listener.hpp"
 #include "charging.hpp"
 #include "codes.hpp"
 #include "entries.hpp"
 #include "event_charging/event_charging.hpp"
 #include "messages.hpp"
-#include "pc3a_listener.hpp"
+#include "phone_client.hpp"
 #include "scripted_bss.hpp"
 #include "service.hpp"
 #include "spawn_guard.hpp"
@@ -529,84 +530,15 @@ TEST_F(DdnmfService, AnEntryIsRenewedChangedAndStopped) {
 
 namespace {
 
-// A phone on PC3a: TLS 1.3 with this identity and key, HTTP/1.1. No answer: status 0.
-class Phone {
+// A phone on PC3a.
+class Phone : public nf_test::PhoneClient {
 public:
-    struct Reply {
-        int status = 0;
-        std::string body;
-        std::string type;
-    };
+    using PhoneClient::send;
     Phone(std::string identity, const Octets& key, int version = TLS1_3_VERSION)
-        : identity_(std::move(identity)), key_(key) {
-        auto* tls = tls_.native_handle();
-        SSL_CTX_set_min_proto_version(tls, version);
-        SSL_CTX_set_max_proto_version(tls, version);
-        SSL_CTX_set_ex_data(tls, slot(), this); // the "app data" are Asio's
-        SSL_CTX_set_psk_use_session_callback(tls, offer);
+        : PhoneClient(std::move(identity), key, ddnmf::kMediaType, version) {}
+    std::vector<Reply> send(unsigned short port, const std::vector<std::string>& bodies) {
+        return send(port, bodies, ddnmf::kMediaType);
     }
-    Phone(const Phone&) = delete;
-    Phone& operator=(const Phone&) = delete;
-
-    // On one connection.
-    std::vector<Reply> send(unsigned short port,
-                            const std::vector<std::string>& bodies,
-                            const std::string& type = ddnmf::kMediaType,
-                            boost::beast::http::verb method = boost::beast::http::verb::post) {
-        namespace asio = boost::asio;
-        namespace http = boost::beast::http;
-        std::vector<Reply> out;
-        try {
-            asio::io_context ioc;
-            asio::ssl::stream<asio::ip::tcp::socket> stream(ioc, tls_);
-            stream.lowest_layer().connect({asio::ip::make_address("127.0.0.1"), port});
-            stream.handshake(asio::ssl::stream_base::client);
-            for (const auto& body : bodies) {
-                http::request<http::string_body> req{method, "/", 11};
-                req.set(http::field::host, "ddnmf.5gc.mnc070.mcc999.pub.3gppnetwork.org");
-                req.set(http::field::content_type, type);
-                req.body() = body;
-                req.prepare_payload();
-                http::write(stream, req);
-                boost::beast::flat_buffer buffer;
-                http::response<http::string_body> resp;
-                http::read(stream, buffer, resp);
-                out.push_back({static_cast<int>(resp.result_int()),
-                               resp.body(),
-                               std::string(resp[http::field::content_type])});
-            }
-        } catch (const std::exception& e) {
-            out.push_back({0, e.what(), ""});
-        }
-        return out;
-    }
-    Reply send(unsigned short port, const std::string& body) {
-        return send(port, std::vector{body}).back();
-    }
-
-private:
-    static int slot() {
-        static const int index = SSL_CTX_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
-        return index;
-    }
-    static int offer(SSL* ssl,
-                     const EVP_MD*,
-                     const unsigned char** id,
-                     std::size_t* size,
-                     SSL_SESSION** session) {
-        auto* self = static_cast<Phone*>(SSL_CTX_get_ex_data(SSL_get_SSL_CTX(ssl), slot()));
-        const std::array<unsigned char, 2> suite{0x13, 0x01};
-        *session = SSL_SESSION_new();
-        SSL_SESSION_set1_master_key(*session, self->key_.data(), self->key_.size());
-        SSL_SESSION_set_cipher(*session, SSL_CIPHER_find(ssl, suite.data()));
-        SSL_SESSION_set_protocol_version(*session, TLS1_3_VERSION);
-        *id = reinterpret_cast<const unsigned char*>(self->identity_.data());
-        *size = self->identity_.size();
-        return 1;
-    }
-    const std::string identity_;
-    const Octets key_;
-    boost::asio::ssl::context tls_{boost::asio::ssl::context::tls_client};
 };
 
 } // namespace
@@ -614,20 +546,28 @@ private:
 TEST_F(DdnmfService, OnlyAPhoneWithItsKeyGetsIn) {
     const Octets key(32, 7);
     std::atomic<int> looked_up{0};
-    ddnmf::Pc3aListener listener(
-        {.address = "127.0.0.1", .port = 0, .threads = 2, .largest_body = 4096, .idle = 2s},
+    app_keys::PhoneListener listener(
+        {.name = "test",
+         .media_type = ddnmf::kMediaType,
+         .address = "127.0.0.1",
+         .port = 0,
+         .threads = 2,
+         .largest_body = 4096,
+         .idle = 2s},
         [&](const std::string& name_space,
-            const std::string& id) -> std::optional<ddnmf::PhoneKey> {
+            const std::string& id) -> std::optional<app_keys::PhoneContext> {
             ++looked_up;
             if (name_space != "3GPP-AKMA" || !id.starts_with("anna")) {
                 return std::nullopt;
             }
-            ddnmf::PhoneKey out{.key = {}, .supi = "imsi-1", .until = {}};
+            app_keys::PhoneContext out{.key = {}, .supi = "imsi-1", .gpsi = "", .until = {}};
             std::ranges::copy(key, out.key.begin());
             out.until = std::chrono::system_clock::now() + (id == "anna-late" ? -1s : 60s);
             return out;
         },
-        *service);
+        [this](const app_keys::PhoneContext& phone, const std::string& document) {
+            return service->handle(phone.supi, document);
+        });
     const auto port = listener.port();
     Phone anna("3GPP-AKMA;anna", key);
     const auto two = anna.send(port, {request_of(1, 1), "<a/>"});

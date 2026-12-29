@@ -15,5 +15,18 @@
   "max_uavs_per_subscription": 100,
   "consumers": [],
   "uav_ids": {},
-  "cells": []
+  "cells": [],
+  "drone_link": {
+    "enabled": false,
+    "bind_address": "0.0.0.0",
+    "port": 7850,
+    "threads": 16,
+    "max_connections": 1000,
+    "fqdn": "drones.operator.test",
+    "aanf_base_url": "https://127.0.0.1:7824",
+    "context_seconds": 300,
+    "timeout_ms": 3000,
+    "max_drones": 10000,
+    "registration_max_lifetime_seconds": 86400
+  }
 }

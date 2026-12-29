@@ -43,7 +43,7 @@ std::optional<PhoneContext> context_of(const std::string& key_hex,
     if (!key.has_value() || !imsi.has_value()) {
         return std::nullopt;
     }
-    return PhoneContext{.key = *key, .supi = "imsi-" + *imsi, .until = {}};
+    return PhoneContext{.key = *key, .supi = "imsi-" + *imsi, .gpsi = "", .until = {}};
 }
 
 } // namespace
@@ -68,9 +68,10 @@ KeySource::KeySource(std::string aanf_base,
                      std::string fqdn,
                      std::chrono::seconds keep,
                      std::chrono::milliseconds timeout,
-                     sbi_core::http2::TlsConfig tls)
-    : aanf_base_(std::move(aanf_base)), fqdn_(std::move(fqdn)), keep_(keep), client_(tls),
-      token_client_(std::move(tls)),
+                     sbi_core::http2::TlsConfig tls,
+                     Identity identity)
+    : aanf_base_(std::move(aanf_base)), fqdn_(std::move(fqdn)), keep_(keep), identity_(identity),
+      client_(tls), token_client_(std::move(tls)),
       token_(token_client_, nrf_base + "/oauth2/token", nf_instance_id, kScope, "AANF") {
     client_.set_timeouts(timeout, timeout);
     token_client_.set_timeouts(timeout, timeout);
@@ -114,11 +115,13 @@ tl::expected<PhoneContext, KeySource::NoKey> KeySource::get(const std::string& a
         const auto data = json::parse(resp->body).get<sbi_gen::AkmaAfKeyData>();
         const auto kaf = aka_crypto::from_hex<32>(data.kaf);
         const auto expiry = sbi_core::parse_rfc3339(data.expiry);
-        if (!kaf.has_value() || !expiry.has_value() || !data.supi.has_value()) {
-            return no_key(false, "the AAnF's answer has no usable key, expiry or SUPI");
+        const auto& who = identity_ == Identity::Supi ? data.supi : data.gpsi;
+        if (!kaf.has_value() || !expiry.has_value() || !who.has_value()) {
+            return no_key(false, "the AAnF's answer has no usable key, expiry or identity");
         }
         out.key = *kaf;
-        out.supi = *data.supi;
+        out.supi = data.supi.value_or("");
+        out.gpsi = data.gpsi.value_or("");
         out.until = std::min(*expiry, now + keep_);
     } catch (const std::exception& e) {
         return no_key(false, std::string("the AAnF's answer: ") + e.what());

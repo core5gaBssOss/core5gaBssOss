@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- Drones and their controllers register at the UAE server with the key of their SIM (AKMA, TS
+  24.257), each only for itself; off by default (`drone_link` in `uae.json`)
+  ([ADR-0973](docs/decisions/ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md)).
 - A new network function for drones, the UAE server (`nfs/uae`, TS 29.257): a drone operator's
   system hears where its drones are, whether they are connected, and which other drones are near; 2
   of the 8 APIs

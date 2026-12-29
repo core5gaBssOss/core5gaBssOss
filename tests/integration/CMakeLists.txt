@@ -618,12 +618,14 @@ gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
 # Valkey (UAE_REDIS_URL) or the last tests skip.
 add_executable(uae_tests test_uae.cpp)
 target_link_libraries(uae_tests PRIVATE uae_core GTest::gtest_main)
-add_dependencies(uae_tests nrf nef uae)
+add_dependencies(uae_tests nrf nef aanf uae)
 target_compile_definitions(uae_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     UAE_PATH="$<TARGET_FILE:uae>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     UAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/uae.json"
 )

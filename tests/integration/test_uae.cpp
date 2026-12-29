@@ -24,11 +24,17 @@
 #include <utility>
 #include <vector>
 
+#include "aka_crypto/akma.hpp"
+#include "aka_crypto/hex.hpp"
+#include "app_keys/key_source.hpp"
+#include "drones.hpp"
 #include "nearby.hpp"
+#include "phone_client.hpp"
 #include "positions.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "tracker.hpp"
+#include "uae_info.hpp"
 
 #include <gtest/gtest.h>
 
@@ -135,6 +141,100 @@ TEST(UaeTracker, ReportsChangeTheState) {
     EXPECT_EQ(state.location, (json{{"cellId", "c"}})) << "the last place is still known";
 }
 
+std::string in_uae_info(const std::string& message, const std::string& root = "uae-info") {
+    return "<" + root + R"( xmlns="urn:3gpp:ns:uaeInfo:1.0">)" + message + "</" + root + ">";
+}
+std::string registration(const std::string& uav_id, const std::string& more = "") {
+    return in_uae_info("<registration-info><UAV-id>" + uav_id + "</UAV-id>" + more +
+                       "</registration-info>");
+}
+std::string deregistration(const std::string& uav_id) {
+    return in_uae_info("<de-registration-info><UAV-id>" + uav_id +
+                       "</UAV-id></de-registration-info>");
+}
+
+TEST(UaeInfo, RegistrationsAreRead) {
+    const auto full = uae::parse_uae_info(
+        registration(" caa-1 ",
+                     "<UAS-UE-information>DAA &amp; NTZ</UAS-UE-information>"
+                     "<proposed-registration-lifetime>600</proposed-registration-lifetime>"));
+    ASSERT_TRUE(full);
+    EXPECT_FALSE(full->ends);
+    EXPECT_EQ(full->uav_id, "caa-1");
+    EXPECT_EQ(full->information, "DAA & NTZ");
+    EXPECT_EQ(full->lifetime, 600s);
+    const auto end = uae::parse_uae_info(deregistration("caa-1"));
+    ASSERT_TRUE(end);
+    EXPECT_TRUE(end->ends);
+    // The procedures of TS 24.257 write the root another way than its schema.
+    EXPECT_TRUE(uae::parse_uae_info(
+        in_uae_info("<registration-info><UAV-id>a</UAV-id></registration-info>", "UAE-info")));
+    for (const auto& bad :
+         {std::string("no XML"),
+          registration(""),
+          in_uae_info("<registration-info/>"),
+          in_uae_info("<USS-change-request/>"),
+          std::string(
+              "<uae-info><registration-info><UAV-id>a</UAV-id></registration-info></uae-info>"),
+          "<!DOCTYPE uae-info [<!ENTITY a \"b\">]>" + registration("&a;"),
+          registration("a", "<proposed-registration-lifetime>0</proposed-registration-lifetime>"),
+          registration("a", "<proposed-registration-lifetime>1h</proposed-registration-lifetime>"),
+          registration(std::string(5000, 'a'))}) {
+        EXPECT_FALSE(uae::parse_uae_info(bad)) << bad.substr(0, 200);
+    }
+    EXPECT_EQ(uae::write_result(true, false),
+              "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                  in_uae_info("<de-registration-info><result>failure</result>"
+                              "</de-registration-info>") +
+                  "\n");
+    EXPECT_NE(uae::write_result(false, true, 60s)
+                  .find("<registration-lifetime>60</registration-lifetime><result>success<"),
+              std::string::npos);
+}
+
+struct Memory : nf_config::StateMap {
+    std::map<std::string, std::string> kept;
+    void put(const std::string& key, const std::string& value) override { kept[key] = value; }
+    void remove(const std::string& key) override { kept.erase(key); }
+    std::vector<std::pair<std::string, std::string>> load() override {
+        return {kept.begin(), kept.end()};
+    }
+};
+
+TEST(UaeDrones, StayAsLongAsTheyAsk) {
+    Memory memory;
+    const auto now = std::chrono::floor<std::chrono::seconds>(uae::Drones::Clock::now());
+    {
+        uae::Drones drones(memory, 2, 0s);
+        EXPECT_TRUE(drones.add(
+            "a", {.ends = false, .uav_id = "a", .information = "", .lifetime = 60s}, now));
+        EXPECT_TRUE(drones.add(
+            "b", {.ends = false, .uav_id = "b", .information = "x", .lifetime = {}}, now));
+        EXPECT_FALSE(drones.add(
+            "c", {.ends = false, .uav_id = "c", .information = "", .lifetime = {}}, now));
+        // An update without a lifetime keeps the old one.
+        EXPECT_TRUE(drones.add(
+            "a", {.ends = false, .uav_id = "a", .information = "new", .lifetime = {}}, now + 10s));
+    }
+    uae::Drones drones(memory, 2, 0s); // after a restart
+    ASSERT_TRUE(drones.get("a", now + 59s));
+    EXPECT_EQ(drones.get("a", now + 59s)->information, "new");
+    EXPECT_FALSE(drones.get("a", now + 60s));
+    EXPECT_FALSE(drones.get("b", now + 60s)->until) << "until it de-registers";
+    drones.expire(now + 60s);
+    EXPECT_EQ(drones.size(), 1U);
+    EXPECT_EQ(memory.kept.size(), 1U);
+    EXPECT_TRUE(drones.remove("b"));
+    EXPECT_FALSE(drones.remove("b"));
+    uae::Drones limited(memory, 2, 30s);
+    EXPECT_TRUE(
+        limited.add("a", {.ends = false, .uav_id = "a", .information = "", .lifetime = 60s}, now));
+    EXPECT_EQ(limited.get("a", now)->until, now + 30s);
+    EXPECT_TRUE(
+        limited.add("b", {.ends = false, .uav_id = "b", .information = "", .lifetime = {}}, now));
+    EXPECT_EQ(limited.get("b", now)->until, now + 30s);
+}
+
 http2::TlsConfig tls_of(const char* nf) {
     return {.cert_path = std::string(CERTS_DIR) + "/" + nf + "/cert.pem",
             .key_path = std::string(CERTS_DIR) + "/" + nf + "/key.pem",
@@ -167,6 +267,13 @@ public:
                               resp.status = 204;
                               return resp;
                           });
+        // The UDM names the GPSI of a SUPI: imsi-<n> is msisdn-<n>.
+        server_.add_route(
+            "GET", "/nudm-sdm/v2/{ueId}/id-translation-result", [](const http2::Request& req) {
+                const auto supi = req.path_params.at("ueId");
+                return http2::Response::json(
+                    200, json{{"supi", supi}, {"gpsi", "msisdn-" + supi.substr(5)}}.dump());
+            });
         for (const std::string path : {"/uss/uav-status", "/near"}) {
             server_.add_route("POST", path, [this, path](const http2::Request& req) {
                 const std::lock_guard lock(mutex_);
@@ -270,6 +377,8 @@ protected:
         cfg["cells"] = kCells;
         cfg["uav_ids"] = {{"caa-2", kSecond}};
         cfg["consumers"] = consumers;
+        cfg["drone_link"]["enabled"] = with_drones;
+        cfg["drone_link"]["bind_address"] = "127.0.0.1";
         std::ofstream(uae_config) << cfg.dump(2);
         ::setenv("UAE_CONFIG_FILE", uae_config.c_str(), 1);
         uae_.emplace(UAE_PATH);
@@ -330,11 +439,13 @@ protected:
 
     Peers peers;
     std::string token;
+    bool with_drones = false;
     http2::Client client{tls_of("hello-nf")};
     const std::string suffix = std::to_string(::getpid()) + ".json";
     const std::string nef_config = std::filesystem::temp_directory_path() / ("uae-nef-" + suffix);
     const std::string uae_config = std::filesystem::temp_directory_path() / ("uae-" + suffix);
-    std::optional<nf_test::SpawnedProcess> nrf_, nef_, uae_;
+    const std::string aanf_config = std::filesystem::temp_directory_path() / ("uae-aanf-" + suffix);
+    std::optional<nf_test::SpawnedProcess> nrf_, nef_, aanf_, uae_;
 };
 
 // TS 23.255 7.5.2: the drone system hears where its drones are and whether they are connected.
@@ -418,6 +529,65 @@ TEST_F(UaeServer, KeepsItsSubscriptionsOverARestart) {
     EXPECT_EQ(peers.followed(), 6U);
     ASSERT_EQ(moves(kSecond, "000000020"), 204);
     EXPECT_TRUE(told("/near", 1)) << "the place of the first is still known";
+}
+
+// TS 24.257 6.4 to 6.6: a drone registers with the key of its SIM, and only itself.
+TEST_F(UaeServer, ADroneRegistersItselfOnly) {
+    std::ifstream in(AANF_CONFIG_TEMPLATE);
+    json cfg = json::parse(in);
+    cfg["udm_base_url"] = peers.base();
+    cfg["gpsi_af_fqdns"] = {"drones.operator.test"};
+    std::ofstream(aanf_config) << cfg.dump(2);
+    ::setenv("AANF_CONFIG_FILE", aanf_config.c_str(), 1);
+    aanf_.emplace(AANF_PATH);
+    ::unsetenv("AANF_CONFIG_FILE");
+    ASSERT_TRUE(nf_test::wait_registered("AANF", "naanf-akma"));
+    with_drones = true;
+    start_uae();
+    nf_test::wait_tcp_listening(7850);
+
+    // As the AUSF after the drone's authentication (TS 33.535 6.1).
+    const aka_crypto::Kakma kakma{9, 7, 3};
+    const std::string a_kid = "uae." + suffix + "@akma.5gc.mnc070.mcc999.3gppnetwork.org";
+    http2::Client ausf(tls_of("ausf"));
+    nf_test::attach_test_tokens(ausf);
+    http2::ClientRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:7824/naanf-akma/v1/register-anchorkey";
+    req.headers.emplace("content-type", "application/json");
+    req.body =
+        json{{"supi", "imsi-99970000002"}, {"aKId", a_kid}, {"kAkma", aka_crypto::to_hex(kakma)}}
+            .dump();
+    const auto anchored = ausf.send(req);
+    ASSERT_TRUE(anchored.has_value()) << anchored.error();
+    ASSERT_EQ(anchored->status, 200) << anchored->body;
+
+    const auto af = aka_crypto::af_id_octets(
+                        app_keys::af_id("drones.operator.test", app_keys::kTls13PskProtocol))
+                        .value();
+    const auto kaf = aka_crypto::derive_kaf(kakma, af);
+    nf_test::PhoneClient drone("3GPP-AKMA;" + a_kid, {kaf.begin(), kaf.end()}, uae::kUaeInfoType);
+    const auto life = "<proposed-registration-lifetime>600</proposed-registration-lifetime>";
+    const auto done = drone.send(7850, registration(kSecond, life));
+    ASSERT_EQ(done.status, 200) << done.body;
+    EXPECT_EQ(done.type, uae::kUaeInfoType);
+    EXPECT_EQ(done.body, uae::write_result(false, true, 600s));
+    // By its CAA-level ID, which the operator has for this GPSI; the lifetime goes on.
+    const auto update = drone.send(7850, registration("caa-2")).body;
+    EXPECT_NE(update.find("<result>success</result>"), std::string::npos) << update;
+    EXPECT_NE(update.find("<registration-lifetime>"), std::string::npos) << update;
+    EXPECT_EQ(drone.send(7850, registration(kFirst)).body, uae::write_result(false, false))
+        << "another's";
+    EXPECT_EQ(drone.send(7850, deregistration(kFirst)).body, uae::write_result(true, false));
+    EXPECT_EQ(drone.send(7850, "<a/>").status, 400);
+
+    start_uae(); // it is still registered
+    nf_test::wait_tcp_listening(7850);
+    EXPECT_EQ(drone.send(7850, deregistration(kSecond)).body, uae::write_result(true, true));
+    EXPECT_EQ(drone.send(7850, deregistration(kSecond)).body, uae::write_result(true, false));
+    nf_test::PhoneClient stranger(
+        "3GPP-AKMA;" + a_kid, std::vector<std::uint8_t>(32, 1), uae::kUaeInfoType);
+    EXPECT_EQ(stranger.send(7850, registration(kSecond)).status, 0) << "a wrong key";
 }
 
 TEST_F(UaeServer, RefusesWhatItCannotServe) {

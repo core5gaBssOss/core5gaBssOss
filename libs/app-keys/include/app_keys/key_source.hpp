@@ -19,7 +19,8 @@ namespace app_keys {
 
 struct PhoneContext {
     std::array<std::uint8_t, 32> key{}; // the KAF, or the Ks_NAF of GBA
-    std::string supi;
+    std::string supi;                   // or, when the AAnF tells this application that instead:
+    std::string gpsi;
     std::chrono::system_clock::time_point until;
 };
 
@@ -37,6 +38,10 @@ std::string af_id(const std::string& fqdn, const std::string& protocol);
 
 class KeySource {
 public:
+    // Which identity of the UE this AF needs. The AAnF gives one of them (TS 33.535 6.2.1): the
+    // GPSI to those in its `gpsi_af_fqdns`.
+    enum class Identity { Supi, Gpsi };
+
     struct NoKey {
         bool refused = false; // the AAnF answered
         bool renew = false;   // the BSF has no such key: the UE has to bootstrap again
@@ -49,7 +54,8 @@ public:
               std::string fqdn,
               std::chrono::seconds keep,
               std::chrono::milliseconds timeout,
-              sbi_core::http2::TlsConfig tls);
+              sbi_core::http2::TlsConfig tls,
+              Identity identity = Identity::Supi);
 
     // From the context kept for this A-KID, else from the AAnF.
     tl::expected<PhoneContext, NoKey> get(const std::string& a_kid, const std::string& protocol);
@@ -58,6 +64,7 @@ private:
     const std::string aanf_base_;
     const std::string fqdn_;
     const std::chrono::seconds keep_;
+    const Identity identity_;
     sbi_core::http2::Client client_;
     sbi_core::http2::Client token_client_;
     sbi_core::OAuth2Client token_;
