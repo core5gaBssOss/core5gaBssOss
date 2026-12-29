@@ -74,16 +74,22 @@ struct Context {
     bool authorized = false;
 };
 
-// Bounded (ADR-0798; never-repeat 6), keyed by GPSI + Service Level Device Identity and by
-// notifyCorrId. Thread-safe.
+// Bounded (ADR-0798; never-repeat 6), keyed by GPSI + Service Level Device Identity + the
+// authNotificationURI of the consumer (the AMF and each PDU session have their own, ADR-0971), and
+// by notifyCorrId. Thread-safe.
 class ContextStore {
 public:
     explicit ContextStore(std::size_t max_entries) : max_entries_(max_entries) {}
-    std::optional<Context> find(const std::string& gpsi, const std::string& service_level_id) const;
+    std::optional<Context> find(const std::string& gpsi,
+                                const std::string& service_level_id,
+                                const std::optional<std::string>& consumer_notify_uri) const;
+    // Whichever consumer asked. An authorized one goes first.
+    std::optional<Context> find_any(const std::string& gpsi,
+                                    const std::string& service_level_id) const;
     std::optional<Context> find_by_corr(const std::string& notify_corr_id) const;
-    // Inserts or replaces the context of ctx.gpsi + ctx.service_level_id. False when full.
+    // Inserts or replaces the context with the same key. False when full.
     bool put(const Context& ctx);
-    void erase(const std::string& gpsi, const std::string& service_level_id);
+    void erase(const Context& ctx);
     std::size_t size() const;
 
 private:
@@ -93,10 +99,9 @@ private:
 };
 
 // Nnef UAVAuthInfo -> Naf UAVAuthInfo (TS 23.256 5.2.2.2 step 3). Carried: gpsi, serviceLevelId,
-// ipAddr, pei, authContainer (authMsgPayload, authResult); the NEF's own notifyUri and
-// notifyCorrId. Not carried (disclosed): authMsgType (TS 29.256 Bytes "Service-level-AA payload
-// type" vs TS 29.255 enum UUAA/C2AUTH, no mapping defined), the deprecated authMsg (RefToBinaryData
-// vs string), and uavLocInfo (no Cell ID to geographic area translation).
+// ipAddr, pei, authContainer (authMsgType, authMsgPayload, authResult); the NEF's own notifyUri and
+// notifyCorrId. Not carried (disclosed): the deprecated authMsg (RefToBinaryData vs string), and
+// uavLocInfo (no Cell ID to geographic area translation).
 sbi_gen::UAVAuthInfo_Naf_Authentication
 to_uss_request(const sbi_gen::UAVAuthInfo_Nnef_Authentication& in,
                const std::string& notify_uri,
@@ -104,12 +109,18 @@ to_uss_request(const sbi_gen::UAVAuthInfo_Nnef_Authentication& in,
 
 // The final USS answer carries an AuthResult (in an authContainer item, or the deprecated
 // top-level authResult); intermediate round trips carry none (TS 29.256 5.2.2.2.1 step 2a).
+// With results for UUAA and for C2 it is the one for UUAA: "If C2 authorization request is sent
+// during UUAA-SM, the final response indicates that at least UUAA has succeeded"
+// (table 6.1.3.2.3.1-3).
 std::optional<std::string> final_auth_result(const sbi_gen::UAVAuthResponse_Naf_Authentication& r);
 
+// Every payload is for C2 authorization, TS 23.256 5.2.5.2.3.
+bool only_c2(const sbi_gen::UAVAuthInfo_Nnef_Authentication& in);
+
 // Naf UAVAuthResponse -> Nnef UAVAuthResponse (TS 23.256 5.2.2.2 step 6). gpsi, serviceLevelId,
-// authContainer (authMsgPayload, authResult), the deprecated authResult when the USS sent it,
-// authProfIndex; notifyCorrId on the final answer. Not carried (disclosed): authMsgType and
-// authSessAmbr (TS 29.255 BitRate vs TS 29.256 Ambr with uplink and downlink, no mapping defined).
+// authContainer (authMsgType, authMsgPayload, authResult), the deprecated authResult when the USS
+// sent it, authProfIndex; notifyCorrId on the final answer. Not carried (disclosed): authSessAmbr
+// (TS 29.255 BitRate vs TS 29.256 Ambr with uplink and downlink, no mapping defined).
 sbi_gen::UAVAuthResponse_Nnef_Authentication
 to_consumer_response(const sbi_gen::UAVAuthResponse_Naf_Authentication& in,
                      const std::string& gpsi,

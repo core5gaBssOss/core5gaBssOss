@@ -3,9 +3,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../../nfs/amf/src/uuaa.hpp"
+#include "../../nfs/smf/src/uuaa.hpp"
 #include "uas_core/service_level_aa.hpp"
 #include "uas_core/uav_authentication.hpp"
-#include "uuaa.hpp"
 
 #include <gtest/gtest.h>
 
@@ -137,6 +138,49 @@ TEST(UavNotice, IsReadFromTheYamlsNames) {
     auto unknown = body;
     unknown["notifType"] = "SOMETHING";
     EXPECT_FALSE(uas::parse_uav_notice("application/json", unknown.dump()).has_value());
+}
+
+TEST(SessionUuaa, FindsTheContainerInTheSessionMessages) {
+    // Establishment: rates FF FF, 5GSM capability, always-on, 0x55 and then the container.
+    const Bytes request{
+        0x2E, 5, 1, 0xC1, 0xFF, 0xFF, 0x28, 1, 0, 0xB1, 0x55, 0, 17, 0x72, 0, 2, 7, 8};
+    EXPECT_EQ(smf::service_level_aa_of_request(request), (Bytes{7, 8}));
+    EXPECT_FALSE(smf::service_level_aa_of_modification(request).has_value());
+    // Modification: a cause and the rates are TV here.
+    const Bytes change{0x2E, 5, 9, 0xC9, 0x59, 36, 0x13, 0xFF, 0xFF, 0x7A, 0, 1, 0, 0x72, 0, 1, 7};
+    EXPECT_EQ(smf::service_level_aa_of_modification(change), (Bytes{7}));
+    for (std::size_t size = 0; size < change.size(); ++size) {
+        EXPECT_FALSE(smf::service_level_aa_of_modification(
+                         {change.begin(), change.begin() + static_cast<std::ptrdiff_t>(size)})
+                         .has_value())
+            << size;
+    }
+}
+
+TEST(SessionUuaa, TheUeHearsOfUuaaAndC2Separately) {
+    uas::UavLoginStep step;
+    step.result = uas::UavLoginResult::Success;
+    step.c2_result = uas::AaResult::Failed;
+    auto told = smf::result_for_ue(step, /*only_c2=*/false);
+    EXPECT_EQ(told.result, uas::AaResult::Successful);
+    EXPECT_EQ(told.c2_result, uas::AaResult::Failed);
+    step.result = uas::UavLoginResult::NoAnswer;
+    told = smf::result_for_ue(step, /*only_c2=*/true);
+    EXPECT_EQ(told.result, uas::AaResult::NoInformation);
+    EXPECT_EQ(told.c2_result, uas::AaResult::Failed);
+}
+
+TEST(SessionUuaa, ItsSettingNamesTheServices) {
+    EXPECT_FALSE(smf::parse_uuaa(json::object())->enabled);
+    EXPECT_FALSE(smf::parse_uuaa({{"enabled", true}}).has_value()) << "for what?";
+    EXPECT_FALSE(smf::parse_uuaa({{"timeout_ms", 0}}).has_value());
+    const auto setting = smf::parse_uuaa(
+        {{"enabled", true},
+         {"services", {{{"dnn", "Drones"}, {"snssai", {{"sst", 1}, {"sd", "00000A"}}}}}}});
+    ASSERT_TRUE(setting.has_value());
+    EXPECT_TRUE(smf::is_aerial_service(*setting, "drones", {{"sst", 1}, {"sd", "00000a"}}));
+    EXPECT_FALSE(smf::is_aerial_service(*setting, "drones", {{"sst", 1}}));
+    EXPECT_FALSE(smf::is_aerial_service(*setting, "internet", {{"sst", 1}, {"sd", "00000a"}}));
 }
 
 } // namespace

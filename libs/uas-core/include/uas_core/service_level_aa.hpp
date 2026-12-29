@@ -21,6 +21,9 @@ struct AaPayload {
     std::vector<std::uint8_t> data;
 };
 
+// There is something, and all of it is for C2 authorization.
+bool only_for_c2(const std::vector<AaPayload>& payloads);
+
 // The contents of a Service-level-AA container, TS 24.501 9.11.2.10.
 struct ServiceLevelAa {
     std::string device_id;      // the CAA-level UAV ID; empty when absent

@@ -74,18 +74,42 @@ std::optional<std::string> resolve_uss(const UssRouting& routing,
 }
 
 namespace {
-std::string key_of(const std::string& gpsi, const std::string& service_level_id) {
-    return gpsi + '\n' + service_level_id;
+std::string key_of(const std::string& gpsi,
+                   const std::string& service_level_id,
+                   const std::optional<std::string>& consumer_notify_uri) {
+    return gpsi + '\n' + service_level_id + '\n' + consumer_notify_uri.value_or("");
+}
+std::string key_of(const Context& ctx) {
+    return key_of(ctx.gpsi, ctx.service_level_id, ctx.consumer_notify_uri);
 }
 } // namespace
 
-std::optional<Context> ContextStore::find(const std::string& gpsi,
-                                          const std::string& service_level_id) const {
+std::optional<Context>
+ContextStore::find(const std::string& gpsi,
+                   const std::string& service_level_id,
+                   const std::optional<std::string>& consumer_notify_uri) const {
     const std::lock_guard lock(mutex_);
-    if (auto it = by_key_.find(key_of(gpsi, service_level_id)); it != by_key_.end()) {
+    if (auto it = by_key_.find(key_of(gpsi, service_level_id, consumer_notify_uri));
+        it != by_key_.end()) {
         return it->second;
     }
     return std::nullopt;
+}
+
+std::optional<Context> ContextStore::find_any(const std::string& gpsi,
+                                              const std::string& service_level_id) const {
+    const std::lock_guard lock(mutex_);
+    const auto prefix = key_of(gpsi, service_level_id, std::nullopt);
+    std::optional<Context> found;
+    for (auto it = by_key_.lower_bound(prefix);
+         it != by_key_.end() && it->first.starts_with(prefix);
+         ++it) {
+        if (it->second.authorized) {
+            return it->second;
+        }
+        found = it->second;
+    }
+    return found;
 }
 
 std::optional<Context> ContextStore::find_by_corr(const std::string& notify_corr_id) const {
@@ -100,7 +124,7 @@ std::optional<Context> ContextStore::find_by_corr(const std::string& notify_corr
 
 bool ContextStore::put(const Context& ctx) {
     const std::lock_guard lock(mutex_);
-    const auto key = key_of(ctx.gpsi, ctx.service_level_id);
+    const auto key = key_of(ctx);
     if (!by_key_.contains(key) && by_key_.size() >= max_entries_) {
         return false;
     }
@@ -108,9 +132,9 @@ bool ContextStore::put(const Context& ctx) {
     return true;
 }
 
-void ContextStore::erase(const std::string& gpsi, const std::string& service_level_id) {
+void ContextStore::erase(const Context& ctx) {
     const std::lock_guard lock(mutex_);
-    by_key_.erase(key_of(gpsi, service_level_id));
+    by_key_.erase(key_of(ctx));
 }
 
 std::size_t ContextStore::size() const {
@@ -120,11 +144,20 @@ std::size_t ContextStore::size() const {
 
 namespace {
 
+// TS 29.256 table 5.2.6.2.4 has the octet of TS 24.501 9.11.2.15 (as Bytes), TS 29.255 a name.
+constexpr const char* kUuaaOctet = "AQ==";   // 1
+constexpr const char* kC2AuthOctet = "Ag=="; // 2
+
 std::vector<sbi_gen::AuthContainer_Naf_Authentication>
 to_naf(const std::vector<sbi_gen::AuthContainer_Nnef_Authentication>& in) {
     std::vector<sbi_gen::AuthContainer_Naf_Authentication> out;
     for (const auto& c : in) {
         sbi_gen::AuthContainer_Naf_Authentication o;
+        if (c.authMsgType == kUuaaOctet) {
+            o.authMsgType = sbi_gen::AuthMsgType{sbi_gen::AuthMsgType::UUAA};
+        } else if (c.authMsgType == kC2AuthOctet) {
+            o.authMsgType = sbi_gen::AuthMsgType{sbi_gen::AuthMsgType::C2AUTH};
+        }
         o.authMsgPayload = c.authMsgPayload;
         if (c.authResult.has_value()) {
             o.authResult = sbi_gen::AuthResult_Naf_Authentication{c.authResult->value};
@@ -139,6 +172,13 @@ to_nnef(const std::vector<sbi_gen::AuthContainer_Naf_Authentication>& in) {
     std::vector<sbi_gen::AuthContainer_Nnef_Authentication> out;
     for (const auto& c : in) {
         sbi_gen::AuthContainer_Nnef_Authentication o;
+        if (c.authMsgType.has_value()) {
+            if (c.authMsgType->value == sbi_gen::AuthMsgType::UUAA) {
+                o.authMsgType = kUuaaOctet;
+            } else if (c.authMsgType->value == sbi_gen::AuthMsgType::C2AUTH) {
+                o.authMsgType = kC2AuthOctet;
+            }
+        }
         o.authMsgPayload = c.authMsgPayload;
         if (c.authResult.has_value()) {
             o.authResult = sbi_gen::AuthResult_Nnef_Authentication{c.authResult->value};
@@ -171,7 +211,9 @@ std::optional<std::string> final_auth_result(const sbi_gen::UAVAuthResponse_Naf_
     std::optional<std::string> result;
     if (r.authContainer.has_value()) {
         for (const auto& c : *r.authContainer) {
-            if (c.authResult.has_value()) {
+            const bool for_c2 =
+                c.authMsgType.has_value() && c.authMsgType->value == sbi_gen::AuthMsgType::C2AUTH;
+            if (c.authResult.has_value() && (!for_c2 || !result.has_value())) {
                 result = c.authResult->value;
             }
         }
@@ -180,6 +222,12 @@ std::optional<std::string> final_auth_result(const sbi_gen::UAVAuthResponse_Naf_
         result = r.authResult->get<std::string>();
     }
     return result;
+}
+
+bool only_c2(const sbi_gen::UAVAuthInfo_Nnef_Authentication& in) {
+    return in.authContainer.has_value() && !in.authContainer->empty() &&
+           std::ranges::all_of(*in.authContainer,
+                               [](const auto& c) { return c.authMsgType == kC2AuthOctet; });
 }
 
 sbi_gen::UAVAuthResponse_Nnef_Authentication

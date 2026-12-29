@@ -1576,7 +1576,7 @@ gtest_discover_tests(amf_reallocation_tests PROPERTIES TIMEOUT 300)
 
 # UUAA-MM, TS 23.256 5.2.2: a drone, its USS and the core between them.
 add_executable(uas_core_tests test_uas_core.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/amf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
 target_include_directories(uas_core_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
 target_link_libraries(uas_core_tests PRIVATE uas_core sbi_core sbi_generated ngap_core

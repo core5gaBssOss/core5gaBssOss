@@ -13,7 +13,7 @@ using nlohmann::json;
 namespace {
 
 constexpr const char* kPath = "/nnef-authentication/v1/uav-authentications";
-constexpr const char* kPart = "service-level-aa";
+constexpr const char* kPart = "service-level-aa-";
 
 struct Message {
     json root;
@@ -38,23 +38,32 @@ tl::expected<Message, std::string> open(const std::string& content_type, const s
     return out;
 }
 
-// The first payload. AuthContainer.authMsgType has no value defined in TS 29.256 for either kind
-// of payload, so its type is what the procedure is about.
-std::optional<AaPayload>
-payload_of(const std::optional<std::vector<sbi_gen::AuthContainer_Nnef_Authentication>>& container,
-           const std::vector<sbi_core::multipart::Part>& parts) {
-    for (const auto& one :
-         container.value_or(std::vector<sbi_gen::AuthContainer_Nnef_Authentication>{})) {
-        const auto as_json = json(one);
-        const auto id = as_json.value("/authMsgPayload/contentId"_json_pointer, std::string{});
+using Containers = std::vector<sbi_gen::AuthContainer_Nnef_Authentication>;
+
+// AuthContainer.authMsgType is the octet of TS 24.501 9.11.2.15, as Bytes.
+std::string message_type(std::uint8_t type) {
+    return type == kC2Payload ? "Ag==" : "AQ==";
+}
+bool is_for_c2(const sbi_gen::AuthContainer_Nnef_Authentication& one, std::uint8_t otherwise) {
+    return one.authMsgType.has_value() ? *one.authMsgType == message_type(kC2Payload)
+                                       : otherwise == kC2Payload;
+}
+
+// `otherwise`: the type of what comes without one, as authMsgType is optional.
+std::vector<AaPayload> payloads_of(const std::optional<Containers>& container,
+                                   const std::vector<sbi_core::multipart::Part>& parts,
+                                   std::uint8_t otherwise) {
+    std::vector<AaPayload> out;
+    for (const auto& one : container.value_or(Containers{})) {
+        const auto id = json(one).value("/authMsgPayload/contentId"_json_pointer, std::string{});
         for (const auto& part : parts) {
             if (!id.empty() && part.content_id == id && !part.body.empty()) {
-                return AaPayload{.type = kUuaaPayload,
-                                 .data = {part.body.begin(), part.body.end()}};
+                out.push_back({.type = is_for_c2(one, otherwise) ? kC2Payload : kUuaaPayload,
+                               .data = {part.body.begin(), part.body.end()}});
             }
         }
     }
-    return std::nullopt;
+    return out;
 }
 
 std::string content_type_of(const sbi_core::http2::ClientResponse& resp) {
@@ -75,7 +84,7 @@ tl::expected<UavNotice, std::string> parse_uav_notice(const std::string& content
         UavNotice out{.gpsi = notice.gpsi,
                       .device_id = notice.serviceLevelId,
                       .notify_corr_id = notice.notifyCorrId,
-                      .payload = payload_of(notice.authContainer, message->parts)};
+                      .payloads = payloads_of(notice.authContainer, message->parts, kUuaaPayload)};
         if (notice.notifType.value == sbi_gen::NotifType::REAUTH) {
             out.what = UavNotice::What::Reauthenticate;
         } else if (notice.notifType.value == sbi_gen::NotifType::UPDATEAUTH) {
@@ -100,7 +109,7 @@ UavAuthentication::UavAuthentication(std::string nef_base,
     client_.set_timeouts(std::chrono::milliseconds(5000), timeout);
 }
 
-UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayload>& payload) {
+UavLoginStep UavAuthentication::next(UavLogin& login, const std::vector<AaPayload>& payloads) {
     const auto token = oauth_.get_bearer_token();
     if (!token.has_value()) {
         spdlog::error("uuaa: no NEF token: {}", token.error());
@@ -118,6 +127,7 @@ UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayl
         add("dnn", login.dnn);
         add("sNssai", login.snssai);
         add("ueLocInfo", login.location);
+        add("ipAddr", login.ip);
         if (!login.server_address.empty()) {
             body["authServerAddress"] = login.server_address;
         }
@@ -126,19 +136,37 @@ UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayl
     req.method = "POST";
     req.url = nef_base_ + kPath;
     req.headers.emplace("authorization", "Bearer " + *token);
-    if (payload.has_value() && !payload->data.empty()) {
-        body["authContainer"] = json::array({{{"authMsgPayload", {{"contentId", kPart}}}}});
-        const auto encoded = sbi_core::multipart::encode(
-            {{.content_type = "application/json", .content_id = std::nullopt, .body = body.dump()},
-             {.content_type = "application/octet-stream",
-              .content_id = kPart,
-              .body = {payload->data.begin(), payload->data.end()}}});
+    std::vector<sbi_core::multipart::Part> parts(1); // the JSON goes first
+    json container = json::array();
+    for (const auto& payload : payloads) {
+        json one{{"authMsgType", message_type(payload.type.value_or(kUuaaPayload))}};
+        if (payload.data.empty()) {
+            if (payload.type == kC2Payload) { // what is asked for, with nothing more to say
+                container.push_back(std::move(one));
+            }
+            continue;
+        }
+        const auto id = kPart + std::to_string(parts.size());
+        one["authMsgPayload"] = {{"contentId", id}};
+        container.push_back(std::move(one));
+        parts.push_back({.content_type = "application/octet-stream",
+                         .content_id = id,
+                         .body = {payload.data.begin(), payload.data.end()}});
+    }
+    if (!container.empty()) {
+        body["authContainer"] = std::move(container);
+    }
+    if (parts.size() > 1) {
+        parts.front() = {
+            .content_type = "application/json", .content_id = std::nullopt, .body = body.dump()};
+        const auto encoded = sbi_core::multipart::encode(parts);
         req.headers.emplace("content-type", encoded.content_type_header);
         req.body = encoded.body;
     } else {
         req.headers.emplace("content-type", "application/json");
         req.body = body.dump();
     }
+    const bool only_c2 = only_for_c2(payloads);
     const auto resp = client_.send(req);
     if (!resp.has_value()) {
         spdlog::error("uuaa: the NEF does not answer: {}", resp.error());
@@ -152,7 +180,8 @@ UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayl
                                : std::string{};
         spdlog::warn("uuaa: the UAV {} is not authorized: {}", login.device_id, cause);
         return {.result = UavLoginResult::Failure,
-                .payload = std::nullopt,
+                .payloads = {},
+                .c2_result = only_c2 ? AaResult::Failed : AaResult::NoInformation,
                 .authorized_id = {},
                 .notify_corr_id = {},
                 .profile_index = {},
@@ -172,11 +201,21 @@ UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayl
         const auto answer = message->root.get<sbi_gen::UAVAuthResponse_Nnef_Authentication>();
         login.begun = true;
         UavLoginStep out;
-        out.payload = payload_of(answer.authContainer, message->parts);
+        const std::uint8_t asked = only_c2 ? kC2Payload : kUuaaPayload;
+        out.payloads = payloads_of(answer.authContainer, message->parts, asked);
         std::optional<std::string> result;
-        for (const auto& one : answer.authContainer.value_or(
-                 std::vector<sbi_gen::AuthContainer_Nnef_Authentication>{})) {
-            if (one.authResult.has_value()) {
+        for (const auto& one : answer.authContainer.value_or(Containers{})) {
+            if (!one.authResult.has_value()) {
+                continue;
+            }
+            const bool for_c2 = is_for_c2(one, asked);
+            if (for_c2) {
+                out.c2_result =
+                    one.authResult->value == sbi_gen::AuthResult_Nnef_Authentication::AUTH_SUCCESS
+                        ? AaResult::Successful
+                        : AaResult::Failed;
+            }
+            if (!for_c2 || !result.has_value()) { // with both, the one for UUAA
                 result = one.authResult->value;
             }
         }
@@ -185,7 +224,7 @@ UavLoginStep UavAuthentication::next(UavLogin& login, const std::optional<AaPayl
             result = answer.authResult->get<std::string>(); // the deprecated place
         }
         if (!result.has_value()) {
-            if (!out.payload.has_value()) {
+            if (out.payloads.empty()) {
                 spdlog::error("uuaa: the NEF gives neither a result nor a message for the UE");
                 return {};
             }

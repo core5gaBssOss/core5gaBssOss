@@ -74,6 +74,11 @@ std::optional<std::string> address_text(std::span<const std::uint8_t> value) {
 
 } // namespace
 
+bool only_for_c2(const std::vector<AaPayload>& payloads) {
+    return !payloads.empty() &&
+           std::ranges::all_of(payloads, [](const auto& one) { return one.type == kC2Payload; });
+}
+
 std::optional<ServiceLevelAa> decode_service_level_aa(std::span<const std::uint8_t> in) {
     ServiceLevelAa out;
     std::optional<std::uint8_t> type;
