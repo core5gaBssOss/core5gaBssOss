@@ -59,6 +59,9 @@ spec:
             - name: metrics
               containerPort: 9551
               protocol: TCP
+          readinessProbe: # its other ports are UDP
+            tcpSocket: {port: metrics}
+            periodSeconds: 5
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.
             - name: config

@@ -58,6 +58,9 @@ spec:
             - name: li-x1
               containerPort: 7816
               protocol: TCP
+          readinessProbe: # no requests before it listens (ADR-1030)
+            tcpSocket: {port: sbi}
+            periodSeconds: 5
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.
             - name: config

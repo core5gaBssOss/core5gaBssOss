@@ -49,6 +49,9 @@ spec:
             - name: metrics
               containerPort: 9491
               protocol: TCP
+          readinessProbe: # no requests before it listens (ADR-1030)
+            tcpSocket: {port: x1}
+            periodSeconds: 5
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.
             - name: config

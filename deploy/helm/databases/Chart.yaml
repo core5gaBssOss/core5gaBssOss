@@ -1,0 +1,6 @@
+apiVersion: v2
+name: databases
+description: PostgreSQL pair, Valkey pair with three watchers, and the job that makes the schemas (ADR-1030). Needs the etcd of the node-config chart.
+type: application
+version: 0.1.0
+appVersion: "0.6.0"

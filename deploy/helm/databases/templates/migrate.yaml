@@ -1,0 +1,61 @@
+# Makes the databases and brings their schemas to this release (ADR-0874), at each install and upgrade.
+# A program that starts earlier ends and is started again until its schema is there.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate-{{ .Release.Revision }}
+  labels:
+    app.kubernetes.io/name: db-migrate
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  backoffLimit: 60
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-migrate
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      securityContext:
+        {{- include "databases.pod-security" (dict "group" 999) | nindent 8 }}
+      containers:
+        - name: db-migrate
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+          securityContext:
+            {{- include "databases.container-security" . | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              # Not before the first server has made its databases (init-domain-dbs.sh; this is its last
+              # step): both would make the same ones, and Patroni begins again when its own part fails.
+              until [ "$(psql -Atqc "SELECT 1 FROM pg_namespace WHERE nspname = 'public' AND pg_get_userbyid(nspowner) = 'keycloak'" "$MIGRATE_URL_KEYCLOAK")" = 1 ]; do sleep 2; done
+              psql -q -v ON_ERROR_STOP=1 "$MIGRATE_URL_SERVER" -f /src/deploy/db/databases.sql && exec python3 /src/scripts/db/migrate.py up --adopt
+          env:
+            - name: MIGRATE_URL_SERVER
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/postgres?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
+            - name: MIGRATE_URL_CHARGING
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
+            - name: MIGRATE_URL_ORCHESTRATION
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/orchestration?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
+            - name: MIGRATE_URL_KEYCLOAK
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/keycloak?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
+            - name: MIGRATE_URL_UDR
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/udr?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dudr"
+            - name: MIGRATE_URL_ADRF
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/adrf?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dadrf"
+            - name: MIGRATE_URL_SMSC
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/smsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dsmsc"
+            - name: MIGRATE_URL_OPERATOR_IAM
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/operator_iam?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
+            - name: MIGRATE_URL_MMSC
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/mmsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dmmsc"
+          volumeMounts:
+            - {name: certs, mountPath: /certs, readOnly: true}
+      volumes:
+        - name: certs
+          secret:
+            secretName: {{ .Values.certs.postgres }}
+            defaultMode: 0440

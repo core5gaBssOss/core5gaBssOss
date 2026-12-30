@@ -43,6 +43,9 @@ spec:
             - name: metrics
               containerPort: 9510
               protocol: TCP
+          readinessProbe: # no requests before it listens (ADR-1030)
+            tcpSocket: {port: https}
+            periodSeconds: 5
           volumeMounts:
             # config/oam-gui-bff.json's server_cert_path/client_cert_path (same file, this NF is
             # simultaneously an SBI server and client) resolve to /build/certs/oam-gui-bff/*.pem

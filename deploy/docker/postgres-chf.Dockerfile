@@ -31,3 +31,13 @@ RUN apt-get update \
 
 COPY deploy/docker/postgres-chf/patroni.yml /etc/patroni.yml
 COPY deploy/docker/postgres-chf/new-database.sh /usr/local/bin/new-database.sh
+
+# ADR-1030: the schemas of this release and the program that brings a database to them. In Kubernetes
+# they come from the image; compose mounts its own over them.
+COPY deploy/db /domain-ddl
+COPY deploy/db /src/deploy/db
+COPY scripts/db /src/scripts/db
+COPY nfs/udr/schema.postgres.sql /src/nfs/udr/schema.postgres.sql
+COPY nfs/adrf/schema.sql /src/nfs/adrf/schema.sql
+COPY nfs/smsc/schema.sql /src/nfs/smsc/schema.sql
+COPY nfs/mmsc/schema.sql /src/nfs/mmsc/schema.sql

@@ -921,6 +921,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1027](decisions/ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md) The certificates have the SBA profile of TS 33.310
 - [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
 - [1029](decisions/ADR-1029-settings-take-effect-while-a-node-runs.md) Settings take effect while a node runs
+- [1030](decisions/ADR-1030-one-command-installs-the-core-in-kubernetes-with-its.md) One command installs the core in Kubernetes with its databases
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -18,8 +18,7 @@
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
-# plus, when any Valkey NF is listed, the Secret "valkey-users-acl" (users.acl) for the cluster's
-# Valkey, which must run with `--aclfile` or every Valkey NF fails WRONGPASS at start (ADR-0571).
+# plus the Secrets "postgres-chf-certs" and "valkey-certs" of the databases chart (ADR-1030). A Valkey of your own needs users.acl of the latter as its `--aclfile` (ADR-0571).
 # Certificates come from scripts/gen-lab-pki.sh (generated into certs/ if missing, CA reused), so
 # each names DNS:<nf> -- the chart's Service name. LAB ONLY: a production cluster brings its own CA
 # (e.g. cert-manager) and fills Secrets with the same keys.
@@ -36,12 +35,16 @@ if [ ${#NFS[@]} -eq 0 ]; then
     for chart in "${REPO_ROOT}"/deploy/helm/*/Chart.yaml; do
         nf="$(basename "$(dirname "${chart}")")"
         # nwdaf-mtlf mounts the NWDAF's own Secret, nwdaf-certs (ADR-0517).
-        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf) continue ;; esac
+        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf | databases) continue ;; esac
         NFS+=("${nf}")
     done
 fi
 
-"${REPO_ROOT}/scripts/gen-lab-pki.sh" nrf "${NFS[@]}" >&2
+# postgres-chf: the databases chart (ADR-1030), with the etcd of node-config.
+# capif: these publish their APIs there and get their credential from it, installed or not (ADR-0994).
+also=()
+for nf in "${NFS[@]}"; do case "${nf}" in nef | uae | vae | ees) also=(capif) ;; esac; done
+"${REPO_ROOT}/scripts/gen-lab-pki.sh" nrf node-config postgres-chf "${also[@]}" "${NFS[@]}" >&2
 
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
@@ -134,25 +137,28 @@ EOF
     esac
 done
 
-# ADR-0571: the ACL file those passwords belong to (users.acl, SHA-256 hashes only), for the Valkey
-# the operator runs in the cluster (`valkey-server --aclfile`, mounted from this Secret). No chart
-# in this repo deploys Valkey yet (datastores are deferred for future implementation, DEP-03).
-for nf in "${NFS[@]}"; do
-    if is_valkey_nf "${nf}"; then
-        need "${CERTS_DIR}/valkey/users.acl"
-        cat <<EOF
+# ADR-1030: the databases chart. PostgreSQL with its login at etcd, and Valkey with the ACL file that
+# the passwords above belong to (ADR-0571) and the passwords of the replica and the watchers.
+secret() { # name, then key=file ...
+    local name="$1" pair
+    shift
+    cat <<EOF
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: valkey-users-acl
+  name: ${name}
   labels:
-    app.kubernetes.io/name: valkey
     app.kubernetes.io/part-of: 5gc-lab
 type: Opaque
 data:
-  users.acl: $(b64 "${CERTS_DIR}/valkey/users.acl")
 EOF
-        break
-    fi
-done
+    for pair in "$@"; do
+        need "${CERTS_DIR}/${pair#*=}"
+        echo "  ${pair%%=*}: $(b64 "${CERTS_DIR}/${pair#*=}")"
+    done
+}
+secret postgres-chf-certs ca.crt=ca/ca.crt cert.pem=postgres-chf/cert.pem key.pem=postgres-chf/key.pem \
+    etcd-ca.crt=postgres-chf/etcd/ca.crt etcd-cert.pem=postgres-chf/etcd/cert.pem etcd-key.pem=postgres-chf/etcd/key.pem
+secret valkey-certs users.acl=valkey/users.acl watcher.acl=valkey/watcher.acl \
+    watcher.password=valkey/watcher.password replica.password=valkey/replica.password

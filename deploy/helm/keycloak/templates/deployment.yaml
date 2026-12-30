@@ -77,6 +77,9 @@ spec:
             - name: https
               containerPort: 8443
               protocol: TCP
+          readinessProbe: # no requests before it listens (ADR-1030)
+            tcpSocket: {port: https}
+            periodSeconds: 5
           volumeMounts:
             - name: tls
               mountPath: /etc/keycloak-tls

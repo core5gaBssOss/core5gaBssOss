@@ -50,6 +50,9 @@ spec:
             - name: metrics
               containerPort: 9559
               protocol: TCP
+          readinessProbe: # no requests before it listens (ADR-1030)
+            tcpSocket: {port: sbi}
+            periodSeconds: 5
           {{- if .Values.capif.enabled }}
           env:
             - name: CAPIF_ENABLED
