@@ -66,6 +66,8 @@ export function OnboardingScreen() {
     const body = (prune(change) ?? {}) as Record<string, unknown>;
     const errs = valid(changeForm, body);
     if ((body.action === 'modify' || body.action === 'buy') !== Boolean(body.productOfferingId)) errs.push('productOfferingId: needed for modify and buy, and only then');
+    if (body.action !== 'buy' && (body.members || body.memberLimits || body.renew)) errs.push('members, memberLimits and renew: only for buy');
+    if (body.memberLimits && !body.members) errs.push('memberLimits: needs members');
     setChangeErrors(errs);
     if (errs.length) return;
     if (body.action === 'terminate' && !window.confirm(`End the service of ${String(body.supi)}? The SIM keys are deleted.`)) return;
@@ -126,6 +128,7 @@ export function OnboardingScreen() {
       )}
       <button onClick={() => void submitChange()}>Submit change</button>
       <Result r={changeResult} />
+      <IncludedAmounts />
       <h3>Look up an order</h3>
       <input value={lookup} onChange={(e) => setLookup(e.target.value)} placeholder="order id, e.g. ord-shop-a.123" />
       <button onClick={() => void call('GET', `/api/provisioning/customerOrder/${encodeURIComponent(lookup)}`).then(setResult)}>
@@ -133,6 +136,65 @@ export function OnboardingScreen() {
       </button>
       {orders.length > 0 && <p>Created in this session: {orders.join(', ')}</p>}
     </section>
+  );
+}
+
+// ---- what is left of included amounts (ADR-1006) ------------------------------------------------
+
+interface Included {
+  product: string;
+  productOfferingId: string;
+  name: string;
+  unit: string;
+  left: number;
+  held: number;
+  until: string;
+  leftForThisMember?: number;
+}
+
+const amountText = (n: number, unit: string): string =>
+  unit === 'octets' ? `${(n / 1e9).toFixed(2)} GB` : unit === 'seconds' ? `${(n / 60).toFixed(1)} min` : n.toLocaleString('en');
+
+function IncludedAmounts() {
+  const [supi, setSupi] = useState('');
+  const [result, setResult] = useState<ApiResult | null>(null);
+  const rows = result?.ok && Array.isArray(result.body) ? (result.body as Included[]) : null;
+  return (
+    <>
+      <h3>What is left of the included amounts</h3>
+      <input aria-label="SUPI" value={supi} onChange={(e) => setSupi(e.target.value)} placeholder="imsi-..." />
+      <button onClick={() => void call('GET', `/api/provisioning/included/${encodeURIComponent(supi)}`).then(setResult)}>
+        Show
+      </button>
+      {rows === null && <Result r={result} />}
+      {rows?.length === 0 && <p>No product of this customer includes an amount now.</p>}
+      {rows && rows.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Amount</th>
+              <th>Left</th>
+              <th>Held by open sessions</th>
+              <th>Left for this member</th>
+              <th>Until</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={`${a.productOfferingId} ${a.name} ${a.until}`}>
+                <td>{a.product || a.productOfferingId}</td>
+                <td>{a.name}</td>
+                <td>{amountText(a.left, a.unit)}</td>
+                <td>{amountText(a.held, a.unit)}</td>
+                <td>{a.leftForThisMember === undefined ? 'no own limit' : amountText(a.leftForThisMember, a.unit)}</td>
+                <td>{a.until}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 

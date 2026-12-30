@@ -19,6 +19,8 @@ minutes and 100 SMS for EUR 15 a month" could not be sold: nothing counted what 
   use up the amount.
 - `buy` also takes `members`, who use the same amounts, `memberLimits` for each of them, and `renew`: the product is bought again when it
   ends, as long as the balance covers it. `GET /provisioning/v1/included/{supi}` says what is left.
+- The operator console has both: the purchase with members, limits and renewal, and a table of what is left. Its backend lets a shop add only its
+  own customers as members and see only their amounts.
 
 **Rejected alternatives.**
 
@@ -29,7 +31,8 @@ minutes and 100 SMS for EUR 15 a month" could not be sold: nothing counted what 
 **Verified.** `IncludedAmountOfAPrice.*`, `IncludedAmountOfASession.*`, `IncludedAmountOfAnOrder.*` and `IncludedAmount.*` (among them 60
 members who take from one amount at once). `scripts/test/packages-in-containers.sh`: the 55 packages of
 [`PRODUCT_PACKAGES.md`](../PRODUCT_PACKAGES.md) on the real CHF, catalogue, provisioning, balances and Doris, 168 customers, 435 paid charges,
-0 wrong; each amount inside, to its last unit and beyond, and again after its renewal.
+0 wrong; each amount inside, to its last unit and beyond, and again after its renewal. `BffSecurity.AnAgentCannotSeeOrCreateCustomersOutsideTheirShop` has the rule for members, and
+`gui/web/scripts/render_smoke.py` opens the table in a browser.
 
 **Not done.**
 
@@ -40,5 +43,5 @@ members who take from one amount at once). `scripts/test/packages-in-containers.
 - A product that was bought twice ends for a running session with the later purchase.
 - A price with `unitPooling` cannot include an amount.
 - The CDR has the volume but not how much of it was included; the rating decision has it (`included`).
-- No screen shows what is left yet, only the API. The test sends the requests of an SMF or NEF; no phone was used, and Diameter and CAP
+- The test sends the requests of an SMF or NEF; no phone was used, and Diameter and CAP
   sessions were not tried with an included amount.

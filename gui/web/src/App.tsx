@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { call, type Me } from './api';
 import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConfigScreen, OnboardingScreen } from './screens';
 
-type Tab = 'onboarding' | 'catalog' | 'approvals' | 'config';
+type Tab = 'onboarding' | 'company' | 'catalog' | 'approvals' | 'config';
 
 export function App() {
   const [me, setMe] = useState<Me | null | 'anonymous'>(null);

@@ -5,7 +5,7 @@ by Playwright's router), opens each screen, and fails on any page error, console
 violation or JSON Forms "No applicable renderer/cell". It proves the bundle renders the derived
 schemas under the production CSP; it does not exercise the BFF (the gtest security suite does).
 
-Usage: render_smoke.py <dist_dir>   (needs the `playwright` Python package + its Chromium)
+Usage: render_smoke.py <dist_dir> [screenshot of the included amounts]   (needs the `playwright` Python package + its Chromium)
 """
 
 from __future__ import annotations
@@ -24,12 +24,15 @@ ME = {"userId": "u1", "username": "agent.a", "displayName": "Agent A", "orgUnit"
       "terminal": "terminal-shop-a",
       "permissions": ["customer_order:create", "customer_order:read", "product_offering:read",
                       "product_offering:create", "product_offering_price:read",
-                      "product_offering_price:create", "nf_config:read", "nf_config:change"]}
+                      "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage"]}
 API = {
     "/api/me": ME,
     "/api/tmf620/productOffering": [{"id": "1", "name": "Gold 5G", "lifecycleStatus": "Active"}],
     "/api/tmf620/productOfferingPrice": [],
     "/api/approvals": [],
+    "/api/provisioning/included/imsi-999700000000001": [
+        {"product": "Family Circle", "productOfferingId": "p", "name": "data", "unit": "octets", "left": 12.5e9,
+         "held": 512e6, "until": "2027-01-29T12:00:00Z", "leftForThisMember": 2e9}],
     "/api/config/product-catalog": {
         "nf": "product-catalog", "editable": True, "apply": "restart",
         "content": {"port": 7785, "db_pool_size": 16, "advertised_ipv4": "127.0.0.1",
@@ -65,7 +68,7 @@ def main(dist: Path) -> int:
         page.route("**/*", handle)
         page.goto("https://oam.test/")
         page.wait_for_selector("text=Customer onboarding")
-        for label in ("Catalog", "NF configuration", "Onboarding"):
+        for label in ("Company limits", "Catalog", "NF configuration", "Onboarding"):
             page.get_by_role("button", name=label).click()
             page.wait_for_timeout(300)
         page.get_by_role("button", name="Catalog").click()
@@ -74,6 +77,12 @@ def main(dist: Path) -> int:
         page.get_by_role("button", name="Onboarding").click()
         page.wait_for_selector("text=Submit order")
         html += page.content()
+        page.get_by_label("SUPI", exact=True).last.fill("imsi-999700000000001")
+        page.get_by_role("button", name="Show").click()  # ADR-1006
+        for text in ("Family Circle", "12.50 GB", "0.51 GB", "2.00 GB"):
+            page.wait_for_selector(f"td:has-text('{text}')")
+        if len(sys.argv) > 2:
+            page.locator("table").last.screenshot(path=sys.argv[2])
         browser.close()
     for needle in ("No applicable renderer", "No applicable cell"):
         if needle in html:

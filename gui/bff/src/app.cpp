@@ -696,6 +696,25 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
             if (!owner || *owner != c.who.active_unit) {
                 return c.deny(kPerm, 404, "no such customer in the caller's unit", {}, supi);
             }
+            // ADR-1006: the members of a shared product are customers of this unit too.
+            if (const auto members = body->find("members"); members != body->end()) {
+                if (!members->is_array() || members->size() > 1000) {
+                    return c.deny(kPerm, 400, "members missing or malformed", {}, supi);
+                }
+                for (const auto& member : *members) {
+                    if (!member.is_string() || !is_safe_id(member.get<std::string>())) {
+                        return c.deny(kPerm, 400, "members missing or malformed", {}, supi);
+                    }
+                    const auto theirs = c.d.iam.customer_owner(member.get<std::string>());
+                    if (!theirs || *theirs != c.who.active_unit) {
+                        return c.deny(kPerm,
+                                      404,
+                                      "no such member in the caller's unit",
+                                      {},
+                                      member.get<std::string>());
+                    }
+                }
+            }
             (*body)["idempotencyKey"] = c.who.active_unit + "." + client_key;
             c.audit(kPerm, "ALLOWED", 0, "decision", "customerChange", supi, nullptr, *body);
             const auto r =
@@ -725,6 +744,29 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                              mask_pii(resp,
                                       c.d.iam.field_rules("customer_order_response"),
                                       {supi, digits(supi)}));
+        }));
+
+    // ADR-1006: what is left of the amounts that a customer's products include.
+    server.add_route(
+        "GET",
+        "/api/provisioning/included/{supi}",
+        api(d, "/api/provisioning/included/{supi}", "customer_order:read", [](Ctx& c) {
+            constexpr const char* kPerm = "customer_order:read";
+            const auto& supi = c.req.path_params.at("supi");
+            if (!is_safe_id(supi))
+                return c.deny(kPerm, 400, "invalid supi");
+            const auto owner = c.d.iam.customer_owner(supi);
+            if (!owner || !c.can(kPerm, *owner)) {
+                return c.deny(kPerm, 404, "no such customer in the caller's scope", {}, supi);
+            }
+            c.audit(kPerm, "ALLOWED", 0, "decision", "included", supi);
+            const auto r = c.upstream(
+                "GET", c.d.config.provisioning_base_url + kProvisioningRoot + "/included/" + supi);
+            if (!r)
+                return problem(502, "Bad Gateway", "provisioning unreachable");
+            const auto resp = json::parse(r->body, nullptr, false);
+            return json_resp(static_cast<int>(r->status),
+                             resp.is_discarded() ? json::array() : resp);
         }));
 
     // ADR-0987: the limits of a company's departments and employees. An employee's number stays

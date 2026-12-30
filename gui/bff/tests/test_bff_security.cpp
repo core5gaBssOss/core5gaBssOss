@@ -326,6 +326,11 @@ protected:
                                           .dump());
             });
         us.add_route(
+            "GET", std::string(kProvisioningRoot) + "/included/{supi}", [rec](const Request& r) {
+                rec(r);
+                return Response::json(200, json::array({{{"name", "data"}, {"left", 5}}}).dump());
+            });
+        us.add_route(
             "GET", std::string(kProvisioningRoot) + "/customerOrder/{id}", [rec](const Request& r) {
                 rec(r);
                 return Response::json(200,
@@ -690,6 +695,24 @@ TEST_F(BffSecurity, AnAgentCannotSeeOrCreateCustomersOutsideTheirShop) {
     EXPECT_EQ(json::parse(allowed->body)["orderId"], "ord-shop-a.c1");
     EXPECT_EQ(json::parse(allowed->body)["supi"], "****************0001");
 
+    // ADR-1006: nobody adds another unit's customer to a shared product, or sees what is left
+    // there.
+    const auto before_members = seen().size();
+    const auto shared = call(
+        "POST",
+        "/api/provisioning/customerChange",
+        R"({"supi":"imsi-999700000000001","idempotencyKey":"c2","action":"buy","productOfferingId":"p",)"
+        R"("members":["imsi-999700000000002"]})",
+        as(a, true));
+    ASSERT_TRUE(shared.has_value());
+    EXPECT_EQ(shared->status, 404) << shared->body;
+    const std::string left = "/api/provisioning/included/imsi-999700000000001";
+    EXPECT_EQ(call("GET", left, "", as(b), "terminal-shop-b")->status, 404);
+    EXPECT_EQ(seen().size(), before_members) << "the service was asked";
+    const auto own_left = call("GET", left, "", as(a));
+    ASSERT_EQ(own_left->status, 200) << own_left->body;
+    EXPECT_EQ(json::parse(own_left->body).at(0).at("left"), 5);
+
     // Agent A reads their own order; the dealer supervisor (anchored above both shops) too.
     auto mine = call("GET", "/api/provisioning/customerOrder/ord-shop-a.k1", "", as(a));
     ASSERT_TRUE(mine.has_value());
@@ -718,7 +741,7 @@ TEST_F(BffSecurity, AnAgentCannotSeeOrCreateCustomersOutsideTheirShop) {
     EXPECT_EQ(count_audit("user_id = 'u-agent-b' AND action = 'customer_order:read' AND "
                           "outcome = 'DENIED' AND http_status = 404 AND customer_ref = "
                           "'imsi-999700000000001'"),
-              1u);
+              2u); // the order and what is left
     EXPECT_EQ(count_audit("user_id = 'u-agent-b' AND action = 'customer_order:create' AND "
                           "outcome = 'DENIED' AND http_status = 409"),
               1u);

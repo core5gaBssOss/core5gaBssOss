@@ -176,6 +176,24 @@ jobs:
             exit 1
           fi
 
+  # The operator's web app: type check, bundle, and every screen once in a headless browser under
+  # the BFF's CSP. Nothing else in CI compiles gui/web.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the web app
+        working-directory: gui/web
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Open its screens
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pw"
+          "$RUNNER_TEMP/pw/bin/pip" -q install playwright
+          "$RUNNER_TEMP/pw/bin/playwright" install --with-deps chromium-headless-shell
+          "$RUNNER_TEMP/pw/bin/python" gui/web/scripts/render_smoke.py gui/web/dist
+          python3 gui/schema-gen/check_provisioning_schema.py
+
   build:
     # ADR-0469: after `lint` (fast, catches formatting/tidy/diagram drift first) and only when code changed.
     needs: [changes, lint]

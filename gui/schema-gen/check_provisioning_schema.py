@@ -82,6 +82,14 @@ def check_change(repo: Path) -> int:
     schema = json.loads((repo / CHANGE_SCHEMA).read_text())
     props = schema["properties"]
     keys = set(re.findall(r'text\(request, "(\w+)"\)', src))
+    sharing = (repo / "bss/provisioning/src/included_amounts.cpp").read_text()  # ADR-1006
+    keys |= set(re.findall(r'request\.find\("(\w+)"\)', sharing))
+    member = re.search(r'kImsiSupi\("([^"]+)"\)', sharing)
+    if member is None or props["members"]["items"].get("pattern") != member.group(1):
+        fail("customerChange.members: pattern differs from the service")
+    units = {"unit"} | set(re.findall(r'unit == "(\w+)"', (repo / "libs/bss-sid/include/bss_sid/included_amount.hpp").read_text()))
+    if sorted(props["memberLimits"]["additionalProperties"]["properties"]["unit"]["enum"]) != sorted(units):
+        fail(f"customerChange.memberLimits: units differ from the service {sorted(units)}")
     if set(props) != keys:
         fail(f"customerChange: schema {sorted(props)} != service reads {sorted(keys)}")
     literals = dict(re.findall(r'std::regex\s+(\w+)\("([^"]+)"\)', src))
