@@ -101,9 +101,9 @@ The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CD
 
 All 135 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 810 customers and 113 bills, 0 wrong.
 
-Still to write, with a phone and a USS: a drone session that is authorized and charged, one that is refused and costs nothing,
-and one that ends during use because the USS takes the authorization back
-([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)).
+Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that
+is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
+([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)). They are not part of the load run.
 
 | Total CDRs, with 135 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|

@@ -612,6 +612,12 @@ protected:
         nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
         nf_test::register_test_nf("00000000-0000-4000-8000-0000000082f6", "CHF");
     }
+    // Registered, and the SMF has its UPF: without one it sets the session up without user plane.
+    void begin_with_upf() {
+        ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+        ASSERT_TRUE(eventually([&] { return upf.association_node_id().has_value(); }));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300)); // the UPF's answer
+    }
     static constexpr std::uint64_t kGrant = 10'000;
     static bool eventually(const std::function<bool()>& holds) {
         return nf_test::wait_until_ready(holds, std::chrono::seconds(10));
@@ -632,7 +638,7 @@ protected:
 };
 
 TEST_F(ChargedDroneSession, IsChargedOnceItsUssAgreed) {
-    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(begin_with_upf());
     ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
     EXPECT_TRUE(chf.creates().empty()) << "no money is held for a drone that nobody authorized";
     EXPECT_EQ(upf.establishments(), 0U);
@@ -654,7 +660,7 @@ TEST_F(ChargedDroneSession, IsChargedOnceItsUssAgreed) {
 }
 
 TEST_F(ChargedDroneSession, CostsNothingWhenItsUssRefuses) {
-    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(begin_with_upf());
     ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
     reply("wrong");
     EXPECT_EQ(hear_sm(), refusal());
@@ -664,7 +670,7 @@ TEST_F(ChargedDroneSession, CostsNothingWhenItsUssRefuses) {
 }
 
 TEST_F(ChargedDroneSession, PaysForWhatItUsedUntilItsUssTakesTheAuthorizationBack) {
-    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(begin_with_upf());
     ASSERT_NO_FATAL_FAILURE(set_up());
     ASSERT_EQ(chf.creates().size(), 1U);
     upf.final_usage({{1, 4'321}});
