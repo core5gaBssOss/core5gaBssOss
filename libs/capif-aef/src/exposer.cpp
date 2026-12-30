@@ -570,6 +570,7 @@ void Exposer::start(http2::Server& server) {
         if (std::ranges::none_of(prefixes_,
                                  [&pattern](const auto& f) { return pattern.starts_with(f); }) ||
             p.version.empty() || !is_operation(method) ||
+            p.api.ends_with("-callback") || // where other NFs send this one's notifications
             (!settings_.apis.empty() && !settings_.apis.contains(p.api))) {
             continue;
         }

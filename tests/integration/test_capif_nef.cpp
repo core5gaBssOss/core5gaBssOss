@@ -285,6 +285,10 @@ TEST_P(CapifServers, IsAnApiProviderDomain) {
         }
         return inv.client->send(req).value_or(http2::ClientResponse{});
     };
+    // Not its callbacks, which are no service API.
+    auto open = onboarding_client();
+    const auto all = send(open, "GET", "https://127.0.0.1:7827/open-api-disc/v1/service-apis");
+    EXPECT_EQ(all.body.find("-callback"), std::string::npos);
     const auto answer = call(body_of(r).value("access_token", ""));
     EXPECT_EQ(answer.status, 404) << answer.body;
     EXPECT_EQ(call("").status, 401);

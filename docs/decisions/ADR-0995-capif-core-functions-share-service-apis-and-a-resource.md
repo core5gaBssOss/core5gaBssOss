@@ -23,9 +23,13 @@ provider domain.
 - 3GPP leaves CAPIF-8, the authorization endpoint and the login of the person open. `/capif-resource-owner/v1` is therefore
   this project's own: the operator's customer portal logs the person in and then calls it.
 
-**Verified.** @V@
+**Verified.** `CapifResourceOwner.*`: consent, a token for that person, levels, the withdrawal told to the server and the application, the
+code flow with PKCE, a wrong verifier, a code used twice. `CapifInterconnection.*`: two real CCFs with databases of their own; an API is
+shared and another is not, a token comes through the other CCF, a revocation reaches the application, and an API taken back is gone
+there. `capif_access_tests` for what is shared with whom.
 
-**Limits.** Not built: publishing only categories, a consent over CAPIF-6, a chain of more than two CCFs (not tested), asking a peer for access policies, the
+**Limits.** The server trusts the certificate authority of each peer as much as its own: a dishonest peer could make a
+certificate with the identifier of another's application, so `peers` is for partners with a contract. Not built: publishing only categories, a consent over CAPIF-6, a chain of more than two CCFs (not tested), asking a peer for access policies, the
 discovery filters of RNAA. There is no portal for the person, only the API for one. While the peer is away, no new token of it is issued; one that was issued holds until it ends. The form
 of `resOwnerId` in a form body is not specified: the JSON text and a field `gpsi` are both taken. The code verifier is in TS 33.122 C.3.2 but not in the YAML of TS 29.222.
 
