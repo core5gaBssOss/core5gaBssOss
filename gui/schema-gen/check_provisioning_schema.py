@@ -169,9 +169,9 @@ def main(argv: list[str]) -> int:
     check_enum(schema["properties"]["chargingMode"], sql, "charging_mode")
 
     # 5. secrets are marked writeOnly (drives the GUI's masked, never-echoed input).
-    for secret in ("k", "opc"):
-        if schema["properties"]["sim"]["properties"][secret].get("writeOnly") is not True:
-            fail(f"sim.{secret} must be writeOnly")
+    for field in ("k", "opc"):
+        if schema["properties"]["sim"]["properties"][field].get("writeOnly") is not True:
+            fail(f"sim.{field} must be writeOnly")
 
     print(f"{LIMIT_SCHEMA}: consistent with its service ({check_company_limit(repo)} keys)")
     print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")

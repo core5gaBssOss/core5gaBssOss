@@ -180,3 +180,17 @@ TEST(NefUavAuth, C2AuthorizationHasItsOwnTypeAndResult) {
                                               .get<sbi_gen::UAVAuthResponse_Naf_Authentication>()),
               "AUTH_FAIL");
 }
+
+// TS 33.256 5.2.1.4 note 1: the identity in the certificate.
+TEST(NefUavAuth, AUssIsKnownByItsCertificate) {
+    nef::uav::UssRouting routing;
+    EXPECT_TRUE(nef::uav::is_uss(routing, "https://USS.example.test:8443", {"uss.example.test"}));
+    EXPECT_TRUE(nef::uav::is_uss(routing, "https://uss.example.test/x", {"a", "uss.example.test"}));
+    EXPECT_FALSE(nef::uav::is_uss(routing, "https://uss.example.test", {"example.test", "smf"}));
+    EXPECT_FALSE(nef::uav::is_uss(routing, "https://uss.example.test", {}));
+    // Every certificate of the lab has this name.
+    EXPECT_FALSE(nef::uav::is_uss(routing, "https://localhost:1", {"localhost"}));
+    routing.certificate_name_by_base_url["https://10.0.0.7:1"] = "uss-2";
+    EXPECT_TRUE(nef::uav::is_uss(routing, "https://10.0.0.7:1", {"uss-2"}));
+    EXPECT_FALSE(nef::uav::is_uss(routing, "https://10.0.0.7:1", {"localhost", "10.0.0.7"}));
+}

@@ -2568,6 +2568,17 @@
     }
    }
   },
+  "uss_certificate_names": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Name in the certificate of each USS, by its address (empty: the host of the address)",
+    "additionalProperties": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
   "scp_base_url": {
    "source": "libs/nf-config/include/nf_config/nf_config.hpp",
    "schema": {

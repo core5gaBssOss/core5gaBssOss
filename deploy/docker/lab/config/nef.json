@@ -108,6 +108,7 @@
   "store_sweep_interval_seconds": 60,
   "uss_base_urls": {},
   "uss_default_base_url": "",
+  "uss_certificate_names": {},
   "uss_response_timeout_ms": 5000,
   "capif": {
     "enabled": false,

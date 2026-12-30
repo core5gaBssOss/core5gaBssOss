@@ -221,8 +221,8 @@ content is TS 33.117.
 | 33.108 | 3G/EPS LI handover interface | V19.0.0 | Superseded by 33.128 | Superseded |
 | 33.246 | MBMS security (UTRAN/GERAN/E-UTRAN) | V19.0.0 | Out of scope -- 5MBS security lives in 33.501 | Out of scope |
 | 33.511 | SCAS for gNodeB | V19.3.0 | Out of scope -- RAN | Out of scope |
-| 33.256 | Security of UAS | V19.2.0 | Out of scope | Out of scope |
-| 33.536 | Security of V2X | V19.0.0 | Out of scope | Out of scope |
+| 33.256 | Security of UAS | V19.2.0 | Assessed 2026-12-30 (ADR-1028) | In part: authentication, revocation and C2 built; location only for the USS of the drone, A2X policy and change of USS open |
+| 33.536 | Security of V2X | V19.0.0 | Assessed 2026-12-30 (ADR-1028) | Mostly for the phones; the PC5 security policy from the PCF to the phone is open |
 | 33.258 | *(requested as "Security in the OSS")* | -- | **Does not exist in the 3GPP archive** | Not a published TS |
 
 ## Not yet assessed, in priority order

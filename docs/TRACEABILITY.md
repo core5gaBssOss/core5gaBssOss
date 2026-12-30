@@ -5917,3 +5917,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1025 | The passwords and keys of the nodes are in OpenBao; builds ADR-0560. Test: `scripts/test/openbao-secrets.sh`. Accepted. |
 | ADR-1026 | The SEPP hides the topology and limits what a partner may do (TS 33.501 5.9.3.2). Tests: `SeppTopology.*`, `SeppEndToEnd.*`. Accepted. |
 | ADR-1027 | The certificates have the SBA profile of TS 33.310 6.1.3c, but for the NF instance ID. Test: `scripts/test/certificate-profile.sh`. Accepted. |
+| ADR-1028 | The NEF takes a second authentication or a revocation of a drone only from the USS that authenticated it (TS 33.256 5.2.1.4, 5.2.1.5); assessment of TS 33.256 and TS 33.536. Tests: `NefUavAuth.AUssIsKnownByItsCertificate`, `NefUasUuaa.*`. Accepted. |

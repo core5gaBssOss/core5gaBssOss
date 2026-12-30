@@ -511,6 +511,15 @@
       "x-env-override": "NEF_USS_DEFAULT_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "uss_certificate_names": {
+      "type": "object",
+      "title": "Name in the certificate of each USS, by its address (empty: the host of the address)",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "uss_response_timeout_ms": {
       "type": "integer",
       "x-env-override": "NEF_USS_RESPONSE_TIMEOUT_MS",

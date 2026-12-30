@@ -759,6 +759,10 @@ int main() {
     uss_routing.default_base_url =
         nf_config::optional<std::string>(config, "uss_default_base_url", "NEF_USS_DEFAULT_BASE_URL")
             .value_or(std::string{});
+    uss_routing.certificate_name_by_base_url =
+        nf_config::optional<std::map<std::string, std::string>>(
+            config, "uss_certificate_names", "NEF_USS_CERTIFICATE_NAMES")
+            .value_or(std::map<std::string, std::string>{});
     // TS 29.256 5.2.2.2.1: no response from the USS within this time is 504 PEER_NOT_RESPONDING.
     const auto uss_response_timeout = std::chrono::milliseconds(
         nf_config::optional<std::int64_t>(
@@ -2113,7 +2117,8 @@ int main() {
     server.add_route(
         "POST",
         "/nnef-callback/v1/uav-auth-notify",
-        [&uss_client, &uuaa_contexts, header_of](const sbi_core::http2::Request& req) {
+        [&uss_client, &uuaa_contexts, &uss_routing, header_of](
+            const sbi_core::http2::Request& req) {
             const auto content_type = header_of(req.headers, "content-type");
             auto in_msg = nef::uav::decode(content_type, req.body);
             if (!in_msg.has_value()) {
@@ -2131,6 +2136,15 @@ int main() {
                            ? uuaa_contexts.find_by_corr(*notify.notifyCorrId)
                            : uuaa_contexts.find_any(notify.gpsi, notify.serviceLevelId);
             if (!ctx.has_value() || !ctx->authorized) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
+            }
+            // ADR-1028: the same answer, so that a stranger does not learn which UAVs there are.
+            if (!nef::uav::is_uss(uss_routing, ctx->uss_base_url, req.peer_cert_dns_names)) {
+                spdlog::warn("nef: {} is not the USS {} and may not send {} for a UAV",
+                             req.peer_cert_cn,
+                             ctx->uss_base_url,
+                             notify.notifyType.value);
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
             }

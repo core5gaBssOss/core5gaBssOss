@@ -45,6 +45,7 @@ constexpr const char* kNef = "https://127.0.0.1:7790";
 constexpr const char* kBdt = "https://127.0.0.1:7790/3gpp-bdt/v1/af-0897/subscriptions";
 constexpr const char* kMonitoring =
     "https://127.0.0.1:7790/3gpp-monitoring-event/v1/af-0897/subscriptions";
+constexpr const char* kSignedIn = "rid678.tid1@5gc.mnc070.mcc999.3gppnetwork.org";
 constexpr double kOneCall = 0.05;
 
 http2::TlsConfig tls_of(const std::string& nf) {
@@ -122,6 +123,17 @@ public:
             body["status"] = "completed";
             return answer(req, body);
         });
+        // The AAnF: it knows the phone that signed in with its SIM, and no other.
+        server_.add_route(
+            "POST", "/naanf-akma/v1/retrieve-applicationkey", [](const http2::Request& req) {
+                if (json::parse(req.body).at("aKId") != kSignedIn) {
+                    return http2::problem_response(
+                        403, "Forbidden", "unknown A-KID", "K_AKMA_NOT_PRESENT");
+                }
+                return http2::Response::json(
+                    200,
+                    json{{"expiry", "2099-01-01T00:00:00Z"}, {"kaf", std::string(64, 'a')}}.dump());
+            });
         server_.add_route("POST", "/naiotf-aiot/v1/request-inv", [this](const http2::Request& req) {
             const std::lock_guard<std::mutex> lock(mutex_);
             callback_ = json::parse(req.body).at("notifUri").get<std::string>();
@@ -233,6 +245,7 @@ protected:
         std::ifstream in(NEF_CONFIG_TEMPLATE);
         json cfg = json::parse(in);
         cfg["udm_base_url"] = peers.base();
+        cfg["aanf_base_url"] = peers.base();
         cfg["ambient_iot"]["aiotfs"][0]["base_url"] = peers.base();
         cfg["application_functions"] = functions;
         cfg["capif"].update(capif);
@@ -369,6 +382,25 @@ TEST_F(NefCharging, CallsAndNotificationsAreChargedToTheAfOnceTheyAreDone) {
     EXPECT_EQ(report(), 204);
     EXPECT_EQ(peers.notifications, 1);
     EXPECT_TRUE(pays(3 * kOneCall));
+}
+
+// "Login that counts": a partner pays when a customer signs in with the SIM (AKMA, TS 33.535 6.3).
+TEST_F(NefCharging, APartnerPaysForALoginAndNotForAFailedTry) {
+    ASSERT_NO_FATAL_FAILURE(
+        start({{"mode", "PEC"}, {"rating_groups", {{"3gpp-akma", 44}, {"3gpp-bdt", 44}}}}));
+    const auto sign_in = [&](const char* a_kid) {
+        return send("POST",
+                    std::string(kNef) + "/3gpp-akma/v1/retrieve",
+                    {{"afId", "shop.example.com.0100000001"}, {"aKId", a_kid}, {"anonInd", true}});
+    };
+    EXPECT_EQ(sign_in("rid678.tid2@5gc.mnc070.mcc999.3gppnetwork.org"), 403);
+    EXPECT_TRUE(pays(0.0)) << "a try that failed";
+    EXPECT_EQ(sign_in(kSignedIn), 200);
+    EXPECT_TRUE(pays(kOneCall));
+    EXPECT_NE(peers.customer().find(nf_test::kTestAfInstanceId), std::string::npos)
+        << peers.customer();
+    EXPECT_EQ(sign_in("rid678.tid2@5gc.mnc070.mcc999.3gppnetwork.org"), 403);
+    EXPECT_TRUE(pays(kOneCall));
 }
 
 // The public key of a certificate, in a file of its own.
