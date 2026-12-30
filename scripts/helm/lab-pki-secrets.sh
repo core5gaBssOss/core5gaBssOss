@@ -90,7 +90,7 @@ EOF
     fi
     if [ "${nf}" = "capif" ]; then
         for f in capif/trust-bundle.pem capif/regsec.kek capif-ca/ca.crt capif-ca/ca.key \
-            capif-issuer/public.pem; do
+            capif-issuer/public.pem capif-token/private.pem; do
             need "${CERTS_DIR}/${f}"
         done
         echo "  trust-bundle.pem: $(b64 "${CERTS_DIR}/capif/trust-bundle.pem")"
@@ -98,6 +98,7 @@ EOF
         echo "  capif-ca.crt: $(b64 "${CERTS_DIR}/capif-ca/ca.crt")"
         echo "  capif-ca.key: $(b64 "${CERTS_DIR}/capif-ca/ca.key")"
         echo "  capif-issuer-public.pem: $(b64 "${CERTS_DIR}/capif-issuer/public.pem")"
+        echo "  capif-token-private.pem: $(b64 "${CERTS_DIR}/capif-token/private.pem")"
     fi
 done
 

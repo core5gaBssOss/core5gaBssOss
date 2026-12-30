@@ -225,6 +225,13 @@ set(SBI_CODEGEN_PILOT_FILES
     # ADR-0794 PR 3: Events and Security.
     TS29222_CAPIF_Events_API.yaml
     TS29222_CAPIF_Security_API.yaml
+    # ADR-0993: the other CAPIF APIs and the AEF's own.
+    TS29222_AEF_Security_API.yaml
+    TS29222_CAPIF_Access_Control_Policy_API.yaml
+    TS29222_CAPIF_Auditing_API.yaml
+    TS29222_CAPIF_Logging_API_Invocation_API.yaml
+    TS29222_CAPIF_Open_Discover_Service_API.yaml
+    TS29222_CAPIF_Routing_Info_API.yaml
     # ADR-0366: DCCF (TS 29.574) -- both of its R19 service files (DataManagement, ContextManagement).
     # DataSubscription and the notification DTOs had been generated transitively from TS 29.575;
     # the subscription resources themselves had not.
@@ -432,6 +439,12 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Discover_Service_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Events_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Security_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_AEF_Security_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Access_Control_Policy_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Auditing_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Logging_API_Invocation_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Open_Discover_Service_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Routing_Info_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_DataManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_ContextManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29575_Nadrf_DataManagement.yaml

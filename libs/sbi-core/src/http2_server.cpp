@@ -187,6 +187,10 @@ Response Response::json(int status, std::string body_json) {
     return r;
 }
 
+std::multimap<std::string, std::string> parse_form(const std::string& body) {
+    return parse_query_string("?" + body);
+}
+
 std::vector<std::string> split_form_array(const std::string& value) {
     std::vector<std::string> out;
     if (value.empty()) {

@@ -97,6 +97,9 @@ struct Response {
 // element").
 std::vector<std::string> split_form_array(const std::string& value);
 
+// The fields of an application/x-www-form-urlencoded body, decoded (a token request, RFC 6749).
+std::multimap<std::string, std::string> parse_form(const std::string& body);
+
 using Handler = std::function<Response(const Request&)>;
 
 // Runs in place of the handler of each authorized request and calls it, or answers itself. `route`

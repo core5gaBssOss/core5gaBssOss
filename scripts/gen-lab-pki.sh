@@ -269,6 +269,16 @@ if has_nf capif; then
             -out "${CERTS_DIR}/capif-issuer/public.pem" 2>/dev/null
         echo "  generated ${CERTS_DIR}/capif-issuer/{private,public}.pem"
     fi
+    # ADR-0993: the key the CCF signs the access tokens of the API invokers with, and its public
+    # part, by which an API exposing function (the NEF) checks them.
+    if [ ! -f "${CERTS_DIR}/capif-token/private.pem" ]; then
+        mkdir -p "${CERTS_DIR}/capif-token"
+        (umask 077 && openssl ecparam -name prime256v1 -genkey -noout \
+            -out "${CERTS_DIR}/capif-token/private.pem")
+        openssl ec -in "${CERTS_DIR}/capif-token/private.pem" -pubout \
+            -out "${CERTS_DIR}/capif-token/public.pem" 2>/dev/null
+        echo "  generated ${CERTS_DIR}/capif-token/{private,public}.pem"
+    fi
 fi
 
 # ADR-0514: one Valkey ACL user per NF that uses the lab's single-node Valkey, each with its own

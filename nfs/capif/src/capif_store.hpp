@@ -21,6 +21,12 @@
 //   capif:svcapi:<apiId>            -> {"apfId": <publisher>, "api": <ServiceAPIDescription>}, the
 //                                      "Individual APF published API" resource (TS 29.222 8.2.2.3)
 //                                      and the APF that published it (PR 2)
+//   capif:secctx:<apiInvokerId>     -> the "Individual trusted API invoker" resource (TS 29.222
+//                                      8.5.2.3) and the service APIs revoked from it (ADR-0993)
+//   capif:evsub:<subscriptionId>    -> an "Individual CAPIF Events Subscription" and its subscriber
+//   capif:evsubs                    -> the set of their IDs
+//   capif:logs                      -> the newest invocation logs, a list, newest first
+//   capif:acp:<apiId>               -> the access control policy the last event told
 //   capif:provdoms, capif:invokers,
 //   capif:svcapis                   -> the sets of IDs, which the limits count
 // No secret is kept in clear (REVIEW-5ae0ef1 SEC-12): "regSec" is sealed
@@ -65,6 +71,7 @@ public:
     std::optional<nlohmann::json> invoker(const std::string& invoker_id);
     bool replace_invoker(const std::string& invoker_id, const nlohmann::json& doc);
     bool delete_invoker(const std::string& invoker_id);
+    std::vector<nlohmann::json> invokers();
 
     // Published service APIs. `doc` is {"apfId", "api"}. create: false at max_service_apis.
     bool create_service_api(const std::string& api_id, const nlohmann::json& doc);
@@ -73,6 +80,31 @@ public:
     bool delete_service_api(const std::string& api_id);
     // Every stored {"apfId", "api"} document.
     std::vector<nlohmann::json> service_apis();
+
+    // ADR-0993. The security context of an API invoker.
+    void set_security_context(const std::string& invoker_id, const nlohmann::json& doc);
+    std::optional<nlohmann::json> security_context(const std::string& invoker_id);
+    bool delete_security_context(const std::string& invoker_id);
+
+    // Event subscriptions. create: false at `limit`.
+    bool create_event_subscription(const std::string& id,
+                                   const nlohmann::json& doc,
+                                   std::size_t limit);
+    std::optional<nlohmann::json> event_subscription(const std::string& id);
+    bool replace_event_subscription(const std::string& id, const nlohmann::json& doc);
+    bool delete_event_subscription(const std::string& id);
+    std::vector<nlohmann::json> event_subscriptions();
+    // Counts one report of a subscription, and gives the number of reports so far.
+    long long count_event_report(const std::string& id);
+
+    // Invocation logs: the oldest go once there are more than `limit`.
+    void add_log(const nlohmann::json& doc, std::size_t limit);
+    // Entries [from, from + count) of the list, newest first; empty at its end.
+    std::vector<nlohmann::json> logs(long long from, long long count);
+
+    void set_told_policy(const std::string& api_id, const std::string& policy);
+    std::optional<std::string> told_policy(const std::string& api_id);
+    void delete_told_policy(const std::string& api_id);
 
 private:
     std::shared_ptr<sw::redis::Redis> redis_;
