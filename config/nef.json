@@ -9,6 +9,7 @@
   "self_base_url": "https://127.0.0.1:7790",
   "udr_base_url": "https://127.0.0.1:7781",
   "pcf_base_url": "https://127.0.0.1:7783",
+  "background_data_at_pcf": false,
   "bsf_base_url": "https://127.0.0.1:7789",
   "udm_base_url": "https://127.0.0.1:7780",
   "aanf_base_url": "https://127.0.0.1:7824",

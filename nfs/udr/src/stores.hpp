@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "nf_config/pg_pool.hpp"
+#include "sim_keys.hpp"
 
 // Private to nfs/udr -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule. Real PostgreSQL persistence (libpqxx), same "one shared connection, one
@@ -221,7 +222,10 @@ private:
 // has a real way to originate a document.
 class AuthenticationSubscriptionDataStore {
 public:
-    explicit AuthenticationSubscriptionDataStore(nf_config::PgPool& pool);
+    AuthenticationSubscriptionDataStore(nf_config::PgPool& pool, const SimKeys& sim_keys);
+
+    // ADR-1018: seals what an earlier release or an older key left. The number of subscribers.
+    std::size_t reseal();
 
     // Startup seed (upsert) for the fixed test subscribers (ADR-0383).
     void seed(const std::string& ue_id, const nlohmann::json& data);
@@ -232,6 +236,7 @@ public:
 private:
     std::mutex mutex_;
     nf_config::PgPool& pool_;
+    const SimKeys& sim_keys_;
 };
 
 // Backs the real Authentication Data group's `authentication-status` document
@@ -1907,7 +1912,7 @@ enum class ProvisionWrite {
 
 class SubscriberProvisioningStore {
 public:
-    explicit SubscriberProvisioningStore(nf_config::PgPool& pool);
+    SubscriberProvisioningStore(nf_config::PgPool& pool, const SimKeys& sim_keys);
 
     // Replaces the subscriber's documents atomically. Created/Replaced tell whether the UE had
     // provisioned data before. Without docs.authentication_subscription the credentials row is
@@ -1925,6 +1930,7 @@ public:
 private:
     std::mutex mutex_;
     nf_config::PgPool& pool_;
+    const SimKeys& sim_keys_;
 };
 
 } // namespace udr

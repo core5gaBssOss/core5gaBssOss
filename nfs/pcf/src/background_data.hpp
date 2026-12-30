@@ -30,7 +30,8 @@ struct BackgroundDataSettings {
     };
     std::chrono::minutes utc_offset{0};
     std::size_t most_offers = 5;
-    std::vector<Window> windows; // none: nothing is offered
+    std::chrono::seconds look_every{30}; // at what the UDR has
+    std::vector<Window> windows;         // none: nothing is offered
 };
 tl::expected<BackgroundDataSettings, std::string>
 parse_background_data(const nlohmann::json& setting);
@@ -50,9 +51,12 @@ public:
         std::function<std::optional<std::vector<nlohmann::json>>()> all;
         std::function<bool(const std::string& reference, const nlohmann::json& data)> put;
         std::function<bool(const std::string& reference)> remove;
+        // BdtPolicyData of the application data: to whom a booking is applied (ADR-1016).
+        std::function<std::optional<std::vector<nlohmann::json>>()> applied;
     };
-    // `open`: a slice has a window until then; no time: not any more. May be empty.
-    using Open = std::function<void(const std::string& slice, std::optional<SystemTime> until)>;
+    // `open`: a slice, a SUPI or a group has a window until then; no time: not any more. May be
+    // empty.
+    using Open = std::function<void(const std::string& whose, std::optional<SystemTime> until)>;
 
     BackgroundData(BackgroundDataSettings settings, Udr udr, Open open);
     ~BackgroundData();

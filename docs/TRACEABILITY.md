@@ -5905,3 +5905,10 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1013 | TS 23.040 9.2.2.1, 9.2.3.11 (TP-SCTS); the CHF's own facts interface. Tests: `SmsCharging.AnSmsThatComesLateIsFree`, `SmsDeliver.SaysWhenTheServiceCentreTookIt`. Accepted. |
 | ADR-1014 | TS 23.286 9.19, TS 29.486 VAE_SessionOrientedService; the CHF's own facts interface. Test: `VaeVehicles.ASessionStartsChangesAndEnds`. Accepted. |
 | ADR-1015 | TS 29.554 V19.2.0 4.2.2.2, 4.2.3.2 (Npcf_BDTPolicyControl), TS 29.519 BdtData; the CHF's own facts interface. Test: `BdtPolicyControlIntegration.OffersBooksAndTellsWhenAWindowIsOpen`. Accepted. |
+| ADR-1016 | TS 29.522 V19.8.0 4.4.4, 4.4.16 (3gpp-bdt, 3gpp-applying-bdt-policy), TS 29.554, TS 29.519 BdtPolicyData. Test: `BdtPolicyControlIntegration.AnApplicationAppliesAWindowToOneCustomer`. Accepted. |
+| ADR-1017 | TS 33.501 V19.7.0 6.1.2, 6.1.3.2, 6.12, annex C; TS 23.003 V19.8.0 28.7.3; TS 24.501 9.11.3.4; TS 29.571 SupiOrSuci. Tests: `UdmSuci.*`, `NasCodec.TakesAConcealed*`. Accepted. |
+| ADR-1018 | TS 33.117 4.2.3.2.3; TS 29.505 AuthenticationSubscription (protectionParameterId). Tests: `SimKeys.*`, `UdrOamProvisioningIntegration.*`. Accepted. |
+| ADR-1019 | TS 33.501 V19.7.0 6.6.1; TS 38.413 Security Indication; TS 29.571 UpSecurity. Tests: `SmfN2SetupTransfer.*`. Accepted. |
+| ADR-1020 | Load runs of the releases, `docs/RELEASE_TEST_PLAN.md`. Tests: `scripts/e2e-voice/test_run_queue.py`. Accepted. |
+| ADR-1021 | Deployment security (TS 33.117 hardening). Check: `scripts/ci/image_packages.py`. Accepted. |
+| ADR-1022 | Operator console: settings, state and databases of every node. Accepted, not built yet. |

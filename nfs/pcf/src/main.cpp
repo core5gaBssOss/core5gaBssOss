@@ -3371,6 +3371,7 @@ int main() {
                                           .ca_path = CERTS_DIR "/ca/ca.crt",
                                       });
     const auto ask_udr = [&](const std::string& method,
+                             const std::string& collection,
                              const std::string& reference,
                              const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
         const auto token = udr_oauth.get_bearer_token();
@@ -3380,7 +3381,7 @@ int main() {
         }
         sbi_core::http2::ClientRequest req;
         req.method = method;
-        req.url = udr_base_url + kUdrApiRoot + "/policy-data/bdt-data";
+        req.url = udr_base_url + kUdrApiRoot + collection;
         if (!reference.empty()) {
             req.url += "/" + sbi_core::uri::encode_path_segment(reference);
         }
@@ -3392,29 +3393,32 @@ int main() {
         auto resp = udr_client.send(req);
         return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
     };
+    constexpr const char* kBooked = "/policy-data/bdt-data";
+    const auto list_of = [&](const char* collection) -> std::optional<std::vector<json>> {
+        const auto resp = ask_udr("GET", collection, "", nullptr);
+        const auto all = json::parse(resp ? resp->body : "", nullptr, false);
+        return resp && resp->status == 200 && all.is_array()
+                   ? std::optional(all.get<std::vector<json>>())
+                   : std::nullopt;
+    };
     pcf::BackgroundData background_data(
         *background_settings,
-        {.all = [&]() -> std::optional<std::vector<json>> {
-             const auto resp = ask_udr("GET", "", nullptr);
-             const auto all = json::parse(resp ? resp->body : "", nullptr, false);
-             return resp && resp->status == 200 && all.is_array()
-                        ? std::optional(all.get<std::vector<json>>())
-                        : std::nullopt;
-         },
+        {.all = [&] { return list_of(kBooked); },
          .put =
              [&](const std::string& reference, const json& data) {
-                 const auto resp = ask_udr("PUT", reference, data);
+                 const auto resp = ask_udr("PUT", kBooked, reference, data);
                  return resp && resp->status == 201;
              },
          .remove =
              [&](const std::string& reference) {
-                 const auto resp = ask_udr("DELETE", reference, nullptr);
+                 const auto resp = ask_udr("DELETE", kBooked, reference, nullptr);
                  return resp && (resp->status == 204 || resp->status == 404);
-             }},
+             },
+         .applied = [&] { return list_of("/application-data/bdtPolicyData"); }},
         charging_facts == nullptr
             ? pcf::BackgroundData::Open{}
-            : [&](const std::string& slice, std::optional<pcf::SystemTime> until) {
-                  charging_facts->tell(slice, "window", until.has_value(), until);
+            : [&](const std::string& whose, std::optional<pcf::SystemTime> until) {
+                  charging_facts->tell(whose, "window", until.has_value(), until);
               });
     // TS 29.554 table 5.7.3-1 has no cause for these.
     const auto no_policy = [](const pcf::BackgroundData::Failure& failure) {

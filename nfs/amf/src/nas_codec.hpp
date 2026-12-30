@@ -34,12 +34,9 @@ namespace amf::nas {
 std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t received_sqn);
 
 struct RegistrationRequestInfo {
-    // "imsi-<mcc><mnc><msin>", reconstructed directly from a null-protection-scheme SUCI's
-    // plaintext scheme output -- see decode_registration_request's own comment for why this is a
-    // faithful reconstruction, not a fabrication, and why it's the correct string to pass to
-    // AUSF's supiOrSuci today. For a SUPI in NAI format (ADR-0908) the SUCI of TS 29.571
-    // SupiOrSuci, "suci-1-<realm>-<routing indicator>-0-0-<username>": its username may be
-    // anonymous, and the UDM decides who it is.
+    // ADR-1017: the SUCI of TS 29.571 SupiOrSuci, with the null scheme, profile A or profile B:
+    // "suci-0-<mcc>-<mnc>-<routing indicator>-<scheme>-<key id>-<scheme output>" for an IMSI and
+    // "suci-1-<realm>-..." for a NAI (ADR-0908). The UDM decides who it is.
     std::string supi;
     // Raw TLV *value* bytes (NOT including the 0x2E IEI byte) of the UE Security Capability IE
     // (TS 24.501 §9.11.3.54), captured verbatim so Stage 4's SecurityModeCommand can replay it
@@ -68,8 +65,8 @@ struct RegistrationRequestInfo {
 };
 
 // Returns std::nullopt (the caller logs why) if the NAS-PDU isn't a plain, unprotected
-// RegistrationRequest carrying a null-protection-scheme SUCI of an IMSI or a NAI --
-// every other case (ciphered NAS, GUTI-based registration, a real protection scheme) is
+// RegistrationRequest carrying a SUCI of an IMSI or a NAI (null scheme, profile A or B) --
+// every other case (ciphered NAS, GUTI-based registration, another protection scheme) is
 // explicitly out of scope for this stage, not silently misparsed.
 std::optional<RegistrationRequestInfo>
 decode_registration_request(const std::vector<std::uint8_t>& nas_pdu);

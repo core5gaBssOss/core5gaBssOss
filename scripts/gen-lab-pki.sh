@@ -217,6 +217,46 @@ if has_nf aanf; then
     fi
 fi
 
+# ADR-1017, TS 33.501 annex C: the home network's keys for the SUCI, 1 for profile A (X25519) and 2
+# for profile B (P-256), as hex digits. The UDM reads the .key; the .pub goes on the SIM of a phone.
+if has_nf udm; then
+    echo "== UDM home network keys for the SUCI =="
+    if [ ! -f "${CERTS_DIR}/udm/suci-1.key" ]; then
+        tmp_key="$(mktemp)"
+        openssl genpkey -algorithm X25519 -outform DER -out "${tmp_key}" 2>/dev/null
+        (umask 027 && tail -c 32 "${tmp_key}" | od -An -v -tx1 | tr -d ' \n' > "${CERTS_DIR}/udm/suci-1.key")
+        openssl pkey -inform DER -in "${tmp_key}" -pubout -outform DER | tail -c 32 |
+            od -An -v -tx1 | tr -d ' \n' > "${CERTS_DIR}/udm/suci-1.pub"
+        openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "${tmp_key}" 2>/dev/null
+        # ECPrivateKey (RFC 5915): 30 77 02 01 01 04 20, then the 32 octets of the key.
+        (umask 027 && head -c 39 "${tmp_key}" | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > "${CERTS_DIR}/udm/suci-2.key")
+        openssl ec -inform DER -in "${tmp_key}" -pubout -conv_form compressed -outform DER 2>/dev/null |
+            tail -c 33 | od -An -v -tx1 | tr -d ' \n' > "${CERTS_DIR}/udm/suci-2.pub"
+        rm -f "${tmp_key}"
+        echo "  generated ${CERTS_DIR}/udm/suci-{1,2}.{key,pub}"
+    else
+        echo "  ${CERTS_DIR}/udm/suci-1.key already exists, reusing"
+    fi
+fi
+
+# ADR-1018: the UDR encrypts K and OPc of the SIMs with this key and the UDM opens them, so both have
+# the same file: "<id> <64 hex digits>", a new key on top.
+for nf in udr udm; do
+    if has_nf "${nf}"; then
+        echo "== ${nf} key for the SIM keys at rest =="
+        other="$([ "${nf}" = udr ] && echo udm || echo udr)"
+        if [ -f "${CERTS_DIR}/${nf}/sim-keys" ]; then
+            echo "  ${CERTS_DIR}/${nf}/sim-keys already exists, reusing"
+        elif [ -f "${CERTS_DIR}/${other}/sim-keys" ]; then
+            (umask 027 && cat "${CERTS_DIR}/${other}/sim-keys" > "${CERTS_DIR}/${nf}/sim-keys")
+            echo "  copied ${CERTS_DIR}/${other}/sim-keys"
+        else
+            (umask 027 && echo "1 $(openssl rand -hex 32)" > "${CERTS_DIR}/${nf}/sim-keys")
+            echo "  generated ${CERTS_DIR}/${nf}/sim-keys"
+        fi
+    fi
+done
+
 # ADR-0905: the AMFs of a set encrypt the UE contexts they keep at the UDSF with this key.
 if has_nf amf; then
     echo "== AMF context backup key-encryption key =="

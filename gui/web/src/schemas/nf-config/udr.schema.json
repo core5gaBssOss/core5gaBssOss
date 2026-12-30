@@ -86,6 +86,9 @@
         "type": "string"
       }
     },
+    "sim_key_file": {
+      "type": "string"
+    },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UDR_OAUTH2_REQUIRED",

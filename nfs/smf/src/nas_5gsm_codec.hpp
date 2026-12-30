@@ -41,6 +41,9 @@ struct EstablishmentRequestInfo {
     // ADR-0655: the PDU session type IE (TS 24.501 8.3.1.1, IEI 9-, TV 1, optional), the UE's
     // requested type; std::nullopt when the UE did not include it.
     std::optional<std::uint8_t> pdu_session_type;
+    // ADR-1019: the UE can protect the integrity of its uplink at full rate (9.11.4.7), not only at
+    // 64 kbps.
+    bool integrity_at_full_rate = false;
 };
 
 // ADR-0655: what the Accept's Selected PDU session type and PDU address IE (TS 24.501 9.11.4.10)

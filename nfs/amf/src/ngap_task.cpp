@@ -435,7 +435,7 @@ struct UeAuthState {
     // Full path AUSF returned in UEAuthenticationCtx._links["5g-aka"]["href"] (already includes
     // the auth context id) -- not reconstructed from parts, since AUSF owns that ID's format.
     std::string confirmation_path;
-    // ADR-0908: the identity the UE registers with, until then a SUCI in NAI format may stand in
+    // ADR-0908: the identity the UE registers with, until then its SUCI stands in
     // `supi`; and the EAP request the UE has to answer, empty in 5G AKA.
     std::string claimed;
     bool eap = false;
@@ -1919,8 +1919,7 @@ bool initiate_authentication(
         spdlog::error("amf-ngap: AUSF returned unexpected status {} for SUPI {}",
                       resp->status,
                       auth_state.supi);
-        if (auth_state.supi.starts_with("suci-1-") &&
-            (resp->status == 403 || resp->status == 404)) {
+        if (auth_state.supi.starts_with("suci-") && (resp->status == 403 || resp->status == 404)) {
             reject_authentication(assoc, auth_state, {});
         }
         return false;
@@ -3575,9 +3574,7 @@ void handle_eap_response(const PeerEndpoints& peers,
     const auto kseaf = answer.kSeaf ? aka_crypto::from_hex<32>(*answer.kSeaf) : std::nullopt;
     const auto supi = answer.supi.value_or("");
     const bool named = supi.starts_with("imsi-") || supi.starts_with("nai-");
-    // A UE that named itself with an IMSI is that one or none.
-    if (!kseaf.has_value() || packet.empty() || !named ||
-        (auth_state.supi.starts_with("imsi-") && supi != auth_state.supi)) {
+    if (!kseaf.has_value() || packet.empty() || !named) {
         spdlog::error("amf-ngap: AUSF's EAP success for {} lacks the key or the right SUPI",
                       auth_state.supi);
         return;
@@ -3711,6 +3708,14 @@ void handle_uplink_nas_transport(const PeerEndpoints& peers,
     const auto kseaf = aka_crypto::from_hex<32>(*cresp.kseaf);
     if (!kseaf.has_value()) {
         spdlog::error("amf-ngap: AUSF returned malformed hex kseaf for SUPI {}", auth_state.supi);
+        return;
+    }
+    // ADR-1017, TS 33.501 6.1.3.2 step 11: who the UE is comes with the success, not from the UE.
+    if (cresp.supi.has_value()) {
+        auth_state.supi = *cresp.supi;
+    }
+    if (auth_state.supi.starts_with("suci-")) {
+        spdlog::error("amf-ngap: AUSF confirmed {} without its SUPI", auth_state.supi);
         return;
     }
 

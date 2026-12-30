@@ -907,6 +907,13 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1013](decisions/ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md) The SMSF tells whether an SMS came late, before its charge is closed
 - [1014](decisions/ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md) The VAE tells whether a person steers a vehicle from afar
 - [1015](decisions/ADR-1015-the-pcf-offers-time-windows-for-data-that-can-wait-and.md) The PCF offers time windows for data that can wait, and books them
+- [1016](decisions/ADR-1016-the-nef-asks-the-pcf-for-time-windows-and-applies-them-to.md) The NEF asks the PCF for time windows and applies them to one customer
+- [1017](decisions/ADR-1017-phones-encrypt-their-identity-and-only-the-udm-opens-it.md) Phones encrypt their identity and only the UDM opens it
+- [1018](decisions/ADR-1018-the-keys-of-the-sims-are-encrypted-in-the-udr-s-database.md) The keys of the SIMs are encrypted in the UDR's database
+- [1019](decisions/ADR-1019-the-smf-tells-the-base-station-to-encrypt-the-user-data.md) The SMF tells the base station to encrypt the user data
+- [1020](decisions/ADR-1020-load-runs-follow-each-other-without-a-person.md) Load runs follow each other without a person
+- [1021](decisions/ADR-1021-the-containers-run-without-root-and-their-packages-are.md) The containers run without root and their packages are scanned
+- [1022](decisions/ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md) Every node is set and watched from the operator console
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

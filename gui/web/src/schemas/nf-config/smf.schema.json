@@ -210,6 +210,43 @@
       ],
       "x-parsed-by": "nfs/smf/src/main.cpp"
     },
+    "up_security": {
+      "type": "array",
+      "title": "User data on the radio, for subscriptions without a policy of their own",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "integrity",
+          "confidentiality"
+        ],
+        "properties": {
+          "dnn": {
+            "type": "string",
+            "title": "Data network, or * for each"
+          },
+          "integrity": {
+            "type": "string",
+            "title": "Protected against changes",
+            "enum": [
+              "REQUIRED",
+              "PREFERRED",
+              "NOT_NEEDED"
+            ]
+          },
+          "confidentiality": {
+            "type": "string",
+            "title": "Encrypted",
+            "enum": [
+              "REQUIRED",
+              "PREFERRED",
+              "NOT_NEEDED"
+            ]
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/session_subscription.cpp"
+    },
     "qos_mon_interval_seconds": {
       "type": "integer",
       "x-env-override": "SMF_QOS_MON_INTERVAL_SECONDS",

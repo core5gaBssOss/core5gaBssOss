@@ -261,6 +261,7 @@
   "background_data": {
     "utc_offset_minutes": 0,
     "most_offers": 5,
+    "look_every_seconds": 30,
     "windows": []
   },
   "charging_facts": {

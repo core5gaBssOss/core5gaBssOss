@@ -793,6 +793,34 @@
   }
  },
  "smf": {
+  "up_security": {
+   "source": "nfs/smf/src/session_subscription.cpp",
+   "schema": {
+    "type": "array",
+    "title": "User data on the radio, for subscriptions without a policy of their own",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["integrity", "confidentiality"],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "title": "Data network, or * for each"
+      },
+      "integrity": {
+       "type": "string",
+       "title": "Protected against changes",
+       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+      },
+      "confidentiality": {
+       "type": "string",
+       "title": "Encrypted",
+       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+      }
+     }
+    }
+   }
+  },
   "ue_ipv6_prefix_pools": {
    "source": "nfs/smf/src/ue_ip_pool.cpp",
    "schema": {
@@ -2857,6 +2885,47 @@
   }
  },
  "udm": {
+  "suci": {
+   "source": "nfs/udm/src/suci.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Concealed identity of phones (SUCI)",
+    "properties": {
+     "accept_null_scheme": {
+      "type": "boolean",
+      "title": "Accept a phone that does not encrypt its identity"
+     },
+     "keys": {
+      "type": "array",
+      "title": "Private keys of the home network",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": ["id", "profile", "private_key_file"],
+       "properties": {
+        "id": {
+         "type": "integer",
+         "title": "Home network public key ID, as on the SIM",
+         "minimum": 0,
+         "maximum": 255
+        },
+        "profile": {
+         "type": "string",
+         "title": "Protection profile (TS 33.501 annex C)",
+         "enum": ["A", "B"]
+        },
+        "private_key_file": {
+         "type": "string",
+         "title": "File with the private key (64 hex digits)"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "home_plmns": {
    "source": "nfs/udm/src/main.cpp",
    "schema": {

@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <optional>
 #include <ranges>
+#include <stdexcept>
 
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
 #include "aka_crypto/nas_security.hpp"
+#include "aka_crypto/suci.hpp"
 
 namespace nf_test {
 
@@ -114,6 +118,14 @@ void append_plmn_bcd(std::vector<std::uint8_t>& out,
     out.push_back(static_cast<std::uint8_t>((d(mnc[1]) << 4) | d(mnc[0])));
 }
 
+// ADR-1017: the home network's public key on the phone's SIM (gen-lab-pki.sh), empty without one.
+std::vector<std::uint8_t> home_network_key(int id) {
+    std::ifstream file(HOME_NETWORK_KEYS "/suci-" + std::to_string(id) + ".pub");
+    std::string text;
+    file >> text;
+    return aka_crypto::from_hex(text).value_or(std::vector<std::uint8_t>{});
+}
+
 } // namespace
 
 std::vector<std::uint8_t>
@@ -126,7 +138,8 @@ build_registration_request(const std::string& supi,
     const std::string mnc = digits.substr(3, 2);
     const std::string msin = digits.substr(5);
 
-    // 5GS Mobile Identity value: SUCI, IMSI format, null protection scheme.
+    // 5GS Mobile Identity value: SUCI, IMSI format. The last digit of the subscriber says how it is
+    // concealed: 0 not at all, an odd one with profile A, an even one with profile B.
     std::vector<std::uint8_t> id;
     id.push_back(0x01); // identity type SUCI (bits0-2 = 001), SUPI format IMSI (bits4-6 = 000)
     append_plmn_bcd(id, mcc, mnc);
@@ -134,14 +147,24 @@ build_registration_request(const std::string& supi,
     // one simulators/ransim/config/ue.yaml uses.
     id.push_back(0x00);
     id.push_back(0x00);
-    id.push_back(0x00); // protection scheme id: null
-    id.push_back(0x00); // home network public key id
+    const int scheme = msin.back() == '0' ? 0 : (msin.back() - '0') % 2 == 1 ? 1 : 2;
+    id.push_back(static_cast<std::uint8_t>(scheme)); // protection scheme
+    id.push_back(static_cast<std::uint8_t>(scheme)); // the home network's key for it has its number
+    std::vector<std::uint8_t> digits_of_msin;
     for (std::size_t i = 0; i < msin.size(); i += 2) {
         const std::uint8_t lo = static_cast<std::uint8_t>(msin[i] - '0');
         const std::uint8_t hi = (i + 1 < msin.size()) ? static_cast<std::uint8_t>(msin[i + 1] - '0')
                                                       : 0x0F; // odd-length terminator
-        id.push_back(static_cast<std::uint8_t>((hi << 4) | lo));
+        digits_of_msin.push_back(static_cast<std::uint8_t>((hi << 4) | lo));
     }
+    const auto output = scheme == 0 ? std::optional(digits_of_msin)
+                        : scheme == 1
+                            ? aka_crypto::conceal_profile_a(digits_of_msin, home_network_key(1))
+                            : aka_crypto::conceal_profile_b(digits_of_msin, home_network_key(2));
+    if (!output) {
+        throw std::runtime_error("no home network key for the SUCI: run scripts/gen-lab-pki.sh");
+    }
+    id.insert(id.end(), output->begin(), output->end());
 
     std::vector<std::uint8_t> out;
     out.push_back(kEpdMobilityManagement);

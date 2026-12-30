@@ -22,6 +22,7 @@
 #include "location_path.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
+#include "udr_test_provisioning.hpp"
 
 #include <gtest/gtest.h>
 
@@ -416,4 +417,156 @@ TEST(BdtPolicyControlIntegration, OffersBooksAndTellsWhenAWindowIsOpen) {
     auto wrong = wanted;
     wrong["desTimeInt"]["stopTime"] = wrong["desTimeInt"]["startTime"];
     EXPECT_EQ(call("POST", root, wrong).status, 400);
+}
+
+// ADR-1016, TS 29.522 4.4.4 and 4.4.16: "It can wait". An application asks the NEF for a time
+// window, takes one and applies it to one customer; the CHF knows while it is open for them.
+TEST(BdtPolicyControlIntegration, AnApplicationAppliesAWindowToOneCustomer) {
+    using namespace std::chrono_literals;
+    const auto now = std::chrono::system_clock::now();
+    const auto clock = [&](std::chrono::minutes later) {
+        return std::format("{:%H:%M}", std::chrono::floor<std::chrono::minutes>(now + later));
+    };
+    const int own = 9'000'000 + ::getpid() * 2;
+    const auto digits = std::format("{:08d}", ::getpid());
+    const auto supi = "imsi-9997072" + digits;
+    const auto gpsi = "msisdn-9997072" + digits;
+    const auto changed = [&](const char* from, const char* name, const json& changes) {
+        std::ifstream in(from);
+        json config = json::parse(in);
+        config.merge_patch(changes);
+        const auto file =
+            std::filesystem::temp_directory_path() / (std::string(name) + digits + ".json");
+        std::ofstream(file) << config.dump();
+        return file.string();
+    };
+    const auto window = [&](std::chrono::minutes from, std::chrono::minutes to, int group) {
+        return json{{"from", clock(from)},
+                    {"to", clock(to)},
+                    {"rating_group", group},
+                    {"max_volume_bytes", 1'500'000'000},
+                    {"max_bit_rate_dl", "2.5 Mbps"}};
+    };
+    const auto pcf_config =
+        changed(PCF_CONFIG_TEMPLATE,
+                "pcf-waits",
+                {{"charging_facts", {{"enabled", true}}},
+                 {"background_data",
+                  {{"look_every_seconds", 1},
+                   {"windows", {window(-60min, 60min, own), window(120min, 180min, own + 1)}}}}});
+    const auto nef_config =
+        changed(NEF_CONFIG_TEMPLATE, "nef-waits", {{"background_data_at_pcf", true}});
+
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::wait_tcp_listening(7777);
+    nf_test::SpawnedProcess udr(UDR_PATH);
+    nf_test::SpawnedProcess udm(UDM_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ::setenv("PCF_CONFIG_FILE", pcf_config.c_str(), 1);
+    nf_test::SpawnedProcess pcf(PCF_PATH);
+    ::unsetenv("PCF_CONFIG_FILE");
+    ::setenv("NEF_CONFIG_FILE", nef_config.c_str(), 1);
+    nf_test::SpawnedProcess nef(NEF_PATH);
+    ::unsetenv("NEF_CONFIG_FILE");
+    for (const int port : {7781, 7780, 7784, 7783, 7790}) {
+        nf_test::wait_tcp_listening(port);
+    }
+    std::filesystem::remove(pcf_config);
+    std::filesystem::remove(nef_config);
+    auto client = make_client();
+    nf_test::attach_test_tokens(client);
+    const auto call = [&](const char* method, const std::string& url, const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type",
+                                std::string(method) != "PATCH" ? "application/json"
+                                : body.is_array()              ? "application/json-patch+json"
+                                                               : "application/merge-patch+json");
+            req.body = body.dump();
+        }
+        const auto resp = client.send(req);
+        return resp ? *resp : sbi_core::http2::ClientResponse{};
+    };
+    const auto provisioned = nf_test::provision_subscriber(supi, gpsi.substr(7));
+    ASSERT_TRUE(provisioned.has_value()) << provisioned.error();
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto status =
+                call("PATCH",
+                     "https://127.0.0.1:7781/nudr-dr/v2/subscription-data/" + gpsi +
+                         "/identity-data",
+                     json::array(
+                         {{{"op", "add"}, {"path", "/supiList"}, {"value", json::array({supi})}}}))
+                    .status;
+            return status == 200 || status == 204;
+        },
+        20s));
+
+    const std::string nef_base = "https://127.0.0.1:7790";
+    const auto negotiations = nef_base + "/3gpp-bdt/v1/game-shop/subscriptions";
+    const json wanted{{"volumePerUE", {{"totalVolume", 1'000'000'000}}},
+                      {"numberOfUEs", 1},
+                      {"desiredTimeWindow",
+                       {{"startTime", sbi_core::format_rfc3339(now)},
+                        {"stopTime", sbi_core::format_rfc3339(now + 210min)}}}};
+    sbi_core::http2::ClientResponse made;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] { return (made = call("POST", negotiations, wanted)).status == 201; }, 20s))
+        << made.status << " " << made.body;
+    const auto bdt = json::parse(made.body);
+    ASSERT_EQ(bdt.at("transferPolicies").size(), 2U) << bdt;
+    const auto& soonest = bdt.at("transferPolicies")[0];
+    EXPECT_EQ(soonest.at("bdtPolicyId"), 1);
+    EXPECT_EQ(soonest.at("ratingGroup"), own) << "the price is known before";
+    EXPECT_EQ(soonest.at("maxDownlinkBandwidth"), 2'500'000);
+    EXPECT_FALSE(bdt.contains("selectedPolicy"));
+    const auto reference = bdt.at("referenceId").get<std::string>();
+    const auto at = [&](const sbi_core::http2::ClientResponse& resp) {
+        const auto location = resp.headers.find("location");
+        return location == resp.headers.end()      ? std::string{}
+               : location->second.starts_with('/') ? nef_base + location->second
+                                                   : location->second;
+    };
+    EXPECT_EQ(call("PATCH", at(made), {{"selectedPolicy", 7}}).status, 400);
+    const auto chosen = call("PATCH", at(made), {{"selectedPolicy", 1}});
+    ASSERT_EQ(chosen.status, 200) << chosen.body;
+    EXPECT_EQ(json::parse(chosen.body).at("selectedPolicy"), 1);
+
+    sbi_core::OAuth2Client admin(nf_test::test_af_client(),
+                                 std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                 nf_test::kTestAfInstanceId,
+                                 "chf-admin",
+                                 "CHF");
+    const auto open = [&](const std::string& whose) -> json {
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7784/chf-admin/v1/facts/" + whose;
+        req.headers.emplace("authorization", "Bearer " + admin.get_bearer_token().value_or(""));
+        const auto resp = client.send(req);
+        const auto facts = json::parse(resp ? resp->body : "", nullptr, false);
+        return facts.is_object() ? facts.value("window", json()) : json("no answer");
+    };
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return open(supi).is_null(); }, 10s)) << open(supi);
+    const auto applying = nef_base + "/3gpp-applying-bdt-policy/v1/game-shop/subscriptions";
+    EXPECT_EQ(
+        call("POST", applying, {{"gpsi", "msisdn-1"}, {"bdtRefId", reference}, {"suppFeat", "0"}})
+            .status,
+        404)
+        << "nobody has this number";
+    EXPECT_EQ(call("POST", applying, {{"bdtRefId", reference}, {"suppFeat", "0"}}).status, 400);
+    const auto applied =
+        call("POST", applying, {{"gpsi", gpsi}, {"bdtRefId", reference}, {"suppFeat", "0"}});
+    ASSERT_EQ(applied.status, 201) << applied.body;
+    EXPECT_EQ(applied.body.find(supi), std::string::npos) << "an application sees no SUPI";
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return open(supi) == true; }, 10s)) << open(supi);
+
+    // Not for them any more; then the negotiation ends, and nothing of it is left at the NEF.
+    EXPECT_EQ(call("DELETE", at(applied), nullptr).status, 204);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return open(supi) == false; }, 10s)) << open(supi);
+    EXPECT_EQ(call("DELETE", at(applied), nullptr).status, 404);
+    EXPECT_EQ(call("PATCH", at(made), {{"selectedPolicy", 0}}).status, 200);
+    EXPECT_EQ(call("DELETE", at(made), nullptr).status, 204);
+    EXPECT_EQ(call("GET", at(made), nullptr).status, 404);
 }

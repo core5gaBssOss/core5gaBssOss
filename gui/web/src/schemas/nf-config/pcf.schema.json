@@ -8246,6 +8246,9 @@
         "most_offers": {
           "type": "integer"
         },
+        "look_every_seconds": {
+          "type": "integer"
+        },
         "windows": {
           "type": "array",
           "title": "Hours of each day with room for big transfers that can wait",

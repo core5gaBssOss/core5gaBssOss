@@ -71,7 +71,7 @@
 //   authId, then a real 404 -- since ServiceSpecificAuthorization itself never issues a real
 //   authId (it always 501s), no removal target can ever exist to match one.
 // - Nudm_UEID (api root /nudm-ueid/v1): Deconceal -- NOT a stub. Reuses this file's own existing,
-//   real deconceal_suci_if_needed() (the same TS 33.501 Annex C ECIES Profile A/B SUCI
+//   udm::SuciOpener (the same TS 33.501 Annex C ECIES Profile A/B SUCI
 //   de-concealment already exercised internally by GenerateAuthData/GenerateProseAV above,
 //   ADR-0037/Tier 1c) to implement a real, working Deconceal operation -- real 200 with the
 //   genuine deconcealed SUPI on success, real 400 on a malformed/unsupported/MAC-verification-
@@ -111,6 +111,7 @@
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -130,13 +131,13 @@
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
-#include "aka_crypto/suci.hpp"
 #include "deregistration_notice.hpp"
 #include "li_poi.hpp"
 #include "map_client.hpp"
 #include "map_server.hpp"
 #include "session_events.hpp"
 #include "stores.hpp"
+#include "suci.hpp"
 #include "tbcd_core/tbcd.hpp"
 #include "udr_auth_source.hpp"
 
@@ -210,32 +211,6 @@ std::string resolve_serving_plmn_id(const sbi_core::http2::Request& req) {
     }
 }
 
-// Real SUCI de-concealment (ADR-0070, gap-closure Tier 1c) -- TS 33.501 clause 6.12.5 names UDM
-// as the real home of the Subscription Identifier De-concealing Function (SIDF), so this lives
-// here rather than in AUSF (which already just forwards `supiOrSuci` straight through to this
-// same endpoint, unaffected by this change).
-//
-// Real, disclosed lab key material: these are the SAME real, officially-published TS 33.501
-// Annex C.4.3.1/C.4.4.1 implementers' test key pairs libs/aka-crypto's own test_suci.cpp
-// independently verifies against -- reused here as this lab's own Home Network private key,
-// matching this project's own existing precedent (nfs/udm's AuthenticationSubscriptionStore
-// already reuses TS 35.207 Test Set 1's public K/OPc as seeded test-subscriber crypto material).
-// A real production deployment would provision a real, non-public Home Network key pair; this
-// lab's own single-PLMN scope has no such provisioning path yet, real and disclosed, not silently
-// implied to be production-grade.
-constexpr const char* kHnPrivateKeyProfileA =
-    "c53c22208b61860b06c62e5406a7b330c2b577aa5558981510d128247d38bd1d";
-constexpr const char* kHnPrivateKeyProfileB =
-    "f1ab1074477ebcc7f554ea1c5fc368b1616730155e0041ac447d6301975fecda";
-
-// Real SUCI text format (confirmed directly from this repo's own vendored
-// specs/5G_APIs-REL-19/TS29571_CommonData.yaml `SupiOrSuci` schema pattern, not guessed):
-// suci-<supiType>-<mcc>-<mnc>-<routingIndicator>-<protectionScheme>-<homeNetworkPublicKeyId>-
-// <schemeOutput>, for the real IMSI-type (supiType digit "0") form. Real, disclosed scope
-// narrowing: only this IMSI-type form is parsed -- the real YAML pattern's own alternative form
-// for supiType 1-7 (NAI/GCI/GLI-based SUCI) uses a free-form realm/identifier segment that can
-// itself contain '-', making a simple '-'-split ambiguous; left unsupported here rather than
-// guessed, same "narrow the scope, disclose it" discipline this project already uses elsewhere.
 // ADR-0908: a SUPI in NAI format this core can carry: other NFs put it into URIs and queries as it
 // is, so one with a delimiter is refused here, where every SUPI passes first.
 bool is_usable_nai(std::string_view supi) {
@@ -249,70 +224,6 @@ bool is_usable_nai(std::string_view supi) {
 // TS 23.003 2.2B: an anonymous SUPI has the username "anonymous" or none.
 bool is_anonymous_nai(std::string_view supi) {
     return supi.starts_with("nai-anonymous@") || supi.starts_with("nai-@");
-}
-
-// Returns the original string unchanged if it isn't SUCI-formatted at all (already a real
-// imsi-/nai-/... SUPI, the existing, correct passthrough), or nullopt if it IS SUCI-formatted but
-// couldn't be de-concealed (malformed, unsupported supiType/protectionScheme, or a real MAC
-// verification failure).
-std::optional<std::string> deconceal_suci_if_needed(const std::string& supi_or_suci) {
-    if (supi_or_suci.rfind("suci-", 0) != 0) {
-        return supi_or_suci;
-    }
-    // ADR-0908: a network-specific identifier (TS 23.003 2.2B, SUPI type 1) with the null scheme,
-    // "suci-1-<realm>-<routing indicator>-0-0-<username>". The realm may have hyphens itself.
-    if (supi_or_suci.starts_with("suci-1-")) {
-        static const std::regex form("suci-1-([^@]+?)-[0-9]{1,4}-0-0-([^@]*)");
-        std::smatch part;
-        return supi_or_suci.size() <= 512 && std::regex_match(supi_or_suci, part, form)
-                   ? std::optional("nai-" + part[2].str() + "@" + part[1].str())
-                   : std::nullopt;
-    }
-    std::vector<std::string> parts;
-    std::stringstream ss(supi_or_suci);
-    std::string part;
-    while (std::getline(ss, part, '-')) {
-        parts.push_back(part);
-    }
-    if (parts.size() != 8 || parts[0] != "suci" || parts[1] != "0") {
-        return std::nullopt;
-    }
-    const std::string& mcc = parts[2];
-    const std::string& mnc = parts[3];
-    const std::string& protection_scheme = parts[5];
-    const std::string& scheme_output_hex = parts[7];
-
-    if (protection_scheme == "0") {
-        // TS 29.503 V19.7.0 annex C, first example and its NOTE (ADR-0912): the MSIN as decimal
-        // digits, "suci-0-123-45-012-0-0-0123456789", and not packed BCD.
-        const std::string digits = mcc + mnc + scheme_output_hex;
-        return !scheme_output_hex.empty() && digits.size() <= 15 &&
-                       digits.find_first_not_of("0123456789") == std::string::npos
-                   ? std::optional("imsi-" + digits)
-                   : std::nullopt;
-    }
-
-    const auto scheme_output = aka_crypto::from_hex(scheme_output_hex);
-    if (!scheme_output.has_value()) {
-        return std::nullopt;
-    }
-
-    std::optional<std::vector<std::uint8_t>> plaintext_msin_bcd;
-    if (protection_scheme == "1") {
-        if (const auto key = aka_crypto::from_hex<32>(kHnPrivateKeyProfileA); key.has_value()) {
-            plaintext_msin_bcd = aka_crypto::deconceal_profile_a(*scheme_output, *key);
-        }
-    } else if (protection_scheme == "2") {
-        if (const auto key = aka_crypto::from_hex<32>(kHnPrivateKeyProfileB); key.has_value()) {
-            plaintext_msin_bcd = aka_crypto::deconceal_profile_b(*scheme_output, *key);
-        }
-    } else {
-        return std::nullopt; // real, disclosed: proprietary schemes (0xC-0xF) not supported
-    }
-    if (!plaintext_msin_bcd.has_value()) {
-        return std::nullopt;
-    }
-    return "imsi-" + mcc + mnc + tbcd_core::decode_tbcd(*plaintext_msin_bcd);
 }
 
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
@@ -706,6 +617,8 @@ void end_at_smfs(sbi_core::http2::Client& client, const std::vector<std::string>
 
 int main() {
     const auto config = nf_config::load("udm", CONFIG_DIR);
+    // ADR-1017: opens the SUCIs of the phones with the home network's private keys.
+    const udm::SuciOpener sidf(config.value("suci", nlohmann::json::object()), CERTS_DIR);
     // ADR-0293: the legacy VLR/MSC peer UDM pushes subscriber data to over MAP. Absent = disabled,
     // which is the default: a 5G-only deployment has no VLR.
     const auto vlr_peer_address =
@@ -858,7 +771,14 @@ int main() {
     // ADR-0383: authentication data (K/OPc/SQN/AMF/method) is read from and the SQN written back
     // to the UDR over Nudr -- no in-process copy. The TS 35.207 test subscribers that used to be
     // seeded here are seeded in the UDR now (nfs/udr/src/main.cpp).
-    udm::UdrAuthSubscriptionSource auth_subscriptions(udr_client, udr_oauth, udr_base_url);
+    const auto sim_key_file = config.value("sim_key_file", std::string{});
+    udm::UdrAuthSubscriptionSource auth_subscriptions(
+        udr_client,
+        udr_oauth,
+        udr_base_url,
+        sim_key_file.empty() ? std::nullopt
+                             : std::optional(aka_crypto::KeyRing::from_file(
+                                   (std::filesystem::path(CERTS_DIR) / sim_key_file).string())));
 
     // ADR-0842: GPSI -> SUPI through the UDR's Identity Data, which TS 29.505 keys by SUPI or GPSI
     // (/subscription-data/{ueId}/identity-data, IdentityData.supiList; ADR-0498). Used by SDM
@@ -3449,7 +3369,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kUeauApiRoot) + "/{supiOrSuci}/security-information/generate-auth-data",
-        [&auth_subscriptions,
+        [&sidf,
+         &auth_subscriptions,
          &generate_auth_data_counter,
          &li_poi,
          &aaa_realms,
@@ -3462,7 +3383,7 @@ int main() {
                 return err;
             }
             const auto raw_supi_or_suci = req.path_params.at("supiOrSuci");
-            const auto deconcealed = deconceal_suci_if_needed(raw_supi_or_suci);
+            const auto deconcealed = sidf.open(raw_supi_or_suci);
             if (!deconcealed.has_value()) {
                 return suci_not_deconcealed(raw_supi_or_suci);
             }
@@ -3592,7 +3513,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kUeauApiRoot) + "/{supiOrSuci}/prose-security-information/generate-av",
-        [&auth_subscriptions, &generate_prose_av_counter](const sbi_core::http2::Request& req) {
+        [&sidf, &auth_subscriptions, &generate_prose_av_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::ProSeAuthenticationInfoRequest>(req, err);
@@ -3600,7 +3522,7 @@ int main() {
                 return err;
             }
             const auto raw_supi_or_suci = req.path_params.at("supiOrSuci");
-            const auto deconcealed = deconceal_suci_if_needed(raw_supi_or_suci);
+            const auto deconcealed = sidf.open(raw_supi_or_suci);
             if (!deconcealed.has_value()) {
                 return suci_not_deconcealed(raw_supi_or_suci);
             }
@@ -3652,7 +3574,7 @@ int main() {
     server.add_route(
         "GET",
         std::string(kUeauApiRoot) + "/{supiOrSuci}/security-information-rg",
-        [&auth_events, &get_rg_auth_data_counter](const sbi_core::http2::Request& req) {
+        [&sidf, &auth_events, &get_rg_auth_data_counter](const sbi_core::http2::Request& req) {
             if (req.query_params.find("authenticated-ind") == req.query_params.end()) {
                 return sbi_core::http2::problem_response(
                     400,
@@ -3662,7 +3584,7 @@ int main() {
                     {sbi_core::invalid_query_param("authenticated-ind")});
             }
             const auto raw_supi_or_suci = req.path_params.at("supiOrSuci");
-            const auto deconcealed = deconceal_suci_if_needed(raw_supi_or_suci);
+            const auto deconcealed = sidf.open(raw_supi_or_suci);
             if (!deconcealed.has_value()) {
                 return suci_not_deconcealed(raw_supi_or_suci);
             }
@@ -4504,16 +4426,16 @@ int main() {
     server.add_route(
         "POST",
         std::string(kUeidApiRoot) + "/deconceal",
-        [&ueid_deconceal_counter](const sbi_core::http2::Request& req) {
+        [&sidf, &ueid_deconceal_counter](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::DeconcealReqData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
-            // Real, working de-concealment -- reuses this file's own deconceal_suci_if_needed(),
+            // Real, working de-concealment -- reuses the UDM's own udm::SuciOpener,
             // the same TS 33.501 Annex C ECIES Profile A/B logic GenerateAuthData/GenerateProseAV
             // already exercise internally (ADR-0037/Tier 1c), not a stub.
-            const auto deconcealed = deconceal_suci_if_needed(body->suci);
+            const auto deconcealed = sidf.open(body->suci);
             if (!deconcealed.has_value()) {
                 return sbi_core::http2::problem_response(
                     400,

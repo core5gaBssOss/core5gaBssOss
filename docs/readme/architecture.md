@@ -72,6 +72,7 @@ Additional architecture views.
 </p>
 
 - [SBI trust and authorization](../diagrams/crystal/sbi-trust-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/sbi-trust-flow-v0.4.0.png) · [phone](../diagrams/view/sbi-trust-flow-v0.4.0.md)
+- [Security of the network](../diagrams/crystal/security-map-v0.5.0.svg) · [PNG](../diagrams/crystal/security-map-v0.5.0.png) · [phone](../diagrams/view/security-map-v0.5.0.md)
 - [5G-AKA and UE registration](../diagrams/crystal/5g-aka-registration-v0.4.0.svg) · [PNG](../diagrams/crystal/5g-aka-registration-v0.4.0.png) · [phone](../diagrams/view/5g-aka-registration-v0.4.0.md)
 
 <details>

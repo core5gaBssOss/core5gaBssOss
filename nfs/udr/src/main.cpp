@@ -664,6 +664,7 @@
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -1244,9 +1245,23 @@ int main() {
     udr::AmfNon3GppContextStore amf_non3gpp_contexts(db_pool);
     udr::SmfRegistrationStore smf_registrations(db_pool);
     udr::ProvisionedDataStore provisioned_data(db_pool);
-    udr::SubscriberProvisioningStore subscriber_provisioning(db_pool);
+    // ADR-1018: K and OPc of the SIMs are encrypted at rest with the keys of this file.
+    const auto sim_key_file = config.value("sim_key_file", std::string{});
+    const udr::SimKeys sim_keys(
+        sim_key_file.empty() ? std::nullopt
+                             : std::optional(aka_crypto::KeyRing::from_file(
+                                   (std::filesystem::path(CERTS_DIR) / sim_key_file).string())));
+    if (sim_key_file.empty()) {
+        spdlog::warn("udr: no sim_key_file, the keys of the SIMs are stored in the clear");
+    }
+    udr::SubscriberProvisioningStore subscriber_provisioning(db_pool, sim_keys);
     udr::SmPolicyDataStore sm_policy_data(db_pool);
-    udr::AuthenticationSubscriptionDataStore auth_subscription_data(db_pool);
+    udr::AuthenticationSubscriptionDataStore auth_subscription_data(db_pool, sim_keys);
+    if (const auto sealed = auth_subscription_data.reseal(); sealed > 0) {
+        spdlog::info("udr: encrypted the SIM keys of {} subscribers with key {}",
+                     sealed,
+                     sim_keys.current());
+    }
     udr::AuthenticationStatusStore auth_status(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0212).
     udr::IndividualAuthenticationStatusStore individual_auth_status(db_pool);

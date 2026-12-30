@@ -113,9 +113,10 @@ add_executable(integration_tests
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
     ${CMAKE_SOURCE_DIR}/nfs/udr/src/oam_provisioning.cpp
     ${CMAKE_SOURCE_DIR}/nfs/udr/src/stores.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/udr/src/sim_keys.cpp
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
-    test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/session_subscription.cpp test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
@@ -236,6 +237,9 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
 # ADR-0668: the SMF's per-ChargingDataRef charging queue (header-only charging_update_queue.hpp).
 set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-1017: the test phones conceal their identity with the public keys of gen-lab-pki.sh.
+set_source_files_properties(ue_nas_driver.cpp PROPERTIES
+    COMPILE_DEFINITIONS HOME_NETWORK_KEYS="${CMAKE_SOURCE_DIR}/certs/udm")
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
@@ -280,6 +284,7 @@ target_compile_definitions(integration_tests PRIVATE
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
     PCF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/pcf.json"
+    UDM_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/udm.json"
     CHF_PATH="$<TARGET_FILE:chf>"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"

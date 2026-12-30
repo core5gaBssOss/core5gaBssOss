@@ -17,6 +17,7 @@ extern "C" {
 #include <QosFlowLevelQosParameters.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
+#include <SecurityIndication.h>
 #include <UPTransportLayerInformation.h>
 }
 
@@ -28,6 +29,7 @@ namespace {
 constexpr long kIdPduSessionAggregateMaximumBitRate = 130;
 constexpr long kIdPduSessionType = 134;
 constexpr long kIdQosFlowSetupRequestList = 136;
+constexpr long kIdSecurityIndication = 138;
 constexpr long kIdUlNguUpTnlInformation = 139;
 
 } // namespace
@@ -83,6 +85,32 @@ std::vector<std::uint8_t> encode_setup_request_transfer(const SetupRequestTransf
     ::ngap::add_ie(
         transfer.protocolIEs,
         ::ngap::make_ie(kIdPduSessionType, Criticality_reject, &asn_DEF_PDUSessionType, &pdu_type));
+
+    if (in.security.has_value()) {
+        using Need = SetupRequestTransferInput::Security::Need;
+        SecurityIndication_t security{};
+        security.integrityProtectionIndication =
+            in.security->integrity == Need::Required    ? IntegrityProtectionIndication_required
+            : in.security->integrity == Need::Preferred ? IntegrityProtectionIndication_preferred
+                                                        : IntegrityProtectionIndication_not_needed;
+        security.confidentialityProtectionIndication =
+            in.security->confidentiality == Need::Required
+                ? ConfidentialityProtectionIndication_required
+            : in.security->confidentiality == Need::Preferred
+                ? ConfidentialityProtectionIndication_preferred
+                : ConfidentialityProtectionIndication_not_needed;
+        if (in.security->integrity != Need::NotNeeded) {
+            ::ngap::ensure(security.maximumIntegrityProtectedDataRate_UL) =
+                in.security->integrity_at_full_rate
+                    ? MaximumIntegrityProtectedDataRate_maximum_UE_rate
+                    : MaximumIntegrityProtectedDataRate_bitrate64kbs;
+        }
+        ::ngap::add_ie(
+            transfer.protocolIEs,
+            ::ngap::make_ie(
+                kIdSecurityIndication, Criticality_reject, &asn_DEF_SecurityIndication, &security));
+        ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_SecurityIndication, &security);
+    }
 
     QosFlowSetupRequestList_t qos_list{};
     bool encoded = true;

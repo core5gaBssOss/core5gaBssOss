@@ -31,9 +31,11 @@
 #include <chrono>
 #include <cstdlib>
 #include <functional>
+#include <pqxx/pqxx>
 #include <thread>
 #include <utility>
 
+#include "aka_crypto/key_ring.hpp"
 #include "oam_provisioning.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -162,6 +164,16 @@ json get_json(sbi_core::http2::Client& client, const std::string& path, const st
     }
     EXPECT_EQ(resp->status, 200) << path << ": " << resp->body;
     return resp->status == 200 ? json::parse(resp->body) : json();
+}
+
+// ADR-1018: K as the UDM reads it. What the UDR stores and gives is not K itself.
+std::string permanent_key(const std::string& supi, const json& auth) {
+    const auto stored = auth.at("encPermanentKey").get<std::string>();
+    EXPECT_NE(stored, kTestK);
+    return aka_crypto::KeyRing::from_file(CERTS_DIR "/udm/sim-keys")
+        .open(
+            auth.at("protectionParameterId").get<std::string>(), stored, supi + "/encPermanentKey")
+        .value_or("");
 }
 
 } // namespace
@@ -342,7 +354,7 @@ TEST(UdrOamProvisioningIntegration, OnlyProvisioningIdentityWritesAndNudrReadsIt
     const json auth =
         get_json(other_nf, ue + "/authentication-data/authentication-subscription", token);
     EXPECT_EQ(auth["authenticationMethod"], "5G_AKA");
-    EXPECT_EQ(auth["encPermanentKey"], kTestK);
+    EXPECT_EQ(permanent_key(kSupi, auth), kTestK);
     EXPECT_EQ(auth["sequenceNumber"]["sqn"], "000000000000");
 
     const json smp =
@@ -448,7 +460,7 @@ TEST(UdrOamProvisioningIntegration, NetworkDataAndCredentialsTravelSeparately) {
     EXPECT_EQ(am["subscribedUeAmbr"]["uplink"], "500 Mbps");
     const json auth =
         get_json(other_nf, ue + "/authentication-data/authentication-subscription", token);
-    EXPECT_EQ(auth["encPermanentKey"], kTestK);
+    EXPECT_EQ(permanent_key(supi, auth), kTestK);
     EXPECT_EQ(auth["sequenceNumber"]["sqn"], "00000000002a");
 }
 
@@ -476,7 +488,7 @@ TEST(UdrOamProvisioningIntegration, AStartWithoutTestDataLeavesTheCustomersAsThe
             supi, provisioning::SimCredentials{kTestK, kTestOpc, "00000000002a"});
         EXPECT_TRUE(keys.has_value()) << keys.error().message;
     });
-    EXPECT_EQ(customer.value("encPermanentKey", ""), kTestK);
+    EXPECT_EQ(permanent_key(supi, customer), kTestK);
 
     EXPECT_EQ(with_udr("false", [] {}), customer);
 
@@ -698,4 +710,42 @@ TEST(UdrOamProvisioningIntegration, Tmf640DeleteBarsThenRemovesTheService) {
     auto recreated = provisioning::tmf640::create_service(store, adapter, *v);
     ASSERT_TRUE(recreated.has_value()) << recreated.error().detail;
     EXPECT_EQ(odb(supi), json("<absent>"));
+}
+
+// ADR-1018: a customer of an earlier release has K and OPc in the clear. The next start of the UDR
+// encrypts them, and what the UDM needs is still the same.
+TEST(UdrOamProvisioningIntegration, AStartEncryptsTheSimKeysOfAnEarlierRelease) {
+    const std::string supi = "imsi-999700000009961";
+    const char* url = std::getenv("UDR_DATABASE_URL");
+    pqxx::connection db(url != nullptr ? url : "postgresql://udr:udr@localhost:5437/udr");
+    const auto stored = [&] {
+        pqxx::work txn(db);
+        const auto rows = txn.exec("SELECT data FROM udr_authentication_subscription WHERE ue_id "
+                                   "= $1",
+                                   pqxx::params{supi});
+        return rows.empty() ? json::object() : json::parse(rows[0][0].as<std::string>());
+    };
+    {
+        pqxx::work txn(db);
+        txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, "
+                 "$2::jsonb) ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
+                 pqxx::params{supi,
+                              json{{"authenticationMethod", "5G_AKA"},
+                                   {"encPermanentKey", kTestK},
+                                   {"encOpcKey", kTestOpc},
+                                   {"sequenceNumber", {{"sqn", "00000000002a"}}}}
+                                  .dump()});
+        txn.commit();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    const nf_test::SpawnedProcess udr(UDR_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7781));
+    const auto now = stored();
+    EXPECT_EQ(permanent_key(supi, now), kTestK);
+    EXPECT_NE(now.value("encOpcKey", ""), kTestOpc);
+    EXPECT_EQ(now["sequenceNumber"]["sqn"], "00000000002a");
+    pqxx::work txn(db);
+    txn.exec("DELETE FROM udr_authentication_subscription WHERE ue_id = $1", pqxx::params{supi});
+    txn.commit();
 }

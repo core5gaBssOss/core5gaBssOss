@@ -70,4 +70,14 @@ std::optional<std::vector<std::uint8_t>>
 deconceal_profile_b(const std::vector<std::uint8_t>& scheme_output,
                     const std::array<std::uint8_t, 32>& home_network_private_key);
 
+// ADR-1017: what a UE does (annex C.3.2), for the test phones. The scheme output with a fresh
+// ephemeral key; `home_network_public_key` is 32 raw octets (A) or a compressed point (B).
+std::optional<std::vector<std::uint8_t>>
+conceal_profile_a(const std::vector<std::uint8_t>& plaintext,
+                  const std::vector<std::uint8_t>& home_network_public_key);
+
+std::optional<std::vector<std::uint8_t>>
+conceal_profile_b(const std::vector<std::uint8_t>& plaintext,
+                  const std::vector<std::uint8_t>& home_network_public_key);
+
 } // namespace aka_crypto

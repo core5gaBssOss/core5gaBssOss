@@ -42,6 +42,7 @@ Regenerate a preview whenever its source image changes (Pillow, `quality=85`, 1,
 | [Release 19 coverage atlas](crystal/coverage-atlas-v0.4.0.svg) | Complete tile inventory and connection register from the checked map | [PNG](crystal/coverage-atlas-v0.4.0.png) |
 | [SBI trust and authorization](crystal/sbi-trust-flow-v0.4.0.svg) | NF mutual TLS, NRF tokens, partner networks over the SEPPs, and the other trust boundaries | [PNG](crystal/sbi-trust-flow-v0.4.0.png) |
 | [5G-AKA and UE registration](crystal/5g-aka-registration-v0.4.0.svg) | The first registration, in the order the AMF does it, with the UDM, NSACF and PCF | [PNG](crystal/5g-aka-registration-v0.4.0.png) |
+| [Security of the network](crystal/security-map-v0.5.0.svg) | What protects each part, what is built in part and what is missing (v0.5.0, in development) | [PNG](crystal/security-map-v0.5.0.png) |
 
 The Deployment, SBI trust, registration, and NWDAF views cover D1, D5, D7, and D10 below.
 The NWDAF, charging, and coverage views together document the D9 pipeline.

@@ -43,6 +43,14 @@ struct SetupRequestTransferInput {
     // known.
     std::optional<std::uint64_t> ambr_dl_bps;
     std::optional<std::uint64_t> ambr_ul_bps;
+    // ADR-1019: Security Indication (O): what the gNB does with the user data on the radio.
+    struct Security {
+        enum class Need { Required, Preferred, NotNeeded };
+        Need integrity = Need::Preferred;
+        Need confidentiality = Need::Required;
+        bool integrity_at_full_rate = false; // of the UE, uplink
+    };
+    std::optional<Security> security;
     // PDU Session Type (M): a PDUSessionType of the generated NGAP code, here ipv4.
     long pdu_session_type = 0;
 };

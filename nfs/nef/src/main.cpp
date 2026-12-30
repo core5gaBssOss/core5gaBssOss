@@ -174,6 +174,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "ambient_iot.hpp"
 #include "area_count.hpp"
+#include "background_data.hpp"
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
@@ -1157,6 +1158,31 @@ int main() {
                              af_id);
             }
         });
+    // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
+    std::optional<nef::BackgroundData> background_data;
+    if (nf_config::require<bool>(config, "background_data_at_pcf")) {
+        background_data.emplace(
+            nef::BackgroundData::Bases{
+                .pcf = pcf_base_url, .udm = udm_base_url, .udr = udr_base_url},
+            af_bdt,
+            af_apply_bdt,
+            [&udr_client, &pcf_client, pcf_base_url](
+                const std::string& method,
+                const std::string& url,
+                const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+                sbi_core::http2::ClientRequest out;
+                out.method = method;
+                out.url = url;
+                if (!body.is_null()) {
+                    out.headers.emplace("content-type",
+                                        method == "PATCH" ? "application/merge-patch+json"
+                                                          : "application/json");
+                    out.body = body.dump();
+                }
+                auto resp = (url.starts_with(pcf_base_url) ? pcf_client : udr_client).send(out);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            });
+    }
     // ADR-0981: Ambient IoT, by the AIOTFs.
     const auto ambient_iot_settings =
         nef::parse_ambient_iot(config.value("ambient_iot", json::object()));
@@ -2691,7 +2717,7 @@ int main() {
 
     server.add_route("POST",
                      std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions",
-                     [&af_bdt](const sbi_core::http2::Request& req) {
+                     [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
                          auto body = sbi_core::http2::parse_json_body<sbi_gen::Bdt>(req, err);
                          if (!body.has_value()) {
@@ -2704,6 +2730,9 @@ int main() {
                              return nef_store_refused(req, id_created.error());
                          }
                          const auto& id = *id_created;
+                         if (background_data) {
+                             return background_data->negotiate(af_id, id, j);
+                         }
                          sbi_core::http2::Response resp;
                          resp.status = 201;
                          resp.headers.emplace("content-type", "application/json");
@@ -2730,13 +2759,17 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_bdt](const sbi_core::http2::Request& req) {
+        [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::Bdt>(req, err);
             if (!body.has_value()) {
                 return err;
             }
             json j = *body;
+            if (background_data) {
+                return background_data->replace(
+                    req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j);
+            }
             if (!af_bdt.put(
                     req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j)) {
                 return sbi_core::http2::problem_response(
@@ -2748,10 +2781,15 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_bdt](const sbi_core::http2::Request& req) {
+        [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             if (!sbi_core::http2::parse_json_body<sbi_gen::BdtPatch>(req, err).has_value()) {
                 return err;
+            }
+            if (background_data) {
+                return background_data->change(req.path_params.at("scsAsId"),
+                                               req.path_params.at("subscriptionId"),
+                                               json::parse(req.body));
             }
             auto patched = af_bdt.merge_patch(req.path_params.at("scsAsId"),
                                               req.path_params.at("subscriptionId"),
@@ -2765,7 +2803,11 @@ int main() {
 
     server.add_route("DELETE",
                      std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-                     [&af_bdt](const sbi_core::http2::Request& req) {
+                     [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
+                         if (background_data) {
+                             return background_data->end(req.path_params.at("scsAsId"),
+                                                         req.path_params.at("subscriptionId"));
+                         }
                          if (!af_bdt.remove(req.path_params.at("scsAsId"),
                                             req.path_params.at("subscriptionId"))) {
                              return sbi_core::http2::problem_response(404,
@@ -5158,7 +5200,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions",
-        [&af_apply_bdt](const sbi_core::http2::Request& req) {
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AppliedBdtPolicy>(req, err);
             if (!body.has_value()) {
@@ -5171,6 +5213,9 @@ int main() {
                 return nef_store_refused(req, id_created.error());
             }
             const auto& id = *id_created;
+            if (background_data) {
+                return background_data->apply(req.path_params.at("afId"), id, j);
+            }
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -5196,11 +5241,16 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_apply_bdt](const sbi_core::http2::Request& req) {
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             if (!sbi_core::http2::parse_json_body<sbi_gen::AppliedBdtPolicyPatch>(req, err)
                      .has_value()) {
                 return err;
+            }
+            if (background_data) {
+                return background_data->apply_other(req.path_params.at("afId"),
+                                                    req.path_params.at("subscriptionId"),
+                                                    json::parse(req.body));
             }
             auto patched = af_apply_bdt.merge_patch(req.path_params.at("afId"),
                                                     req.path_params.at("subscriptionId"),
@@ -5211,20 +5261,23 @@ int main() {
             }
             return sbi_core::http2::Response::json(200, patched->dump());
         });
-    server.add_route("DELETE",
-                     std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-                     [&af_apply_bdt](const sbi_core::http2::Request& req) {
-                         if (!af_apply_bdt.remove(req.path_params.at("afId"),
-                                                  req.path_params.at("subscriptionId"))) {
-                             return sbi_core::http2::problem_response(404,
-                                                                      "Not Found",
-                                                                      "No such applied BDT policy",
-                                                                      "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
+            if (background_data) {
+                return background_data->end_applied(req.path_params.at("afId"),
+                                                    req.path_params.at("subscriptionId"));
+            }
+            if (!af_apply_bdt.remove(req.path_params.at("afId"),
+                                     req.path_params.at("subscriptionId"))) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such applied BDT policy", "SUBSCRIPTION_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
     // TS29522_DNAIMapping -- /3gpp-dnai-mapping/v1, root and method set read from the YAML
     // (ADR-0326).
     server.add_route("GET",

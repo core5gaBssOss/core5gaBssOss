@@ -79,6 +79,10 @@
       "x-env-override": "NEF_PCF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "background_data_at_pcf": {
+      "type": "boolean",
+      "x-cpp-type": "bool"
+    },
     "bsf_base_url": {
       "type": "string"
     },
@@ -575,6 +579,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "background_data_at_pcf",
     "hss_base_url",
     "metrics_bind_address",
     "nrf_base_url",

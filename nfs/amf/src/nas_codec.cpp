@@ -4,6 +4,7 @@
 #include <array>
 #include <cstring>
 
+#include "aka_crypto/hex.hpp"
 #include "aka_crypto/nas_security.hpp"
 #include "tbcd_core/radio_capability_id.hpp"
 
@@ -458,6 +459,43 @@ static void add_optional_ies(RegistrationRequestInfo& info,
     info.message = p;
 }
 
+namespace {
+
+bool is_hex(std::string_view text) {
+    return !text.empty() && text.size() % 2 == 0 && std::ranges::all_of(text, [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    });
+}
+
+// ADR-1017, TS 23.003 V19.8.0 28.7.3: "schid1.hnkey27.ecckey<hex>.cip<hex>.mac<hex>" of profile A
+// or B as "1-27-<scheme output>".
+std::optional<std::string> concealed_part(std::string_view text) {
+    const auto take = [&text](std::string_view label) -> std::optional<std::string_view> {
+        if (!text.starts_with(label)) {
+            return std::nullopt;
+        }
+        text.remove_prefix(label.size());
+        const auto value = text.substr(0, text.find('.'));
+        text.remove_prefix(std::min(value.size() + 1, text.size()));
+        return value;
+    };
+    const auto scheme = take("schid");
+    const auto key = scheme ? take("hnkey") : std::nullopt;
+    const auto ephemeral = key ? take("ecckey") : std::nullopt;
+    const auto cipher = ephemeral ? take("cip") : std::nullopt;
+    const auto mac = cipher ? take("mac") : std::nullopt;
+    if (!mac || !text.empty() || (*scheme != "1" && *scheme != "2") || key->empty() ||
+        key->size() > 3 || std::ranges::any_of(*key, [](char c) { return c < '0' || c > '9'; }) ||
+        ephemeral->size() != (*scheme == "1" ? 64U : 66U) || !is_hex(*ephemeral) ||
+        !is_hex(*cipher) || mac->size() != 16 || !is_hex(*mac)) {
+        return std::nullopt;
+    }
+    return std::string(*scheme) + "-" + std::string(*key) + "-" + std::string(*ephemeral) +
+           std::string(*cipher) + std::string(*mac);
+}
+
+} // namespace
+
 // ADR-0908: the SUCI NAI of TS 23.003 V19.8.0 28.7.3 with the null scheme,
 // "type1.rid<routing indicator>.schid0.userid<username>@<realm>", as the SBI writes it.
 static std::optional<std::string> suci_of_nai(std::string_view nai) {
@@ -470,16 +508,21 @@ static std::optional<std::string> suci_of_nai(std::string_view nai) {
     const auto dot = nai.find('.', kStart.size());
     const auto routing = nai.substr(kStart.size(), dot - kStart.size());
     if (dot == std::string_view::npos || routing.empty() || routing.size() > 4 ||
-        std::ranges::any_of(routing, [](char c) { return c < '0' || c > '9'; }) ||
-        !nai.substr(dot).starts_with(kNull) || dot + kNull.size() > at) {
+        std::ranges::any_of(routing, [](char c) { return c < '0' || c > '9'; }) || dot > at) {
+        return std::nullopt;
+    }
+    const auto start = "suci-1-" + std::string(nai.substr(at + 1)) + "-" + std::string(routing);
+    if (const auto concealed = concealed_part(nai.substr(dot + 1, at - dot - 1))) {
+        return start + "-" + *concealed;
+    }
+    if (!nai.substr(dot).starts_with(kNull) || dot + kNull.size() > at) {
         return std::nullopt;
     }
     const auto user = nai.substr(dot + kNull.size(), at - dot - kNull.size());
     if (user.contains('@')) {
         return std::nullopt;
     }
-    return "suci-1-" + std::string(nai.substr(at + 1)) + "-" + std::string(routing) + "-0-0-" +
-           std::string(user);
+    return start + "-0-0-" + std::string(user);
 }
 
 std::optional<RegistrationRequestInfo>
@@ -552,11 +595,31 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
     }
     ri_off += 2;
 
+    // ADR-1017: the SUCI goes to the AUSF as the UE gave it (TS 33.501 6.1.2); only the UDM can say
+    // who it is. TS 29.571 SupiOrSuci: "suci-0-<mcc>-<mnc>-<routing indicator>-<scheme>-<key
+    // id>-<scheme output>".
     const std::uint8_t protection_scheme_id = id[ri_off] & 0xF;
-    if (protection_scheme_id != 0) {
-        return std::nullopt; // only the null protection scheme is in scope this stage
+    std::string suci = "suci-0-" + mcc + "-" + mnc + "-";
+    for (auto digit = routing.begin(); digit != unused; ++digit) {
+        suci += static_cast<char>('0' + *digit);
     }
+    suci += "-" + std::to_string(protection_scheme_id) + "-" + std::to_string(id[ri_off + 1]) + "-";
     ri_off += 2; // protection scheme id octet + home network public key id octet
+    if (protection_scheme_id == 1 || protection_scheme_id == 2) {
+        // C.3.4: the ephemeral public key, at least one octet of cipher text, the MAC tag.
+        const std::size_t least = (protection_scheme_id == 1 ? 32U : 33U) + 1U + 8U;
+        if (id_len < ri_off + least) {
+            return std::nullopt;
+        }
+        RegistrationRequestInfo concealed;
+        concealed.supi =
+            suci + aka_crypto::to_hex(std::vector<std::uint8_t>(id + ri_off, id + id_len));
+        add_optional_ies(concealed, p, off + id_len);
+        return concealed;
+    }
+    if (protection_scheme_id != 0) {
+        return std::nullopt; // reserved, or a scheme of the operator's own
+    }
 
     // Remaining bytes: BCD-packed MSIN digits, plaintext (protection scheme is null, so the
     // "scheme output" is the MSIN itself, not concealed) -- TS 23.003 §2.2A.2.
@@ -571,7 +634,7 @@ decode_registration_request(const std::vector<std::uint8_t>& p) {
     }
 
     RegistrationRequestInfo info;
-    info.supi = "imsi-" + mcc + mnc + msin;
+    info.supi = suci + msin;
 
     // Scan the optional IEs that follow the 5GS Mobile Identity for ueSecurityCapability (IEI
     // 0x2E), a generic Type-4 TLV walk (IEI + 1-octet length + value, same shape

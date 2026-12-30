@@ -16,7 +16,6 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr auto kLookAgain = 30s;
 constexpr auto kKeepAfterItsEnd = 24h;
 
 std::optional<std::chrono::minutes> clock_time(const std::string& text) {
@@ -73,6 +72,7 @@ tl::expected<BackgroundDataSettings, std::string> parse_background_data(const js
     try {
         out.utc_offset = std::chrono::minutes(setting.at("utc_offset_minutes").get<int>());
         out.most_offers = setting.at("most_offers").get<std::size_t>();
+        out.look_every = std::chrono::seconds(setting.at("look_every_seconds").get<int>());
         for (const auto& one : setting.at("windows")) {
             const auto from = clock_time(one.at("from").get<std::string>());
             const auto to = clock_time(one.at("to").get<std::string>());
@@ -89,6 +89,9 @@ tl::expected<BackgroundDataSettings, std::string> parse_background_data(const js
         }
     } catch (const json::exception& e) {
         return tl::unexpected(e.what());
+    }
+    if (out.look_every < 1s) {
+        return tl::unexpected("look_every_seconds starts at 1");
     }
     if (out.most_offers < 1 || std::chrono::abs(out.utc_offset) > 14h) {
         return tl::unexpected("most_offers starts at 1, utc_offset_minutes ends at 840");
@@ -295,8 +298,11 @@ void BackgroundData::run() {
         look_ = false;
         lock.unlock();
         const auto now = std::chrono::system_clock::now();
-        auto next = now + kLookAgain;
-        if (const auto booked = udr_.all()) {
+        auto next = now + settings_.look_every;
+        const auto booked = udr_.all();
+        const auto applied =
+            open_ ? udr_.applied() : std::optional(std::vector<json>{}); // nobody asks
+        if (booked && applied) {
             std::map<std::string, SystemTime> open;
             for (const auto& one : *booked) {
                 const auto policy = one.value("transPolicy", json::object());
@@ -310,27 +316,42 @@ void BackgroundData::run() {
                     }
                     continue;
                 }
-                const auto snssai = one.value("snssai", json::object());
-                if (span->stop <= now || !snssai.contains("sst")) {
+                if (span->stop <= now) {
                     continue;
                 }
                 if (span->start > now) {
                     next = std::min(next, span->start);
                     continue;
                 }
-                auto& until = open[slice_name(snssai)];
-                until = std::max(until, span->stop);
-            }
-            if (open_) {
-                for (const auto& [slice, until] : told_) {
-                    if (!open.contains(slice) && until > now) {
-                        open_(slice, std::nullopt); // given back before its end
+                const auto opens = [&](const std::string& whose) {
+                    auto& until = open[whose];
+                    until = std::max(until, span->stop);
+                };
+                if (const auto snssai = one.value("snssai", json::object());
+                    snssai.contains("sst")) {
+                    opens(slice_name(snssai));
+                }
+                for (const auto& who : *applied) {
+                    if (who.value("bdtRefId", json()) != one.value("bdtRefId", json("none"))) {
+                        continue;
+                    }
+                    for (const auto* name : {"supi", "interGroupId"}) {
+                        if (who.contains(name) && who.at(name).is_string()) {
+                            opens(who.at(name).get<std::string>());
+                        }
                     }
                 }
-                for (const auto& [slice, until] : open) {
-                    if (const auto before = told_.find(slice);
+            }
+            if (open_) {
+                for (const auto& [whose, until] : told_) {
+                    if (!open.contains(whose) && until > now) {
+                        open_(whose, std::nullopt); // given back before its end
+                    }
+                }
+                for (const auto& [whose, until] : open) {
+                    if (const auto before = told_.find(whose);
                         before == told_.end() || before->second != until) {
-                        open_(slice, until);
+                        open_(whose, until);
                     }
                 }
                 told_ = std::move(open);

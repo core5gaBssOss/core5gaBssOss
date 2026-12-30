@@ -199,6 +199,52 @@
       },
       "x-parsed-by": "nfs/udm/src/main.cpp"
     },
+    "suci": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Concealed identity of phones (SUCI)",
+      "properties": {
+        "accept_null_scheme": {
+          "type": "boolean",
+          "title": "Accept a phone that does not encrypt its identity"
+        },
+        "keys": {
+          "type": "array",
+          "title": "Private keys of the home network",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "profile",
+              "private_key_file"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "title": "Home network public key ID, as on the SIM",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "profile": {
+                "type": "string",
+                "title": "Protection profile (TS 33.501 annex C)",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              "private_key_file": {
+                "type": "string",
+                "title": "File with the private key (64 hex digits)"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/udm/src/suci.cpp"
+    },
     "home_plmns": {
       "type": "array",
       "items": {
@@ -220,6 +266,9 @@
         "x-yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
       },
       "x-parsed-by": "nfs/udm/src/main.cpp"
+    },
+    "sim_key_file": {
+      "type": "string"
     },
     "oauth2_required": {
       "type": "boolean",

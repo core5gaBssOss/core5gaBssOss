@@ -55,7 +55,7 @@ TEST(NasCodec, DecodesRegistrationRequestNullSchemeSuci) {
 
     const auto info = amf::nas::decode_registration_request(nas_pdu);
     ASSERT_TRUE(info.has_value());
-    EXPECT_EQ(info->supi, "imsi-999700000000001");
+    EXPECT_EQ(info->supi, "suci-0-999-70-0000-0-0-0000000001");
 }
 
 // TS 24.501 table 9.11.3.4.1: a routing indicator of one to four digits, filled up with "1111".
@@ -66,11 +66,10 @@ TEST(NasCodec, TakesARoutingIndicatorOfOneToFourDigits) {
              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x2e, 0x02, 0x80, 0x20});
         return info.has_value() ? info->supi : "";
     };
-    const std::string expected = "imsi-999700000000001";
-    EXPECT_EQ(supi(0xf0, 0xff), expected);
-    EXPECT_EQ(supi(0x21, 0xff), expected);
-    EXPECT_EQ(supi(0x21, 0xf3), expected);
-    EXPECT_EQ(supi(0x21, 0x43), expected);
+    EXPECT_EQ(supi(0xf0, 0xff), "suci-0-999-70-0-0-0-0000000001");
+    EXPECT_EQ(supi(0x21, 0xff), "suci-0-999-70-12-0-0-0000000001");
+    EXPECT_EQ(supi(0x21, 0xf3), "suci-0-999-70-123-0-0-0000000001");
+    EXPECT_EQ(supi(0x21, 0x43), "suci-0-999-70-1234-0-0-0000000001");
     EXPECT_EQ(supi(0xff, 0xff), "");
     EXPECT_EQ(supi(0xf1, 0xf3), "");
     EXPECT_EQ(supi(0xa1, 0xff), "");
@@ -81,9 +80,9 @@ TEST(NasCodec, RejectsNonRegistrationRequestMessageType) {
     EXPECT_FALSE(amf::nas::decode_registration_request(nas_pdu).has_value());
 }
 
-TEST(NasCodec, RejectsRegistrationRequestWithNonNullProtectionScheme) {
-    // Same as the accepted case, but protectionSchemeId=1 instead of 0 -- out of scope, must be
-    // rejected (nullopt), not silently misparsed as if it were plaintext.
+TEST(NasCodec, RejectsAConcealedIdentityThatIsTooShort) {
+    // Same as the accepted case, but protectionSchemeId=1 instead of 0: five octets are no scheme
+    // output of profile A.
     std::vector<std::uint8_t> nas_pdu = {0x7e,
                                          0x00,
                                          0x41,
@@ -104,6 +103,28 @@ TEST(NasCodec, RejectsRegistrationRequestWithNonNullProtectionScheme) {
                                          0x00,
                                          0x10};
     EXPECT_FALSE(amf::nas::decode_registration_request(nas_pdu).has_value());
+}
+
+// ADR-1017: profile A and B go to the AUSF as they are (TS 29.571 SupiOrSuci).
+TEST(NasCodec, TakesAConcealedIdentity) {
+    for (const auto& [scheme, key] : {std::pair{1, 32}, std::pair{2, 33}}) {
+        const std::vector<std::uint8_t> output(static_cast<std::size_t>(key + 5 + 8), 0xab);
+        std::vector<std::uint8_t> pdu{0x7e, 0x00, 0x41, 0x79, 0x00};
+        pdu.push_back(static_cast<std::uint8_t>(8 + output.size()));
+        pdu.insert(pdu.end(), {0x01, 0x72, 0x24, 0x10, 0x21, 0xff});
+        pdu.push_back(static_cast<std::uint8_t>(scheme));
+        pdu.push_back(27);
+        pdu.insert(pdu.end(), output.begin(), output.end());
+        pdu.insert(pdu.end(), {0x2e, 0x02, 0x80, 0x20});
+        const auto info = amf::nas::decode_registration_request(pdu);
+        ASSERT_TRUE(info.has_value());
+        std::string hex;
+        for (std::size_t i = 0; i < output.size(); ++i) {
+            hex += "ab";
+        }
+        EXPECT_EQ(info->supi, "suci-0-274-012-12-" + std::to_string(scheme) + "-27-" + hex);
+        EXPECT_EQ(info->ue_security_capability, (std::vector<std::uint8_t>{0x80, 0x20}));
+    }
 }
 
 TEST(NasCodec, EncodesAuthenticationRequestWithCorrectIeLayout) {
@@ -1144,6 +1165,14 @@ TEST(NasCodec, ReadsTheSuciOfANai) {
     EXPECT_EQ(empty->supi, "suci-1-example.com-678-0-0-");
 }
 
+TEST(NasCodec, TakesAConcealedNai) {
+    const std::string ecc(64, 'a'), mac(16, 'c');
+    const auto info = amf::nas::decode_registration_request(registration_as(
+        0x11, "type1.rid678.schid1.hnkey27.ecckey" + ecc + ".cip12ef.mac" + mac + "@example.com"));
+    ASSERT_TRUE(info.has_value());
+    EXPECT_EQ(info->supi, "suci-1-example.com-678-1-27-" + ecc + "12ef" + mac);
+}
+
 TEST(NasCodec, ANaiItCannotReadIsNoRegistration) {
     for (const char* nai : {"type1.rid678.schid1.hnkey27.ecckey00.cip00.mac00@example.com",
                             "type1.rid67890.schid0.useriduser17@example.com",
@@ -1216,7 +1245,7 @@ TEST(NasCodecRegistration, OneWithA5gGutiGetsTheNameOfTheIdentityResponse) {
         ASSERT_TRUE(named.has_value());
         const auto info = amf::nas::decode_registration_request(*named);
         ASSERT_TRUE(info.has_value());
-        EXPECT_EQ(info->supi, "imsi-999700000000301");
+        EXPECT_EQ(info->supi, "suci-0-999-70-0-0-0-0000000301");
         EXPECT_EQ(info->ue_security_capability, (Bytes{0xf0, 0xf0, 0xf0, 0xf0}));
     }
     for (std::size_t length = 0; length < response.size(); ++length) {

@@ -18,6 +18,8 @@
 
 #include <chrono>
 #include <csignal>
+#include <filesystem>
+#include <fstream>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -76,9 +78,7 @@ std::string fetch_token(sbi_core::http2::Client& client, const std::string& scop
 
 // Real TS 33.501 Annex C.4.3.1 ECIES Profile A implementers' test vector -- same one
 // tests/conformance/test_suci.cpp verifies aka_crypto::deconceal_profile_a against. Its private
-// key (c53c22208b61860b06c62e5406a7b330c2b577aa5558981510d128247d38bd1d) matches udm's own real
-// configured kHnPrivateKeyProfileA (nfs/udm/src/main.cpp) byte-for-byte, so this is a genuine SUCI
-// the real running udm process will correctly decrypt -- not a fabricated/simplified example.
+// key is given to the UDM of the test (ADR-1017).
 // Decrypts to real IMSI 274012001002086 (mcc=274, mnc=012, msin=001002086, packed BCD 00012080f6).
 constexpr const char* kRealSuciProfileA =
     "suci-0-274-012-0000-1-1-"
@@ -323,7 +323,17 @@ TEST(UdmUeidIntegration, DeconcealRealSuciWorksAndTamperedMacIs400) {
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
+    const auto start = std::filesystem::temp_directory_path() / std::to_string(::getpid());
+    const auto key_file = start.string() + "-suci.key";
+    const auto config_file = start.string() + "-udm.json";
+    std::ofstream(key_file) << "c53c22208b61860b06c62e5406a7b330c2b577aa5558981510d128247d38bd1d";
+    auto config = json::parse(std::ifstream(UDM_CONFIG_TEMPLATE));
+    config["suci"]["keys"] =
+        json::array({{{"id", 1}, {"profile", "A"}, {"private_key_file", key_file}}});
+    std::ofstream(config_file) << config.dump();
+    ::setenv("UDM_CONFIG_FILE", config_file.c_str(), 1);
     nf_test::SpawnedProcess udm(UDM_PATH);
+    ::unsetenv("UDM_CONFIG_FILE");
     ASSERT_GT(udm.pid(), 0) << "failed to fork udm";
 
     auto client = make_client();
