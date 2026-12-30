@@ -1114,7 +1114,7 @@ private:
                                                              current_tls(),
                                                              current_tls_,
                                                              routes_,
-                                                             rate_limit_.get(),
+                                                             &rate_limit_,
                                                              exporters_,
                                                              authorizer_,
                                                              max_body_bytes_);
@@ -1140,23 +1140,17 @@ private:
     std::vector<Route> routes_;
     std::vector<TlsExport> exporters_;
     std::shared_ptr<const Authorizer> authorizer_;
-    std::unique_ptr<TokenBucket> rate_limit_;
+    TokenBucket rate_limit_;
     std::size_t max_body_bytes_ = default_max_body_bytes();
 
 public:
     void set_max_body_bytes(std::size_t max_bytes) { max_body_bytes_ = max_bytes; }
 
     void set_tps_limit(double sustained_tps, double burst_capacity) {
-        if (sustained_tps <= 0.0) {
-            rate_limit_.reset();
-            return;
-        }
-        rate_limit_ = std::make_unique<TokenBucket>(sustained_tps, burst_capacity);
+        rate_limit_.set(sustained_tps, burst_capacity);
     }
 
-    std::uint64_t shed_count() const {
-        return rate_limit_ == nullptr ? 0 : rate_limit_->shed_count();
-    }
+    std::uint64_t shed_count() const { return rate_limit_.shed_count(); }
 };
 
 Server::Server(boost::asio::io_context& ioc,

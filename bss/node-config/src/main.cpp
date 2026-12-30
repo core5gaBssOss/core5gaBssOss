@@ -4,6 +4,7 @@
 //
 // It starts with its own file: it cannot ask itself.
 
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
@@ -68,6 +69,12 @@ int main() {
     sbi_core::http2::Server server(ioc, bind_address, port, tls);
 
     node_config::register_routes(server, nodes, operators);
+    const auto tps_limit = sbi_core::read_tps_limit(config);
+    server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("node-config: listening on https://{}:{} (TLS 1.3 + mTLS)", bind_address, port);
     sbi_core::run_multi_threaded(ioc);

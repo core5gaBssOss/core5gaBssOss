@@ -22,5 +22,7 @@
     "max_pdu_sessions": 200000
   },
   "reapply_seconds": 30,
-  "max_reservation_seconds": 86400
+  "max_reservation_seconds": 86400,
+  "max_tps": 0,
+  "tps_burst": 0
 }

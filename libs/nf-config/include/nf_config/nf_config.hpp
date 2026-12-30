@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "nf_config/live_settings.hpp"
 #include "nf_config/node_agent.hpp"
 
 namespace nf_config {

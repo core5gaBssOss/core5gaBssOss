@@ -2,6 +2,7 @@
 
 #include "sbi_core/http2_client.hpp"
 
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -22,8 +23,10 @@ struct Settings {
     std::string nf_type;      // of this NF, for the delegated discovery
 };
 
-// SBI_SCP_API_ROOT (set by nf_config::load from `scp_base_url`) and SBI_USER_AGENT.
-const Settings& settings();
+// SBI_SCP_API_ROOT (set by nf_config::load from `scp_base_url`), or what `use_scp` got last, and
+// SBI_USER_AGENT.
+std::shared_ptr<const Settings> settings();
+void use_scp(std::string api_root);
 
 // `request` as it goes to the SCP; std::nullopt: it goes to its target as it is.
 std::optional<ClientRequest> through_scp(const ClientRequest& request, const Settings& settings);

@@ -192,8 +192,11 @@ private:
     std::deque<std::unique_ptr<resip::SipMessage>> messages_;
 };
 
-constexpr std::uint16_t kUePort = 25470;
-constexpr std::uint16_t kCscfPort = 25471;
+// ctest runs each test in a process of its own, several at once: each has its own ports, below
+// those that the system gives out.
+const std::uint16_t kUePort = static_cast<std::uint16_t>(25470 + ::getpid() % 700 * 10);
+const std::uint16_t kCscfPort = kUePort + 1;
+const std::uint16_t kClosedPort = kUePort + 9;
 
 ims_sip::EndpointConfig loopback(const std::string& name, std::uint16_t port) {
     return {.name = name, .address = "127.0.0.1", .port = port};
@@ -258,7 +261,7 @@ TEST(ImsSipEndpoint, AnUnreachableNextHopGivesAnErrorResponse) {
     Inbox inbox;
     ims_sip::Endpoint ue(loopback("ue", kUePort), inbox.handler());
     // Nothing listens on that TCP port.
-    ue.send(parse(register_text("dead", kUePort, 25479, true)));
+    ue.send(parse(register_text("dead", kUePort, kClosedPort, true)));
     const auto response = inbox.next();
     ASSERT_TRUE(response);
     ASSERT_TRUE(response->isResponse());

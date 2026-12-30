@@ -9,5 +9,7 @@
   "oauth2_required": true,
   "service_indication": "data-channel",
   "ims_domain_names": [],
-  "answer_time_ms": 1000
+  "answer_time_ms": 1000,
+  "max_tps": 0,
+  "tps_burst": 0
 }

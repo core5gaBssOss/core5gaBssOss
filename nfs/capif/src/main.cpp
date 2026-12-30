@@ -47,6 +47,7 @@
 // (ADR-0993) are in capif_access_routes.cpp.
 
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/json_body.hpp"
@@ -1310,6 +1311,12 @@ int main() {
     apis.add_routes(server, onboarding_server);
     apis.tell_policies();
 
+    const auto tps_limit = sbi_core::read_tps_limit(config);
+    server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     onboarding_server.start();
     spdlog::info("capif: CAPIF-1/3/4/5 on https://{}:{} (TLS 1.3 + mTLS), onboarding on "

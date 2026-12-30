@@ -286,5 +286,7 @@
     "sepp"
   ],
   "partner_networks": [],
-  "inter_plmn_fqdn": ""
+  "inter_plmn_fqdn": "",
+  "max_tps": 0,
+  "tps_burst": 0
 }

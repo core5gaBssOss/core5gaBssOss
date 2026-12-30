@@ -12,7 +12,7 @@ target_include_directories(nf_config INTERFACE
 )
 target_compile_features(nf_config INTERFACE cxx_std_23)
 
-add_library(nf_config_agent STATIC src/databases.cpp src/node_agent.cpp)
+add_library(nf_config_agent STATIC src/databases.cpp src/live_settings.cpp src/node_agent.cpp)
 target_include_directories(nf_config_agent PUBLIC include)
 target_compile_features(nf_config_agent PUBLIC cxx_std_23)
 target_link_libraries(nf_config_agent

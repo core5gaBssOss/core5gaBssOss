@@ -18,6 +18,8 @@
   "max_subscriptions": 1000,
   "subscription_max_lifetime_seconds": 86400,
   "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "ucmf",
   "redis_password_file": "/build/certs/ucmf/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

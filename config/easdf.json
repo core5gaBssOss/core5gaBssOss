@@ -17,5 +17,7 @@
   "answer_ttl_seconds": 60,
   "max_contexts": 100000,
   "max_buffered_messages": 32,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -13,5 +13,7 @@
   "nsacf_base_url": "https://127.0.0.1:7797",
   "nwdaf_base_url": "https://127.0.0.1:7798",
   "user_consent_policy": "consumer-checked",
-  "oauth2_required": true
+  "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -15,6 +15,8 @@
   "context_seconds": 300,
   "nonce_seconds": 300,
   "timeout_ms": 2000,
+  "max_tps": 0,
+  "tps_burst": 0,
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
   "node_config_certs_dir": "/build/certs"
 }

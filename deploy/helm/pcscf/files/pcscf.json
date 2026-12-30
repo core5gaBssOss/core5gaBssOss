@@ -59,6 +59,8 @@
     "sip:icscf:6061;transport=tcp"
   ],
   "icscf_response_timeout_ms": 8000,
+  "max_tps": 0,
+  "tps_burst": 0,
   "node_config_base_url": "https://node-config:7857",
   "node_config_certs_dir": "/build/certs"
 }

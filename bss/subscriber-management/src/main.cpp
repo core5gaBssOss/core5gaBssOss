@@ -41,6 +41,7 @@
 //   duplicate-member 400, the TPS ceiling's 503, the pool-exhaustion and uncaught-exception 500s)
 //   are still ProblemDetails -- BSS SBI-03 PR 7.
 
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
@@ -341,6 +342,10 @@ int main() {
                 200, subscriber_store.product_charges(query("supi"), *from, *to).dump());
         }));
 
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("subscriber-management: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("subscriber-management: Prometheus metrics at http://{}/metrics",

@@ -66,6 +66,7 @@ public:
     using Clock = std::chrono::steady_clock;
     explicit RateLimiter(double per_second) : per_second_(per_second) {}
     bool allow(const std::string& partner, Clock::time_point now = Clock::now()); // 0 = no limit
+    void set(double per_second);                                                  // at any time
 
 private:
     struct Bucket {

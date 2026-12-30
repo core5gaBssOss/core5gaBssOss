@@ -17,5 +17,7 @@
   "max_entries": 1000000,
   "max_subscriptions": 1000,
   "subscription_max_lifetime_seconds": 86400,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -23,5 +23,7 @@
     "dl_latency_ms": 15,
     "ul_latency_ms": 15
   },
-  "reapply_seconds": 30
+  "reapply_seconds": 30,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -45,6 +45,8 @@
     "log_interval_ms": 5000,
     "max_logs": 100000
   },
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "ees",
   "redis_password_file": "/build/certs/ees/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

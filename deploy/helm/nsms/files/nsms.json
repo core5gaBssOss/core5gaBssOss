@@ -24,6 +24,8 @@
     "ul_latency_ms": 15
   },
   "reapply_seconds": 30,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "nsms",
   "redis_password_file": "/build/certs/nsms/valkey.password",
   "node_config_base_url": "https://node-config:7857",

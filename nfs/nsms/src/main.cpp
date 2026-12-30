@@ -6,6 +6,7 @@
 // No NF: it is not at the NRF and takes no access tokens. Who may use it is local policy by client
 // certificate (TS 33.501 15.4).
 
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -101,6 +102,10 @@ int main() {
     mns::add_prov_routes(server, producer, managers, self_base);
     mns::add_profile_routes(
         server, producer, managers, self_base, "/NSProvMnS/v18/ServiceProfiles", "networkSliceDN");
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("nsms: {} with the core of {}, listening on https://{}:{}",
                  settings.base_dn,

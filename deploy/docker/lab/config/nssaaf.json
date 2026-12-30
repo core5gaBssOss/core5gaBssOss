@@ -30,6 +30,8 @@
   "login_seconds": 120,
   "max_logins": 10000,
   "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0,
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
   "node_config_certs_dir": "/build/certs"
 }

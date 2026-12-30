@@ -89,6 +89,8 @@
     "retry_interval_ms": 2000,
     "max_queued": 10000
   },
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "uae",
   "redis_password_file": "/build/certs/uae/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

@@ -920,6 +920,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1026](decisions/ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md) The SEPP hides the topology and limits what a partner may do
 - [1027](decisions/ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md) The certificates have the SBA profile of TS 33.310
 - [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
+- [1029](decisions/ADR-1029-settings-take-effect-while-a-node-runs.md) Settings take effect while a node runs
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

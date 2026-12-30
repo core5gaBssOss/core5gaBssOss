@@ -14,5 +14,7 @@
   "realm_prefix": "3GPP-bootstrapping-akma",
   "context_seconds": 300,
   "nonce_seconds": 300,
-  "timeout_ms": 2000
+  "timeout_ms": 2000,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -274,5 +274,7 @@
     "timeout_ms": 3000,
     "retry_interval_ms": 2000,
     "max_queued": 10000
-  }
+  },
+  "max_tps": 0,
+  "tps_burst": 0
 }

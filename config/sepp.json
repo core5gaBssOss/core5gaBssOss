@@ -93,5 +93,7 @@
   ],
   "local_nf_routes": {
     "nrf.5gc.mnc001.mcc001.3gppnetwork.org:7777": "https://127.0.0.1:7777"
-  }
+  },
+  "max_tps": 0,
+  "tps_burst": 0
 }

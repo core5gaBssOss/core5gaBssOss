@@ -26,5 +26,7 @@
   "validity": {
     "default_seconds": 259200,
     "max_seconds": 604800
-  }
+  },
+  "max_tps": 0,
+  "tps_burst": 0
 }

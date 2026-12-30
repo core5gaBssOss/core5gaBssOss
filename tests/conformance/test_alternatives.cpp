@@ -127,7 +127,8 @@ TEST(Alternatives, AnInstanceThatRefusesIsLeftForGood) {
     ASSERT_TRUE(r) << r.error();
     EXPECT_EQ(r->status, 200);
     EXPECT_EQ(second.requests, 1);
-    const auto match = alternatives::table().find(gone);
+    const auto table = alternatives::table();
+    const auto match = table->find(gone);
     ASSERT_TRUE(match);
     EXPECT_EQ(match->group->current, 1U) << "the next request would try the dead one first";
 }

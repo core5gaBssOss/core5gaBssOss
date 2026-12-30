@@ -386,10 +386,10 @@ bool is_service_name(std::string_view api) {
 }
 
 bool RateLimiter::allow(const std::string& partner, Clock::time_point now) {
+    const std::lock_guard lock(mutex_);
     if (per_second_ <= 0) {
         return true;
     }
-    const std::lock_guard lock(mutex_);
     const double most = std::max(per_second_, 1.0);
     auto& bucket = buckets_.try_emplace(partner, Bucket{most, now}).first->second;
     const std::chrono::duration<double> passed = now - bucket.at;
@@ -400,6 +400,12 @@ bool RateLimiter::allow(const std::string& partner, Clock::time_point now) {
     }
     bucket.tokens -= 1;
     return true;
+}
+
+void RateLimiter::set(double per_second) {
+    const std::lock_guard lock(mutex_);
+    per_second_ = per_second;
+    buckets_.clear();
 }
 
 } // namespace sepp

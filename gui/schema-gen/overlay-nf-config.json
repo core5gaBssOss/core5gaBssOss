@@ -1,5 +1,21 @@
 {
  "*": {
+  "max_tps": {
+   "source": "libs/sbi-core/src/rate_limit.cpp",
+   "schema": {
+    "type": "number",
+    "minimum": 0,
+    "title": "Most requests in a second; more are answered 503 (0: no limit)"
+   }
+  },
+  "tps_burst": {
+   "source": "libs/sbi-core/src/rate_limit.cpp",
+   "schema": {
+    "type": "number",
+    "minimum": 0,
+    "title": "So many at once above that (0: those of one second)"
+   }
+  },
   "sbi_alternatives": {
    "source": "libs/sbi-core/src/alternatives.cpp",
    "schema": {

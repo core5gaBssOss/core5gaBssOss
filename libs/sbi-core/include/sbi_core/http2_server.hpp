@@ -153,7 +153,7 @@ public:
     // it is cheaper than serving.
     //
     // Not called, or called with sustained_tps <= 0, means no ceiling: every NF that has not
-    // opted in behaves exactly as it did before.
+    // opted in behaves exactly as it did before. At any time.
     void set_tps_limit(double sustained_tps, double burst_capacity);
 
     // REVIEW-5ae0ef1 SEC-09: the largest request body this server takes; a larger one is answered

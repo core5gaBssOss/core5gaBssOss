@@ -17,6 +17,8 @@
   "amf_refresh_seconds": 60,
   "amf_retry_seconds": 2,
   "max_warnings": 500,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "cbcf",
   "redis_password_file": "/build/certs/cbcf/valkey.password",
   "node_config_base_url": "https://node-config:7857",

@@ -19,5 +19,7 @@
   "redis_url": "",
   "redis_mode": "single",
   "redis_pool_size": 8,
-  "state_name": "nrf"
+  "state_name": "nrf",
+  "max_tps": 0,
+  "tps_burst": 0
 }

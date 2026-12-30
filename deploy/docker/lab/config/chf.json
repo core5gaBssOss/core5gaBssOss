@@ -109,6 +109,8 @@
     "x1_allow_deactivate_all": true
   },
   "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "chf",
   "redis_password_file": "/build/certs/chf/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

@@ -30,7 +30,7 @@ add_library(sbi_core STATIC
     src/jwt.cpp
     src/multipart.cpp
     src/json_body.cpp
-    src/rate_limit.cpp
+    src/common_settings.cpp src/rate_limit.cpp
     src/authorizer.cpp
     src/api_catalog.cpp
     src/ims_as_client.cpp

@@ -61,6 +61,8 @@
     }
   ],
   "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "aiotf",
   "redis_password_file": "/build/certs/aiotf/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

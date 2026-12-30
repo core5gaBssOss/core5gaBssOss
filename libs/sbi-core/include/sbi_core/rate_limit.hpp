@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
@@ -22,8 +23,13 @@ namespace sbi_core {
 // Thread-safe: NF servers dispatch handlers across a worker pool, so one bucket is shared.
 class TokenBucket {
 public:
+    // Without a limit.
+    TokenBucket() = default;
     // burst_capacity <= 0 is treated as equal to sustained_tps (one second of burst).
     TokenBucket(double sustained_tps, double burst_capacity);
+
+    // At any time; the bucket is full after it. sustained_tps <= 0: no limit.
+    void set(double sustained_tps, double burst_capacity);
 
     // Takes one token if available. False means the caller should shed this request.
     bool try_acquire();
@@ -33,9 +39,10 @@ public:
 
 private:
     mutable std::mutex mutex_;
-    double sustained_tps_;
-    double capacity_;
-    double tokens_;
+    std::atomic<bool> limited_{false};
+    double sustained_tps_ = 0.0;
+    double capacity_ = 0.0;
+    double tokens_ = 0.0;
     std::chrono::steady_clock::time_point last_refill_;
     std::uint64_t shed_ = 0;
 };

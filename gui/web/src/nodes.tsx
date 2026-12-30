@@ -13,6 +13,9 @@ interface Instance {
   seen: number;
   version?: number;
   fromEnvironment?: string[];
+  live?: string[]; // settings that need no restart (ADR-1029)
+  waiting?: string[]; // changed settings that do
+  refused?: Record<string, string>;
   answers?: { good: number; clientErrors: number; serverErrors: number };
   databases?: { setting: string; answers: boolean; ms: number }[];
 }
@@ -48,6 +51,7 @@ const stateText: Record<State, string> = {
   never: 'Not started',
 };
 const running = (n: NodeRow) => n.instances.filter((i) => i.running);
+const needsRestart = (n: NodeRow) => running(n).some((i) => (i.waiting ?? []).length > 0);
 const oldSettings = (n: NodeRow) => running(n).some((i) => i.version !== undefined && i.version !== n.version);
 const lostDatabases = (n: NodeRow) => running(n).flatMap((i) => (i.databases ?? []).filter((d) => !d.answers));
 
@@ -62,7 +66,11 @@ const why = (n: NodeRow): string[] => {
   if (n.version !== null && n.instances.length === 0) out.push('It was stopped in order.');
   if (lost > 0) out.push(`${lost} instance(s) no longer report.`);
   for (const d of new Set(lostDatabases(n).map((x) => x.setting))) out.push(`The database of ${d} does not answer.`);
-  if (oldSettings(n)) out.push('Changed settings take effect with a restart.');
+  const waiting = [...new Set(running(n).flatMap((i) => i.waiting ?? []))];
+  if (waiting.length > 0) out.push(`These changed settings take effect with a restart: ${waiting.join(', ')}.`);
+  else if (oldSettings(n)) out.push('The settings were changed. The node takes them within ten seconds.');
+  const refused = new Map(running(n).flatMap((i) => Object.entries(i.refused ?? {})));
+  for (const [setting, reason] of refused) out.push(`The node refused ${setting} (${reason}) and runs with the value before. Correct it: a restart is not possible until then.`);
   if (n.restartAsked) out.push('A restart is under way.');
   return out;
 };
@@ -150,7 +158,7 @@ export function NodesScreen({ can }: { can: (permission: string) => boolean }) {
                       {running(n).length} instance{running(n).length > 1 ? 's' : ''}, up {ago(Math.max(...running(n).map((i) => i.started)))}
                     </span>
                   )}
-                  {oldSettings(n) && <span className="note">Restart needed</span>}
+                  {needsRestart(n) && <span className="note">Restart needed</span>}
                 </button>
               ))}
           </div>
@@ -166,6 +174,7 @@ function NodeDetail({ node, can, onClose }: { node: NodeRow; can: (permission: s
   const [reason, setReason] = useState('');
   const [answer, setAnswer] = useState<ApiResult | null>(null);
   useEffect(() => setAnswer(null), [node.node]);
+  const live = [...new Set(running(node).flatMap((i) => i.live ?? []))].sort();
   const environment = [...new Set(node.instances.flatMap((i) => i.fromEnvironment ?? []))];
   return (
     <article className="approval" aria-label={`Node ${node.node}`}>
@@ -217,6 +226,7 @@ function NodeDetail({ node, can, onClose }: { node: NodeRow; can: (permission: s
           Settings last changed by {node.changedBy} on {new Date(node.changedAt).toLocaleString()}.
         </p>
       ) : null}
+      {live.length > 0 && <p className="note">These settings take effect without a restart: {live.join(', ')}.</p>}
       {environment.length > 0 && (
         <p className="note">Set by the environment of the program, so a change here has no effect: {environment.join(', ')}.</p>
       )}

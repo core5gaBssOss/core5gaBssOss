@@ -109,6 +109,18 @@
           "type": "integer"
         }
       }
+    },
+    "max_tps": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Most requests in a second; more are answered 503 (0: no limit)",
+      "x-parsed-by": "libs/sbi-core/src/rate_limit.cpp"
+    },
+    "tps_burst": {
+      "type": "number",
+      "minimum": 0,
+      "title": "So many at once above that (0: those of one second)",
+      "x-parsed-by": "libs/sbi-core/src/rate_limit.cpp"
     }
   },
   "required": [

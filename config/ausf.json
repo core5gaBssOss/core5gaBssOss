@@ -14,5 +14,7 @@
     "home_mcc": "999",
     "home_mnc": "70"
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -144,10 +144,109 @@ TEST_F(NodeConfig, ARestartTakesOneInstanceAfterTheOther) {
     EXPECT_FALSE(nodes.all().at(0).at("restartAsked"));
 }
 
+// ADR-1029
+TEST_F(NodeConfig, ARunningNodeGetsTheSettingsThatItHasNotSeen) {
+    const auto version = start("i1", kInitial).at("version");
+    const auto report = [&](const json& seen) {
+        return nodes.report("udr", {{"instance", "i1"}, {"host", "h1"}, {"seen", seen}});
+    };
+    EXPECT_FALSE(report(version).contains("settings"));
+    nodes.change(
+        "udr", {{"by", "ann"}, {"version", version}, {"settings", with(kInitial, {{"pool", 9}})}});
+    const auto told = report(version);
+    EXPECT_EQ(told.at("settings").at("pool"), 9);
+    EXPECT_FALSE(told.at("restart"));
+    EXPECT_FALSE(report(told.at("version")).contains("settings"));
+    EXPECT_FALSE(nodes.report("udr", {{"instance", "i1"}, {"host", "h1"}}).contains("settings"))
+        << "a program of an older release does not ask";
+}
+
+TEST_F(NodeConfig, ANodeIsNotRestartedWithASettingThatItRefuses) {
+    start("i1", kInitial);
+    const auto report = [&](const json& refused) {
+        nodes.report("udr", {{"instance", "i1"}, {"host", "h1"}, {"refused", refused}});
+    };
+    report({{"pool", "below 0"}});
+    EXPECT_EQ(status_of([&] { nodes.restart("udr", {{"by", "ann"}}); }), 409);
+    report(json::object());
+    EXPECT_EQ(status_of([&] { nodes.restart("udr", {{"by", "ann"}}); }), 0);
+}
+
 TEST_F(NodeConfig, ANodeThatDoesNotRunCannotBeRestarted) {
     start("i1", kInitial);
     now += 60'000;
     EXPECT_EQ(status_of([&] { nodes.restart("udr", {{"by", "ann"}}); }), 409);
+}
+
+TEST(LiveSettings, ATakerGetsItsChangesAndTheRestWaits) {
+    nf_config::LiveSettings live;
+    live.start({{"pool", 8}, {"limit", 0}, {"old", 1}}, 3);
+    std::vector<json> taken;
+    auto limit = live.on_change({"limit", "burst"}, [&](const json& s) { taken.push_back(s); });
+    EXPECT_EQ(live.report().at("live"), json::array({"burst", "limit"}));
+
+    live.change_to({{"pool", 9}, {"limit", 50}, {"burst", 5}}, 4);
+    ASSERT_EQ(taken.size(), 1U) << "both together";
+    EXPECT_EQ(taken[0], (json{{"pool", 8}, {"limit", 50}, {"burst", 5}, {"old", 1}}))
+        << "what waits is not shown as if it ran";
+    EXPECT_EQ(live.report().at("waiting"), json::array({"old", "pool"}));
+    EXPECT_EQ(live.report().at("version"), 3);
+    EXPECT_EQ(live.report().at("seen"), 4);
+
+    // The operator takes back what waits.
+    live.change_to({{"pool", 8}, {"limit", 50}, {"burst", 5}, {"old", 1}}, 5);
+    EXPECT_EQ(taken.size(), 1U);
+    EXPECT_TRUE(live.report().at("waiting").empty());
+    EXPECT_EQ(live.report().at("version"), 5);
+
+    live.change_to({{"pool", 8}, {"limit", 50}, {"old", 1}}, 6);
+    ASSERT_EQ(taken.size(), 2U);
+    EXPECT_FALSE(taken[1].contains("burst")) << "a setting that is gone";
+}
+
+TEST(LiveSettings, WhatATakerRefusesDoesNotRun) {
+    nf_config::LiveSettings live;
+    live.start({{"limit", 1}}, 1);
+    int good = 0;
+    auto taker = live.on_change({"limit"}, [&](const json& s) {
+        if (s.at("limit") < 0) {
+            throw std::runtime_error("below 0");
+        }
+        ++good;
+    });
+    live.change_to({{"limit", -1}}, 2);
+    EXPECT_EQ(live.report().at("refused").at("limit"), "below 0");
+    EXPECT_EQ(live.report().at("version"), 1);
+    live.change_to({{"limit", 2}}, 3);
+    EXPECT_EQ(good, 1);
+    EXPECT_TRUE(live.report().at("refused").empty());
+    EXPECT_EQ(live.report().at("version"), 3);
+}
+
+TEST(LiveSettings, ATakerCanLeaveAChangeToTheRestart) {
+    nf_config::LiveSettings live;
+    live.start({{"peers", 1}}, 1);
+    auto taker = live.on_change(
+        {"peers"}, [](const json&) { throw nf_config::LiveSettings::NeedsRestart("an address"); });
+    live.change_to({{"peers", 2}}, 2);
+    EXPECT_EQ(live.report().at("waiting"), json::array({"peers"}));
+    EXPECT_TRUE(live.report().at("refused").empty());
+}
+
+TEST(LiveSettings, AChangeBeforeTheTakerIsThereIsNotLost) {
+    nf_config::LiveSettings live;
+    live.start({{"limit", 1}}, 1);
+    live.change_to({{"limit", 2}}, 2);
+    EXPECT_EQ(live.report().at("waiting"), json::array({"limit"}));
+    json got;
+    {
+        auto taker = live.on_change({"limit"}, [&](const json& s) { got = s.at("limit"); });
+        EXPECT_EQ(got, 2);
+        EXPECT_TRUE(live.report().at("waiting").empty());
+    }
+    live.change_to({{"limit", 3}}, 3);
+    EXPECT_EQ(got, 2) << "after its end it is not called";
+    EXPECT_EQ(live.report().at("waiting"), json::array({"limit"}));
 }
 
 TEST(NodeAgent, AnEnvironmentVariableIsAnInitialSetting) {

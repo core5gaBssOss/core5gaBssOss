@@ -7,5 +7,7 @@
   ],
   "operators": [
     "oam-gui-bff"
-  ]
+  ],
+  "max_tps": 0,
+  "tps_burst": 0
 }

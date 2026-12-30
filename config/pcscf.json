@@ -60,5 +60,7 @@
   "icscfs": [
     "sip:127.0.0.1:6061;transport=tcp"
   ],
-  "icscf_response_timeout_ms": 8000
+  "icscf_response_timeout_ms": 8000,
+  "max_tps": 0,
+  "tps_burst": 0
 }
