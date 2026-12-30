@@ -1119,13 +1119,15 @@ add_executable(chf_calls_integration_tests test_chf_ro_charging.cpp)
 target_link_libraries(chf_calls_integration_tests PRIVATE
     imsgwf_core product_catalog_store diameter_core ss7_core tcap_core cap_core tbcd_core sbi_core
     sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
-add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
+add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management
+    subscriber-management)
 target_compile_definitions(chf_calls_integration_tests PRIVATE
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     NRF_PATH="$<TARGET_FILE:nrf>"
     CHF_PATH="$<TARGET_FILE:chf>"
     PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
     BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
+    SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
 

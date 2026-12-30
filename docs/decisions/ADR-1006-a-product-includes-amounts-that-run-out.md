@@ -34,6 +34,8 @@ members who take from one amount at once). `scripts/test/packages-in-containers.
 0 wrong; each amount inside, to its last unit and beyond, and again after its renewal. `BffSecurity.AnAgentCannotSeeOrCreateCustomersOutsideTheirShop` has the rule for members, and
 `gui/web/scripts/render_smoke.py` opens the table in a browser.
 
+`ChfIncludedAmounts.ACallOverRoAnotherOverCapAndLteDataUseOnePackage`: one package used by an IMS call (Ro), a 2G/3G call (CAP) and LTE data (Gy).
+
 **Not done.**
 
 - While one session holds a grant, another member can find the amount empty and pay, although the first then gives some back.
@@ -43,5 +45,6 @@ members who take from one amount at once). `scripts/test/packages-in-containers.
 - A product that was bought twice ends for a running session with the later purchase.
 - A price with `unitPooling` cannot include an amount.
 - The CDR has the volume but not how much of it was included; the rating decision has it (`included`).
-- The test sends the requests of an SMF or NEF; no phone was used, and Diameter and CAP
-  sessions were not tried with an included amount.
+- It needs the CHF's setting `customer_products` (ADR-0850), which is off in the shipped configuration: without it the CHF does not know who
+  bought what.
+- The tests send the requests of an SMF, NEF, IMS node, MSC and LTE gateway; no phone or real MSC was used.

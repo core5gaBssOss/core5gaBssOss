@@ -177,6 +177,18 @@ TEST_F(IncludedAmount, InARushNobodyGetsMoreThanThereIs) {
     EXPECT_EQ(sum, 1000.0);
 }
 
+// ADR-0862, ADR-1007
+TEST_F(IncludedAmount, ARequestThatComesManyTimesAtOnceTakesOnce) {
+    std::vector<std::future<double>> all;
+    for (int i = 0; i < 30; ++i) {
+        all.push_back(std::async(std::launch::async, [this] { return take("a", 700, "same"); }));
+    }
+    for (auto& one : all) {
+        EXPECT_EQ(one.get(), 700.0) << "each gets the answer of the first";
+    }
+    EXPECT_EQ(take("b", 1000, "other"), 300.0);
+}
+
 TEST_F(IncludedAmount, AMemberStopsAtTheLimitAndTheOthersGoOn) {
     sql("INSERT INTO balance_mgmt.spending_limit (bucket_id, party_id, amount, period) VALUES ('" +
         bucket_ + "', 'child', 250, 'none')");

@@ -452,33 +452,31 @@ std::optional<bss_sid::TopupBalance> BalanceStore::get_topup(const std::string& 
 namespace {
 
 // ADR-0862. The answer of the first request with this key, or nullopt when this is the first. A
-// concurrent one waits here for the first's transaction (the primary key).
+// concurrent one waits here for the first's transaction. The row is written once, with its answer
+// (ADR-1007): a second write would leave a dead row for each request.
 std::optional<json> first_answer(pqxx::work& txn, const std::optional<std::string>& key) {
     if (!key.has_value() || key->empty()) {
         return std::nullopt;
     }
-    if (txn.exec("INSERT INTO balance_mgmt.idempotent_request (idempotency_key) VALUES ($1) "
-                 "ON CONFLICT DO NOTHING",
-                 pqxx::params{*key})
-            .affected_rows() > 0) {
-        static std::atomic<std::uint64_t> kept{0};
-        if (++kept % 10000 == 0) {
-            txn.exec("DELETE FROM balance_mgmt.idempotent_request WHERE created_at < now() - "
-                     "interval '7 days'");
-        }
-        return std::nullopt;
-    }
-    return json::parse(txn.exec("SELECT response::text FROM balance_mgmt.idempotent_request "
+    txn.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 862))", pqxx::params{*key});
+    const auto first = txn.exec("SELECT response::text FROM balance_mgmt.idempotent_request "
                                 "WHERE idempotency_key = $1",
-                                pqxx::params{*key})
-                           .one_field()
-                           .as<std::string>());
+                                pqxx::params{*key});
+    if (!first.empty()) {
+        return json::parse(first.one_field().as<std::string>());
+    }
+    static std::atomic<std::uint64_t> kept{0};
+    if (++kept % 10000 == 0) {
+        txn.exec("DELETE FROM balance_mgmt.idempotent_request WHERE created_at < now() - "
+                 "interval '7 days'");
+    }
+    return std::nullopt;
 }
 
 void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const json& answer) {
     if (key.has_value() && !key->empty()) {
-        txn.exec("UPDATE balance_mgmt.idempotent_request SET response = $2::jsonb "
-                 "WHERE idempotency_key = $1",
+        txn.exec("INSERT INTO balance_mgmt.idempotent_request (idempotency_key, response) "
+                 "VALUES ($1, $2::jsonb)",
                  pqxx::params{*key, answer.dump()});
     }
 }
