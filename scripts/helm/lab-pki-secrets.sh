@@ -35,7 +35,7 @@ if [ ${#NFS[@]} -eq 0 ]; then
     for chart in "${REPO_ROOT}"/deploy/helm/*/Chart.yaml; do
         nf="$(basename "$(dirname "${chart}")")"
         # nwdaf-mtlf mounts the NWDAF's own Secret, nwdaf-certs (ADR-0517).
-        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf | databases) continue ;; esac
+        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf | databases | doris | kafka | valkey-cluster) continue ;; esac
         NFS+=("${nf}")
     done
 fi

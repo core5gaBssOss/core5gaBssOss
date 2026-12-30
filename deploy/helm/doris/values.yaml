@@ -1,0 +1,10 @@
+image: apache/doris:all-in-one-4.1.3
+clientImage: mariadb:11 # makes the tables
+storage: 50Gi
+storageClassName: "" # "": the default of the cluster
+resources:
+  requests:
+    cpu: 500m
+    memory: 5Gi
+  limits:
+    memory: 12Gi

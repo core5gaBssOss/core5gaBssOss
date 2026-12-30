@@ -1,0 +1,9 @@
+image: apache/kafka:3.9.0
+storage: 10Gi
+storageClassName: ""
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    memory: 2Gi

@@ -1,0 +1,9 @@
+image: valkey/valkey:8-alpine
+storage: 5Gi
+storageClassName: ""
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 1Gi

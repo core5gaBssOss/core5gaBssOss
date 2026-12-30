@@ -35,6 +35,16 @@ fi
 
 helm_install node-config --wait --timeout 5m
 helm_install databases
+# Databases that only some nodes need (ADR-1031).
+also=()
+for node in "${nodes[@]}"; do
+    case "$node" in
+        chf | nwdaf | nwdaf-mtlf | adrf) also+=(doris) ;;
+        mfaf | dccf) also+=(kafka) ;;
+        udsf) also+=(valkey-cluster) ;;
+    esac
+done
+for store in $(printf '%s\n' "${also[@]}" | sort -u); do helm_install "$store" --wait --wait-for-jobs --timeout 20m; done
 echo "waiting for the databases and their schemas"
 kubectl -n "$NAMESPACE" rollout status --timeout=15m statefulset/postgres-chf statefulset/postgres-chf-2 \
     statefulset/valkey statefulset/valkey-2 > /dev/null
