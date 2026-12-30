@@ -29,6 +29,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   authorized for direct communication when it moves to another AMF. A changed vehicle policy reaches the phone at once:
   the UDR now tells the PCF, and the PCF sends to the AMF that serves the phone
   ([ADR-0998](docs/decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md)).
+- **Ambient IoT:** running inventories and commands go on after a restart of the AIOTF
+  ([ADR-0999](docs/decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md)).
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`

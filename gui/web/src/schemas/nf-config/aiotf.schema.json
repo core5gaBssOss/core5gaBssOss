@@ -116,6 +116,20 @@
       "maximum": 64,
       "x-parsed-by": "nfs/aiotf/src/main.cpp"
     },
+    "redis_url": {
+      "type": "string"
+    },
+    "redis_mode": {
+      "type": "string"
+    },
+    "redis_pool_size": {
+      "type": "integer"
+    },
+    "state_name": {
+      "type": "string",
+      "x-env-override": "AIOTF_STATE_NAME",
+      "x-cpp-type": "std::string"
+    },
     "ng_ran_nodes": {
       "type": "array",
       "title": "gNBs with Ambient IoT readers",
@@ -325,6 +339,9 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "scp_base_url: present in the file but no source line visibly reads it"
+    "scp_base_url: present in the file but no source line visibly reads it",
+    "redis_url: present in the file but no source line visibly reads it",
+    "redis_mode: present in the file but no source line visibly reads it",
+    "redis_pool_size: present in the file but no source line visibly reads it"
   ]
 }

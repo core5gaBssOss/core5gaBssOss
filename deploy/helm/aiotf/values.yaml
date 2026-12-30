@@ -14,6 +14,7 @@ resources:
     cpu: 500m
     memory: 256Mi
 
+# redis_url names the Valkey that keeps the running operations; no chart here deploys one.
 # Overrides merged over the generated files/aiotf.json (tools/lab/gen_helm_config.py), e.g.
 #   configOverrides: {nrf_base_url: "https://nrf.5gc.svc.cluster.local:7777"}
 configOverrides: {}

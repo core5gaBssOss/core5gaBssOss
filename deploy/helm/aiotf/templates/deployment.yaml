@@ -6,7 +6,7 @@ metadata:
     app.kubernetes.io/name: aiotf
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
-  # One replica: its running operations are in memory (ADR-0981).
+  # One replica: running operations are read from Valkey at the start only (ADR-0999).
   replicas: 1
   selector:
     matchLabels:
@@ -63,5 +63,8 @@ spec:
                 path: aiotf/cert.pem
               - key: key.pem
                 path: aiotf/key.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: aiotf/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

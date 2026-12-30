@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "aiot/keys.hpp"
+#include "nf_config/state_map.hpp"
 #include "request.hpp"
 
 // The inventory, the command and the release of their sessions, TS 23.369 V19.5.0 6.2.2, 6.2.3 and
@@ -55,10 +56,13 @@ struct Settings {
     std::chrono::seconds time_limit{60}; // of a session
     std::size_t most_operations = 200;
     std::size_t workers = 4;
+    // Where running operations are kept for the next start (ADR-0999); null: nowhere.
+    nf_config::StateMap* store = nullptr;
 };
 
 class Operations {
 public:
+    // Goes on with the operations in the store. Throws when that cannot be read.
     Operations(Settings settings, Outside outside);
 
     // Its transId, or nothing when there are too many.
@@ -77,11 +81,12 @@ public:
     std::size_t running();
 
 private:
-    using Clock = std::chrono::steady_clock;
+    using Clock = std::chrono::system_clock; // a deadline outlasts a restart
     // A device that has been sent a command and has not answered.
     struct Waiting {
         aiot::Bytes device;
-        aiot::CommandKeys keys;
+        aiot::Rand rand_d{};
+        std::optional<aiot::CommandKeys> keys; // not after a restart, until its answer comes
         std::uint16_t reader = 0;
     };
     // An AIoT session, at one node; for one named device or for the filter.
@@ -110,6 +115,13 @@ private:
         std::map<std::string, Operation> operations;
         sbi_core::BoundedWorker worker{100000}; // last
     };
+
+    static nlohmann::json to_json(const Operation& op, const std::vector<Node>& nodes);
+    static Operation from_json(const nlohmann::json& saved, const std::vector<Node>& nodes);
+    // Keeps it, or removes it when it is over. A crash before that repeats a report, and loses
+    // none.
+    void save(const Operation& op);
+    void restore();
 
     Shard& shard_of(const std::string& operation);
     // What a job throws ends the job, not the AIOTF; the clock ends the operation.

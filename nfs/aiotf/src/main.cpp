@@ -9,7 +9,8 @@
 // - NG-RAN nodes are reached through an AMF (Namf_AIoT); there is no N2 of the AIOTF's own.
 // - T-IDs are not used: a named device is paged by its AIoT Device Permanent Identifier, which TS
 //   23.369 6.2.2 allows when privacy protection is not used. See nfs/adm/src/main.cpp for why.
-// - Operations are in memory: a restart ends them, and the application is not told.
+// - Without `redis_url`, operations are in memory: a restart ends them, and the application is not
+//   told. With it they go on (ADR-0999).
 // - `suppFeat` is not answered: this API has no features.
 
 #include "sbi_core/advertised_address.hpp"
@@ -49,6 +50,7 @@
 #include "aka_crypto/eap_aka_prime.hpp"
 #include "aka_crypto/hex.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "operations.hpp"
 #include "request.hpp"
 
@@ -333,13 +335,19 @@ int main() {
         nf_config::require<std::string>(config, "advertised_ipv4", "AIOTF_ADVERTISED_IPV4"),
         nrf_base);
 
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "AIOTF", "aiotf"),
+        nf_config::optional<std::string>(config, "state_name", "AIOTF_STATE_NAME")
+            .value_or("aiotf"));
+    settings.store = state.map("operations");
+
     sbi_core::init_metrics(metrics_bind_address);
     const auto meter = sbi_core::get_meter("aiotf");
     auto requests_total = meter->CreateUInt64Counter(
         "aiotf_requests_total", "Inventories and commands asked for, by operation and status");
     auto devices_total =
         meter->CreateUInt64Counter("aiotf_devices_total", "Answers of devices by result");
-    const auto instance_id = sbi_core::generate_uuid_v4();
+    const auto instance_id = state.instance_id(sbi_core::generate_uuid_v4());
     sbi_core::install_default_token_source(aiotf_tls(), nrf_base + "/oauth2/token", instance_id);
     Peers peers(adm_base, instance_id);
     aiotf::Operations operations(

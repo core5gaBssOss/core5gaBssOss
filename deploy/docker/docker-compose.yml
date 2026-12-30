@@ -852,6 +852,10 @@ services:
         condition: service_started
       amf:
         condition: service_started
+      valkey:
+        condition: service_started
+    environment:
+      AIOTF_REDIS_URL: tcp://valkey:6379
     volumes:
       - certs_data:/build/certs
       - ../../config:/build/config:ro

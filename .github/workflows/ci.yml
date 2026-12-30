@@ -581,6 +581,7 @@ jobs:
           # ADR-0972: the UAE server.
           UAE_REDIS_URL: tcp://127.0.0.1:16379
           VAE_REDIS_URL: tcp://127.0.0.1:16379
+          AIOTF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0928: the 5G DDNMF.
           DDNMF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0910: the CBCF.
@@ -1086,6 +1087,7 @@ jobs:
           # ADR-0972: the UAE server.
           UAE_REDIS_URL: tcp://127.0.0.1:16379
           VAE_REDIS_URL: tcp://127.0.0.1:16379
+          AIOTF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0928: the 5G DDNMF.
           DDNMF_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0910: the CBCF.
