@@ -1621,6 +1621,9 @@ services:
       # need more than the default 100; the services that started last were refused.
       - -c
       - max_connections=300
+      # ADR-0991: checkpoints by time, spread over minutes, not each time 1 GB is written.
+      - -c
+      - max_wal_size=4GB
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
       # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to

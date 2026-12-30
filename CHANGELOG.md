@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Charging database** ([ADR-0991](docs/decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md)):
+  checkpoints come by time and no longer after each GB written, which slowed the CHF in a long run.
 - **Training on usage**
   ([ADR-0990](docs/decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md)):
   the NWDAF learns only from subscribers with enough history. Many customers with one session no longer take their places.

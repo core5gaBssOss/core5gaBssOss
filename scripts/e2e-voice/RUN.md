@@ -71,7 +71,8 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    - Doris: apply `nfs/chf/schema.doris.sql` and `schema.features.doris.sql`, then `deploy/db/doris/migrate-cdr-key.sh` (it changes nothing in
      a new table). PostgreSQL: all files of `deploy/db`, as the lab's upgrade does.
    - Customers without a price or without balance get no data at all (ADR-0891). The bundles below give both to everyone.
-   - PostgreSQL (charging): `max_connections=300`, `log_autovacuum_min_duration=10s`.
+   - PostgreSQL (charging): `max_connections=300`, `log_autovacuum_min_duration=10s`, `max_wal_size=4GB`, `log_checkpoints=on` (ADR-0991: a checkpoint forced by
+     the default of 1 GB came together with 53 late calls on 2026-12-30).
    - A PostgreSQL for the SMSC (`database_url` in `config/smsc.json`, port 5440), restarted automatically.
    - The machine's config folder also has `smsf.json` and `smsc.json`, with its ports. The start and watch scripts know
      smsf, smsc and the generator.
