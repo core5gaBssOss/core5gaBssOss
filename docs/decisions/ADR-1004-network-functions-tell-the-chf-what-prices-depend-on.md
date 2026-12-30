@@ -31,7 +31,7 @@
 - `clock-exact` says that the time is given, not that somebody measured how exact it is.
 - The size of a V2X group counts those who joined by the application, not who drives together.
 - The load of a slice is that of the last three reports, and needs `data_collection.slice_quotas`.
-- Both ends are tested, the NF and the CHF, but not yet together in one run.
+- Together in one run only the NWDAF and the CHF are tested. For the others each end has its own test.
 
 **Verified.** `vae_tests` (12) and `uae_tests` (26): the servers send their facts once for each change, in order. `TsctsfTime.*`, `SmfPduSessionChargingInfo.*` and `PolicyCounter.*`. `scripts/test/ideas-in-containers.sh` with two plays for each segment: 53 products, 328 charges, 0 wrong; "Slow is free" there with the counter of the CHF itself. `NwdafChargingFacts.ThePriceFollowsTheLoadOfTheSlice`: from the counts of the NSACF through a real NWDAF and CHF to the grant at the other price.
 

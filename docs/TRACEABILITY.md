@@ -5897,3 +5897,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1005 | TS 29.122 MonitoringEvent `LOCATION_REPORTING` with a JWS (RFC 7515) in our own header `Location-Proof`; setting `signed_location_reports` of the NEF. Test: `NefCharging.AReportOfAPlaceComesWithARecordThatOthersCanCheck`. Accepted. |
 | ADR-1006 | TMF620 price characteristic `included` and TMF654 balances of `usageType` `included` (our own names), header `x-chf-take-up-to`; 55 packages in `docs/PRODUCT_PACKAGES.md`. Test: `IncludedAmount*`, `scripts/test/packages-in-containers.sh`. Accepted. |
 | ADR-1007 | None: our own table `balance_mgmt.idempotent_request`. Test: `IncludedAmount.ARequestThatComesManyTimesAtOnceTakesOnce`. Accepted. |
+| ADR-1008 | TS 23.501 5.19.7 (back-off), TS 28.554 6.7.2 (energy efficiency, estimated); the CHF's own facts interface. Test: `SmfChargingFacts.*`, `NwdafChargingFacts.*`. Accepted. |

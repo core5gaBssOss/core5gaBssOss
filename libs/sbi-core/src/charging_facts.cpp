@@ -55,7 +55,10 @@ ChargingFacts::~ChargingFacts() {
     worker_.join();
 }
 
-void ChargingFacts::tell(const std::string& subject, const std::string& fact, json value) {
+void ChargingFacts::tell(const std::string& subject,
+                         const std::string& fact,
+                         json value,
+                         std::optional<std::chrono::system_clock::time_point> until) {
     if (subject.empty()) {
         return;
     }
@@ -68,19 +71,26 @@ void ChargingFacts::tell(const std::string& subject, const std::string& fact, js
                       queue_.size());
         return;
     }
-    if (told_.size() >= kMostTold) {
-        told_.clear(); // then some are told twice
+    if (until.has_value()) {
+        told_.erase({subject, fact});
+    } else {
+        if (told_.size() >= kMostTold) {
+            told_.clear(); // then some are told twice
+        }
+        auto& before = told_[{subject, fact}]; // null when it is new, as "not known"
+        if (before == value) {
+            return;
+        }
+        before = value;
     }
-    auto& before = told_[{subject, fact}]; // null when it is new, as "not known"
-    if (before == value) {
-        return;
-    }
-    before = value;
-    queue_.push_back({subject, fact, std::move(value), std::chrono::system_clock::now()});
+    queue_.push_back({subject, fact, std::move(value), std::chrono::system_clock::now(), until});
     cv_.notify_one();
 }
 
 bool ChargingFacts::send(const Entry& entry) {
+    if (entry.until.has_value() && *entry.until <= std::chrono::system_clock::now()) {
+        return true; // over before the CHF could be told
+    }
     std::string why;
     if (const auto token = oauth_.get_bearer_token(); !token.has_value()) {
         why = "no token: " + token.error();
@@ -92,7 +102,11 @@ bool ChargingFacts::send(const Entry& entry) {
                   uri::encode_path_segment(entry.fact);
         req.headers.emplace("content-type", "application/json");
         req.headers.emplace("authorization", "Bearer " + *token);
-        req.body = json{{"value", entry.value}, {"since", format_rfc3339(entry.since)}}.dump();
+        json body{{"value", entry.value}, {"since", format_rfc3339(entry.since)}};
+        if (entry.until.has_value()) {
+            body["until"] = format_rfc3339(*entry.until);
+        }
+        req.body = body.dump();
         const auto resp = client_.send(req);
         if (resp.has_value() && resp->status == 204) {
             return true;

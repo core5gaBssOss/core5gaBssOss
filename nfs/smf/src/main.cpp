@@ -104,6 +104,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -7567,6 +7568,15 @@ int main() {
         nf_config::fatal("smf: " + congestion_limits.error());
     }
     smf::congestion::Control congestion(std::move(*congestion_limits));
+    const auto charging_facts = sbi_core::make_charging_facts( // ADR-1008
+        config,
+        "smf",
+        smf_instance_id,
+        nrf_base_url,
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/smf/cert.pem",
+                                   .key_path = CERTS_DIR "/smf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                                   .verify = {}});
     smf::vn::Groups vn_groups(std::move(*vn_settings), vn_n4(pfcp_peer), state.map("vn-groups"));
     const bool require_upf =
         nf_config::optional<bool>(config, "require_upf", "SMF_REQUIRE_UPF").value_or(true);
@@ -7738,6 +7748,7 @@ int main() {
          &upf_pool,
          &vn_groups,
          &congestion,
+         &charging_facts,
          &ee_deps,
          &release_deps_of_create,
          require_upf,
@@ -7917,6 +7928,13 @@ int main() {
                 asked.snssai = snssai;
                 on_session_asked_for(ee_deps, std::move(asked), refusal);
                 if (refusal) {
+                    if (charging_facts != nullptr) { // ADR-1008
+                        charging_facts->tell(*body->supi,
+                                             "told-to-wait",
+                                             true,
+                                             std::chrono::system_clock::now() +
+                                                 refusal->back_off.time);
+                    }
                     return refuse_session(*body->supi,
                                           static_cast<std::uint8_t>(*body->pduSessionId),
                                           extract_request_pti(req).value_or(0),

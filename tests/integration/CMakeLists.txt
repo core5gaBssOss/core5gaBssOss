@@ -1410,10 +1410,11 @@ gtest_discover_tests(nwdaf_sm_congestion_e2e_tests PROPERTIES TIMEOUT 300)
 add_executable(nwdaf_charging_facts_tests test_nwdaf_charging_facts.cpp)
 target_link_libraries(nwdaf_charging_facts_tests PRIVATE
     sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
-add_dependencies(nwdaf_charging_facts_tests nrf nwdaf chf)
+add_dependencies(nwdaf_charging_facts_tests nrf nwdaf chf smf)
 target_compile_definitions(nwdaf_charging_facts_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
     CHF_PATH="$<TARGET_FILE:chf>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")

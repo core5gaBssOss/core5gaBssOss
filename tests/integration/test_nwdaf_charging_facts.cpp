@@ -6,6 +6,8 @@
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/multipart.hpp"
+#include "sbi_core/oauth2_client.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
@@ -65,7 +67,9 @@ public:
             {"quiet", price("quiet", 31, 3, "slice-load", {{"max", 30}})},
             {"busy", price("busy", 31, 1, "slice-load", {{"min", 31}})},
             {"few", price("few", 32, 1, "slice-ues", {{"max", 49}})},
-            {"stadium", price("stadium", 32, 2, "slice-ues", {{"min", 50}})}};
+            {"stadium", price("stadium", 32, 2, "slice-ues", {{"min", 50}})},
+            {"green", price("green", 33, 4, "wh-per-gb", {{"max", 1}})},
+            {"grey", price("grey", 33, 1, "wh-per-gb", {{"min", 1.01}})}};
         json offering{{"id", "o"},
                       {"name", "By load"},
                       {"isSellable", true},
@@ -199,4 +203,113 @@ TEST(NwdafChargingFacts, ThePriceFollowsTheLoadOfTheSlice) {
     ASSERT_NO_FATAL_FAILURE(nsacf_counts(90));
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return granted(31) == 1; }, 15s)) << granted(31);
     EXPECT_EQ(granted(32), 2);
+
+    // ADR-1008: a slice that carries much needs little energy for each GB, by the model of
+    // config/nwdaf.json (120 W and 300 J for a GB): 9.68 Wh at 100 Mbit/s, below 1 at 9.9 Gbit/s.
+    const auto smf_measures = [&](const char* rate) {
+        const auto taken =
+            post("https://127.0.0.1:7798/nwdaf-inbound/v1/qos-mon",
+                 {{"notifId", "n"},
+                  {"eventNotifs",
+                   json::array(
+                       {{{"event", "QOS_MON"},
+                         {"timeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+                         {"snssai", slice},
+                         {"dlDataRate", rate}}})}});
+        ASSERT_EQ(taken.status, 204) << taken.body;
+    };
+    ASSERT_NO_FATAL_FAILURE(smf_measures("100 Mbps"));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return granted(33) == 1; }, 15s)) << granted(33);
+    ASSERT_NO_FATAL_FAILURE(smf_measures("9900 Mbps"));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return granted(33) == 4; }, 15s)) << granted(33);
+}
+
+// ADR-1008: the SMF tells the CHF that a phone has to wait, until the wait is over.
+TEST(SmfChargingFacts, APhoneThatWasToldToWaitIsKnownUntilItMayComeAgain) {
+    const char* set = std::getenv("CHF_REDIS_URL");
+    try {
+        sw::redis::Redis(set != nullptr ? set : "tcp://127.0.0.1:6379").ping();
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey: " << e.what();
+    }
+    Bss bss;
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    nf_test::register_test_af();
+    ::setenv("CHF_PRODUCT_CATALOG_BASE", bss.base().c_str(), 1);
+    ::setenv("CHF_BALANCE_MANAGEMENT_BASE", bss.base().c_str(), 1);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
+    ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7784));
+
+    std::ifstream in(CONFIG_DIR "/smf.json");
+    auto config = json::parse(in);
+    config["congestion_control"] =
+        json::array({json{{"dnn", "ims"},
+                          {"sessions_per_minute", 0},
+                          {"back_off_seconds", {{"from", 6}, {"to", 6}}}}});
+    config["charging_facts"]["enabled"] = true;
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("charging-facts-smf-" + std::to_string(::getpid()));
+    std::ofstream(file) << config.dump();
+    ::setenv("SMF_CONFIG_FILE", file.c_str(), 1);
+    nf_test::SpawnedProcess smf(SMF_PATH);
+    ::unsetenv("SMF_CONFIG_FILE");
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7779));
+
+    http2::Client client(test_tls());
+    nf_test::attach_test_tokens(client);
+    const auto run =
+        std::to_string(std::chrono::system_clock::now().time_since_epoch() / 1us % 1'000'000'000);
+    const auto supi = "imsi-999702" + std::string(9 - run.size(), '0') + run;
+    sbi_core::OAuth2Client tokens(nf_test::test_af_client(),
+                                  std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                  nf_test::kTestAfInstanceId,
+                                  "chf-admin",
+                                  "CHF");
+    std::string last;
+    const auto told_to_wait = [&]() -> json {
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7784/chf-admin/v1/facts/" + supi;
+        req.headers.emplace("authorization", "Bearer " + tokens.get_bearer_token().value_or(""));
+        const auto resp = client.send(req);
+        last = resp ? std::to_string(resp->status) + " " + resp->body : resp.error();
+        const auto facts = json::parse(resp ? resp->body : "", nullptr, false);
+        return facts.is_object() ? facts.value("told-to-wait", json()) : facts;
+    };
+    EXPECT_TRUE(told_to_wait().is_null());
+
+    sbi_core::multipart::Part data;
+    data.content_type = "application/json";
+    data.body = json{{"servingNfId", "00000000-0000-4000-8000-0000000000aa"},
+                     {"servingNetwork", {{"mcc", "999"}, {"mnc", "70"}}},
+                     {"anType", "3GPP_ACCESS"},
+                     {"ratType", "NR"},
+                     {"smContextStatusUri", "https://example.com/sm-status"},
+                     {"supi", supi},
+                     {"pduSessionId", 5},
+                     {"dnn", "ims"},
+                     {"sNssai", {{"sst", 1}}},
+                     {"n1SmMsg", {{"contentId", "n1SmMsg"}}}}
+                    .dump();
+    sbi_core::multipart::Part n1;
+    n1.content_type = "application/vnd.3gpp.5gnas";
+    n1.content_id = "n1SmMsg";
+    n1.body = "\x2E\x05\x01\xC1";
+    const auto encoded = sbi_core::multipart::encode({data, n1});
+    http2::ClientRequest req;
+    req.method = "POST";
+    req.url = "https://127.0.0.1:7779/nsmf-pdusession/v1/sm-contexts";
+    req.headers.emplace("content-type", encoded.content_type_header);
+    req.body = encoded.body;
+    const auto refused = client.send(req);
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_EQ(refused->status, 503) << refused->body;
+
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return told_to_wait() == json(true); }, 5s))
+        << last;
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return told_to_wait().is_null(); }, 15s))
+        << "the wait is over";
 }

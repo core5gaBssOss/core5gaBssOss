@@ -899,6 +899,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1005](decisions/ADR-1005-a-report-of-a-place-comes-with-a-signed-record.md) A report of a place comes with a signed record
 - [1006](decisions/ADR-1006-a-product-includes-amounts-that-run-out.md) A product includes amounts that run out
 - [1007](decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md) The balance writes the answer to a request once
+- [1008](decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md) The SMF and the NWDAF tell two more facts to the CHF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

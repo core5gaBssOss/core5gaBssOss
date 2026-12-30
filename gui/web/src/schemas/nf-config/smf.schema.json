@@ -820,6 +820,27 @@
       "type": "boolean",
       "x-env-override": "SMF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "charging_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "chf_base_url": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "retry_interval_ms": {
+          "type": "integer"
+        },
+        "max_queued": {
+          "type": "integer"
+        }
+      }
     }
   },
   "required": [
@@ -847,6 +868,8 @@
   "x-apply": "restart",
   "x-review": [
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "li_poi.cc_tf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "li_poi.cc_tf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: present in the file but no source line visibly reads it"
   ]
 }

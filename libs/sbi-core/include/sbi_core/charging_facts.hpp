@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <tl/expected.hpp>
@@ -49,8 +50,12 @@ public:
     ChargingFacts& operator=(const ChargingFacts&) = delete;
 
     // Never waits for the CHF. `subject`: a SUPI, a GPSI, a group, "slice-<sst>-<sd>", "network".
-    // A value that was told before is not told again. null: it is no longer known.
-    void tell(const std::string& subject, const std::string& fact, nlohmann::json value);
+    // A value that was told before is not told again. null: it is no longer known. With `until` it
+    // is known only until then, and told each time.
+    void tell(const std::string& subject,
+              const std::string& fact,
+              nlohmann::json value,
+              std::optional<std::chrono::system_clock::time_point> until = std::nullopt);
 
 private:
     struct Entry {
@@ -58,6 +63,7 @@ private:
         std::string fact;
         nlohmann::json value;
         std::chrono::system_clock::time_point since;
+        std::optional<std::chrono::system_clock::time_point> until;
     };
     bool send(const Entry& entry); // true: nothing is left to do for it
     void run();

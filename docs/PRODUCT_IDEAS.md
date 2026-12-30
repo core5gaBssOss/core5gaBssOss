@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 22 of them everything the CHF has to know is in the charging request or in the catalogue. For 10 more a network function tells it (ADR-1004), which is tested at both ends but not yet in one run. For the other 21
+**What does not work yet:** for 22 of them everything the CHF has to know is in the charging request or in the catalogue. For 12 more a network function tells it (ADR-1004, ADR-1008); five of these are tested from the network function to the CHF in one run, the other seven at both ends. For the other 19
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -31,7 +31,7 @@ A price is given back when a promise is broken.
 | # | Product | Idea | Uses | Rule | Told by the test, not yet by the network |
 |---|---|---|---|---|---|
 | 8 | **Quality or free** | Remote driving and gaming cost nothing for the minutes in which the network misses the promised quality | PCF, NEF, VAE server | `chargedWhile`, `chargedIf` | - (VAE server) |
-| 9 | **No-wait promise** | A phone that the network told to wait gets a credit for each minute | SMF congestion control, NWDAF | `chargedWhile`, `chargedIf` | the phone was told to wait |
+| 9 | **No-wait promise** | A phone that the network told to wait gets a credit for each minute | SMF congestion control, NWDAF | `chargedWhile`, `chargedIf` | - |
 | 10 | **Rain check** | A day pass gets longer by the minutes in which the cell was congested | NWDAF congestion, passes | a fact with an end in `chargingScope` | the time to give back |
 | 11 | **Forecast or free** | A company pays for a forecast only when it comes true | NWDAF accuracy check | `chargedWhile`, `chargedIf` | the forecast came true |
 | 12 | **Message on time** | An SMS that arrives later than promised costs nothing | SMSC, SMSF | `chargedWhile`, `chargedIf` | the SMS was late |
@@ -79,7 +79,7 @@ The price depends on how busy or how green the network is, and is fixed when you
 | 33 | **It can wait** | You ask for a big download, the network does it in a quiet hour and tells you the price before | background data policy (PCF, NWDAF) | a fact in `chargingScope` | the quiet window |
 | 34 | **Move over and earn** | In a crowded place you get a credit for going to Wi-Fi | NWDAF congestion, TNGF | `personSharePercent`, paid by the operator | the phone went to Wi-Fi |
 | 35 | **Last-minute slice** | An empty slice is sold by the hour, cheaper the emptier it is | NSI load, slice prices | a fact in `chargingScope` | - (NWDAF) |
-| 36 | **Green data** | The price falls when the slice needs little energy for each GB | NWDAF energy estimate | a fact in `chargingScope` | energy for a GB, an estimate |
+| 36 | **Green data** | The price falls when the slice needs little energy for each GB | NWDAF energy estimate | a fact in `chargingScope` | - (the energy is an estimate) |
 | 37 | **Energy budget** | A company's limit is in kWh in place of EUR | NWDAF energy estimate, company limits | `refuseIf` | the energy used, an estimate; prices are in EUR, not kWh |
 | 38 | **Patient machines** | Meters and sensors that let the network choose the time pay almost nothing | RedCap, background data policy | a fact in `chargingScope` | the quiet window |
 

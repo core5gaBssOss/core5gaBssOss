@@ -39,6 +39,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **Operator console:** a purchase can have members, a limit for each and a renewal, and a table shows what is left of the included amounts. CI now builds the web app and opens its screens; it did not compile since
   the company limits were added (no released version has this fault).
 - **Balance:** the answer to a request is written once instead of twice, so the database has far less to clean up under load ([ADR-1007](docs/decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md)).
+- **Two more products work without the test's help:** "No-wait promise" (the SMF tells that a phone has to wait) and "Green data" (the NWDAF tells the estimated energy for a GB) ([ADR-1008](docs/decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md)).
 - **Proof of place:** the NEF can sign its location reports, so that others can check them later (ADR-1005).
 - **Purses:** a shared balance with a purpose, an end and limits, which gives back the rest, or pays the seller when both sides have confirmed (ADR-1002). A session now stays with the balance that holds its money when its customer joins or leaves a shared one.
 - **Shared balances under a rush:** when many people used one nearly empty balance at the same moment, some uses were not paid. The balance now settles a use in one step

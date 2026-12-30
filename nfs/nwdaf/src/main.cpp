@@ -2579,6 +2579,30 @@ int main() {
                 collected.append(kSmfQosMonSource, report);
             }
             collected_counter->Add(reports.size());
+            if (charging_facts != nullptr && !reports.empty()) { // ADR-1008: an estimate
+                const auto now = std::chrono::system_clock::now();
+                const auto window = collected.window();
+                std::vector<json> lately;
+                for (const auto& e : collected.events(kSmfQosMonSource, now - window, now)) {
+                    lately.push_back(e.event);
+                }
+                for (const auto& slice :
+                     nwdaf::energy_efficiency(lately,
+                                              std::nullopt,
+                                              energy_model,
+                                              std::chrono::duration<double>(window).count())) {
+                    if (slice.efficiency_bit_per_joule > 0.0) {
+                        constexpr double kBitsPerGb = 8e9;
+                        constexpr double kJoulesPerWh = 3600.0;
+                        charging_facts->tell(
+                            "slice-" + nwdaf::slice_key(slice.snssai.get<sbi_gen::Snssai>()),
+                            "wh-per-gb",
+                            std::round(100.0 * kBitsPerGb / slice.efficiency_bit_per_joule /
+                                       kJoulesPerWh) /
+                                100.0);
+                    }
+                }
+            }
             if (!reports.empty()) {
                 spdlog::info("nwdaf: collected {} QOS_MON report(s) from the SMF", reports.size());
             }

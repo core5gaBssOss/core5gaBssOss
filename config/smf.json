@@ -90,5 +90,12 @@
       "upf_x1_url": "https://127.0.0.1:7810/X1/NE"
     }
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  }
 }
