@@ -634,13 +634,15 @@ gtest_discover_tests(uae_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0978: the VAE server for vehicles, in the same way (VAE_REDIS_URL).
 add_executable(vae_tests test_vae.cpp)
-target_link_libraries(vae_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest_main)
-add_dependencies(vae_tests nrf nef vae)
+target_link_libraries(vae_tests PRIVATE vae_core GTest::gtest_main)
+add_dependencies(vae_tests nrf nef aanf vae)
 target_compile_definitions(vae_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     VAE_PATH="$<TARGET_FILE:vae>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     VAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/vae.json"
 )

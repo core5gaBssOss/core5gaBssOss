@@ -185,6 +185,14 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29257_UAE_UAVDynamicInfo.yaml
     TS29486_VAE_HDMapDynamicInfo.yaml
     TS29486_VAE_ServiceContinuity.yaml
+    TS29486_VAE_ApplicationRequirement.yaml
+    TS29486_VAE_DynamicGroup.yaml
+    TS29486_VAE_MessageDelivery.yaml
+    TS29486_VAE_PC5ProvisioningRequirement.yaml
+    TS29486_VAE_ServiceAndQoSControlInfo.yaml
+    TS29486_VAE_SessionOrientedService.yaml
+    TS29486_VAE_V2PApplicationRequirement.yaml
+    TS29486_VAE_V2VConfigRequirement.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
     TS29517_Naf_EventExposure.yaml
@@ -414,6 +422,14 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_UAVDynamicInfo.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_HDMapDynamicInfo.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ServiceContinuity.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ApplicationRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_DynamicGroup.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_MessageDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_PC5ProvisioningRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ServiceAndQoSControlInfo.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_SessionOrientedService.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_V2PApplicationRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_V2VConfigRequirement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29517_Naf_EventExposure.yaml

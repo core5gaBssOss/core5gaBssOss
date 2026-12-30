@@ -76,7 +76,8 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    ddnmf (phones find each other nearby with ProSe, charged on N48),
                    uae (tells drone operators where their drones are and which are near, and sends their
                    settings, warnings and no-transmit zones to the drones),
-                   vae (tells V2X services which vehicles are near and where a service is offered),
+                   vae (tells V2X services which vehicles are near and where a service is offered, and sends their
+                   messages, sessions and radio settings to the vehicles),
                    aiotf (finds, reads and writes tags without a battery, Ambient IoT),
                    adm (the data and the keys of those tags),
                    ucmf (short IDs for the radio capabilities of phones),

@@ -8,20 +8,25 @@
 
 namespace pcf::media_policy {
 
-tl::expected<Templates, std::string> parse(const nlohmann::json& config) {
-    Templates out;
-    const auto it = config.find("media_component_policies");
+namespace {
+
+// One entry of either list, by what `key` says in it.
+tl::expected<void, std::string> parse_list(const nlohmann::json& config,
+                                           const std::string& list,
+                                           const char* key,
+                                           const std::string& prefix,
+                                           Templates& out) {
+    const auto it = config.find(list);
     if (it == config.end()) {
-        return out;
+        return {};
     }
     if (!it->is_array()) {
-        return tl::unexpected(std::string("media_component_policies must be an array"));
+        return tl::unexpected(list + " must be an array");
     }
     for (const auto& entry : *it) {
-        if (!entry.is_object() || !entry.contains("medType") || !entry.at("medType").is_string() ||
+        if (!entry.is_object() || !entry.contains(key) || !entry.at(key).is_string() ||
             !entry.contains("qosData") || !entry.at("qosData").is_object()) {
-            return tl::unexpected(
-                std::string("each media_component_policies entry needs medType and qosData"));
+            return tl::unexpected("each " + list + " entry needs " + key + " and qosData");
         }
         Template t;
         t.precedence = entry.value("precedence", 0);
@@ -30,10 +35,26 @@ tl::expected<Templates, std::string> parse(const nlohmann::json& config) {
         if (const auto chg = entry.find("chargingData"); chg != entry.end() && chg->is_object()) {
             t.charging = *chg;
         }
-        const auto med_type = entry.at("medType").get<std::string>();
-        if (!out.emplace(med_type, std::move(t)).second) {
-            return tl::unexpected("media_component_policies lists medType " + med_type + " twice");
+        const auto name = entry.at(key).get<std::string>();
+        if (!out.emplace(prefix + name, std::move(t)).second) {
+            return tl::unexpected(list + " lists " + key + " " + name + " twice");
         }
+    }
+    return {};
+}
+
+constexpr const char* kReference = "qosReference "; // no MediaType has a space
+
+} // namespace
+
+tl::expected<Templates, std::string> parse(const nlohmann::json& config) {
+    Templates out;
+    if (auto done = parse_list(config, "media_component_policies", "medType", "", out); !done) {
+        return tl::unexpected(done.error());
+    }
+    if (auto done = parse_list(config, "qos_reference_policies", "qosReference", kReference, out);
+        !done) {
+        return tl::unexpected(done.error());
     }
     return out;
 }
@@ -100,7 +121,12 @@ tl::expected<nlohmann::json, std::string> decision_for(const Templates& template
             continue;
         }
         const auto med_type = component.value("medType", std::string{});
-        const auto t = templates.find(med_type);
+        // ADR-0997: a QoS reference that the operator has comes before the kind of media.
+        const auto named =
+            component.contains("qosReference")
+                ? templates.find(kReference + component.at("qosReference").get<std::string>())
+                : templates.end();
+        const auto t = named != templates.end() ? named : templates.find(med_type);
         // ADR-0883: the component's own routing requirement, else the AF session's.
         const auto routes = influence::routes_for(asc_req_data, component);
         const bool routed = !routes.is_null() && routing != nullptr;

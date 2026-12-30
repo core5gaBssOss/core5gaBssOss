@@ -888,6 +888,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0994](decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md) The NEF, the UAE server, the VAE server and the EES are API provider domains of CAPIF
 - [0995](decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md) CAPIF core functions share service APIs, and a resource owner allows an API invoker
 - [0996](decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md) The UAE server sends messages to drones and serves all its APIs
+- [0997](decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md) The VAE server sends messages to vehicles and serves ten of its APIs
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

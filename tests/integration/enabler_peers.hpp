@@ -85,6 +85,10 @@ public:
                           [this](const sbi_core::http2::Request& req) {
                               const std::lock_guard lock(mutex_);
                               told_[req.path].push_back(nlohmann::json::parse(req.body));
+                              if (const auto no = answers_.find(req.path);
+                                  no != answers_.end() && !no->second.is_null()) {
+                                  return sbi_core::http2::Response::json(403, no->second.dump());
+                              }
                               auto resp = sbi_core::http2::Response::json(201, req.body);
                               resp.headers.emplace("location",
                                                    req.path + "/" +

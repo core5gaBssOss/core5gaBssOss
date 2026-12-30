@@ -32,17 +32,18 @@ struct Template {
     nlohmann::json qos_data;    // QosData without qosId
     nlohmann::json charging;    // ChargingData without chgId; null when not charged per rule
 };
-using Templates = std::map<std::string, Template>; // keyed by MediaType
+using Templates = std::map<std::string, Template>; // by MediaType, or "qosReference <name>"
 
-// config["media_component_policies"]; an empty map when the key is absent.
+// config["media_component_policies"] and config["qos_reference_policies"] (ADR-0997: the QoS that
+// an AF asks for by name, TS 29.514 qosReference); an empty map when both are absent.
 tl::expected<Templates, std::string> parse(const nlohmann::json& config);
 
 // The SmPolicyDecision fragment {pccRules, qosDecs, chgDecs} for the media components of
-// `asc_req_data` whose medType has a template; an empty object when none has. An error when a
-// matching component carries no flow description (an SDF needs one). A component or sub-component
-// whose fStatus is REMOVED (TS 29.514 FlowStatus) gives no rule.
-// ADR-0883: a component with a routing requirement (afRoutReq) gets a rule with the locations that
-// `routing` allows, and with the QoS and charging of `routing` when its medType has no template.
+// `asc_req_data` whose medType or qosReference has a template; an empty object when none has. An
+// error when a matching component carries no flow description (an SDF needs one). A component or
+// sub-component whose fStatus is REMOVED (TS 29.514 FlowStatus) gives no rule. ADR-0883: a
+// component with a routing requirement (afRoutReq) gets a rule with the locations that `routing`
+// allows, and with the QoS and charging of `routing` when its medType has no template.
 tl::expected<nlohmann::json, std::string> decision_for(const Templates& templates,
                                                        const std::string& app_session_id,
                                                        const nlohmann::json& asc_req_data,

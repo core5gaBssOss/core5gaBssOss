@@ -8388,6 +8388,7 @@ int main() {
         "POST",
         std::string(kAfAsSessionWithQosApiRoot) + "/{scsAsId}/subscriptions",
         [&af_qos_subs,
+         &notify_af,
          &pcf_client,
          pcf_base_url,
          self_base_url,
@@ -8510,6 +8511,24 @@ int main() {
                 *body);
             if (app_session.has_value()) {
                 af_qos_subs.set_app_session(af_id, sub_id, *app_session);
+            } else if (std::ranges::any_of(
+                           body->events.value_or(std::vector<sbi_gen::UserPlaneEvent>{}),
+                           [](const auto& e) {
+                               return e.value ==
+                                      sbi_gen::UserPlaneEvent::FAILED_RESOURCES_ALLOCATION;
+                           })) {
+                // ADR-0997: the PCF has authorised nothing, and the AF wants to hear of that.
+                sbi_gen::UserPlaneEventReport failed{};
+                failed.event.value = sbi_gen::UserPlaneEvent::FAILED_RESOURCES_ALLOCATION;
+                sbi_gen::UserPlaneNotificationData notification{};
+                notification.transaction = self_base_url + std::string(kAfAsSessionWithQosApiRoot) +
+                                           "/" + af_id + "/subscriptions/" + sub_id;
+                notification.eventReports = {failed};
+                notify_af(af_id,
+                          kAfAsSessionWithQosApiRoot,
+                          body->notificationDestination,
+                          json(notification).dump(),
+                          "QoS event");
             }
 
             sbi_core::http2::Response resp;

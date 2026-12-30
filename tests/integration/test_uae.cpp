@@ -34,6 +34,7 @@
 #include "app_keys/phone_listener.hpp"
 #include "drones.hpp"
 #include "enabler_peers.hpp"
+#include "enabler_sims.hpp"
 #include "messages.hpp"
 #include "nearby.hpp"
 #include "phone_client.hpp"
@@ -574,40 +575,9 @@ protected:
         start_uae();
         nf_test::wait_tcp_listening(7850);
     }
-    // The key of a drone's SIM, as the AUSF gives it to the AAnF after its authentication
-    // (TS 33.535 6.1).
-    struct Sim {
-        std::string a_kid;
-        std::array<std::uint8_t, 32> kaf{};
-        std::shared_ptr<nf_test::PhoneClient> client;
-    };
-    Sim sim(const std::string& gpsi) {
-        const auto digits = gpsi.substr(gpsi.find('-') + 1);
-        const aka_crypto::Kakma kakma{9, 7, static_cast<std::uint8_t>(digits.back())};
-        Sim out;
-        out.a_kid = "uae." + digits + "." + suffix + "@akma.5gc.mnc070.mcc999.3gppnetwork.org";
-        http2::Client ausf(tls_of("ausf"));
-        nf_test::attach_test_tokens(ausf);
-        http2::ClientRequest req;
-        req.method = "POST";
-        req.url = "https://127.0.0.1:7824/naanf-akma/v1/register-anchorkey";
-        req.headers.emplace("content-type", "application/json");
-        req.body = json{{"supi", "imsi-" + digits},
-                        {"aKId", out.a_kid},
-                        {"kAkma", aka_crypto::to_hex(kakma)}}
-                       .dump();
-        const auto anchored = ausf.send(req);
-        EXPECT_TRUE(anchored.has_value() && anchored->status == 200);
-        const auto af = aka_crypto::af_id_octets(
-                            app_keys::af_id("drones.operator.test", app_keys::kTls13PskProtocol))
-                            .value();
-        const auto kaf = aka_crypto::derive_kaf(kakma, af);
-        std::ranges::copy(kaf, out.kaf.begin());
-        out.client = std::make_shared<nf_test::PhoneClient>(
-            "3GPP-AKMA;" + out.a_kid,
-            std::vector<std::uint8_t>{kaf.begin(), kaf.end()},
-            uae::kUaeInfoType);
-        return out;
+    using Sim = nf_test::Sim;
+    Sim sim(const std::string& gpsi) const {
+        return nf_test::make_sim(gpsi, suffix, "drones.operator.test", uae::kUaeInfoType);
     }
 
     Peers peers;

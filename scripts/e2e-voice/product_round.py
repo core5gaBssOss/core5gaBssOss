@@ -62,12 +62,12 @@ FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
-# APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last one of
-# config/uae.json, ADR-0996).
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC = 14, 15, 16, 17, 18, 19
+# APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
+# config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED = 14, 15, 16, 17, 18, 19, 22
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
-             PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz"}
+             PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery"}
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -155,6 +155,7 @@ OFFERINGS = {
     "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
     "partner applications": [p("call", PARTNERS, 500, "unit", 15.0)],
     "drone traffic management": [p("request", DRONE_TRAFFIC, 200, "unit", 24.0)],
+    "connected vehicle services": [p("request", CONNECTED, 500, "unit", 20.0)],
     "day pass, one price": [gb("data", 0.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
@@ -408,6 +409,8 @@ CASES += [(name, "partner applications", api_call(n, PARTNERS), 0.03 * n)
           for name, n in (("1 call", 1), ("50 calls", 50), ("all 500 calls", 500))]
 CASES += [(name, "drone traffic management", api_call(n, DRONE_TRAFFIC), 0.12 * n)
           for name, n in (("1 request", 1), ("20 requests", 20), ("all 200 requests", 200))]
+CASES += [(name, "connected vehicle services", api_call(n, CONNECTED), 0.04 * n)
+          for name, n in (("1 request", 1), ("50 requests", 50), ("all 500 requests", 500))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
 # command that test it. test_product_round.py fails in CI when a row has none.
@@ -436,6 +439,7 @@ README_PRODUCTS = {
     "Tracking of goods": ["round:tracking of goods"],
     "Drone services": ["round:drone services"],
     "Drone traffic management": ["round:drone traffic management"],
+    "Connected vehicle services": ["round:connected vehicle services"],
     "Vehicle services": ["round:vehicle services"],
     "Analytics": ["round:analytics"],
     "Partner applications (CAPIF)": ["round:partner applications"],

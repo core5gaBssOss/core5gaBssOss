@@ -8167,6 +8167,63 @@
       "x-unique": "medType",
       "x-parsed-by": "nfs/pcf/src/media_policy.cpp"
     },
+    "qos_reference_policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "qosReference": {
+            "type": "string"
+          },
+          "precedence": {
+            "type": "integer"
+          },
+          "flowDirection": {
+            "type": "string"
+          },
+          "qosData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "5qi": {
+                "type": "integer"
+              },
+              "arp": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "priorityLevel": {
+                    "type": "integer"
+                  },
+                  "preemptCap": {
+                    "type": "string"
+                  },
+                  "preemptVuln": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "chargingData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "ratingGroup": {
+                "type": "integer"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "meteringMethod": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "access_policies": {
       "type": "object",
       "additionalProperties": false,
@@ -8327,5 +8384,10 @@
     "nfs/pcf"
   ],
   "x-apply": "restart",
-  "x-review": []
+  "x-review": [
+    "qos_reference_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "qos_reference_policies[].qosData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "qos_reference_policies[].qosData.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "qos_reference_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+  ]
 }

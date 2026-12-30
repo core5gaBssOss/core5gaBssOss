@@ -198,6 +198,66 @@
       }
     }
   ],
+  "qos_reference_policies": [
+    {
+      "qosReference": "v2x-high",
+      "precedence": 30,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 3,
+        "gbrUl": "2 Mbps",
+        "gbrDl": "2 Mbps",
+        "maxbrUl": "4 Mbps",
+        "maxbrDl": "4 Mbps",
+        "arp": {
+          "priorityLevel": 5,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    },
+    {
+      "qosReference": "v2x-medium",
+      "precedence": 32,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 79,
+        "arp": {
+          "priorityLevel": 8,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    },
+    {
+      "qosReference": "v2x-low",
+      "precedence": 34,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 9,
+        "arp": {
+          "priorityLevel": 10,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    }
+  ],
   "access_policies": {
     "default_rfsp": 1,
     "sessions": []

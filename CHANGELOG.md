@@ -20,6 +20,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   drones: control modes, change of the drone system, collision warnings, flight path monitoring and no-transmit
   zones. A new product, drone traffic management, has a price for each request
   ([ADR-0996](docs/decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)).
+- **Vehicles, the application server:** the VAE server serves 10 of the 12 APIs of TS 29.486 and sends messages to the
+  vehicles: messages to one or a group, sessions for remote driving, settings for vehicle to vehicle radio, and quality
+  of service with a warning when the network cannot keep it. A QoS reference of an application now has an effect at
+  the PCF (`qos_reference_policies`). A new product, connected vehicle services, has a price for each request
+  ([ADR-0997](docs/decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md)).
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`

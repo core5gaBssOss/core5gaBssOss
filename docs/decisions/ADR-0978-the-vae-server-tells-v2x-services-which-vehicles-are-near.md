@@ -39,3 +39,5 @@ order of ADR-0542, which begins with the application requirements: their result 
 scripted V2X service: a near vehicle is told with its distance, a far one is not, subscriptions and places outlast a
 restart, wrong requests and callers are refused. `uae_tests` 15 of 15 after the move to `libs/ue-tracking`. Not
 verified: real vehicles, Helm and Compose beyond their syntax, the operator screens in a browser.
+
+**Update 2026-12-30:** ADR-0997 brings eight more APIs. The distribution of files and the zones for vulnerable road users stay out.

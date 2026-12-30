@@ -78,6 +78,10 @@ extra_sans() {
         # ADR-0973: the FQDN that drones and the AAnF know it by.
         printf ',DNS:%s' "${LAB_UAE_FQDN:-drones.operator.test}"
     fi
+    if [ "$1" = "vae" ]; then
+        # ADR-0997: the FQDN that vehicles and the AAnF know it by.
+        printf ',DNS:%s' "${LAB_VAE_FQDN:-vehicles.operator.test}"
+    fi
     if [ "$1" = "ddnmf" ]; then
         # ADR-0928: NFType 5G_DDNMF ("_" as "-"), and the FQDN that the phone (TS 23.003 28.3.2.11)
         # and the AAnF know it by.
