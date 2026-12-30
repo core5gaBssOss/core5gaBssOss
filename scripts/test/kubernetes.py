@@ -144,6 +144,40 @@ kubectl('delete', 'pod', 'node-config-etcd-1-0', '--grace-period=0', '--force')
 until('one etcd is killed: a subscriber is read', subscriber, 30)
 until('PostgreSQL has its standby', lambda: postgres_primary()[1], 60)
 
+# ADR-1031: these only where they are installed.
+if kubectl('get', 'statefulset', 'doris', '--ignore-not-found'):
+    def doris(sql):
+        return kubectl('exec', 'doris-0', '--', 'curl', '-s', '-m', '20', '-u', 'root:', '-H', 'Content-Type: application/json',
+                       '-d', json.dumps({'stmt': sql}), 'http://127.0.0.1:8030/api/query/internal/chf_cdr')
+
+    def records():
+        return json.loads(doris('SELECT COUNT(*) FROM cdr'))['data']['data'][0][0]
+
+    until('Doris answers', lambda: records() is not None, 60)
+    had = records()
+    kubectl('delete', 'pod', 'doris-0', '--grace-period=0', '--force')
+    until('Doris is killed: the records are the same', lambda: records() == had, 300)
+if kubectl('get', 'statefulset', 'valkey-cluster-1', '--ignore-not-found'):
+    def cluster(*args):
+        return kubectl('exec', 'valkey-cluster-2-0', '--', 'valkey-cli', '-c', *args).strip()
+
+    cluster('set', 'kubernetes-test', 'kept')
+    kubectl('delete', 'pod', '-l', 'app.kubernetes.io/name=valkey-cluster', '--grace-period=0', '--force')
+    until('all six servers of the Valkey Cluster are killed and get new addresses: it is whole, with its data', lambda:
+          'cluster_state:ok' in cluster('cluster', 'info') and cluster('get', 'kubernetes-test') == 'kept', 120)
+    cluster('del', 'kubernetes-test')
+if kubectl('get', 'statefulset', 'kafka-1', '--ignore-not-found'):
+    def kafka(broker, script, *args, stdin=None):
+        return subprocess.run(['kubectl', '-n', NAMESPACE, 'exec', '-i', f'kafka-{broker}-0', '--', f'/opt/kafka/bin/{script}',
+                               '--bootstrap-server', 'kafka-1:29092,kafka-2:29092,kafka-3:29092', *args],
+                              input=stdin, capture_output=True, text=True, timeout=120).stdout
+
+    kubectl('delete', 'pod', 'kafka-1-0', '--grace-period=0', '--force')
+    word = f'kubernetes-test-{time.time_ns()}'
+    kafka(2, 'kafka-console-producer.sh', '--topic', 'mfaf.notifications', '--producer-property', 'acks=all', stdin=word + '\n')
+    check('one Kafka broker is killed: a message goes through the others', word in kafka(
+        2, 'kafka-console-consumer.sh', '--topic', 'mfaf.notifications', '--from-beginning', '--timeout-ms', '15000'))
+
 until('every pod is ready at the end', lambda: all(
     ' 1/1 ' in line for line in kubectl('get', 'pods', '--field-selector=status.phase!=Succeeded',
                                         '--no-headers').replace('   ', ' ').replace('  ', ' ').splitlines()), 120)
