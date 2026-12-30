@@ -849,7 +849,8 @@
   "ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md",
   "ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md",
   "ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md",
-  "ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md"
+  "ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md",
+  "ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -52,6 +52,9 @@ core.hooksPath .githooks` once per clone activates the local enforcement hook.
    `docs/project-context/readme-approved-removals.txt` by the same change that removes it (ADR-0810;
    an entry already on `main` approves nothing further).
 
+   On 2026-12-30 the user approved a short README with an index, with its details moved word for word to `docs/readme/`
+   (ADR-0992). The rule holds for the README and for each of those pages; new details go to the page of their subject.
+
 ## Definition of done, item 7 (compose config:ro mount)
 
 7. Docker image + Compose entry + Helm chart. The compose entry's own

@@ -5,6 +5,7 @@
 {
   "globs": [
     "README.md",
+    "docs/readme/*.md",
     "CHANGELOG.md",
     ".github/*.md",
     "docs/RELEASING.md",

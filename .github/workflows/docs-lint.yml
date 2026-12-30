@@ -27,6 +27,7 @@ jobs:
         with:
           globs: |
             README.md
+            docs/readme/*.md
             CHANGELOG.md
             .github/*.md
             docs/RELEASING.md
@@ -50,4 +51,7 @@ jobs:
           if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "no base commit to compare against"; exit 0
           fi
-          python3 scripts/docs/check_readme_append_only.py "$BASE_SHA:README.md"
+          # ADR-0992: the pages of the README in docs/readme/ too
+          { echo README.md; git ls-tree --name-only "$BASE_SHA" docs/readme/; } | while read -r page; do
+            python3 scripts/docs/check_readme_append_only.py "$BASE_SHA:$page"
+          done
