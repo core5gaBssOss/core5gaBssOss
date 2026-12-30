@@ -867,5 +867,6 @@ int main() {
     }
     spdlog::info("uae: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);
+    to_drones.stop(); // its answers go to `management`, which ends before it
     return 0;
 }

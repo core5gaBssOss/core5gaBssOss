@@ -74,7 +74,8 @@ public:
         }
         return out;
     }
-    Reply send(unsigned short port, const std::string& body, const std::string& path = "/") {
+    Reply send(unsigned short port, const std::string& body) { return post(port, "/", body); }
+    Reply post(unsigned short port, const std::string& path, const std::string& body) {
         return send(port, std::vector{body}, type_, boost::beast::http::verb::post, path).back();
     }
 

@@ -38,6 +38,9 @@ public:
               PhoneCaller::Method method = PhoneCaller::Method::Post,
               std::string path = {});
 
+    // Sends what waits and takes no more, so that what `done` uses may end.
+    void stop();
+
 private:
     const PhoneCaller caller_;
     const Contact contact_;

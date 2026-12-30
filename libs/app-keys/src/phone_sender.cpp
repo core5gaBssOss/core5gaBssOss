@@ -47,4 +47,10 @@ void PhoneSender::send(const std::string& gpsi,
     }
 }
 
+void PhoneSender::stop() {
+    for (auto& lane : lanes_) {
+        lane->stop();
+    }
+}
+
 } // namespace app_keys

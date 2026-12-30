@@ -23,8 +23,11 @@ public:
     BoundedWorker(const BoundedWorker&) = delete;
     BoundedWorker& operator=(const BoundedWorker&) = delete;
 
-    // False, with the job dropped, when the queue already holds `capacity` jobs.
+    // False, with the job dropped, when the queue already holds `capacity` jobs, or after stop().
     bool try_post(std::function<void()> job) {
+        if (thread_.get_stop_token().stop_requested()) {
+            return false;
+        }
         {
             std::lock_guard lock(mutex_);
             if (jobs_.size() >= capacity_) {
@@ -34,6 +37,15 @@ public:
         }
         cv_.notify_one();
         return true;
+    }
+
+    // Finishes what is queued and takes no more; for an owner whose jobs use what ends before this
+    // does (ADR-0997). Not from a job.
+    void stop() {
+        thread_.request_stop();
+        if (thread_.joinable()) {
+            thread_.join();
+        }
     }
 
 private:
