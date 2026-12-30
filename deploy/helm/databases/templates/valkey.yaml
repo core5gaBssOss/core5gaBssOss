@@ -1,0 +1,158 @@
+# ADR-1023: one Valkey and its replica, and three watchers that make the replica the primary.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: valkey-scripts
+data:
+  # Copies of deploy/docker/valkey/ (tools/lab/gen_helm_config.py).
+  server.sh: |
+    {{- .Files.Get "files/server.sh" | nindent 4 }}
+  watcher.sh: |
+    {{- .Files.Get "files/watcher.sh" | nindent 4 }}
+  watcher-check.sh: |
+    {{- .Files.Get "files/watcher-check.sh" | nindent 4 }}
+{{- range $server, $other := dict "valkey" "valkey-2" "valkey-2" "valkey" }}
+---
+{{ include "databases.service" (dict "server" $server "name" "valkey" "root" $ "port" 6379 "portName" "valkey") }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $server }}
+  labels:
+    app.kubernetes.io/name: valkey
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  serviceName: {{ $server }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      server: {{ $server }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        server: {{ $server }}
+    spec:
+      enableServiceLinks: false
+      {{- include "databases.apart" (dict "name" "valkey" "root" $) | nindent 6 }}
+      securityContext:
+        {{- include "databases.pod-security" (dict "group" 1000) | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ $.Values.valkey.image }}
+          securityContext:
+            {{- include "databases.container-security" $ | nindent 12 }}
+          command: [sh, /scripts/server.sh, {{ $other }}]
+          env:
+            - {name: SERVER_NAME, value: {{ $server }}}
+          ports:
+            - {name: valkey, containerPort: 6379}
+          readinessProbe:
+            exec:
+              command: [sh, -c, "valkey-cli ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: certs, mountPath: /etc/valkey, readOnly: true}
+          resources:
+            {{- toYaml $.Values.valkey.resources | nindent 12 }}
+      volumes:
+        - name: scripts
+          configMap: {name: valkey-scripts}
+        - name: certs
+          secret: {secretName: {{ $.Values.certs.valkey }}, defaultMode: 0440}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $.Values.valkey.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $.Values.valkey.storage }}
+{{- end }}
+{{- range $i := list 1 2 3 }}
+---
+{{ include "databases.service" (dict "server" (printf "valkey-watch-%d" (int $i)) "name" "valkey-watch" "root" $ "port" 26379 "portName" "sentinel") }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-watch-{{ $i }}
+  labels:
+    app.kubernetes.io/name: valkey-watch
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-watch
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      server: valkey-watch-{{ $i }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey-watch
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        server: valkey-watch-{{ $i }}
+    spec:
+      enableServiceLinks: false
+      {{- include "databases.apart" (dict "name" "valkey-watch" "root" $) | nindent 6 }}
+      securityContext:
+        {{- include "databases.pod-security" (dict "group" 1000) | nindent 8 }}
+      containers:
+        - name: watcher
+          image: {{ $.Values.valkey.image }}
+          securityContext:
+            {{- include "databases.container-security" $ | nindent 12 }}
+          command: [sh, /scripts/watcher.sh]
+          ports:
+            - {name: sentinel, containerPort: 26379}
+          readinessProbe:
+            exec:
+              command: [sh, -c, "valkey-cli -p 26379 ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: [sh, /scripts/watcher-check.sh]
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 6
+            failureThreshold: 2
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: certs, mountPath: /etc/valkey, readOnly: true}
+          resources:
+            {{- toYaml $.Values.valkey.watcherResources | nindent 12 }}
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: scripts
+          configMap: {name: valkey-scripts}
+        - name: certs
+          secret: {secretName: {{ $.Values.certs.valkey }}, defaultMode: 0440}
+{{- end }}
+{{- range list "valkey" "valkey-watch" }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ . }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ . }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+{{- end }}

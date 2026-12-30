@@ -29,7 +29,10 @@ HELM = ROOT / 'deploy/helm'
 LAB = ROOT / 'deploy/docker/lab/config'
 COMPOSE = ROOT / 'deploy/docker/docker-compose.yml'
 # Charts that are not NFs reading a config/<nf>.json of their own.
-NOT_NF = {'keycloak', 'oam-gui-bff'}
+NOT_NF = {'keycloak', 'oam-gui-bff', 'databases'}
+# ADR-1030: a chart cannot read files outside itself.
+COPIES = {HELM / 'databases/files' / name: ROOT / 'deploy/docker/valkey' / name
+          for name in ('server.sh', 'watcher.sh', 'watcher-check.sh')}
 # NFs whose compose config is hand-written rather than generated (ADR-0503).
 SOURCE = {'li-admf': ROOT / 'deploy/docker/li-admf.compose.json'}
 # A chart running another NF's binary: it reads that NF's variables (ADR-0517; gen_compose_config's
@@ -107,9 +110,9 @@ def main():
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     stale = []
-    for nf in charts():
-        out = HELM / nf / 'files' / f'{nf}.json'
-        text = render(nf)
+    files = {HELM / nf / 'files' / f'{nf}.json': render(nf) for nf in charts()}
+    files |= {out: source.read_text() for out, source in COPIES.items()}
+    for out, text in files.items():
         if a.check:
             if not out.exists() or out.read_text() != text:
                 stale.append(str(out.relative_to(ROOT)))
@@ -120,7 +123,7 @@ def main():
     if stale:
         sys.exit('stale Helm chart configs (run `make lab-config`): ' + ', '.join(stale))
     if a.check:
-        print(f'OK: {len(charts())} Helm chart configs current')
+        print(f'OK: {len(files)} files of the Helm charts current')
 
 
 if __name__ == '__main__':

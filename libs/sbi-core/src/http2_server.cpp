@@ -288,7 +288,11 @@ public:
             boost::asio::ssl::stream_base::server,
             boost::asio::bind_executor(strand_, [self](boost::system::error_code ec) {
                 if (ec) {
-                    spdlog::warn("sbi-core: TLS handshake failed: {}", ec.message());
+                    // Without one octet it was no attempt: a probe that looks whether the port is
+                    // open (ADR-1030).
+                    if (BIO_number_read(SSL_get_rbio(self->socket_.native_handle())) != 0) {
+                        spdlog::warn("sbi-core: TLS handshake failed: {}", ec.message());
+                    }
                     self->close();
                     return;
                 }

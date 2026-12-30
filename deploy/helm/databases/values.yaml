@@ -1,0 +1,35 @@
+postgres:
+  image:
+    repository: 5gc-postgres-chf # deploy/docker/postgres-chf.Dockerfile; holds the schemas of its release
+    tag: latest
+    pullPolicy: IfNotPresent
+  storage: 20Gi
+  storageClassName: "" # "": the default of the cluster
+  resources: # shared_buffers alone is 1 GB (deploy/docker/postgres-chf/patroni.yml)
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+
+valkey:
+  image: valkey/valkey:8-alpine
+  storage: 5Gi
+  storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 2Gi
+  watcherResources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+# Secrets made by scripts/helm/lab-pki-secrets.sh for the lab.
+certs:
+  postgres: postgres-chf-certs
+  valkey: valkey-certs
