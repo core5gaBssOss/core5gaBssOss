@@ -57,5 +57,7 @@ One instance only.
 checks it. *Accepting any reception URI:* the server would send documents to any host that a vehicle names. *A result
 without waiting:* the application would hear `SUCCESSFUL` when the PCF had refused.
 
-**Verified:** @V@
+**Verified:** `vae_tests` 12 (9 new: two simulated vehicles that hold a SIM key, messages, groups, sessions, QoS and its
+loss, `VaeServer.EachRequestIsCharged` with a stand-in for the CHF), `conformance_tests` 954, `uae_tests` 26,
+`nef_charging_integration_tests` 8, `capif_integration_tests` 19, `ddnmf_tests` 14, `ees_tests` 11: all passed on 2026-12-30.
 Not verified: a real vehicle, the effect of the QoS on a radio.
