@@ -101,7 +101,8 @@ FROM ubuntu:26.04 AS runtime
 # li_core, which validates X1 documents with libxml2 at runtime.
 # libsctp1: `ldd` shows this binary dynamically links the system libsctp.so.1,
 # same as the CHF image's ADR-0062 fix -- found missing here during the 26.04 migration (2026-10-11).
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates libxml2-16 libsctp1 \
     && rm -rf /var/lib/apt/lists/*
 

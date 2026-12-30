@@ -10,6 +10,9 @@ from pathlib import Path
 
 ROOT_IS_NEEDED = {"upf": "loads kernel programs, sets routes and NAT", "postgres-chf": "its base changes the user itself"}
 
+# The base image is older than its latest fixes, and has a service manager in Go that nothing here uses.
+CLEAN_BASE = "apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble"
+
 
 def main():
     packages, bases, faults = set(), set(), []
@@ -23,13 +26,15 @@ def main():
         if name == "postgres-chf":
             continue
         bases.add(last.split()[1])
+        if CLEAN_BASE not in last:
+            faults.append(f"{file}: lacks '{CLEAN_BASE}' in its last stage")
         for part in re.findall(r"apt-get install -y --no-install-recommends(.*?)&&", last, re.S):
             packages |= set(part.replace("\\", " ").split())
     if len(bases) != 1:
         faults.append(f"more than one base image: {sorted(bases)}")
     if faults:
         sys.exit("\n".join(faults))
-    print(f"FROM {bases.pop()}\nRUN apt-get update && apt-get install -y --no-install-recommends {' '.join(sorted(packages))}")
+    print(f"FROM {bases.pop()}\nRUN {CLEAN_BASE} && apt-get install -y --no-install-recommends {' '.join(sorted(packages))}")
 
 
 if __name__ == "__main__":

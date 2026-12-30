@@ -25,3 +25,5 @@
 - No run in Kubernetes. The images themselves were not built: the programs of this build ran as 10001 without capabilities in the runtime base.
 
 **Verified.** 2026-12-30: 56 programs started as user 10001 without capabilities and found no file closed to them; the N3IWF and the TNGF opened port 500 with their two capabilities only.
+
+**2026-12-30, later the same day.** The scan found ten faults in the base image that have a fix: five in system packages, five in `pebble`, a service manager of Ubuntu written in Go. Each image installs the updates of its base now, and removes `pebble`, which nothing here uses. `scripts/ci/image_packages.py` refuses an image that does not.

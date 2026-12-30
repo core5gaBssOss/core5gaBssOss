@@ -78,7 +78,8 @@ FROM ubuntu:26.04 AS runtime
 # python3 + venv: the MTLF's training sidecar (ADR-0369, nfs/nwdaf/training). Training only --
 # the AnLF's inference is ONNX Runtime linked into the nwdaf binary. The same image serves both
 # roles (NWDAF_ROLE), so the sidecar is present in every NWDAF container and used by the MTLF.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates libxml2-16 python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
