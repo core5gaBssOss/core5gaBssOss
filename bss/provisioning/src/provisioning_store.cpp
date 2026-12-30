@@ -153,6 +153,16 @@ void ProvisioningStore::provision_bss(const json& request,
                   "VALUES($1,$2) ON CONFLICT DO NOTHING",
                   supi,
                   supi);
+    if (!msisdn.empty()) { // ADR-1001: a number belongs to one balance
+        c.exec_params("DELETE FROM balance_mgmt.bucket_logical_resource WHERE resource_id = $2 OR "
+                      "(bucket_id = $1 AND resource_id LIKE 'msisdn-%')",
+                      supi,
+                      "msisdn-" + msisdn);
+        c.exec_params("INSERT INTO balance_mgmt.bucket_logical_resource(bucket_id,resource_id) "
+                      "VALUES($1,$2)",
+                      supi,
+                      "msisdn-" + msisdn);
+    }
     c.commit();
 }
 

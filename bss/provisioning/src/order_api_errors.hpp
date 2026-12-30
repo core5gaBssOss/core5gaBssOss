@@ -30,4 +30,7 @@ sbi_core::http2::Response order_not_found();
 // No shared balance of that name (ADR-0987).
 sbi_core::http2::Response company_not_found();
 
+// No purse of that name (ADR-1002).
+sbi_core::http2::Response purse_not_found();
+
 } // namespace provisioning::order_api

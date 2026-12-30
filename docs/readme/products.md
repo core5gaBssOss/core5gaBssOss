@@ -331,6 +331,8 @@ With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000
 | 249 | company limits | 50 API calls within the limit of the employee | 0.5 | 0.25 |
 | 250 | company limits | 200 API calls over the limit of the employee | 0 | 0 |
 
+**Ideas for products that are not common:** 53 of them, with what each needs, in [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md). They are ideas, not products yet.
+
 **Patterns of use** ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): beside one charge for each customer, [`usage_patterns.py`](../../scripts/e2e-voice/usage_patterns.py) tries a whole day on one bill, random use against a model, each request sent twice,
 a balance used to the last cent, ten people at once on one balance or one limit, a changed product, a pause, and a CHF that is killed while sessions are open.
 

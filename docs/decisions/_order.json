@@ -890,7 +890,9 @@
   "ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md",
   "ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md",
   "ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md",
-  "ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md"
+  "ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md",
+  "ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md",
+  "ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md"
  ],
  "split_commit": "0530e4f"
 }

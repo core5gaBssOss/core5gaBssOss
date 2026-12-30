@@ -1575,6 +1575,7 @@ int main() {
             bool refused = false;
             bool service_denied = false; // ADR-0876
             bool reserve_failed = false;
+            chf::Share share{.person = one_time ? chf::person_of(*body) : std::string()};
             if (body->multipleUnitUsage.has_value()) {
                 std::vector<sbi_gen::MultipleUnitInformation> granted;
                 for (const auto& usage : *body->multipleUnitUsage) {
@@ -1609,6 +1610,10 @@ int main() {
                     service_denied = service_denied || charged.service_denied;
                     reserve_failed =
                         reserve_failed || (!charged.reserved && !charged.balance_refused);
+                    if (charged.reserved && charged.rating.cost.has_value()) { // ADR-1001
+                        share.amount +=
+                            charged.rating.cost->value.value_or(0.0) * charged.rating.share;
+                    }
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
                         // ADR-0072 (gap-closure: real N40 product-configurability): real
@@ -1648,6 +1653,9 @@ int main() {
                               (*event == chf::EventKind::Iec || (single_sms && !one_time));
             if (one_time || deny) {
                 const auto reserved_total = charging_data_store.get_reserved_total(ref);
+                if (deny || share.amount <= 0.0) {
+                    share = {};
+                }
                 chf::finalize_subscriber_balance(balance_client,
                                                  supi,
                                                  reserved_total,
@@ -1655,7 +1663,8 @@ int main() {
                                                  "Nchf_ConvergedCharging_Event " + ref,
                                                  ref,
                                                  charging_data_store.is_postpaid(ref),
-                                                 charging_data_store.get_counted(ref));
+                                                 charging_data_store.get_counted(ref),
+                                                 share);
                 charging_data_store.release(ref);
                 if (single_sms && !one_time) {
                     charging_data_store.remove_open_sms(ref);

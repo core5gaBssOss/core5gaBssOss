@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -61,7 +62,9 @@ public:
             {"unitOfMeasure", {{"amount", 100.0}, {"units", "unit"}}},
             {"prodSpecCharValueUse",
              json::array({{{"name", "ratingGroup"},
-                           {"productSpecCharacteristicValue", json::array({{{"value", 44}}})}}})}};
+                           {"productSpecCharacteristicValue", json::array({{{"value", 44}}})}},
+                          {{"name", "personSharePercent"},
+                           {"productSpecCharacteristicValue", json::array({{{"value", 40}}})}}})}};
         const json offering{{"id", "offering-api"},
                             {"name", "API calls"},
                             {"isSellable", true},
@@ -74,25 +77,46 @@ public:
         server_.add_route("GET", catalog + "/productOffering", ok(json::array({offering})));
         server_.add_route("GET", catalog + "/productOfferingPrice", ok(json::array({price})));
         server_.add_route("GET", catalog + "/productOfferingPrice/{id}", ok(price));
-        server_.add_route("GET", prepay + "/bucket", ok(json::array()));
+        server_.add_route("GET", prepay + "/bucket", [](const http2::Request& req) {
+            const auto resource = req.query_params.find("logicalResource.id");
+            const bool person =
+                resource != req.query_params.end() && resource->second == "msisdn-99970000897";
+            return http2::Response::json(
+                200, person ? R"([{"id":"person","usageType":"monetary"}])" : "[]");
+        });
         server_.add_route("POST", prepay + "/reserveBalance", [this](const http2::Request& req) {
             auto body = json::parse(req.body);
             const double amount = body.at("amount").at("amount").get<double>();
             const std::lock_guard<std::mutex> lock(mutex_);
+            if (auto before = answered(req)) {
+                return *before;
+            }
             const bool covered = amount <= credit - spent_ - held_ + 1e-9;
             held_ += covered ? amount : 0.0;
             customer_ = req.body;
             body["id"] = "r";
             body["status"] = covered ? "completed" : "failed";
-            return http2::Response::json(201, body.dump());
+            return answer(req, body);
         });
         server_.add_route("POST", prepay + "/adjustBalance", [this](const http2::Request& req) {
             auto body = json::parse(req.body);
             const std::lock_guard<std::mutex> lock(mutex_);
-            spent_ -= body.at("amount").at("amount").get<double>();
+            if (auto before = answered(req)) {
+                return *before;
+            }
+            const auto amount = body.at("amount").at("amount").get<double>();
+            if (body.at("bucket").at("id") == "person") { // ADR-1001
+                if (share_away > 0) {
+                    --share_away;
+                    return http2::Response::json(503, "{}");
+                }
+                person_ += amount;
+            } else {
+                spent_ -= amount;
+            }
             body["id"] = "a";
             body["status"] = "completed";
-            return http2::Response::json(201, body.dump());
+            return answer(req, body);
         });
         server_.add_route(
             "POST", "/nudm-ee/v1/{ueIdentity}/ee-subscriptions", [this](const http2::Request& req) {
@@ -132,6 +156,10 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         return held_;
     }
+    double person_got() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return person_;
+    }
     std::string callback() {
         const std::lock_guard<std::mutex> lock(mutex_);
         return callback_;
@@ -143,11 +171,31 @@ public:
 
     std::atomic<double> credit{10.0};
     std::atomic<int> notifications{0};
+    std::atomic<int> share_away{0}; // so many credits get no answer
 
 private:
     std::mutex mutex_;
     std::string callback_;
     std::string customer_;
+    double person_ = 0.0;
+    // As the balance management: a repeated Idempotency-Key gets the first answer, nothing moves.
+    std::map<std::string, std::string> answers_;
+    std::optional<http2::Response> answered(const http2::Request& req) {
+        const auto key = req.headers.find("idempotency-key");
+        const auto before = key == req.headers.end() ? answers_.end() : answers_.find(key->second);
+        if (before == answers_.end()) {
+            return std::nullopt;
+        }
+        auto resp = http2::Response::json(201, before->second);
+        resp.headers.emplace("x-idempotent-replay", "true");
+        return resp;
+    }
+    http2::Response answer(const http2::Request& req, const json& body) {
+        if (const auto key = req.headers.find("idempotency-key"); key != req.headers.end()) {
+            answers_[key->second] = body.dump();
+        }
+        return http2::Response::json(201, body.dump());
+    }
     double held_ = 0.0;
     double spent_ = 0.0;
     boost::asio::io_context ioc_;
@@ -296,6 +344,33 @@ TEST_F(NefCharging, CallsAndNotificationsAreChargedToTheAfOnceTheyAreDone) {
     EXPECT_EQ(report(), 204);
     EXPECT_EQ(peers.notifications, 1);
     EXPECT_TRUE(pays(3 * kOneCall));
+}
+
+// ADR-1001: the person whom a request is about gets a part of its price, once.
+TEST_F(NefCharging, ThePersonARequestIsAboutGetsAShareOfItsPrice) {
+    ASSERT_NO_FATAL_FAILURE(start({{"mode", "PEC"}, {"rating_group", 44}}));
+    const auto person_gets = [this](double amount) {
+        return nf_test::wait_until_ready(
+            [&] { return std::abs(peers.person_got() - amount) < 1e-6; }, 20s);
+    };
+    EXPECT_EQ(send("GET", kBdt), 200);
+    EXPECT_TRUE(pays(kOneCall));
+    EXPECT_DOUBLE_EQ(peers.person_got(), 0.0) << "a request about nobody";
+
+    EXPECT_EQ(send("POST", kMonitoring, monitoring()), 201);
+    EXPECT_TRUE(pays(2 * kOneCall)) << "the partner pays the same";
+    EXPECT_TRUE(person_gets(0.4 * kOneCall));
+
+    peers.share_away = 1;
+    EXPECT_EQ(send("POST", kMonitoring, monitoring()), 201);
+    EXPECT_TRUE(person_gets(2 * 0.4 * kOneCall)) << "a share that was not booked is lost";
+    EXPECT_TRUE(pays(3 * kOneCall)) << "the partner paid twice";
+
+    auto stranger = monitoring();
+    stranger["msisdn"] = "99970000001";
+    EXPECT_EQ(send("POST", kMonitoring, stranger), 201);
+    EXPECT_TRUE(pays(4 * kOneCall)) << "a person without a balance here";
+    EXPECT_NEAR(peers.person_got(), 2 * 0.4 * kOneCall, 1e-6);
 }
 
 // An event the CHF did not take is charged when it is back, once.

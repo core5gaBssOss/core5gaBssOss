@@ -80,6 +80,21 @@ public:
     // such shared balance.
     std::optional<nlohmann::json> company_limits(const std::string& company);
 
+    // ADR-1002: a purse, a shared balance with a purpose, filled from its owner's balance. Our own
+    // API:
+    //   { "purse": its name, "owner": the balance that pays, "amount", "members": [who uses it: a
+    //     SUPI, or the name under which a partner is charged], "until"?: a time,
+    //     "payTo"? + "confirmBy"?: [..]: when all of them have confirmed, the rest goes to payTo }
+    // Departments and limits are those of a company's balance (set_company_limit with "company" =
+    // the purse). status: completed | rejected | notFound | conflict.
+    ProvisionResult open_purse(const nlohmann::json& request);
+    // No new use from now on; the rest goes back when the running sessions have paid.
+    ProvisionResult close_purse(const std::string& purse);
+    ProvisionResult confirm_purse(const std::string& purse, const nlohmann::json& request);
+    std::optional<nlohmann::json> purse(const std::string& purse);
+    // Gives back the rest of every purse that has ended and of which nothing is held.
+    std::size_t end_purses();
+
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
 

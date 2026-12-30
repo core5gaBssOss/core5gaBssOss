@@ -662,3 +662,5 @@ Update 2026-12-30: ADR-0997 (ten APIs of the VAE server, messages to vehicles, Q
 Update 2026-12-30: ADR-0998 (V2X at a new AMF, paging for a UE policy) and ADR-0999 (Ambient IoT operations outlast a restart) go into v0.5.0. With them the list of 2026-12-30 (CAPIF, drones, vehicles, gaps) is built.
 
 Update 2026-12-30: ADR-1000 goes into v0.5.0: a settlement debits in one step (a rush on a shared balance served more than it pays for), 250 product cases and nine patterns of use.
+
+Update 2026-12-30: the user decided that all 53 ideas of [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md) go into v0.5.0. ADR-1001 (a share for the person asked about) and ADR-1002 (purses) are the first two of their charging rules. The load run of v0.5.0 waits for the others.

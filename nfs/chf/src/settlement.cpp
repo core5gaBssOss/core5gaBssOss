@@ -106,6 +106,8 @@ void SettlementOutbox::write(const std::string& field,
                                {"counted", settlement.counted.value_or(settlement.reserved)},
                                {"description", settlement.description},
                                {"key", settlement.key},
+                               {"share_person", settlement.share.person},
+                               {"share_amount", settlement.share.amount},
                                {"since_ms", now_ms() + before.count()}};
     redis_.with([&](auto& r) { r.hset(kOpen, field, entry.dump()); });
 }
@@ -158,6 +160,8 @@ void SettlementOutbox::retry_open() {
                                         .key = entry.value("key", ""),
                                         .undo_in_bucket = entry.value("undo_in_bucket", ""),
                                         .unit = entry.value("unit", ""),
+                                        .share = {.person = entry.value("share_person", ""),
+                                                  .amount = entry.value("share_amount", 0.0)},
                                         .counted =
                                             entry.value("counted", entry.value("reserved", 0.0))};
             const bool undo = !settlement.undo_in_bucket.empty();

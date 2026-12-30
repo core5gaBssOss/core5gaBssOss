@@ -388,6 +388,16 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
         result.unitQuotaThreshold = v->get<std::int64_t>();
     }
 
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "personSharePercent");
+        v.has_value()) { // ADR-1001
+        if (v->is_number() && *v >= 0.0 && *v <= 100.0) {
+            result.share = v->get<double>() / 100.0;
+        } else {
+            spdlog::warn("chf: personSharePercent of ProductOfferingPrice {} is no number from 0 "
+                         "to 100, nobody gets a share",
+                         price.id.value_or(""));
+        }
+    }
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "unitsPerGrant");
         v.has_value() && grant.time.has_value()) { // ADR-0989
         if (v->is_number_integer() && *v >= 1 && *v <= 1000) {
@@ -772,14 +782,19 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
-                                 double counted) {
+                                 double counted,
+                                 const Share& share) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
     if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
         report_spending(supi, amount_to_debit - counted);
-        return;
+        if (share.person.empty()) {
+            return;
+        }
+        total_reserved = 0.0; // only the share is to be settled
+        amount_to_debit = 0.0;
     }
 
     Settlement settlement{.charging_data_ref = charging_data_ref,
@@ -790,6 +805,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                           .key = {},
                           .undo_in_bucket = {},
                           .unit = {},
+                          .share = share,
                           .counted = counted};
     const auto send = [&balance_client](const Settlement& s) {
         return send_settlement(balance_client, s);
@@ -805,8 +821,83 @@ void set_settlement_outbox(SettlementOutbox* outbox) {
     settlement_outbox() = outbox;
 }
 
-// The unreserve and then the debit, in this order: see finalize_subscriber_balance.
+std::string person_of(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+    if (!request.nEFChargingInformation.has_value()) {
+        return {};
+    }
+    return request.nEFChargingInformation->externalIndividualIdentifier.value_or("");
+}
+
+// ADR-1001: the credit goes to the person's own balance, found by the number. True when there is
+// nothing left to do.
+static bool give_share(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
+    const auto& share = settlement.share;
+    if (share.person.empty() || share.amount <= 0.0) {
+        return true;
+    }
+    if (!share.person.starts_with("msisdn-") || !is_safe_supi(share.person)) {
+        spdlog::warn("chf: no share for {}: a person is found by the MSISDN only",
+                     settlement.charging_data_ref);
+        return true;
+    }
+    sbi_core::http2::ClientRequest find;
+    find.method = "GET";
+    find.url = balance_management_base() + kBalanceManagementApiRoot +
+               "/bucket?logicalResource.id=" + share.person;
+    const auto found = balance_client.send(find);
+    if (!found.has_value() || found->status != 200) {
+        spdlog::warn("chf: the share of {} waits, the balance system does not say whose it is",
+                     settlement.charging_data_ref);
+        return false;
+    }
+    std::string bucket_id;
+    if (const auto buckets = json::parse(found->body, nullptr, false); buckets.is_array()) {
+        for (const auto& bucket : buckets) {
+            if (bucket.is_object() && bucket.value("usageType", "monetary") == "monetary") {
+                bucket_id = bucket.value("id", "");
+                break;
+            }
+        }
+    }
+    if (bucket_id.empty()) {
+        spdlog::warn("chf: no share for {}: the person has no balance here",
+                     settlement.charging_data_ref);
+        return true;
+    }
+    bss_sid::AdjustBalance credit{};
+    bss_sid::Quantity amount{};
+    amount.amount = share.amount;
+    credit.amount = amount;
+    credit.bucket.emplace().id = bucket_id;
+    credit.adjustType = "oneTime";
+    credit.reason = "share of the price of a request about this person";
+    credit.description = settlement.description + " (share)";
+    credit.usageType = "monetary";
+    sbi_core::http2::ClientRequest req;
+    req.method = "POST";
+    req.url = balance_management_base() + kBalanceManagementApiRoot + "/adjustBalance";
+    req.headers.emplace("content-type", "application/json");
+    if (!settlement.key.empty()) {
+        req.headers.emplace("idempotency-key", settlement.key + ":share");
+    }
+    req.body = json(credit).dump();
+    const auto resp = balance_client.send(req);
+    if (!resp.has_value() || resp->status != 201) {
+        spdlog::warn("chf: the share of {} is not booked yet", settlement.charging_data_ref);
+        return false;
+    }
+    return true;
+}
+
+static bool settle_use(sbi_core::http2::Client& balance_client, const Settlement& settlement);
+
 bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
+    return (settlement.reserved <= 0.0 || settle_use(balance_client, settlement)) &&
+           give_share(balance_client, settlement);
+}
+
+// The unreserve and then the debit, in this order: see finalize_subscriber_balance.
+static bool settle_use(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
     const bool undo = !settlement.undo_in_bucket.empty();
     // ADR-0307: the SHARED bucket when the subscriber belongs to one, else their own. Without an
     // answer not guessed: the money would be taken from the wrong one (ADR-0862).

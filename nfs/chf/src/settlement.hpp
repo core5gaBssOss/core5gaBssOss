@@ -13,6 +13,11 @@
 namespace chf {
 
 // What a finished session does to the balance: everything held goes back, what was used is debited.
+struct Share {
+    std::string person; // "msisdn-..."; empty: nobody
+    double amount = 0.0;
+};
+
 struct Settlement {
     std::string charging_data_ref;
     std::string supi;
@@ -26,6 +31,8 @@ struct Settlement {
     // whose answer was lost, so nobody knows whether the balance holds it.
     std::string undo_in_bucket;
     std::string unit;
+    // ADR-1001: who gets a part of the debit, and how much.
+    Share share = {};
     // ADR-0950: what the subscriber's spending counters had for the session. nullopt: `reserved`.
     std::optional<double> counted = std::nullopt;
 };

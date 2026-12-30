@@ -14,10 +14,11 @@
   limit     ten people of a department ask at the same moment for more than its limit; the company has enough
   product   a customer changes the product; each request has the price of its time
   pause     a customer is suspended and gets nothing, then goes on
+  asked     a partner asks about a person; the partner pays, and the person gets 40 percent of it (ADR-1001)
   crash     sessions are open when the CHF is killed (`resume` ends them); each is charged once and in full
 
 `run` stops at an answer that is wrong. `check` compares every charge and every balance with what the pattern allows.
-cdrs.tsv and balances.tsv are those of product_round.py. IMSIs: 7 x --each + 20 for each segment, from the first one up.
+cdrs.tsv and balances.tsv are those of product_round.py. IMSIs: 9 x --each + 20 for each segment, from the first one up.
 """
 import argparse
 import collections
@@ -36,8 +37,10 @@ PEOPLE = 10  # around one shared balance
 COMPANY, OTHER_PRODUCT = "smart company", "rescue team"
 RUSH_FITS = {pr.CONSUMER: 4, pr.ENTERPRISE: 7}  # how many of the ten the balance or the limit pays for
 CENTS = 5  # requests that the balance of `last cent` pays for
-PATTERNS = ("day", "random", "twice", "last cent", "product", "pause", "crash")
-OFFERING = {"day": "all services", "last cent": "tracking of goods"}
+PATTERNS = ("day", "random", "twice", "last cent", "product", "pause", "crash", "partner", "asked")
+ASK_ME = "ask-me money"
+OFFERING = {"day": "all services", "last cent": "tracking of goods", "partner": ASK_ME, "asked": ASK_ME}
+OFFERINGS = {**pr.OFFERINGS, ASK_ME: [pr.p("location request", pr.PARTNERS, 100, "unit", 5.0, share=40)]}
 # The model of `random`: EUR of one unit in the package "smart company", written here a second time and not taken from OFFERINGS.
 MODEL = {"data": (pr.DATA, 0.8 / 1000), "wifi": (pr.DATA, 0.2 / 1000), "drone": (pr.DRONE_TRAFFIC, 0.09),
          "vehicle": (pr.CONNECTED, 0.025), "tags": (pr.TAGS, 0.02), "calls": (pr.API, 0.01)}
@@ -267,6 +270,21 @@ def pause(people):
         paid(people, pr.TAGS, eur)
 
 
+def asked(partners, people):
+    """Ten requests of each partner about one person, and one about somebody whom nobody knows."""
+    act = pr.api_call(10, pr.PARTNERS)
+    for number in ([c["msisdn"] for c in people], ["99900000000009"] * len(people)):
+        requests = [event(c["supi"], act) for c in partners]
+        for (_, body, _), n in zip(requests, number):
+            body["nEFChargingInformation"] = {**body["nEFChargingInformation"], "externalIndividualIdentifier": "msisdn-" + n}
+        expect("a request about a person", chf(requests), "201")
+        paid(partners, pr.PARTNERS, 0.5)
+    for partner, person in zip(partners, people):
+        person["start"] += 0.4 * 0.5 * pr.FACTOR[partner["segment"]]
+    expect("a request of the person", chf([event(c["supi"], act) for c in people]), "201")
+    paid(people, pr.PARTNERS, 0.5)
+
+
 def crash_requests(people, n):
     act = pr.volume(500)
     return [(rs.SESSIONS if n == 1 else c["session"] + "/" + pr.step(n, 3), act[2](c["supi"], n), "crash-%d-%s" % (n, c["supi"]))
@@ -300,7 +318,9 @@ def save(path, state):
 def cmd_run(args):
     seed = args.seed if args.seed is not None else int(time.time())
     state = {"customers": customers_of(args.first_imsi, args.each), "seed": seed}
-    ids = pr.make_offerings()
+    ids = pr.make_offerings(OFFERINGS)
+    for i, c in enumerate(state["customers"]):
+        c["msisdn"] = str(args.first_msisdn + i)
     order(state["customers"], ids, args.first_msisdn)
     print("%d customers %s to %s; seed %d" % (len(state["customers"]), state["customers"][0]["supi"], state["customers"][-1]["supi"],
                                               seed), flush=True)
@@ -317,6 +337,7 @@ def cmd_run(args):
             print("%s, %s: %d of %d served" % (pattern, segment.lower(), rush(people), len(people)))
     product(of(state, "product"), ids)
     pause(of(state, "pause"))
+    asked(of(state, "partner"), of(state, "asked"))
     crash_begins(of(state, "crash"))
     save(args.state, state)
     print("%d sessions are open for the crash" % len(of(state, "crash")))
@@ -353,7 +374,7 @@ def cmd_check(args):
         got, want = sorted(charged[c["supi"]]), sorted(map(tuple, c["charges"]))
         same = len(got) == len(want) and all(a[0] == b[0] and abs(a[1] - b[1]) <= pr.TOLERANCE for a, b in zip(got, want))
         remaining, reserved = have.get(c["bucket"], (float("nan"), 0.0))
-        left = (c["start"] if c["prepaid"] else 0.0) - spent[c["bucket"]]
+        left = (c["start"] if c["prepaid"] else max(0.0, c["start"] - pr.START)) - spent[c["bucket"]]
         if not (same and want and abs(remaining - left) <= pr.TOLERANCE and abs(reserved) <= pr.TOLERANCE and left > -pr.TOLERANCE):
             wrong[c["pattern"]].append("WRONG %s, %s: charged %s, expected %s; balance %.6f and %.6f held, expected %.6f and 0"
                                        % (c["pattern"], c["supi"], got, want, remaining, reserved, left))

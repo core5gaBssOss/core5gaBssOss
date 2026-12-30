@@ -92,6 +92,8 @@ struct RatingResult {
     // ADR-0989: a price for a time (a minute of a call) can be granted several times at once, by
     // its `unitsPerGrant` characteristic, so that a call does not come back every minute.
     int unitsPerGrant = 1;
+    // ADR-1001: the part of the price, 0 to 1, that the person whom the request is about gets.
+    double share = 0.0;
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
     std::optional<std::int64_t> volumeQuotaThreshold;
@@ -278,7 +280,11 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
-                                 double counted);
+                                 double counted,
+                                 // ADR-1001: from `amount_to_debit`, for another person.
+                                 const Share& share = {});
+// ADR-1001: whom a request to an exposed API is about ("msisdn-..."), empty when it does not say.
+std::string person_of(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
 // ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
 // settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
 void set_settlement_outbox(SettlementOutbox* outbox);

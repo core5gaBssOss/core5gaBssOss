@@ -269,7 +269,8 @@ std::optional<bss_sid::Bucket> BalanceStore::find_shared_bucket_for(const std::s
         txn,
         "WHERE b.is_shared AND (b.status IS NULL OR b.status = 'active') AND EXISTS (SELECT 1 FROM "
         "balance_mgmt.bucket_related_party rp WHERE rp.bucket_id = b.id AND rp.party_id = $1) "
-        "ORDER BY b.id LIMIT 1",
+        "ORDER BY EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id) DESC, b.id "
+        "LIMIT 1", // ADR-1002: a purse before the company's balance
         pqxx::params{party_id});
     if (all.empty()) {
         return std::nullopt;
@@ -655,6 +656,19 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                                            : std::nullopt};
     }
 
+    // ADR-1002: a session stays with the balance that holds its money, also when its customer has
+    // joined or left a shared one since. Else the money would be given back to the wrong balance.
+    if (charging_data_ref.has_value()) {
+        const auto holds =
+            txn.exec("SELECT bucket_id FROM balance_mgmt.reserve_balance WHERE "
+                     "charging_data_ref = $1 AND status = 'completed' GROUP BY "
+                     "bucket_id HAVING sum(amount_value) > 0 ORDER BY bucket_id = $2 "
+                     "DESC, bucket_id LIMIT 1",
+                     pqxx::params{*charging_data_ref, request.bucket->id});
+        if (!holds.empty()) {
+            request.bucket->id = holds[0][0].as<std::string>();
+        }
+    }
     const std::string bucket_id = request.bucket->id;
     const double amount = amount_value_of(request.amount);
     const auto units = amount_units_of(request.amount);
@@ -664,7 +678,9 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
         // Reserve: remaining -> reserved, atomically, only if enough remains.
         upd = txn.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = "
                        "remaining_value_amount - $1, reserved_value_amount = reserved_value_amount "
-                       "+ $1, updated_at = now() WHERE id = $2 AND remaining_value_amount >= $1",
+                       "+ $1, updated_at = now() WHERE id = $2 AND remaining_value_amount >= $1 "
+                       "AND NOT EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = $2 "
+                       "AND (p.closing OR p.ends_at <= now()))", // ADR-1002
                        pqxx::params{amount, bucket_id});
     } else {
         // Unreserve/refund (negative amount, the disclosed sign convention in store.hpp): reserved

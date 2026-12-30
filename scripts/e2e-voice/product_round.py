@@ -101,9 +101,10 @@ PROFILES = {SPEED: "rfs-5g-data-speed-limit"}
 PCF = os.environ.get("PCF_URL", "https://127.0.0.1:7783") + "/npcf-smpolicycontrol/v1/sm-policies"
 
 
-def p(name, rating_group, amount, unit, eur, scope=None, pooling=None, at_once=1):
-    """at_once: how many of these units the CHF grants together (`unitsPerGrant`, ADR-0989)."""
-    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling, "at_once": at_once,
+def p(name, rating_group, amount, unit, eur, scope=None, pooling=None, at_once=1, share=None):
+    """at_once: how many of these units the CHF grants together (`unitsPerGrant`, ADR-0989). share: percent for the person whom
+    a request is about (`personSharePercent`, ADR-1001)."""
+    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling, "at_once": at_once, "share": share,
             **({"scope": scope} if scope else {})}
 
 
@@ -886,14 +887,15 @@ def cmd_shared(args):
     return 0
 
 
-def make_offerings():
+def make_offerings(offerings=None):
     ids = {}
-    for name, prices in OFFERINGS.items():
+    for name, prices in (offerings or OFFERINGS).items():
         for segment in SEGMENTS:
             made = []
             for item in prices:
                 body = sb.price_body("LAB product round", {**item, "eur": item["eur"] * FACTOR[segment]})
-                for what, value in (("unitPooling", item["pooling"]), ("unitsPerGrant", item["at_once"])):
+                for what, value in (("unitPooling", item["pooling"]), ("unitsPerGrant", item["at_once"]),
+                                    ("personSharePercent", item["share"])):
                     if value not in (None, 1):
                         body["prodSpecCharValueUse"].append({"id": what, "name": what,
                                                              "productSpecCharacteristicValue": [{"value": value}]})
