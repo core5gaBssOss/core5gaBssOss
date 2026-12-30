@@ -916,7 +916,8 @@
   "ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md",
   "ADR-1024-the-scope-of-version-0-6-0.md",
   "ADR-1025-the-passwords-and-keys-of-the-nodes-are-in-openbao.md",
-  "ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md"
+  "ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md",
+  "ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md"
  ],
  "split_commit": "0530e4f"
 }

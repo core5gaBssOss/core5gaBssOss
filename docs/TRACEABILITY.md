@@ -5916,3 +5916,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1024 | The scope of v0.6.0: 12 points. Accepted, nothing built. |
 | ADR-1025 | The passwords and keys of the nodes are in OpenBao; builds ADR-0560. Test: `scripts/test/openbao-secrets.sh`. Accepted. |
 | ADR-1026 | The SEPP hides the topology and limits what a partner may do (TS 33.501 5.9.3.2). Tests: `SeppTopology.*`, `SeppEndToEnd.*`. Accepted. |
+| ADR-1027 | The certificates have the SBA profile of TS 33.310 6.1.3c, but for the NF instance ID. Test: `scripts/test/certificate-profile.sh`. Accepted. |

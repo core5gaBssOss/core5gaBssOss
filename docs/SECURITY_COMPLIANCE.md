@@ -156,6 +156,8 @@ item deferred for future implementation, but one CI inherits, so nothing proves 
 
 ### F7. SBA certificate profile not verified -- TS 33.501 §13.1.0 -> TS 33.310 §6.1.3c
 
+**Checked against V19.5.0 on 2026-12-30 and corrected, but for the NF instance ID in subjectAltName (ADR-1027).**
+
 Certificates "shall be compliant with the SBA certificate profile specified in clause 6.1.3c of TS
 33.310". The lab certificates carry `DNS:<nf>, DNS:localhost, IP:127.0.0.1` in SAN and `CN=<nf>`.
 Whether that satisfies §6.1.3c cannot be judged without TS 33.310, which was not in the requested

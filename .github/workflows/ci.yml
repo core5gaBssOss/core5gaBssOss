@@ -1318,6 +1318,7 @@ jobs:
           python3 scripts/e2e-voice/test_product_round.py
           python3 scripts/e2e-voice/test_equal_plan.py
           python3 scripts/e2e-voice/test_run_queue.py
+          scripts/test/certificate-profile.sh
           python3 scripts/lab/test_carry_settings.py
 
       - name: Select .cpp files to lint (ADR-0468 semantics; empty list skips the toolchain setup below)

@@ -108,6 +108,27 @@ extra_sans() {
     fi
 }
 
+# ADR-1027: the NF type of TS 29.510 for the certificate (nfTypes, RFC 9310); nothing for a program
+# that has none there.
+nf_type_of() {
+    case "$1" in
+    amf | smf | upf | udm | udr | udsf | ausf | pcf | nssf | bsf | nef | nrf | scp | nsacf | smsf | gmlc | lmf | chf | \
+        nwdaf | mfaf | dccf | adrf | aanf | tsctsf | hss | scscf | icscf | pcscf | n3iwf | easdf | nswof | cbcf | ucmf | \
+        nssaaf | aiotf | adm | dcsf | sepp) echo "$1" | tr '[:lower:]' '[:upper:]' ;;
+    sepp-b) echo SEPP ;;
+    eir) echo 5G_EIR ;;
+    ddnmf) echo 5G_DDNMF ;;
+    gba-bsf) echo GBA_BSF ;;
+    imsas | imsgwf) echo IMS_AS ;;
+    smsc) echo SMS_IWMSC ;;
+    mmsc | ees | uae | vae | akma-af) echo AF ;;
+    esac
+}
+
+# The PLMN of the lab (TS 23.003 28.2), and where its revocation list would be fetched.
+LAB_DOMAIN="${LAB_DOMAIN:-5gc.mnc070.mcc999.3gppnetwork.org}"
+LAB_CRL_URI="${LAB_CRL_URI:-http://crl.${LAB_DOMAIN}/ca.crl}"
+
 # True when an existing certificate lacks one of the extra names above (ADR-0517): a cert made
 # before a name was added would otherwise be kept forever by the "already exists" branch below.
 lacks_extra_sans() {
@@ -181,8 +202,21 @@ for nf in "${NF_NAMES[@]}"; do
     # CA/keypair (this file's own header comment) -- the CA key itself (`ca.key`, which signs, and
     # is never read by a served container) is deliberately left at its default 0600.
     chmod 640 "${nf_dir}/key.pem"
+    # ADR-1027: the profile of TS 33.310 6.1.3c.3, but for the NF instance ID.
+    domain="${LAB_DOMAIN}"
+    case "${nf}" in
+    sepp) domain="${LAB_SEPP_FQDNS%% *}"; domain="${domain#sepp.}" ;;
+    sepp-b) domain="${LAB_SEPP_B_FQDNS%% *}"; domain="${domain#sepp.}" ;;
+    esac
+    type="$(nf_type_of "${nf}")"
+    type_extension=""
+    name=""
+    if [ -n "${type}" ]; then
+        type_extension="1.3.6.1.5.5.7.1.34=ASN1:SEQUENCE:nf_types"$'\n'"[nf_types]"$'\n'"type=IA5STRING:${type}"
+        case "${nf}" in sepp | sepp-b) ;; *) name=",DNS:${nf}.${domain}" ;; esac
+    fi
     openssl req -new -key "${nf_dir}/key.pem" \
-        -subj "/O=5gc-r19 Lab/CN=${nf}" \
+        -subj "/O=${domain}/CN=${nf}" \
         -out "${nf_dir}/csr.pem"
 
     openssl x509 -req -in "${nf_dir}/csr.pem" \
@@ -190,9 +224,13 @@ for nf in "${NF_NAMES[@]}"; do
         -days 365 -sha256 \
         -extfile <(cat <<EOF
 basicConstraints=CA:false
-keyUsage=critical,digitalSignature,keyEncipherment
+keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth,clientAuth
-subjectAltName=DNS:${nf},DNS:localhost,IP:127.0.0.1$(extra_sans "${nf}")
+subjectAltName=critical,DNS:${nf},DNS:localhost,IP:127.0.0.1${name}$(extra_sans "${nf}")
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid
+crlDistributionPoints=URI:${LAB_CRL_URI}
+${type_extension}
 EOF
 ) \
         -out "${nf_dir}/cert.pem"
