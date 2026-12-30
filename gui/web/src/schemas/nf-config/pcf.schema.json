@@ -8189,6 +8189,18 @@
               "5qi": {
                 "type": "integer"
               },
+              "gbrUl": {
+                "type": "string"
+              },
+              "gbrDl": {
+                "type": "string"
+              },
+              "maxbrUl": {
+                "type": "string"
+              },
+              "maxbrDl": {
+                "type": "string"
+              },
               "arp": {
                 "type": "object",
                 "additionalProperties": false,

@@ -251,6 +251,15 @@
             ]
           }
         },
+        "only_results": {
+          "type": "array",
+          "title": "APIs of which only a notification with a result is charged, e.g. 3gpp-aiot: the search is free",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^3gpp-"
+          }
+        },
         "timeout_ms": {
           "type": "integer",
           "title": "Wait for the CHF's answer, ms",

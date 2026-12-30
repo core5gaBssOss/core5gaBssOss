@@ -108,6 +108,15 @@ def nested_schema(key: str, value, path: str, review: list[str]) -> dict:
     return schema
 
 
+def merge_entries(a: dict, b: dict) -> dict:
+    """The keys of both, at every level: an entry of a list may lack what another one has."""
+    out = {**a, **b}
+    for key in a.keys() & b.keys():
+        if isinstance(a[key], dict) and isinstance(b[key], dict):
+            out[key] = merge_entries(a[key], b[key])
+    return out
+
+
 def value_schema(value, path: str, review: list[str]) -> dict:
     if isinstance(value, bool):
         return {"type": "boolean"}
@@ -128,7 +137,7 @@ def value_schema(value, path: str, review: list[str]) -> dict:
         if all(isinstance(v, dict) for v in value):
             merged: dict = {}
             for v in value:
-                merged.update(v)
+                merged = merge_entries(merged, v)
             return {"type": "array", "items": value_schema(merged, path + "[]", review)}
         return {"type": "array", "items": items[0]}
     if isinstance(value, dict):
