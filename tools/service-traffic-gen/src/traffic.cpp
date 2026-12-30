@@ -226,45 +226,34 @@ private:
         }
         gsmssf_->send_initial_dp(static_cast<std::int32_t>(service.rating_group), call.imsi);
         const auto first = gsmssf_->reply();
-        if (!first || first->ended || !first->granted_s) {
+        if (first && first->ended) {
+            return Outcome::Refused;
+        }
+        if (!first || first->granted_s.value_or(0) <= 0) {
             throw std::runtime_error("no ApplyCharging for the InitialDP");
         }
-        const bool granted = *first->granted_s > 0;
+        const auto wanted = static_cast<std::int32_t>(call.seconds);
         std::int32_t allowed = *first->granted_s; // of the whole call so far
-        const auto wanted = granted ? static_cast<std::int32_t>(call.seconds) : 0;
-        bool cut_short = false;
         while (wanted > allowed) {
             gsmssf_->send_report(allowed, true);
-            // The CHF sends nothing when it gives no more time (cap_server.cpp), so a refusal and a
-            // lost answer look the same here: the call ends with the time it had.
-            std::optional<GsmSsf::Reply> more;
-            try {
-                more = gsmssf_->reply();
-            } catch (const std::exception&) {
-                more.reset();
-            }
+            const auto more = gsmssf_->reply();
             ++count.renewals;
+            if (more && more->ended) { // a ReleaseCall: no more time
+                count.seconds += static_cast<std::uint64_t>(allowed);
+                return Outcome::CutShort;
+            }
             if (!more || more->granted_s.value_or(0) <= 0) {
-                cut_short = true;
-                break;
+                throw std::runtime_error("no answer to the report of a call that goes on");
             }
             allowed += *more->granted_s;
         }
-        const auto used = std::min(wanted, allowed);
-        gsmssf_->send_final_report(used);
-        for (auto end = gsmssf_->reply();; end = gsmssf_->reply()) {
-            if (!end) {
-                throw std::runtime_error("the association closed before the call ended");
-            }
-            if (end->ended) {
-                break;
-            }
+        gsmssf_->send_final_report(wanted);
+        const auto end = gsmssf_->reply();
+        if (!end || !end->ended) {
+            throw std::runtime_error("the CHF does not end the call");
         }
-        if (!granted) {
-            return Outcome::Refused;
-        }
-        count.seconds += static_cast<std::uint64_t>(used);
-        return cut_short ? Outcome::CutShort : Outcome::Completed;
+        count.seconds += static_cast<std::uint64_t>(wanted);
+        return Outcome::Completed;
     }
 
     Generator& owner_;

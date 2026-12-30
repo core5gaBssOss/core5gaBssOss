@@ -407,6 +407,7 @@ Bytes encode_handover_request(const HandoverRequest& in) {
     if (in.time.has_value()) {
         add_access_time(ies, *in.time);
     }
+    add_v2x(ies, in.v2x);
     return finish(pdu);
 }
 
@@ -575,6 +576,7 @@ Bytes encode_path_switch_acknowledge(const PathSwitchAcknowledge& in) {
     if (in.time.has_value()) {
         add_access_time(ies, *in.time);
     }
+    add_v2x(ies, in.v2x);
     return finish(pdu);
 }
 

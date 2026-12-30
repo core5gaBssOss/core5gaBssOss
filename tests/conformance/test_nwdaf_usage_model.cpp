@@ -81,6 +81,18 @@ TEST(NwdafUsageModel, ALongIdleTimeSplitsTheSeries) {
     }
 }
 
+// The feature store leaves out what is shorter: it would take the place of a series to learn from.
+TEST(NwdafUsageModel, ASeriesIsWorthReadingWhenItIsLongEnoughToTrainOn) {
+    for (std::int64_t apart = 0; apart < 12; ++apart) {
+        UsageSeries s{.subscriber = "imsi-1", .dnn = "internet", .first_start = 0, .octets = {}};
+        s.octets[kNow - 20 * kWindow] = 1e6;
+        s.octets[kNow - (20 - apart) * kWindow] = 1e6;
+        EXPECT_EQ(!usage_training_series({s}, kWindow, kNow, kNow).empty(),
+                  apart * kWindow >= trainable_span(kWindow))
+            << apart;
+    }
+}
+
 TEST(NwdafUsageModel, ManyTimesTheExpectedUsageIsAbnormal) {
     auto high = steady("imsi-high", 2e6);
     high.octets[kNow] = 2e8; // still running

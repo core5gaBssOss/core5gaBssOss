@@ -15,6 +15,7 @@
 #include <tl/expected.hpp>
 #include <vector>
 
+#include "app_keys/phone_listener.hpp"
 #include "charging.hpp"
 #include "codes.hpp"
 #include "entries.hpp"
@@ -99,10 +100,7 @@ public:
             event_charging::Client& charging,
             Counted counted);
 
-    struct Reply {
-        int status = 200;
-        std::string body; // XML with 200
-    };
+    using Reply = app_keys::PhoneListener::Reply;
     // The request of a phone whose identity TLS has shown.
     Reply handle(const std::string& supi, const std::string& document);
 

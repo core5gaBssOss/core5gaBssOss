@@ -290,6 +290,7 @@ std::optional<Rule> rule_from(const ParsedPdr& pdr) {
             return std::nullopt;
         }
         rule.filters.push_back(*filter);
+        rule.flow_descriptions.push_back(description);
     }
     rule.pdr_id = pdr.pdr_id;
     rule.precedence = pdr.precedence;
@@ -350,8 +351,13 @@ void Classifier::install(std::uint32_t teid, NewFlows flows) {
 }
 
 void Classifier::add_rule_locked(std::uint32_t teid, Rule rule) {
-    auto& rules = sessions_[teid].rules;
+    auto& session = sessions_[teid];
+    auto& rules = session.rules;
     std::erase_if(rules, [&](const Rule& r) { return r.pdr_id == rule.pdr_id; });
+    rule.flows.clear();
+    for (const auto& description : rule.flow_descriptions) {
+        rule.flows.push_back(flow_of(session, description));
+    }
     const auto at = std::upper_bound(
         rules.begin(), rules.end(), rule.precedence, [](std::uint32_t p, const Rule& r) {
             return p < r.precedence;
@@ -527,14 +533,18 @@ Classifier::classify(std::uint32_t teid, std::span<const std::uint8_t> packet, b
         if (rule.uplink != uplink) {
             continue;
         }
-        const bool hit = std::any_of(rule.filters.begin(), rule.filters.end(), [&](const auto& f) {
+        const auto hit = std::ranges::find_if(rule.filters, [&](const auto& f) {
             return uplink ? pfcp_core::matches_uplink(f, *tuple, ue)
                           : pfcp_core::matches_downlink(f, *tuple, ue);
         });
-        if (!hit) {
+        if (hit == rule.filters.end()) {
             continue;
         }
         Match m;
+        if (const auto at = static_cast<std::size_t>(hit - rule.filters.begin());
+            at < rule.flows.size()) {
+            m.flow = rule.flows[at];
+        }
         m.pdr_id = rule.pdr_id;
         m.far_id = rule.far_id;
         if (rule.urr_id.has_value() && session.urrs.contains(*rule.urr_id)) {
@@ -589,6 +599,70 @@ void Classifier::give_back(std::uint32_t teid,
         u->second.used = usage::minus(
             u->second.used, usage::Volumes{octets, uplink ? octets : 0, uplink ? 0 : octets});
     }
+}
+
+std::optional<std::uint32_t> Classifier::flow_of(Session& session, const std::string& description) {
+    auto& flows = session.flows;
+    auto at = std::ranges::find(flows, description, [](const auto& flow) { return flow.first; });
+    if (at == flows.end() && flows.size() < kMaxFlows) {
+        at = flows.insert(flows.end(), {description, {}});
+    } else if (at == flows.end()) {
+        std::set<std::uint32_t> used;
+        for (const auto& rule : session.rules) {
+            for (const auto& flow : rule.flows) {
+                if (flow.has_value()) {
+                    used.insert(*flow);
+                }
+            }
+        }
+        for (std::uint32_t i = 0; i < flows.size(); ++i) {
+            if (!used.contains(i)) {
+                flows[i] = {description, {}};
+                return i;
+            }
+        }
+        return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(at - flows.begin());
+}
+
+void Classifier::count_flow(
+    std::uint32_t teid, const Match& match, bool uplink, std::uint64_t octets, bool add) {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    if (s == sessions_.end()) {
+        return;
+    }
+    const usage::Volumes packet{octets, uplink ? octets : 0, uplink ? 0 : octets};
+    const auto count = [&](usage::Volumes& volumes) {
+        if (!add) {
+            volumes = usage::minus(volumes, packet);
+            return;
+        }
+        volumes.total += packet.total;
+        volumes.uplink += packet.uplink;
+        volumes.downlink += packet.downlink;
+    };
+    if (match.urr_id.has_value()) {
+        count(s->second.own_urrs);
+    }
+    if (match.flow.has_value() && *match.flow < s->second.flows.size()) {
+        count(s->second.flows[*match.flow].second);
+    }
+}
+
+usage::Volumes Classifier::own_urr_volumes(std::uint32_t teid) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s == sessions_.end() ? usage::Volumes{} : s->second.own_urrs;
+}
+
+std::vector<std::pair<std::string, usage::Volumes>>
+Classifier::flow_volumes(std::uint32_t teid) const {
+    std::lock_guard lock(mutex_);
+    const auto s = sessions_.find(teid);
+    return s == sessions_.end() ? std::vector<std::pair<std::string, usage::Volumes>>{}
+                                : s->second.flows;
 }
 
 std::vector<std::pair<std::uint32_t, Crossing>> Classifier::check_time() {

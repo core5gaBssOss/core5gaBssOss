@@ -161,8 +161,10 @@ void UsagePipeline::refresh(const std::atomic<bool>& running) {
 std::int64_t UsagePipeline::training_size() {
     const std::lock_guard lock(read_mutex_);
     const auto now = reader_.now();
-    const auto count =
-        now ? reader_.count_usage(*now - options_.history_seconds, options_.window_seconds) : now;
+    const auto count = now ? reader_.count_usage(*now - options_.history_seconds,
+                                                 options_.window_seconds,
+                                                 trainable_span(options_.window_seconds))
+                           : now;
     if (!count) {
         spdlog::warn("nwdaf: training data for {}: {}", kEvent, count.error());
     }
@@ -185,7 +187,8 @@ nlohmann::json UsagePipeline::training_data() {
                                            .from = from,
                                            .active_from = from,
                                            .min_octets = 1,
-                                           .limit = limit});
+                                           .limit = limit,
+                                           .min_span = trainable_span(options_.window_seconds)});
     if (!usage) {
         spdlog::warn("nwdaf: training data for {}: {}", kEvent, usage.error());
         return nlohmann::json::object();

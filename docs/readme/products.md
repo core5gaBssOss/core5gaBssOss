@@ -30,11 +30,17 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Edge services** (e.g. 1,000 discoveries for a provider) | **Supported** | the EES charges registration and discovery of edge applications on N49 ([ADR-0927](../decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md)); off as shipped (`edge_charging` in `config/ees.json`) |
 | **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
+| **Tracking of goods** (e.g. find and read the tags in a warehouse) | **Supported from v0.5.0** | the NEF charges each Ambient IoT request on its own rating group ([ADR-0981](../decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)); set `rating_groups` in `exposure_charging` of `config/nef.json`. Tested with simulated tags and readers |
+| **Drone services** (e.g. flight information for a drone operator, data on a slice of its own) | **Supported from v0.5.0** | the UAV flight assistance API of the NEF has its own price, and the slice scope gives the drone's data another. Tested with simulated drones |
+| **Vehicle services** (e.g. settings and data for a fleet) | **Supported from v0.5.0** | the service parameter API of the NEF, which sets the V2X policy of vehicles, has its own price, and so has data on the V2X slice. Tested with simulated vehicles |
+| **Analytics** (e.g. 1,000 requests about the load of the network) | **Supported from v0.5.0** | the analytics API of the NEF has its own price; every kind of analytics costs the same |
+| **2G and 3G calls** (e.g. 0.08 EUR a minute on 2G) | **Supported from v0.5.0** | the exchange (MSC) asks the CHF over CAP before the call starts and reports how long it lasted; the CAMEL service key is the rating group. Tested with a simulated MSC ([ADR-0985](../decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)) |
 
 **Every product is tested in every load run** ([ADR-0967](../decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
 [`bundles.json`](../../scripts/e2e-voice/bundles.json); [`product_round.py`](../../scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
 each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
-charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
+charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is built for v0.5.0
+([ADR-0986](../decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md)): it is bought next to the customer's own product and ends by itself.
 
 **Shared balances pay for every service**, not only data, calls and SMS: Wi-Fi and 4G data, MMS, edge services, nearby discovery and API calls too, for a family and
 for a department. In the cases named *shared* each family and each department has ten people, one for each service.
@@ -55,7 +61,7 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers.
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 135: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company and speed steps are new (cases 108 to 135).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -166,6 +172,34 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 105 | all services | shared: 1 edge request | 0.02 | 0.01 |
 | 106 | all services | shared: 1 nearby match | 0.04 | 0.02 |
 | 107 | all services | shared: 1 API call | 0.01 | 0.005 |
+| 108 | tracking of goods | 1 request | 0.05 | 0.025 |
+| 109 | tracking of goods | 10 requests | 0.5 | 0.25 |
+| 110 | tracking of goods | all 100 requests | 5 | 2.5 |
+| 111 | drone services | 1 request | 0.1 | 0.05 |
+| 112 | drone services | all 100 requests | 10 | 5 |
+| 113 | drone services | data of a drone, 500 MB | 2 | 1 |
+| 114 | vehicle services | 1 request | 0.08 | 0.04 |
+| 115 | vehicle services | all 100 requests | 8 | 4 |
+| 116 | vehicle services | data of a vehicle, 500 MB | 1.5 | 0.75 |
+| 117 | analytics | 1 request | 0.05 | 0.025 |
+| 118 | analytics | 20 requests | 1 | 0.5 |
+| 119 | analytics | all 1,000 requests | 50 | 25 |
+| 120 | 2G and 3G calls | 2G, 1 minute | 0.08 | 0.04 |
+| 121 | 2G and 3G calls | 2G, 10 minutes | 0.8 | 0.4 |
+| 122 | 2G and 3G calls | 3G, 1 minute | 0.05 | 0.025 |
+| 123 | 2G and 3G calls | 3G, 10 minutes | 0.5 | 0.25 |
+| 124 | day pass, one price | 1 MB | 3 | 1.5 |
+| 125 | day pass, one price | 10 GB | 3 | 1.5 |
+| 126 | company limits | within the limit of the company | 0.5 | 0.25 |
+| 127 | company limits | over the limit of the company | 0 | 0 |
+| 128 | company limits | within the limit of the department | 0.5 | 0.25 |
+| 129 | company limits | over the limit of the department | 0 | 0 |
+| 130 | company limits | within the limit of the employee | 0.5 | 0.25 |
+| 131 | company limits | over the limit of the employee | 0 | 0 |
+| 132 | speed steps | 1 GB | 10 | 5 |
+| 133 | speed steps | 2 GB | 20 | 10 |
+| 134 | speed steps | 4 GB | 40 | 20 |
+| 135 | speed steps | 6 GB | 60 | 30 |
 
 **The test of each release** ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
@@ -182,7 +216,7 @@ and 20,000 enterprise customers.
 | v0.4.0 | Combo of data, VoNR, VoLTE, 2G and 3G calls and SMS, for consumers and business | [ADR-0856](../decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md), [ADR-0857](../decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md) |
 | v0.4.0 | MMS, Edge services, Nearby discovery, API calls | [ADR-0926](../decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md), [ADR-0927](../decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md), [ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md), [ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) |
 | v0.4.0 | Prices for each network slice (S-NSSAI), and bundles that a family or a department shares for every service | [ADR-0303](../decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](../decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
-| v0.5.0, planned | Company hierarchy: company, departments and employees share every service, with a limit at each level | not built yet ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)) |
+| v0.5.0, planned | Company hierarchy: company, departments and employees share every service, with a limit at each level | built for v0.5.0 ([ADR-0987](../decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md)); planned in [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
 | v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
 
 **Which product applies to which customer** ([ADR-0850](../decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with

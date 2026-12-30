@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -50,10 +51,16 @@ public:
         return !socket_.receive().empty();
     }
 
-    void send_initial_dp(std::int32_t service_key, const std::string& imsi_digits) {
+    // A call. `call` is its number on this association, which may have several at once.
+    void send_initial_dp(std::int32_t service_key,
+                         const std::string& imsi_digits,
+                         std::uint8_t call = 2,
+                         bool from_a_mobile = false) {
         cap_core::InitialDpArg idp;
         idp.service_key = service_key;
-        idp.called_party_number = {0x00, 0x11, 0x22};
+        if (!from_a_mobile) {
+            idp.called_party_number = {0x00, 0x11, 0x22};
+        }
         idp.calling_party_number = std::vector<std::uint8_t>{0x00, 0x33, 0x44};
         idp.event_type_bcsm = 12; // collectedInfo
         idp.imsi = tbcd_core::encode_tbcd(imsi_digits);
@@ -66,17 +73,19 @@ public:
         tcap_core::DialogueRequest aarq;
         aarq.application_context_name = cap_core::kGsmssfScfGenericAcOid;
         tcap_core::TcBegin begin;
-        begin.originating_transaction_id = kTransaction;
+        begin.originating_transaction_id = {0x00, 0x00, 0x04, call};
         begin.dialogue_portion = tcap_core::encode_dialogue_portion_request(aarq);
         begin.components.push_back(tcap_core::encode_invoke(invoke));
         send_tcap(tcap_core::encode_tc_begin(begin));
     }
 
     // The last ApplyChargingReport: the call has ended after `seconds`.
-    void send_final_report(std::int32_t seconds) { send_report(seconds, false); }
+    void send_final_report(std::int32_t seconds, std::uint8_t call = 2) {
+        send_report(seconds, false, call);
+    }
 
     // An ApplyChargingReport; `active`: the granted period is over and the call goes on.
-    void send_report(std::int32_t seconds, bool active) {
+    void send_report(std::int32_t seconds, bool active, std::uint8_t call = 2) {
         cap_core::ApplyChargingReportArg report;
         report.elapsed_hundred_ms_units = seconds * 10;
         report.leg_active = active;
@@ -87,17 +96,20 @@ public:
         invoke.parameter = cap_core::encode_apply_charging_report_arg(report);
 
         tcap_core::TcContinue cont;
-        cont.originating_transaction_id = kTransaction;
-        cont.destination_transaction_id = {0x00, 0x00, 0x00, 0x01};
+        cont.originating_transaction_id = {0x00, 0x00, 0x04, call};
+        cont.destination_transaction_id = chf_transactions_[call];
         cont.components.push_back(tcap_core::encode_invoke(invoke));
         send_tcap(tcap_core::encode_tc_continue(cont));
     }
 
     // Waits for the CHF's next message; false when the association closed.
-    bool receive() { return !socket_.receive().empty(); }
+    bool receive() { return reply().has_value(); }
 
     struct Reply {
+        std::uint8_t call = 0;
         bool ended = false;                    // TC-End
+        bool released = false;                 // ReleaseCall
+        bool goes_on = false;                  // Continue
         std::optional<std::int32_t> granted_s; // ApplyCharging's maxCallPeriodDuration
     };
     // The CHF's next TCAP message, decoded. nullopt when the association closed or the message is
@@ -122,18 +134,37 @@ public:
             return std::nullopt;
         }
         Reply out;
+        std::vector<std::uint8_t> to;
+        std::vector<tcap_core::Tlv> components;
         if (tcap_core::peek_tc_message_tag(udt->data) == tcap_core::MessageTag::kEnd) {
+            const auto end = tcap_core::decode_tc_end(udt->data);
+            if (!end) {
+                return std::nullopt;
+            }
             out.ended = true;
-            return out;
+            to = end->destination_transaction_id;
+            components = end->components;
+        } else {
+            const auto cont = tcap_core::decode_tc_continue(udt->data);
+            if (!cont) {
+                return std::nullopt;
+            }
+            to = cont->destination_transaction_id;
+            components = cont->components;
+            if (!to.empty()) {
+                chf_transactions_[to.back()] = cont->originating_transaction_id;
+            }
         }
-        const auto cont = tcap_core::decode_tc_continue(udt->data);
-        if (!cont) {
-            return std::nullopt;
-        }
-        for (const auto& tlv : cont->components) {
+        out.call = to.empty() ? 0 : to.back();
+        for (const auto& tlv : components) {
             const auto component = tcap_core::decode_component(tlv);
-            if (component && component->invoke &&
-                component->invoke->operation_code.local == cap_core::Opcode::kApplyCharging) {
+            if (!component || !component->invoke) {
+                continue;
+            }
+            const auto operation = component->invoke->operation_code.local;
+            out.released = out.released || operation == cap_core::Opcode::kReleaseCall;
+            out.goes_on = out.goes_on || operation == cap_core::Opcode::kContinue;
+            if (operation == cap_core::Opcode::kApplyCharging) {
                 if (const auto arg =
                         cap_core::decode_apply_charging_arg(component->invoke->parameter)) {
                     out.granted_s = arg->max_call_period_duration / 10;
@@ -176,7 +207,7 @@ private:
         send_m3ua(dict::MessageClass::kTransfer, dict::TransferMessageType::kData, body);
     }
 
-    const std::vector<std::uint8_t> kTransaction{0x00, 0x00, 0x04, 0x02};
+    std::map<std::uint8_t, std::vector<std::uint8_t>> chf_transactions_; // by call
     ss7_core::SctpSocket socket_;
 };
 

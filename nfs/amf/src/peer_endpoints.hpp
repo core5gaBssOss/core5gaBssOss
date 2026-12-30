@@ -16,9 +16,11 @@
 #include "slice_admission.hpp"
 #include "slice_authentication.hpp"
 #include "smf_selection.hpp"
+#include "subscriptions.hpp"
 #include "udm_registration.hpp"
 #include "ue_context_backup.hpp"
 #include "ue_context_transfer.hpp"
+#include "uuaa.hpp"
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #109, ADR-0077): AMF's peer NF base URLs,
 // loaded from config/amf.json instead of being compile-time literals in ngap_task.cpp and
@@ -39,6 +41,7 @@ namespace amf {
 class AmfReallocation;
 class UeArrivals;
 class SliceAvailability;
+class AiotRelay;
 class WarningRelay;
 } // namespace amf
 
@@ -84,9 +87,16 @@ struct PeerEndpoints {
     // ADR-0907: set when `slice_authentication` is on and slice_subscriptions is there.
     std::shared_ptr<amf::SliceAuthentication> slice_authentication;
 
+    // UUAA-MM (TS 23.256 5.2.2). The client is null when `uas` is off; the settings hold always.
+    amf::UuaaSettings uuaa;
+    std::shared_ptr<uas::UavAuthentication> uav_authentication;
+
     // ADR-0909: set when `radio_capability_ids` is on; null, there are no UE Radio Capability IDs.
     std::shared_ptr<amf::RadioCapabilities> radio_capabilities;
     amf::WarningRelay* warnings = nullptr; // ADR-0910, N50
+    amf::AiotRelay* aiot = nullptr;        // ADR-0980, the AIOTF; main() owns both
+    // N1N2MessageSubscribe (ADR-0976: of the PCF, for UE policies). main() owns it.
+    amf::UeN1N2SubscriptionStore* n1n2_subscriptions = nullptr;
     // ADR-0932: null when `nssf_slices.report_availability` is off. main() owns it.
     amf::SliceAvailability* slice_availability = nullptr;
     // ADR-0933: both null when `nssf_slices.ask_at_registration` is off. main() owns them.

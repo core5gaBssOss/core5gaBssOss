@@ -1,11 +1,14 @@
-// ADR-0876: orders that change a customer who exists -- modify (another product), suspend, resume,
-// terminate. Same saga as the activation (ADR-0382): a task in the charging database, then one at
-// the UDR; a repeat of the order finishes what is not done and never does a task twice.
+// ADR-0876: orders that change a customer who exists -- modify (another product), buy, suspend,
+// resume, terminate. Same saga as the activation (ADR-0382): a task in the charging database, then
+// one at the UDR; a repeat of the order finishes what is not done and never does a task twice.
+
+#include <spdlog/spdlog.h>
 
 #include <map>
 #include <pqxx/pqxx>
 #include <regex>
 #include <set>
+#include <vector>
 
 #include "provisioning_store.hpp"
 
@@ -25,6 +28,7 @@ struct Transition {
 const std::map<std::string, Transition>& transitions() {
     static const std::map<std::string, Transition> table{
         {"modify", {{"active", "suspended"}, "", "modify"}},
+        {"buy", {{"active"}, "", "add"}},
         {"suspend", {{"active"}, "suspended", "modify"}},
         {"resume", {{"suspended"}, "active", "modify"}},
         {"terminate", {{"active", "suspended"}, "terminated", "delete"}},
@@ -47,6 +51,53 @@ std::string event_reason(const std::string& order_id) {
     return "order " + order_id;
 }
 
+// ADR-0986: the price from the balance (prepaid) and the product, in one transaction. What was paid
+// stands with the product; the bill takes it from there.
+template <typename Product>
+void pay_and_add(pqxx::work& t,
+                 const ProvisionResult& r,
+                 const std::string& account_id,
+                 const std::string& offering,
+                 const std::optional<Product>& product) {
+    if (!product.has_value()) {
+        throw std::runtime_error("the product is not sold for a time any more");
+    }
+    const bool prepaid =
+        t.exec("SELECT charging_mode = 'PREPAID' FROM subscriber_mgmt.subscriber WHERE id = $1",
+               pqxx::params{r.subscriber_id})
+            .one_row()[0]
+            .template as<bool>();
+    if (prepaid) {
+        const auto paid =
+            t.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = remaining_value_amount "
+                   "- $2::numeric, updated_at = now() WHERE id = $1 AND ($2::numeric = 0 OR "
+                   "(remaining_value_amount >= $2::numeric AND remaining_value_unit = $3))",
+                   pqxx::params{r.supi, product->price, product->unit});
+        if (paid.affected_rows() != 1) {
+            throw std::runtime_error("the balance does not cover the price of the product");
+        }
+        t.exec(
+            "INSERT INTO balance_mgmt.adjust_balance (id, description, bucket_id, "
+            "party_account_id, reason, amount_value, amount_units, status, usage_type) VALUES "
+            "($1, $2, $3, $4, 'product bought', -($5::numeric), $6, 'completed', 'monetary')",
+            pqxx::params{r.order_id, offering, r.supi, account_id, product->price, product->unit});
+    }
+    t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
+           "product_offering_id, status, end_date, characteristics) VALUES ($1, $2, $3, $4, "
+           "'active', now() + make_interval(mins => CASE $6 WHEN 'minutes' THEN $5::int WHEN "
+           "'hours' THEN $5::int * 60 WHEN 'days' THEN $5::int * 1440 ELSE $5::int * 10080 END), "
+           "jsonb_build_object('oneTimePrice', jsonb_build_object('value', $7::numeric, 'unit', "
+           "$8::text)))",
+           pqxx::params{"ps-" + r.order_id,
+                        r.subscriber_id,
+                        account_id,
+                        offering,
+                        product->amount,
+                        product->duration,
+                        product->price,
+                        product->unit});
+}
+
 } // namespace
 
 std::optional<ProvisioningStore::Customer>
@@ -58,7 +109,8 @@ ProvisioningStore::customer(const std::string& subscriber_id) {
         "(SELECT resource_value FROM subscriber_mgmt.resource WHERE subscriber_id = s.id AND "
         " resource_type = 'MSISDN' AND status = 'active' LIMIT 1), "
         "(SELECT product_offering_id FROM subscriber_mgmt.product_subscription WHERE "
-        " subscriber_id = s.id AND status = 'active' ORDER BY start_date DESC, id DESC LIMIT 1) "
+        " subscriber_id = s.id AND status = 'active' AND end_date IS NULL "
+        " ORDER BY start_date DESC, id DESC LIMIT 1) "
         "FROM subscriber_mgmt.subscriber s JOIN subscriber_mgmt.account a ON a.id = s.account_id "
         "WHERE s.id = $1",
         pqxx::params{subscriber_id});
@@ -82,10 +134,64 @@ bool ProvisioningStore::bss_applied(const std::string& subscriber_id, const std:
                 .empty();
 }
 
+std::optional<ProvisioningStore::TimedProduct>
+ProvisioningStore::timed_product(const std::string& offering) {
+    auto lease = charging_->acquire();
+    pqxx::nontransaction n(lease.conn());
+    const auto rows = n.exec(
+        "SELECT t.duration_amount, lower(t.duration_units), "
+        "coalesce(sum(p.price_value) FILTER (WHERE lower(p.price_type) = 'onetime'), 0)::text, "
+        "coalesce(min(p.price_unit) FILTER (WHERE lower(p.price_type) = 'onetime'), ''), "
+        "count(DISTINCT p.price_unit) FILTER (WHERE lower(p.price_type) = 'onetime') "
+        "FROM product_catalog.product_offering o JOIN product_catalog.offering_term t ON "
+        "t.offering_id = o.id LEFT JOIN product_catalog.offering_price_ref f ON f.offering_id = "
+        "o.id LEFT JOIN product_catalog.product_offering_price p ON p.id = f.price_id WHERE o.id = "
+        "$1 AND o.lifecycle_status = 'Active' AND o.is_sellable GROUP BY t.id, t.duration_amount, "
+        "t.duration_units",
+        pqxx::params{offering});
+    static const std::map<std::string, std::string> kUnits{{"minute", "minutes"},
+                                                           {"minutes", "minutes"},
+                                                           {"hour", "hours"},
+                                                           {"hours", "hours"},
+                                                           {"day", "days"},
+                                                           {"days", "days"},
+                                                           {"week", "weeks"},
+                                                           {"weeks", "weeks"}};
+    if (rows.size() != 1 || rows[0][4].as<int>() > 1) { // one term, one currency
+        return std::nullopt;
+    }
+    const auto unit = kUnits.find(rows[0][1].as<std::string>(""));
+    const int amount = rows[0][0].as<int>(0);
+    if (unit == kUnits.end() || amount <= 0) {
+        return std::nullopt;
+    }
+    return TimedProduct{.price = rows[0][2].as<std::string>(),
+                        .unit = rows[0][3].as<std::string>(),
+                        .amount = amount,
+                        .duration = unit->second};
+}
+
+std::string ProvisioningStore::cannot_pay(const std::string& supi,
+                                          const Customer& customer,
+                                          const TimedProduct& product) {
+    if (customer.charging_mode == "POSTPAID") {
+        return {}; // on the bill
+    }
+    auto lease = charging_->acquire();
+    pqxx::nontransaction n(lease.conn());
+    const auto rows = n.exec("SELECT $2::numeric = 0 OR (remaining_value_amount >= $2::numeric AND "
+                             "remaining_value_unit = $3) FROM balance_mgmt.bucket WHERE id = $1",
+                             pqxx::params{supi, product.price, product.unit});
+    return !rows.empty() && rows[0][0].as<bool>(false)
+               ? std::string()
+               : "the balance does not cover the price of the product";
+}
+
 void ProvisioningStore::change_bss(const ProvisionResult& r,
                                    const std::string& action,
                                    const std::string& offering) {
     const auto& transition = transitions().at(action);
+    const auto product = action == "buy" ? timed_product(offering) : std::nullopt;
     auto lease = charging_->acquire();
     pqxx::work t(lease.conn());
     const auto status =
@@ -103,10 +209,13 @@ void ProvisioningStore::change_bss(const ProvisionResult& r,
         throw std::runtime_error("the customer is " + from);
     }
     const auto to = transition.to.empty() ? from : transition.to;
-    if (action == "modify" || action == "terminate") {
+    if (action == "modify" || action == "terminate") { // a bought product outlives a modify
         t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'terminated', end_date = "
-               "now() WHERE subscriber_id = $1 AND status = 'active'",
-               pqxx::params{r.subscriber_id});
+               "now() WHERE subscriber_id = $1 AND status = 'active' AND (end_date IS NULL OR $2)",
+               pqxx::params{r.subscriber_id, action == "terminate"});
+    }
+    if (action == "buy") {
+        pay_and_add(t, r, status[1].as<std::string>(), offering, product);
     }
     if (action == "modify") {
         t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
@@ -147,12 +256,76 @@ tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionRes
     if (!now.has_value()) {
         return tl::unexpected(std::string("the customer is gone"));
     }
-    const auto profile = udr_.profile_of(now->offering);
+    const auto profile = network_profile(now->offering);
     if (profile.empty()) {
         return tl::unexpected("no network profile for offering '" + now->offering + "'");
     }
     const bool suspended = now->status == "suspended";
     return answer(udr_.provision_network(r.supi, now->msisdn, profile, suspended, suspended));
+}
+
+std::size_t ProvisioningStore::end_expired_products() {
+    struct Ended {
+        std::string product;
+        bool overdue = false; // for a day
+        ProvisionResult who;
+    };
+    std::vector<Ended> ended;
+    {
+        auto lease = charging_->acquire();
+        pqxx::nontransaction n(lease.conn());
+        for (const auto& row :
+             n.exec("SELECT p.id, p.subscriber_id, r.resource_value, p.end_date < now() - interval "
+                    "'1 day' FROM subscriber_mgmt.product_subscription p JOIN "
+                    "subscriber_mgmt.resource r ON r.subscriber_id = p.subscriber_id AND "
+                    "r.resource_type = 'SUPI' AND r.status = 'active' WHERE p.status = 'active' "
+                    "AND p.end_date <= now() AND p.characteristics ? 'oneTimePrice' ORDER BY "
+                    "p.end_date LIMIT 500")) {
+            Ended one{.product = row[0].as<std::string>(), .overdue = row[3].as<bool>(), .who = {}};
+            one.who.subscriber_id = row[1].as<std::string>();
+            one.who.supi = row[2].as<std::string>();
+            ended.push_back(std::move(one));
+        }
+    }
+    std::size_t done = 0;
+    for (const auto& [product, overdue, r] : ended) {
+        auto lock = locks_->acquire();
+        pqxx::work one_at_a_time(lock.conn());
+        one_at_a_time.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                           pqxx::params{r.supi});
+        const auto still_active = [&, &id = product] {
+            auto lease = charging_->acquire();
+            pqxx::nontransaction n(lease.conn());
+            return !n.exec("SELECT 1 FROM subscriber_mgmt.product_subscription WHERE id = $1 AND "
+                           "status = 'active'",
+                           pqxx::params{id})
+                        .empty();
+        };
+        if (!still_active()) {
+            continue; // another instance did it, or the customer left
+        }
+        if (const auto outcome = change_udr(r, "buy"); !outcome.has_value()) {
+            // The CHF grants nothing from it any more. After a day it is closed all the same, so
+            // that customers the UDR does not take cannot fill the list.
+            spdlog::warn("provisioning: the network did not hear of the end of product {} of {}, "
+                         "{}: {}",
+                         product,
+                         r.supi,
+                         overdue ? "given up" : "tried again",
+                         outcome.error());
+            if (!overdue) {
+                continue;
+            }
+        }
+        auto lease = charging_->acquire();
+        pqxx::work t(lease.conn());
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE id = $1 "
+               "AND status = 'active'",
+               pqxx::params{product});
+        t.commit();
+        ++done;
+    }
+    return done;
 }
 
 ProvisionResult ProvisioningStore::change_customer(const json& request) {
@@ -172,13 +345,14 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
     }
     const auto transition = transitions().find(action);
     if (transition == transitions().end()) {
-        return refused(r, "rejected", "action must be modify, suspend, resume or terminate");
+        return refused(r, "rejected", "action must be modify, buy, suspend, resume or terminate");
     }
-    if ((action == "modify") == offering.empty()) {
+    const bool with_product = action == "modify" || action == "buy";
+    if (with_product == offering.empty()) {
         return refused(r,
                        "rejected",
-                       action == "modify" ? "productOfferingId is required to modify"
-                                          : "productOfferingId is only for modify");
+                       with_product ? "productOfferingId is required to " + action
+                                    : "productOfferingId is only for modify and buy");
     }
     if (reason.size() > 500) {
         return refused(r, "rejected", "reason must not be longer than 500 characters");
@@ -231,11 +405,24 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
             if (action == "modify" && offering == known->offering) {
                 return refused(r, "conflict", "the customer has this product already");
             }
+            if (action == "buy") {
+                const auto product = timed_product(offering);
+                if (!product.has_value()) {
+                    return refused(r,
+                                   "rejected",
+                                   "productOfferingId is not sold for a time: it needs a term and "
+                                   "must be active");
+                }
+                if (const auto why = cannot_pay(r.supi, *known, *product); !why.empty()) {
+                    return refused(r, "conflict", why);
+                }
+            }
             // The SIM keys come with the activation only: without it there is nothing to change.
             const auto activation =
                 o.exec("SELECT p.id, p.state FROM orchestration.product_order p JOIN "
                        "orchestration.product_order_item i ON i.product_order_id = p.id WHERE "
-                       "p.account_id = $1 AND i.action = 'add' ORDER BY p.order_date DESC LIMIT 1",
+                       "p.account_id = $1 AND i.action = 'add' AND i.characteristics->>'change' "
+                       "IS NULL ORDER BY p.order_date DESC LIMIT 1",
                        pqxx::params{r.customer_account_id});
             if (!activation.empty() && activation[0][1].as<std::string>() != "completed") {
                 return refused(r,
@@ -257,7 +444,7 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
                    pqxx::params{"oi-" + r.order_id,
                                 r.order_id,
                                 transition->second.order_action,
-                                action == "modify" ? offering : known->offering,
+                                with_product ? offering : known->offering,
                                 known->segment,
                                 known->charging_mode,
                                 json{{"change", action}}.dump()});

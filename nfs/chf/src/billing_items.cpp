@@ -115,4 +115,36 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
     return items;
 }
 
+std::vector<bss_sid::AppliedCustomerBillingRate>
+purchases_to_billing_items(const std::vector<ProductCharge>& charges) {
+    std::vector<bss_sid::AppliedCustomerBillingRate> items;
+    for (const auto& charge : charges) {
+        if (charge.price <= 0.0) {
+            continue;
+        }
+        bss_sid::AppliedCustomerBillingRate item{};
+        item.id = charge.id;
+        item.name = charge.name;
+        item.type = "appliedBillingCharge";
+        item.isBilled = false;
+        item.date = charge.date;
+        bss_sid::Money amount{};
+        amount.value = charge.price;
+        amount.unit = charge.unit;
+        item.taxExcludedAmount = amount;
+        item.taxIncludedAmount = amount; // no tax engine -- see billing_items.hpp
+        bss_sid::TimePeriod period{};
+        period.startDateTime = item.date;
+        period.endDateTime = item.date;
+        item.periodCoverage = period;
+        bss_sid::AppliedBillingRateCharacteristic offering{};
+        offering.name = "productOfferingId";
+        offering.valueType = "string";
+        offering.value = charge.offering_id;
+        item.characteristic.push_back(offering);
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
 } // namespace chf

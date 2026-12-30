@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Request body of POST /provisioning/v1/companyLimit (bss/provisioning/src/company_limits.cpp, ADR-0987). This project's own API, not a TM Forum or 3GPP one. gui/schema-gen/check_provisioning_schema.py compares it with that source.",
+  "title": "CompanyLimit",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "company": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$",
+      "description": "The id of the company's shared balance."
+    },
+    "party": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$",
+      "description": "An employee (imsi-<5..15 digits>) or the name of a department. An employee also becomes a member of the balance."
+    },
+    "department": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,128}$",
+      "description": "Only for an employee: the department whose limit also holds. It must have been set before."
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1000000000000.0,
+      "description": "How much may be spent in the period, in the unit of the balance. Empty: no limit of its own, only the levels above."
+    },
+    "period": {
+      "type": "string",
+      "enum": [
+        "month",
+        "day",
+        "none"
+      ],
+      "default": "month",
+      "description": "When the amount starts again: each month, each day (UTC), or never."
+    }
+  },
+  "required": [
+    "company",
+    "party"
+  ]
+}

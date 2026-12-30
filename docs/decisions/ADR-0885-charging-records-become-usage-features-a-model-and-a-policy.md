@@ -83,3 +83,12 @@ judging all of them in 1.1 s; the sum of the usage equals the records exactly.
 `history_days` above 30 is refused by both tables (disclosed). Verified: the new test
 `NwdafUsagePipeline.ADayWithoutPartitionIsNoLackOfMemoryAndDoesNotDelayTheStop` fails with the old NWDAF and passes now; the
 change of an existing table was tried on a local Doris (4 partitions before, 34 after).
+
+**Update 2026-12-29 (known limits, not changed).**
+
+- Training starts when enough windows are counted, whoever they belong to. When no subscriber has a history long enough to learn
+  from, the data set is empty (`"series": {}`), the attempt fails and is logged as an error, and it is made again after 10 % more
+  windows or at the next start. No model is replaced by such an attempt.
+- The CHF learns of usage when the SMF reports it, so the use of a whole grant is in one 5-minute window of the features, also
+  when the phone needed longer for it.
+- A second training, on usage collected after the first model, has not been tried with real records.

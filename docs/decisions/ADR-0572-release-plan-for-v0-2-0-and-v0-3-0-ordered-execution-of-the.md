@@ -621,3 +621,35 @@ Update 2026-12-29: ADR-0969 (plan of the v0.5.0 test, documents only) goes into 
 Update 2026-12-29: ADR-0970 (a data grant is at most 512 MB) goes into v0.4.0.
 Update 2026-12-29: ADR-0982 (ctest finds every test) goes into v0.4.0.
 Update 2026-12-30: ADR-0992 (short README with an index) goes into v0.5.0.
+Update 2026-12-29: ADR-0971 (drones are authenticated by their USS) goes into v0.5.0.
+Update 2026-12-29: ADR-0972 (the UAE server for drones, 2 of 8 APIs) goes into v0.5.0.
+Update 2026-12-29: ADR-0973 (drones register at the UAE server) goes into v0.5.0.
+Update 2026-12-29: ADR-0975 (the UAE server plans flight routes for drones) goes into v0.5.0.
+Update 2026-12-29: ADR-0976 (V2X over PC5 in the AMF) goes into v0.5.0.
+Update 2026-12-29: ADR-0977 (PCF discovery by V2X support) goes into v0.5.0.
+Update 2026-12-29: ADR-0978 (the VAE server, two of its 12 APIs) goes into v0.5.0.
+Update 2026-12-29: ADR-0979 (Ambient IoT: the ADM) goes into v0.5.0.
+Update 2026-12-29: ADR-0980 (Ambient IoT: NGAP in the AMF) goes into v0.5.0.
+Update 2026-12-29: ADR-0981 (Ambient IoT: the AIOTF and the NEF) goes into v0.5.0.
+Update 2026-12-29: ADR-0983 (RedCap devices are recognised) goes into v0.5.0.
+Update 2026-12-29: ADR-0984 (sensing, ISAC: an analysis only, 3GPP has no architecture for it in Release 19) goes into v0.5.0.
+Update 2026-12-29: ADR-0974 (the CHF serves the sessions of one Diameter connection side by side) goes into v0.5.0.
+Update 2026-12-29: ADR-0985 (the CHF speaks CAP the way an MSC does) goes into v0.5.0.
+Update 2026-12-30: ADR-0986 (a day pass with one price) goes into v0.5.0.
+Update 2026-12-30: ADR-0987 (limits of a company's departments and employees) goes into v0.5.0.
+Update 2026-12-30: ADR-0988 (an offering names its network profile) goes into v0.5.0.
+Update 2026-12-30: ADR-0989 (several minutes of a call granted at once) goes into v0.5.0.
+Update 2026-12-29: ADR-0965 (the search for missing CDRs keeps to the interval of the loads) is for the version after v0.4.0 (branch `fix/cdr-check-loads`).
+Update 2026-12-27: ADR-0937 (analytics for applications through the NEF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0938 (NWDAF DN_PERFORMANCE, the traffic rate) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0939 (session management congestion control at the SMF) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0940 (NWDAF SM_CONGESTION) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0941 (NWDAF DISPERSION (data volume)) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0942 (NWDAF PDU_SESSION_TRAFFIC, UPF usage reports per flow) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0943 (NWDAF NSI_LOAD_LEVEL) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0944 (NWDAF MOVEMENT_BEHAVIOUR) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0945 (AMF signalling measurement per UE) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-27: ADR-0946 (NWDAF SIGNALLING_STORM) is for the version after v0.4.0 (branch `feat/nwdaf-analytics-2`).
+Update 2026-12-30: ADR-0990 (the usage model learns only from subscribers with enough history) goes into v0.5.0.
+Update 2026-12-30: ADR-0991 (the charging database writes its checkpoints by time) goes into v0.5.0.
+Update 2026-12-19: ADR-0817 -- the balance audit trail is partitioned by day and the charging PostgreSQL gets autovacuum and memory settings for append-heavy tables, after the v0.3.3 run slowed 9% and its CHF timeout alert coincided with autovacuum of a 6.2M-row audit table. Proposed; an A/B load run on the dev laptop decides. Ships after v0.3.3; the live run is not touched.

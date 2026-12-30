@@ -226,6 +226,102 @@
       },
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "NEF that asks the USS of a drone (N51)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "uas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Authenticate drones at registration (N51)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Authenticate drones"
+        },
+        "services": {
+          "type": "array",
+          "title": "The DNNs for drone services",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dnn"
+            ],
+            "properties": {
+              "dnn": {
+                "type": "string",
+                "minLength": 1,
+                "title": "DNN"
+              },
+              "snssai": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sst"
+                ],
+                "title": "Slice; empty: every slice",
+                "properties": {
+                  "sst": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "title": "SST"
+                  },
+                  "sd": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{6}$",
+                    "title": "SD"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Wait for the USS (ms)"
+        },
+        "on_failure": {
+          "type": "string",
+          "enum": [
+            "keep_registered",
+            "deregister"
+          ],
+          "title": "A drone its USS refuses"
+        },
+        "ue_answer_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Wait for the drone's answer (ms)"
+        },
+        "t3555_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Tell a silent drone its result again after (ms), T3555"
+        },
+        "retry_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "title": "Ask again when there was no answer, after (s)"
+        }
+      },
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "aiot_max_sessions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most Ambient IoT sessions at a time",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "ucmf_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -772,12 +868,14 @@
   },
   "required": [
     "advertised_ipv4",
+    "aiot_max_sessions",
     "amf_pointer",
     "amf_region_id",
     "amf_set_id",
     "ausf_base_url",
     "eir_base_url",
     "metrics_bind_address",
+    "nef_base_url",
     "ngap_bind_address",
     "ngap_bind_port",
     "nrf_base_url",

@@ -71,7 +71,8 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    - Doris: apply `nfs/chf/schema.doris.sql` and `schema.features.doris.sql`, then `deploy/db/doris/migrate-cdr-key.sh` (it changes nothing in
      a new table). PostgreSQL: all files of `deploy/db`, as the lab's upgrade does.
    - Customers without a price or without balance get no data at all (ADR-0891). The bundles below give both to everyone.
-   - PostgreSQL (charging): `max_connections=300`, `log_autovacuum_min_duration=10s`.
+   - PostgreSQL (charging): `max_connections=300`, `log_autovacuum_min_duration=10s`, `max_wal_size=4GB`, `log_checkpoints=on` (ADR-0991: a checkpoint forced by
+     the default of 1 GB came together with 53 late calls on 2026-12-30).
    - A PostgreSQL for the SMSC (`database_url` in `config/smsc.json`, port 5440), restarted automatically.
    - The machine's config folder also has `smsf.json` and `smsc.json`, with its ports. The start and watch scripts know
      smsf, smsc and the generator.
@@ -214,3 +215,24 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
   functions: the round sends the CHF what those send. Their own tests are in CI.
 - Faults that need days to show, such as memory that grows slowly.
 - It says nothing about production capacity.
+
+## Equal traffic, from v0.5.0 (ADR-0969)
+
+All product cases with the same number of customers and CDRs. The tools run where the CHF, the catalogue and the provisioning answer; `CERT_DIR` is the folder with the certificates.
+Try it small first: `scripts/test/equal-traffic-in-containers.sh`.
+
+```sh
+cd scripts/e2e-voice
+size="--total 2110000 --customers 100000 --first-imsi 999700800000001"
+python3 equal_plan.py --total 2110000                              # says whether every case fits
+python3 equal_traffic.py shared-balances $size > shared.sql        # then into the charging database with psql
+python3 equal_traffic.py run $size --first-msisdn 99970800000001 --state state.json --rate 100
+```
+
+A stopped run goes on with the same `run` command. At its end, write `cdrs.tsv` and `balances.tsv` with the two queries of `scripts/test/equal-traffic-in-containers.sh`, for the IMSIs of the run, and compare:
+
+```sh
+python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
+```
+
+It names every case with a missing CDR or a wrong charge, and ends with an error if there is one.

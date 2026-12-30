@@ -276,7 +276,7 @@ TEST(NwdafUeCommunication, TheSmfSubscriptionAsksForPeriodicPerSessionVolumes) {
     const auto& upf = es.at("upfEvents").at(0);
     EXPECT_EQ(upf.at("type"), "USER_DATA_USAGE_MEASURES");
     EXPECT_EQ(upf.at("measurementTypes"), json::array({"VOLUME_MEASUREMENT"}));
-    EXPECT_EQ(upf.at("granularityOfMeasurement"), "PER_SESSION");
+    EXPECT_EQ(upf.at("granularityOfMeasurement"), "PER_FLOW");
 }
 
 TEST(NwdafUeCommunication, ConfigIsValidated) {

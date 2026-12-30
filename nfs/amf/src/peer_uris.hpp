@@ -45,6 +45,11 @@ inline std::string sm_context_status_callback(std::string_view self_base,
 
 // The notificationUri the AMF gives the PCF of the UE (TS 29.507, ADR-0917); the PCF appends
 // "/update".
+inline std::string ue_policy_callback(std::string_view self_base, std::string_view supi) {
+    return std::string(self_base) + "/namf-callback/v1/ue-policy-notify/" +
+           sbi_core::uri::encode_path_segment(supi);
+}
+
 inline std::string am_policy_callback(std::string_view self_base, std::string_view supi) {
     return std::string(self_base) + "/namf-callback/v1/am-policy-notify/" +
            sbi_core::uri::encode_path_segment(supi);
@@ -66,6 +71,11 @@ inline std::string udm_am_data(std::string_view udm_base, std::string_view supi)
 inline std::string udm_smf_select_data(std::string_view udm_base, std::string_view supi) {
     return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
            "/smf-select-data";
+}
+
+inline std::string udm_v2x_data(std::string_view udm_base, std::string_view supi) {
+    return std::string(udm_base) + "/nudm-sdm/v2/" + sbi_core::uri::encode_path_segment(supi) +
+           "/v2x-data";
 }
 
 // Nudm_SDM id-translation (path `/{ueId}/id-translation-result`): the SUPI of a GPSI.
@@ -90,6 +100,13 @@ inline std::string deregistration_callback(std::string_view self_base,
                                            std::string_view registration_id) {
     return std::string(self_base) + "/namf-callback/v1/deregistration/" +
            sbi_core::uri::encode_path_segment(supi) + "/" + std::string(registration_id);
+}
+
+// The authNotificationURI the AMF gives the NEF for the UUAA of a UE: its own route
+// `/namf-callback/v1/uuaa/{supi}` in main.cpp.
+inline std::string uuaa_callback(std::string_view self_base, std::string_view supi) {
+    return std::string(self_base) + "/namf-callback/v1/uuaa/" +
+           sbi_core::uri::encode_path_segment(supi);
 }
 
 // N5g-eir_EquipmentIdentityCheck_Get: GET {apiRoot}/n5g-eir-eic/v1/equipment-status?pei=&supi=

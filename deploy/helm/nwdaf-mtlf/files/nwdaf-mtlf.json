@@ -66,6 +66,8 @@
     "via_dccf": true,
     "nrf_status_nf_types": [],
     "observation_window_seconds": 3600,
+    "slice_quotas": [],
+    "nsacf_report_period_seconds": 10,
     "max_collected_events": 10000,
     "holder_heartbeat_seconds": 5
   },
@@ -139,6 +141,23 @@
     "min_report_interval_seconds": 60
   },
   "smf_base_url": "https://smf:7779",
+  "dispersion": {
+    "fixed_above_percent": 95,
+    "camper_above_percent": 40,
+    "high_above_percent": 50,
+    "low_below_percent": 10
+  },
+  "signalling_storm": {
+    "report_period_seconds": 60,
+    "threshold_period_seconds": 60,
+    "requests": 10000,
+    "ue_requests": 10,
+    "ues": 100
+  },
+  "sm_congestion": {
+    "medium_back_off_seconds": 60,
+    "high_back_off_seconds": 600
+  },
   "oam_pm_base_url": "https://oam-pm:7840",
   "oam_pm": {
     "mns_root": "/3GPPManagement",

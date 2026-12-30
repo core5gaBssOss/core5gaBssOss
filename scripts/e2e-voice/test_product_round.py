@@ -27,6 +27,7 @@ class Products(unittest.TestCase):
         with open(sb.ROOT + "/docs/readme/products.md") as f:
             readme = f.read()
         for number, (case, offering, _, eur) in enumerate(pr.CASES, 1):
+            eur += pr.PASSES.get(offering, (0, 0.0))[1]
             self.assertIn("| %d | %s | %s | %s | %s |" % (number, offering, case, pr.amount(eur), pr.amount(eur / 2)), readme)
 
     def test_there_are_at_least_100_cases_for_100_customers_of_each_segment(self):
@@ -44,7 +45,7 @@ class Products(unittest.TestCase):
                 groups.setdefault(c["bucket"], []).append((c["case"], c["segment"]))
         self.assertEqual(len(groups), 200)
         for members in groups.values():
-            self.assertEqual([n for n, _ in members], list(range(pr.OWN_CASES, len(pr.CASES))))
+            self.assertEqual([n for n, _ in members], list(pr.SHARED_CASES))
             self.assertEqual(len({s for _, s in members}), 1)
 
     def test_a_session_reports_at_each_grant_and_uses_no_more(self):
@@ -56,6 +57,16 @@ class Products(unittest.TestCase):
             self.assertNotIn("requestedUnit", body("imsi-1", last)["multipleUnitUsage"][0])
             for before, after in zip([0] + used, used):
                 self.assertLessEqual(after - before, 512)
+
+    def test_each_level_of_a_company_has_a_case_below_and_one_above_its_limit(self):
+        grant = pr.GRANT / pr.GB
+        for number, limits in pr.LIMIT_CASES.items():
+            self.assertEqual(pr.CASES[number][1], pr.LIMITED)
+            for visits in (1, 50):  # a grant and the 200 MB reported before, or not even a grant
+                least = min(pr.limits_of(number, pr.CONSUMER, visits).values())
+                fits = pr.CASES[number][3] > 0
+                self.assertTrue(least >= 0.5 * (visits - 1) + 0.2 + grant if fits else least < grant, pr.CASES[number][0])
+        self.assertEqual(len(pr.LIMIT_CASES), 6)
 
     def test_a_session_ends_once(self):
         self.assertEqual([pr.step(n, 3) for n in range(1, 6)], ["create", "update", "release", None, None])
@@ -103,8 +114,8 @@ class Check(unittest.TestCase):
         self.cdrs = {c["supi"]: "%s\t%d\t%.9f\tRelease\n" % (c["supi"], c["rg"], c["eur"]) for c in self.customers}
         self.left = {}
         for c in self.customers:
-            self.left.setdefault(c["bucket"], pr.START if c["prepaid"] else 0.0)
-            self.left[c["bucket"]] -= c["eur"] if c["prepaid"] else 0
+            self.left.setdefault(c["bucket"], c.get("holds", pr.START) if c["prepaid"] else 0.0)
+            self.left[c["bucket"]] -= c["eur"] + c["once"] if c["prepaid"] else 0
 
     def result(self, cdr=None, balance=None, held=0):
         first = self.customers[0]["supi"]
@@ -133,6 +144,22 @@ class Check(unittest.TestCase):
         self.assertEqual(self.result(cdr=right * 2), 1, "charged twice")
         self.assertEqual(self.result(held=0.5), 1, "money still held")
         self.assertEqual(self.result(balance=pr.START - 2 * first["eur"]), 1, "the balance paid twice")
+
+
+class Cap(unittest.TestCase):
+    """The octets of 2G and 3G calls, by hand from TS 29.078 (ADR-0985)."""
+
+    def test_a_report_is_an_octet_string(self):
+        self.assertIn(bytes.fromhex("0410a00ea003810101a1048002025882 0100"), pr.charging_report(60, active=False))
+        self.assertIn(bytes.fromhex("040da00ba003810101a10480020258"), pr.charging_report(60, active=True))
+
+    def test_the_answers_of_the_chf(self):
+        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex(
+            "651e" "480400000001" "490400000402" "6c10" "a10e" "020103" "020123" "3006" "8004" "a002" "8000")))[0], None)
+        apply = bytes.fromhex("6525" "480400000001" "490400000402" "6c17" "a115" "020103" "020123"
+                              "300b" "8009" "a007" "80020bb8" "8101ff")
+        self.assertEqual(pr.cap_answer(pr.tcap(apply)), (300, b"\0\0\0\x01"))
+        self.assertEqual(pr.cap_answer(pr.tcap(bytes.fromhex("6406490400000402"))), ("end", None))
 
 
 if __name__ == "__main__":

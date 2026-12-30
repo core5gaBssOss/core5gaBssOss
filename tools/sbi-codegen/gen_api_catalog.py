@@ -46,7 +46,9 @@ def main(spec_dir: str, out_path: str) -> int:
         if not isinstance(doc, dict) or "paths" not in doc:
             continue
         schemes = (doc.get("components") or {}).get("securitySchemes") or {}
-        flows = (schemes.get("oAuth2ClientCredentials") or {}).get("flows") or {}
+        # TS29369_Nadm_Sec.yaml writes "oauth2ClientCredentials" (ADR-0979).
+        flows = next((v.get("flows") for k, v in schemes.items()
+                      if k.lower() == "oauth2clientcredentials"), None) or {}
         scopes = sorted({s for fl in flows.values() for s in (fl.get("scopes") or {})})
         if not flows:
             continue

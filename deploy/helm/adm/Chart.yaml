@@ -1,0 +1,9 @@
+apiVersion: v2
+name: adm
+description: >
+  Ambient IoT Data Management -- TS 29.369 Nadm_DM and Nadm_Sec, the data and the keys of Ambient IoT devices
+  (ADR-0979). Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml
+  (ADR-0513).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

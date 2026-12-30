@@ -83,7 +83,8 @@ TEST(ExposureCharging, AWrongSettingIsRefused) {
                     {"chf_base_url", "https://chf:7784"},
                     {"mode", "IEC"},
                     {"no_answer", "allow"},
-                    {"rating_group", 44}};
+                    {"rating_group", 44},
+                    {"rating_groups", {{"3gpp-aiot", 45}}}};
     const auto parsed = nef::parse_exposure_charging(good);
     ASSERT_TRUE(parsed.has_value()) << parsed.error();
     EXPECT_TRUE(parsed->ask_first);
@@ -92,6 +93,7 @@ TEST(ExposureCharging, AWrongSettingIsRefused) {
                                json{{"no_answer", "maybe"}},
                                json{{"rating_group", 0}},
                                json{{"rating_group", -1}},
+                               json{{"rating_groups", {{"3gpp-aiot", 0}}}},
                                json{{"chf_base_url", ""}},
                                json{{"charge", {"BOTH"}}},
                                json{{"timeout_ms", 0}},
@@ -117,6 +119,14 @@ TEST(ExposureCharging, AnAfIdentifierBelongsToItsCallers) {
     req.token_sub.clear();
     EXPECT_FALSE(nef::may_act_as(*functions, req, kRoute)) << "a caller without a token";
     EXPECT_FALSE(nef::parse_application_functions({{"a", "af-1"}}).has_value());
+
+    // Ambient IoT has it in the body (ADR-0981).
+    auto tags = call(R"({"afId":"af-3"})");
+    tags.path_params.clear();
+    EXPECT_FALSE(nef::may_act_as(*functions, tags, "/3gpp-aiot/v1/request-inv"));
+    EXPECT_EQ(nef::invocation_of(tags, "/3gpp-aiot/v1/request-inv")->af_id, "af-3");
+    tags.body = R"({"afId":"af-2"})";
+    EXPECT_TRUE(nef::may_act_as(*functions, tags, "/3gpp-aiot/v1/request-inv"));
 }
 
 } // namespace

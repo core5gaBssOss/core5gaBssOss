@@ -151,6 +151,7 @@
 #include "charging_sessions.hpp"
 #include "charging_update_queue.hpp"
 #include "chf_requests.hpp"
+#include "congestion.hpp"
 #include "dl_data_paging.hpp"
 #include "downlink_rule.hpp"
 #include "edge_dns.hpp"
@@ -188,6 +189,7 @@
 #include "upf_pool.hpp"
 #include "uplink_classifier.hpp"
 #include "usage_reporting.hpp"
+#include "uuaa.hpp"
 #include "vn_groups.hpp"
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
@@ -2875,10 +2877,18 @@ sbi_core::http2::Response refuse_session(const std::string& supi,
                                          std::uint8_t pti,
                                          std::uint8_t sm_cause,
                                          const std::string& title,
-                                         const std::string& detail) {
-    const auto reject = smf::nas5gsm::encode_establishment_reject(pdu_session_id, pti, sm_cause);
+                                         const std::string& detail,
+                                         const smf::congestion::Refusal* congested = nullptr) {
+    const auto reject = smf::nas5gsm::encode_establishment_reject(
+        pdu_session_id,
+        pti,
+        sm_cause,
+        congested != nullptr ? std::optional(congested->back_off.octet) : std::nullopt);
     sbi_gen::ExtProblemDetails_Nsmf_PDUSession problem{};
-    problem.status = 403;
+    problem.status = congested != nullptr ? 503 : 403; // TS 29.502 table 6.1.7.3-1
+    if (congested != nullptr) {
+        problem.cause = congested->error();
+    }
     problem.title = title;
     problem.detail = detail;
     sbi_gen::SmContextCreateError error{};
@@ -2900,7 +2910,7 @@ sbi_core::http2::Response refuse_session(const std::string& supi,
                  detail,
                  static_cast<int>(sm_cause));
     sbi_core::http2::Response resp;
-    resp.status = 403;
+    resp.status = static_cast<int>(*problem.status);
     resp.headers.emplace("content-type", encoded.content_type_header);
     resp.body = encoded.body;
     return resp;
@@ -2917,6 +2927,46 @@ struct AnchorCall {
     json created; // PduSessionCreatedData
     smf::n16::Bytes n1_info;
 };
+
+// TS 23.256 5.2.3.2 step 7: the USS has authorized the drone, its session goes on with the SM
+// context it has.
+struct AuthorizedDrone {
+    std::string ref;
+    json record;       // kUuaaKey
+    smf::Bytes for_ue; // Service-level-AA container
+};
+// Of an SM context: the authorization, or "pending" before it.
+constexpr const char* kUuaaKey = "uuaa";
+// Of the PDU session, as TS 29.571 IpAddr.
+std::optional<json> address_of(const json& stored) {
+    for (const auto& [key, name] :
+         {std::pair{"ueIpv4", "ipv4Addr"}, std::pair{"ueIpv6Prefix", "ipv6Prefix"}}) {
+        if (const auto address = stored.value(key, std::string{}); !address.empty()) {
+            return std::optional<json>(std::in_place, json{{name, address}});
+        }
+    }
+    return std::nullopt;
+}
+bool waits_for_uss(const json& stored) {
+    return stored.contains(kUuaaKey) && stored.at(kUuaaKey).value("pending", false);
+}
+
+std::optional<uas::ServiceLevelAa> drone_of(const sbi_core::http2::Request& req) {
+    const auto type = req.headers.find("content-type");
+    if (type == req.headers.end() || !sbi_core::multipart::is_multipart_related(type->second)) {
+        return std::nullopt;
+    }
+    const auto parts = sbi_core::multipart::parse(type->second, req.body);
+    if (parts.has_value()) {
+        for (const auto& part : *parts) {
+            if (const auto contents =
+                    smf::service_level_aa_of_request({part.body.begin(), part.body.end()})) {
+                return uas::decode_service_level_aa(*contents);
+            }
+        }
+    }
+    return std::nullopt;
+}
 
 std::optional<std::uint8_t> extract_request_pti(const sbi_core::http2::Request& req) {
     const auto content_type_it = req.headers.find("content-type");
@@ -3277,6 +3327,27 @@ void on_session_established(EeDeps& d, smf::ee::SessionInfo session) {
     });
     if (!queued) {
         spdlog::warn("smf: event exposure queue full, PDU_SES_EST work dropped");
+    }
+}
+
+// ADR-0939: SMCC_EXP, what the UE asked for and, under congestion control, what it was told.
+void on_session_asked_for(EeDeps& d,
+                          smf::ee::SessionInfo session,
+                          const std::optional<smf::congestion::Refusal>& refusal) {
+    // The YAML leaves smNasType open; these are the names of the messages in TS 24.501.
+    const auto now = ee_timestamp();
+    session.more["smNasFromUe"] = {{"smNasType", "PDU SESSION ESTABLISHMENT REQUEST"},
+                                   {"timeStamp", now}};
+    if (refusal) {
+        session.more["smNasFromSmf"] = {{"smNasType", "PDU SESSION ESTABLISHMENT REJECT"},
+                                        {"timeStamp", now},
+                                        {"backoffTimer", refusal->back_off.time.count()},
+                                        {"appliedSmccType", refusal->type()}};
+    }
+    if (!d.dispatcher.post([&d, session = std::move(session)] {
+            report_session_event(d, smf::ee::kSmccExp, session);
+        })) {
+        spdlog::warn("smf: event exposure queue full, SMCC_EXP work dropped");
     }
 }
 
@@ -4179,6 +4250,8 @@ smf::SubscribedSession subscribed_session_from(const json& stored) {
 // released with 5GSM cause #39, so the phone sets it up again, on a UPF that is there. What the UPF
 // counted since its last report is gone with it. ADR-0876, step 1a: a session whose subscription
 // changed.
+constexpr std::uint8_t kUserAuthenticationFailed = 29; // 5GSM, "... or authorization failed"
+
 class NetworkReleases {
 public:
     explicit NetworkReleases(ReleaseDeps& deps)
@@ -4192,9 +4265,10 @@ public:
     // `asked_by_ue`: the PTI of the UE's request that a serving SMF passed on (ADR-0922).
     void end(std::string ref,
              std::uint8_t sm_cause,
-             std::optional<std::uint8_t> asked_by_ue = std::nullopt) {
+             std::optional<std::uint8_t> asked_by_ue = std::nullopt,
+             smf::Bytes service_level_aa = {}) {
         const std::lock_guard lock(mutex_);
-        ending_.push_back({std::move(ref), sm_cause, asked_by_ue});
+        ending_.push_back({std::move(ref), sm_cause, asked_by_ue, std::move(service_level_aa)});
     }
 
     // ADR-0873: a session that a restart found half set up or half released.
@@ -4210,6 +4284,7 @@ private:
         std::string ref;
         std::uint8_t sm_cause = 0; // 5GSM
         std::optional<std::uint8_t> asked_by_ue;
+        smf::Bytes service_level_aa; // for the UE, empty: none
     };
 
     void run(const std::stop_token& stop) {
@@ -4267,7 +4342,7 @@ private:
             if ((stored.value("upfIp", std::string{}) == upf_ip ||
                  anchor.value("upfIp", std::string{}) == upf_ip) &&
                 !stored.value("releasePending", false)) {
-                refs.push_back({ref, kSmCauseReactivationRequested, std::nullopt});
+                refs.push_back({ref, kSmCauseReactivationRequested, std::nullopt, {}});
             }
         }
         spdlog::warn("smf: releasing {} PDU session(s) of the lost UPF at {}", refs.size(), upf_ip);
@@ -4321,8 +4396,11 @@ private:
             release_at_anchor(deps_, ref, *stored);
         }
         release_user_plane_and_charging(deps_, ref, *stored);
-        const auto command = smf::nas5gsm::encode_release_command(
+        auto command = smf::nas5gsm::encode_release_command(
             static_cast<std::uint8_t>(stored->value("pduSessionId", 0)), 0, ending.sm_cause);
+        if (!ending.service_level_aa.empty()) { // TS 24.501 6.3.3.2
+            smf::append_service_level_aa(command, ending.service_level_aa);
+        }
         // Before the command goes out: the phone's answer may come at once.
         (*stored)["releasePending"] = true;
         deps_.sm_contexts.update(ref, *stored);
@@ -4426,6 +4504,13 @@ bool send_modification_via_amf(ReleaseDeps& d,
     } catch (const json::exception&) {
         return false;
     }
+}
+
+// A 5GSM message with nothing for the AN. False when the UE is not connected.
+bool send_to_ue(ReleaseDeps& d, const json& stored, const std::vector<std::uint8_t>& message) {
+    smf::modification::Plan plan;
+    plan.n1_command = message;
+    return send_modification_via_amf(d, stored, plan);
 }
 
 std::vector<smf::pcc::SdfFlow> stored_flows(const json& ctx, const char* key) {
@@ -7465,12 +7550,23 @@ int main() {
         li_poi = std::make_unique<smf::SmfLiPoi>(std::move(poi_cfg), std::move(cc_tf));
         li_poi->start();
     }
-    smf::UpfPool upf_pool;                              // ADR-0872
-    ReleaseDeps* release_deps_of_create = nullptr;      // set below, before the server starts
+    smf::UpfPool upf_pool;                         // ADR-0872
+    ReleaseDeps* release_deps_of_create = nullptr; // set below, before the server starts
+    // UUAA-SM, TS 23.256 5.2.3.2.
+    const auto uuaa_settings = smf::parse_uuaa(config.value("uas", json::object()));
+    if (!uuaa_settings.has_value()) {
+        nf_config::fatal("smf: uas: " + uuaa_settings.error());
+    }
+    smf::SessionUuaa* session_uuaa = nullptr;           // set below too
     auto vn_settings = smf::vn::parse_settings(config); // ADR-0929
     if (!vn_settings.has_value()) {
         nf_config::fatal("smf: " + vn_settings.error());
     }
+    auto congestion_limits = smf::congestion::parse_limits(config); // ADR-0939
+    if (!congestion_limits.has_value()) {
+        nf_config::fatal("smf: " + congestion_limits.error());
+    }
+    smf::congestion::Control congestion(std::move(*congestion_limits));
     smf::vn::Groups vn_groups(std::move(*vn_settings), vn_n4(pfcp_peer), state.map("vn-groups"));
     const bool require_upf =
         nf_config::optional<bool>(config, "require_upf", "SMF_REQUIRE_UPF").value_or(true);
@@ -7641,6 +7737,8 @@ int main() {
          &pcf_sm_policy_create_counter,
          &upf_pool,
          &vn_groups,
+         &congestion,
+         &ee_deps,
          &release_deps_of_create,
          require_upf,
          &subscriptions,
@@ -7662,7 +7760,11 @@ int main() {
          &nsacf_base_url,
          &slice_places,
          &charging_sessions,
-         &li_poi](const sbi_core::http2::Request& req, AnchorCall* anchored) {
+         &uuaa_settings,
+         &session_uuaa,
+         &li_poi](const sbi_core::http2::Request& req,
+                  AnchorCall* anchored,
+                  const AuthorizedDrone* drone) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_multipart_json_body<
                 sbi_gen::SmContextCreateData_Nsmf_PDUSession>(req, err);
@@ -7741,8 +7843,92 @@ int main() {
                     break;
             }
 
+            // TS 23.256 5.2.3.2: the USS first, when the session is for UAS services.
+            if (anchored == nullptr && drone == nullptr && session_uuaa != nullptr &&
+                smf::is_aerial_service(*uuaa_settings, *body->dnn, snssai)) {
+                constexpr std::uint8_t kUasServicesNotAllowed = 86;
+                const auto aa = drone_of(req);
+                if (!aa.has_value() || aa->device_id.empty()) {
+                    return refuse(kUasServicesNotAllowed,
+                                  "No UAV identity",
+                                  "A session for UAS services needs the CAA-level UAV ID");
+                }
+                if (!body->gpsi.has_value()) { // by which the USS knows the UE
+                    return refuse(kUasServicesNotAllowed,
+                                  "No GPSI",
+                                  "A session for UAS services needs a GPSI of the subscriber");
+                }
+                {
+                    const smf::Turns::Turn turn(release_deps_of_create->turns,
+                                                *body->supi + "/" +
+                                                    std::to_string(*body->pduSessionId));
+                    release_colliding_sessions(*release_deps_of_create, *body);
+                }
+                const auto ref =
+                    sm_contexts.create({{"supi", *body->supi},
+                                        {"pduSessionId", *body->pduSessionId},
+                                        {"dnn", *body->dnn},
+                                        {"anType", body->anType.value},
+                                        {"sNssai", snssai},
+                                        {"smContextStatusUri", body->smContextStatusUri},
+                                        {kUuaaKey, {{"pending", true}}}});
+                smf::SessionUuaa::Session session;
+                session.ref = ref;
+                session.pdu_session_id = static_cast<std::uint8_t>(*body->pduSessionId);
+                session.request = req;
+                session.login.gpsi = *body->gpsi;
+                session.login.device_id = aa->device_id;
+                session.login.server_address = aa->server_address;
+                session.login.notification_uri = self_base_url + "/nsmf-callback/v1/uuaa/" + ref;
+                if (body->pei.has_value()) {
+                    session.login.pei = *body->pei;
+                }
+                session.login.dnn = *body->dnn;
+                session.login.snssai = snssai;
+                spdlog::info(
+                    "smf: smContextRef {}: the USS of the UAV {} is asked", ref, aa->device_id);
+                session.only_c2 = uas::only_for_c2(aa->payloads);
+                session_uuaa->ask_uss(std::move(session), aa->payloads);
+                sbi_gen::SmContextCreatedData_Nsmf_PDUSession created;
+                created.pduSessionId = body->pduSessionId;
+                created.sNssai = body->sNssai;
+                auto resp = sbi_core::http2::Response::json(201, json(created).dump());
+                resp.headers.emplace("location", std::string(kApiRoot) + "/sm-contexts/" + ref);
+                return resp;
+            }
+
             // ADR-0872, TS 23.501 6.3.3: the UPF first. Without one there is no session.
             constexpr std::uint8_t kSmCauseInsufficientResources = 26;
+            // ADR-0939, TS 23.501 5.19.7.3 and 5.19.7.4. Not for emergency calls and priority
+            // users; a session that the phone has already is not taken from it either.
+            if (anchored == nullptr) {
+                const auto type = body->requestType ? body->requestType->value : std::string{};
+                const bool exempt = body->priorityUserInd.has_value() ||
+                                    type == sbi_gen::RequestType::EXISTING_PDU_SESSION ||
+                                    type.contains("EMERGENCY");
+                const auto refusal =
+                    exempt ? std::nullopt
+                           : congestion.ask(
+                                 *body->dnn, snssai, smf::congestion::Control::Clock::now());
+                smf::ee::SessionInfo asked;
+                asked.supi = *body->supi;
+                asked.pdu_session_id = static_cast<int>(*body->pduSessionId);
+                asked.dnn = *body->dnn;
+                asked.snssai = snssai;
+                on_session_asked_for(ee_deps, std::move(asked), refusal);
+                if (refusal) {
+                    return refuse_session(*body->supi,
+                                          static_cast<std::uint8_t>(*body->pduSessionId),
+                                          extract_request_pti(req).value_or(0),
+                                          refusal->sm_cause,
+                                          "Session management congestion",
+                                          "Too many new sessions for DNN " + *body->dnn +
+                                              " on S-NSSAI " + snssai.dump() + "; back-off " +
+                                              std::to_string(refusal->back_off.time.count()) + " s",
+                                          &*refusal);
+                }
+            }
+
             // Where the UE is, when the AMF says so. Behind a serving SMF it is outside the area of
             // this one's UPFs (ADR-0922).
             json tai;
@@ -7775,7 +7961,9 @@ int main() {
             if (anchored == nullptr) { // ADR-0962; an anchor does it when it has the new session
                 turn.emplace(release_deps_of_create->turns,
                              *body->supi + "/" + std::to_string(*body->pduSessionId));
-                release_colliding_sessions(*release_deps_of_create, *body);
+                if (drone == nullptr) { // else done before its USS was asked
+                    release_colliding_sessions(*release_deps_of_create, *body);
+                }
             }
             smf::SlicePlaces::Hold slice_place( // ADR-0959
                 slice_places,
@@ -7870,7 +8058,8 @@ int main() {
                 ue_ipv6.has_value() ? smf::UeIpPool::ipv6_prefix_to_string(ue_ipv6->prefix)
                                     : std::string{};
 
-            const auto sm_context_ref = sm_contexts.create(json::object());
+            const auto sm_context_ref =
+                drone != nullptr ? drone->ref : sm_contexts.create(json::object());
             create_counter->Add(1);
             // ADR-0953: what the PCF changes from here on waits for the end of the set-up, however
             // it ends, and is applied then. Not in this thread: the AMF waits for its answer.
@@ -8023,6 +8212,9 @@ int main() {
             new_context.update(charging_context);
             if (anchored != nullptr) {
                 new_context[kPeerSmfKey] = anchored->peer;
+            }
+            if (drone != nullptr) {
+                new_context[kUuaaKey] = drone->record;
             }
             sm_contexts.update(sm_context_ref, new_context);
             pcf_sm_policy_create_counter->Add(1);
@@ -8608,6 +8800,9 @@ int main() {
                         }
                     }
                     smf::epco::append_servers(accept_bytes, pcscf_for_ue, dns_for_ue);
+                    if (drone != nullptr) { // TS 24.501 6.4.1.3
+                        smf::append_service_level_aa(accept_bytes, drone->for_ue);
+                    }
 
                     if (auto stored = sm_contexts.get(sm_context_ref); stored.has_value()) {
                         (*stored)["qosFlow"] = qos_flow_record(flow, ambr_ul, ambr_dl);
@@ -8763,7 +8958,8 @@ int main() {
                                    anchor->at("upfIp").get<std::string>()});
             }
         }
-        if (stored.value("releasePending", false) || (!at_upf && require_upf)) {
+        if (stored.value("releasePending", false) || waits_for_uss(stored) ||
+            (!at_upf && require_upf)) {
             network_releases.finish(ref);
         } else if (!is_passed_on(stored)) {
             subscriptions.watch(ref, subscribed_session_from(stored)); // ADR-0876
@@ -8812,8 +9008,9 @@ int main() {
                                  &li_poi,
                                  &sm_contexts,
                                  &ee_deps](const sbi_core::http2::Request& req,
-                                           AnchorCall* anchored) {
-        auto resp = create_sm_context_inner(req, anchored);
+                                           AnchorCall* anchored,
+                                           const AuthorizedDrone* drone) {
+        auto resp = create_sm_context_inner(req, anchored, drone);
         if (resp.status == 401) {
             return resp;
         }
@@ -8860,9 +9057,17 @@ int main() {
             }
         }
 
-        if (anchored == nullptr) { // 5.3.1.3 counts the AMF's requests
+        if (anchored == nullptr && drone == nullptr) { // 5.3.1.3 counts the AMF's requests
             pdu_session_creation_req_counter->Add(
                 1, {{"plmn", plmn}, {"snssai", snssai}, {"reqType", req_type}});
+        }
+        if (const auto loc = resp.headers.find("location");
+            resp.status == 201 && drone == nullptr && loc != resp.headers.end()) {
+            const auto stored =
+                sm_contexts.get(loc->second.substr(loc->second.find_last_of('/') + 1));
+            if (stored.has_value() && waits_for_uss(*stored)) {
+                return resp; // it is set up, or refused, when the USS has answered
+            }
         }
         if (resp.status == 201) {
             // ADR-0662: PDU_SES_EST and the UPF_EVENT relay for the new session.
@@ -8926,6 +9131,114 @@ int main() {
         }
         return resp;
     };
+
+    // TS 23.256 5.2.3.2 and 5.2.4.1: what the answer of the USS leads to.
+    const auto after_uuaa = [&](const smf::SessionUuaa::Session& session,
+                                const uas::UavLoginStep& result) {
+        const auto& ref = session.ref;
+        const auto stored = sm_contexts.get(ref);
+        if (!stored.has_value() || stored->value("releasePending", false)) {
+            return; // released meanwhile
+        }
+        const bool success = result.result == uas::UavLoginResult::Success;
+        const auto for_ue =
+            uas::encode_service_level_aa(smf::result_for_ue(result, session.only_c2));
+        const json record{{"gpsi", session.login.gpsi},
+                          {"deviceId", result.authorized_id},
+                          {"corrId", result.notify_corr_id},
+                          {"onlyC2", session.only_c2}};
+        const auto tell = [&](const std::vector<std::uint8_t>& message) {
+            return send_to_ue(release_deps, *stored, message);
+        };
+        if (session.modification_pti.has_value()) { // TS 23.256 5.2.5.2.2: the session stays
+            spdlog::info("smf: smContextRef {}: its USS {} C2 communication",
+                         ref,
+                         success ? "authorized" : "did not authorize");
+            tell(success ? smf::service_level_aa_modification(
+                               session.pdu_session_id, *session.modification_pti, for_ue)
+                         : smf::modification_reject(session.pdu_session_id,
+                                                    *session.modification_pti,
+                                                    kUserAuthenticationFailed));
+            return;
+        }
+        if (session.again) {
+            if (success) {
+                spdlog::info("smf: smContextRef {}: its USS authorized the UAV again", ref);
+                sm_contexts.merge(ref, {{kUuaaKey, record}});
+                tell(smf::service_level_aa_modification(session.pdu_session_id, 0, for_ue));
+            } else if (result.result == uas::UavLoginResult::Failure) {
+                spdlog::info("smf: smContextRef {} ends, its USS refuses the UAV", ref);
+                network_releases.end(ref, kUserAuthenticationFailed, std::nullopt, for_ue);
+            } else { // the USS can still take the authorization back
+                spdlog::warn("smf: smContextRef {} stays without a new authentication", ref);
+            }
+            return;
+        }
+        // The AMF first: the UE may ask for the same session as soon as it hears.
+        const auto refuse = [&](const std::vector<std::uint8_t>& message) {
+            notify_sm_context_released(release_deps, ref, *stored);
+            tell(message);
+            if (sm_contexts.get(ref).has_value()) {
+                remove_sm_context(release_deps, ref, *stored);
+            }
+        };
+        if (success) {
+            const AuthorizedDrone drone{.ref = ref, .record = record, .for_ue = for_ue};
+            spdlog::info(
+                "smf: smContextRef {}: its USS authorized the UAV {}", ref, result.authorized_id);
+            const auto resp = create_session(*session.request, nullptr, &drone);
+            if (resp.status == 201) {
+                return;
+            }
+            // The AMF has its answer already: the UE gets its refusal as any other message.
+            const auto type = resp.headers.find("content-type");
+            const auto read = read_with_n1(
+                type == resp.headers.end() ? std::string{} : type->second, resp.body, "n1SmMsg");
+            constexpr std::uint8_t kNetworkFailure = 38;
+            refuse(read.has_value() && !read->n1.empty()
+                       ? read->n1
+                       : smf::nas5gsm::encode_establishment_reject(
+                             session.pdu_session_id,
+                             extract_request_pti(*session.request).value_or(0),
+                             kNetworkFailure));
+        } else {
+            spdlog::warn(
+                "smf: PDU SESSION REFUSED for smContextRef {} -- its USS did not authorize "
+                "the UAV {} (5GSM cause #{})",
+                ref,
+                session.login.device_id,
+                static_cast<int>(kUserAuthenticationFailed));
+            auto reject = smf::nas5gsm::encode_establishment_reject(
+                session.pdu_session_id,
+                extract_request_pti(*session.request).value_or(0),
+                kUserAuthenticationFailed);
+            smf::append_service_level_aa(reject, for_ue);
+            refuse(reject);
+        }
+    };
+    std::optional<smf::SessionUuaa> uuaa; // ends before what it uses
+    if (uuaa_settings->enabled) {
+        const sbi_core::http2::TlsConfig tls{
+            .cert_path = CERTS_DIR "/smf/cert.pem",
+            .key_path = CERTS_DIR "/smf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        };
+        uuaa.emplace(
+            std::make_unique<uas::UavAuthentication>(
+                nf_config::require<std::string>(config, "nef_base_url", "SMF_NEF_BASE_URL"),
+                nrf_base_url,
+                smf_instance_id,
+                kNfType,
+                tls,
+                uuaa_settings->timeout),
+            uuaa_settings->t3594,
+            [&](const std::string& ref, const smf::Bytes& message) {
+                const auto stored = sm_contexts.get(ref);
+                return stored.has_value() && send_to_ue(release_deps, *stored, message);
+            },
+            after_uuaa);
+        session_uuaa = &*uuaa;
+    }
 
     // ADR-0922: the N4 session that passes the packets on, at a UPF near the UE, and an SM context
     // with it.
@@ -9359,6 +9672,73 @@ int main() {
         return resp;
     };
 
+    // Nnef_Authentication_AuthNotify, TS 29.256 5.2.2.3: the USS wants a session's UAV
+    // authenticated again (TS 23.256 5.2.4.1), has something for it, or takes the authorization
+    // back (5.2.7).
+    server.add_route(
+        "POST",
+        "/nsmf-callback/v1/uuaa/{smContextRef}",
+        [&](const sbi_core::http2::Request& req) {
+            const auto type = req.headers.find("content-type");
+            const auto notice = uas::parse_uav_notice(
+                type == req.headers.end() ? std::string{} : type->second, req.body);
+            if (!notice.has_value()) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", notice.error(), "MANDATORY_IE_INCORRECT");
+            }
+            const auto& ref = req.path_params.at("smContextRef");
+            const auto stored = sm_contexts.get(ref);
+            const auto known =
+                stored.has_value() ? stored->value(kUuaaKey, json::object()) : json::object();
+            if (session_uuaa == nullptr || known.empty() || known.value("pending", false) ||
+                known.value("corrId", std::string{}) != notice->notify_corr_id ||
+                stored->value("releasePending", false)) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such UAV has a session here", "CONTEXT_NOT_FOUND");
+            }
+            uas::ServiceLevelAa aa;
+            aa.payloads = notice->payloads;
+            const bool only_c2 = known.value("onlyC2", false);
+            const auto pdu_session_id = static_cast<std::uint8_t>(stored->value("pduSessionId", 0));
+            using What = uas::UavNotice::What;
+            if (notice->what == What::Revoke) {
+                spdlog::info("smf: smContextRef {} ends, its USS takes the authorization back",
+                             ref);
+                session_uuaa->forget(ref);
+                (only_c2 ? aa.c2_result : aa.result) = uas::AaResult::Failed;
+                network_releases.end(
+                    ref, kUserAuthenticationFailed, std::nullopt, uas::encode_service_level_aa(aa));
+            } else if (notice->what == What::Reauthenticate) {
+                smf::SessionUuaa::Session session;
+                session.ref = ref;
+                session.pdu_session_id = pdu_session_id;
+                session.again = true;
+                session.login.gpsi = known.value("gpsi", std::string{});
+                session.login.device_id = known.value("deviceId", std::string{});
+                session.login.notification_uri = self_base_url + "/nsmf-callback/v1/uuaa/" + ref;
+                session.login.dnn = stored->value("dnn", std::string{});
+                session.login.snssai = stored->at("sNssai");
+                session.login.ip = address_of(*stored);
+                session.only_c2 = only_c2;
+                if (notice->payloads.empty()) {
+                    session_uuaa->ask_uss(std::move(session), {});
+                } else {
+                    session_uuaa->ask_ue(std::move(session), notice->payloads);
+                }
+            } else {
+                (only_c2 ? aa.c2_result : aa.result) = uas::AaResult::Successful;
+                aa.device_id = known.value("deviceId", std::string{});
+                send_to_ue(release_deps,
+                           *stored,
+                           smf::service_level_aa_modification(
+                               pdu_session_id, 0, uas::encode_service_level_aa(aa)));
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
+
     server.add_route(
         "POST", std::string(kApiRoot) + "/sm-contexts", [&](const sbi_core::http2::Request& req) {
             const auto type = req.headers.find("content-type");
@@ -9371,7 +9751,7 @@ int main() {
                 (read->body.contains("hSmfUri") || read->body.contains("smfUri"))) {
                 return create_passed_on(req);
             }
-            return create_session(req, nullptr);
+            return create_session(req, nullptr, nullptr);
         });
 
     // TS 29.502 5.2.2.7: this SMF is the anchor (H-SMF, or SMF) of a session that another one
@@ -9489,7 +9869,7 @@ int main() {
             as_from_amf.headers.erase("content-type");
             as_from_amf.headers.emplace("content-type", encoded.content_type_header);
             as_from_amf.body = encoded.body;
-            const auto made = create_session(as_from_amf, &call);
+            const auto made = create_session(as_from_amf, &call, nullptr);
             if (made.status != 201) {
                 const auto type = made.headers.find("content-type");
                 const auto why =
@@ -10157,7 +10537,9 @@ int main() {
          &release_deps,
          &handover_settings,
          &network_releases,
-         &later](const sbi_core::http2::Request& req) {
+         &later,
+         &session_uuaa,
+         self_base_url](const sbi_core::http2::Request& req) {
             // Real, both-real-shapes content negotiation (TS29502_Nsmf_PDUSession.yaml's own
             // UpdateSmContext requestBody: application/json "message without binary body part" OR
             // multipart/related "message with binary body part(s)") -- unlike CreateSMContext,
@@ -10235,16 +10617,69 @@ int main() {
                 sm_contexts.update(sm_context_ref, *stored_ctx);
             }
 
-            // ADR-0907, TS 29.502 5.2.2.3.17: the UE may not use the slice any more.
-            if (body->release.value_or(false) && body->cause.has_value() &&
-                body->cause->value == "REL_DUE_TO_SLICE_NOT_AUTHORIZED") {
-                constexpr std::uint8_t kUserAuthorizationFailed = 29;
-                spdlog::info("smf: smContextRef {} ends, its slice is not authorized",
-                             sm_context_ref);
-                network_releases.end(sm_context_ref, kUserAuthorizationFailed);
+            // TS 29.502 5.2.2.3.17: the AMF wants the session gone, for whatever reason. ADR-0907:
+            // the UE may not use the slice any more.
+            if (body->release.value_or(false)) {
+                constexpr std::uint8_t kUserAuthorizationFailed = 29, kRegularDeactivation = 36;
+                const auto cause = body->cause.has_value() ? body->cause->value : std::string{};
+                spdlog::info("smf: smContextRef {} ends, the AMF asks for it ({})",
+                             sm_context_ref,
+                             cause.empty() ? "no cause given" : cause);
+                network_releases.end(sm_context_ref,
+                                     cause == "REL_DUE_TO_SLICE_NOT_AUTHORIZED"
+                                         ? kUserAuthorizationFailed
+                                         : kRegularDeactivation);
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
+            }
+
+            if (n1_sm_msg_bytes.has_value()) { // TS 23.256 5.2.3.2 step 3
+                if (const auto aa = smf::service_level_aa_of_complete(*n1_sm_msg_bytes)) {
+                    if (session_uuaa == nullptr || !session_uuaa->answered(sm_context_ref, *aa)) {
+                        spdlog::warn("smf: smContextRef {}: an answer to its USS that nobody waits "
+                                     "for",
+                                     sm_context_ref);
+                    }
+                    sbi_core::http2::Response resp;
+                    resp.status = 204;
+                    return resp;
+                }
+                // TS 23.256 5.2.5.2.2: the drone wants C2 communication on the session it has.
+                const auto wanted = smf::service_level_aa_of_modification(*n1_sm_msg_bytes);
+                const auto authorized = stored_ctx->value(kUuaaKey, json::object());
+                if (wanted.has_value() && session_uuaa != nullptr && !authorized.empty() &&
+                    !waits_for_uss(*stored_ctx)) {
+                    constexpr std::uint8_t kRequestRejected = 31;
+                    auto aa = uas::decode_service_level_aa(*wanted);
+                    const auto& message = *n1_sm_msg_bytes;
+                    if (!aa.has_value() || aa->device_id.empty()) {
+                        send_to_ue(
+                            release_deps,
+                            *stored_ctx,
+                            smf::modification_reject(message[1], message[2], kRequestRejected));
+                    } else if (!session_uuaa->busy_with(sm_context_ref)) { // else it is repeated
+                        smf::SessionUuaa::Session session;
+                        session.ref = sm_context_ref;
+                        session.pdu_session_id = message[1];
+                        session.only_c2 = true;
+                        session.modification_pti = message[2];
+                        session.login.gpsi = authorized.value("gpsi", std::string{});
+                        session.login.device_id = aa->device_id;
+                        session.login.notification_uri =
+                            self_base_url + "/nsmf-callback/v1/uuaa/" + sm_context_ref;
+                        session.login.dnn = stored_ctx->value("dnn", std::string{});
+                        session.login.snssai = stored_ctx->at("sNssai");
+                        session.login.ip = address_of(*stored_ctx);
+                        if (aa->payloads.empty()) { // the USS may know the pair without it
+                            aa->payloads.push_back({.type = uas::kC2Payload, .data = {}});
+                        }
+                        session_uuaa->ask_uss(std::move(session), aa->payloads);
+                    }
+                    sbi_core::http2::Response resp;
+                    resp.status = 204;
+                    return resp;
+                }
             }
 
             // ADR-0523, TS 23.502 4.3.4.2: the 5GSM messages of a PDU session release.

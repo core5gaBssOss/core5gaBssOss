@@ -205,6 +205,12 @@ std::string filled(std::string sql,
 std::string time_of(std::int64_t epoch) {
     return "FROM_UNIXTIME(" + std::to_string(epoch) + ")";
 }
+
+// Of a group of windows: the first and the last one are at least so many seconds apart.
+std::string span_at_least(std::int64_t seconds) {
+    return "UNIX_TIMESTAMP(MAX(window_start)) - UNIX_TIMESTAMP(MIN(window_start)) >= " +
+           std::to_string(seconds);
+}
 } // namespace
 
 std::expected<std::int64_t, std::string> FeatureStore::read_number(const std::string& sql) {
@@ -236,11 +242,13 @@ FeatureStore::last_usage_window(std::int64_t window_seconds) {
                        std::to_string(window_seconds));
 }
 
-std::expected<std::int64_t, std::string> FeatureStore::count_usage(std::int64_t from,
-                                                                   std::int64_t window_seconds) {
-    return read_number("SELECT COUNT(*) FROM subscriber_usage WHERE used_octets > 0 AND "
-                       "window_seconds = " +
-                       std::to_string(window_seconds) + " AND window_start >= " + time_of(from));
+std::expected<std::int64_t, std::string>
+FeatureStore::count_usage(std::int64_t from, std::int64_t window_seconds, std::int64_t min_span) {
+    return read_number(
+        "SELECT CAST(IFNULL(SUM(used), 0) AS BIGINT) FROM (SELECT "
+        "SUM(used_octets > 0) AS used FROM subscriber_usage WHERE window_seconds = " +
+        std::to_string(window_seconds) + " AND window_start >= " + time_of(from) +
+        " GROUP BY subscriber_identifier, dnn HAVING " + span_at_least(min_span) + ") s");
 }
 
 std::expected<void, std::string> FeatureStore::refresh_usage(std::int64_t from,
@@ -300,6 +308,7 @@ FeatureStore::read_usage(const UsageQuery& wanted) {
         " GROUP BY subscriber_identifier, dnn HAVING MAX(CASE WHEN window_start >= " +
         time_of(wanted.active_from) +
         " THEN used_octets ELSE 0 END) >= " + std::to_string(std::max(1.0, wanted.min_octets)) +
+        " AND " + span_at_least(wanted.min_span) +
         " ORDER BY MURMUR_HASH3_32(subscriber_identifier), subscriber_identifier, dnn LIMIT " +
         std::to_string(wanted.limit) +
         ") s ON s.subscriber_identifier = u.subscriber_identifier AND s.dnn = u.dnn WHERE "

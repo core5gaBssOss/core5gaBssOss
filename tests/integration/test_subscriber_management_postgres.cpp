@@ -155,8 +155,37 @@ TEST_F(SubscriberManagementPostgresTest, SubscriberIsFindableBySupi) {
     ASSERT_TRUE(with_products.has_value());
     EXPECT_EQ(with_products->productOfferingIds,
               (std::vector<std::string>{"older-" + id, "newer-" + id}));
-    EXPECT_EQ(nlohmann::json(*with_products).at("productSubscriptions").at(0),
-              (nlohmann::json{{"productOfferingId", "older-" + id}}));
+    const auto first = nlohmann::json(*with_products).at("productSubscriptions").at(0);
+    EXPECT_EQ(first.at("productOfferingId"), "older-" + id);
+    EXPECT_TRUE(first.contains("endDate"));
+
+    // ADR-0986: the next to end comes first, a product without an end last; what was paid once is
+    // found by customer and time.
+    pqxx::work more(conn);
+    more.exec("INSERT INTO product_catalog.product_offering (id, name) VALUES ($1, 'Pass'), ($2, "
+              "'Own')",
+              pqxx::params{"pass-" + id, "own-" + id});
+    more.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
+              "product_offering_id, start_date, end_date, characteristics) VALUES ($1, $3, $4, $1, "
+              "now(), now() + interval '1 hour', '{\"oneTimePrice\": {\"value\": 1.5, \"unit\": "
+              "\"EUR\"}}'), ($2, $3, $4, $2, now() - interval '9 days', NULL, '{}')",
+              pqxx::params{"pass-" + id, "own-" + id, id, account_id});
+    more.commit();
+    const auto now_has = store.get_by_supi(supi);
+    ASSERT_TRUE(now_has.has_value());
+    EXPECT_EQ(now_has->productOfferingIds,
+              (std::vector<std::string>{"pass-" + id, "older-" + id, "newer-" + id, "own-" + id}));
+    EXPECT_FALSE(nlohmann::json(*now_has).at("productSubscriptions").back().contains("endDate"));
+    const auto charges = store.product_charges(supi, "2020-01-01 00:00:00", "2100-01-01 00:00:00");
+    ASSERT_EQ(charges.size(), 1U);
+    EXPECT_EQ(charges.at(0).at("supi"), supi);
+    EXPECT_EQ(charges.at(0).at("name"), "Pass");
+    EXPECT_EQ(charges.at(0).at("oneTimePrice"), (nlohmann::json{{"value", 1.5}, {"unit", "EUR"}}));
+    EXPECT_TRUE(store.product_charges(supi, "2020-01-01 00:00:00", "2020-02-01 00:00:00").empty());
+    EXPECT_FALSE(
+        store.product_charges(std::nullopt, "2020-01-01 00:00:00", "2100-01-01 00:00:00").empty());
+    EXPECT_THROW(store.product_charges(supi, "yesterday or so", "x"),
+                 subscriber_management::InvalidRequest);
 }
 
 TEST_F(SubscriberManagementPostgresTest, AccountEnterpriseFieldsSurviveRealPostgres) {

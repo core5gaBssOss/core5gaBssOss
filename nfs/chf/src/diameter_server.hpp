@@ -1,20 +1,25 @@
 #pragma once
 
+#include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/http2_client.hpp"
 #include "sbi_core/rate_limit.hpp"
 #include "sbi_core/tls_config.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/write.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <sys/socket.h>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -22,6 +27,7 @@
 #include "charging_engine.hpp"
 #include "credit_sessions.hpp"
 #include "diameter_core/avp.hpp"
+#include "diameter_core/header.hpp"
 
 // Private to nfs/chf -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
 // private headers" rule.
@@ -41,13 +47,14 @@
 // balance functions Nchf_ConvergedCharging's own HTTP Create/Update/Release handlers use
 // (charging_engine.hpp) -- the single-code-path property CHARGING_PROMPT.md's P4.5 explicitly
 // requires. Each connection thread builds its OWN dedicated product-catalog/balance-management
-// http2::Client pair (sbi_core::http2::Client's own documented "one Client instance per thread"
-// contract, libcurl's own real per-easy-handle single-thread requirement) -- NOT the HTTP route
-// handlers' catalog_client/balance_client, which are confined to CHF's single io_context thread.
-// The shared ChargingDataStore/CdrWriter/RatingDecisionStore ARE passed in and reused (Redis's own
-// real connection pool is documented thread-safe already, ADR-0055; CdrWriter/RatingDecisionStore
-// gained a real mutex this Stage specifically because this new concurrent caller now exists, see
-// their own header comments).
+// (since ADR-0974: each lane of a connection) http2::Client pair (sbi_core::http2::Client's own
+// documented "one Client instance per thread" contract, libcurl's own real per-easy-handle
+// single-thread requirement) -- NOT the HTTP route handlers' catalog_client/balance_client, which
+// are confined to CHF's single io_context thread. The shared
+// ChargingDataStore/CdrWriter/RatingDecisionStore ARE passed in and reused (Redis's own real
+// connection pool is documented thread-safe already, ADR-0055; CdrWriter/RatingDecisionStore gained
+// a real mutex this Stage specifically because this new concurrent caller now exists, see their own
+// header comments).
 //
 // P4.5/ADR-0059 Stage 4 (Rf half): the same per-connection loop also dispatches real Diameter Base
 // Accounting ACR/ACA (RFC 6733 §9, command-code 271, Application-Id 3 -- TS 32.299's Rf reference
@@ -104,7 +111,8 @@ public:
                    opentelemetry::metrics::Counter<std::uint64_t>* acr_stop_counter,
                    opentelemetry::metrics::Counter<std::uint64_t>* slr_initial_counter,
                    opentelemetry::metrics::Counter<std::uint64_t>* slr_intermediate_counter,
-                   opentelemetry::metrics::Counter<std::uint64_t>* str_counter);
+                   opentelemetry::metrics::Counter<std::uint64_t>* str_counter,
+                   std::size_t lanes_per_connection = 1); // ADR-0974
     ~DiameterServer();
 
     DiameterServer(const DiameterServer&) = delete;
@@ -145,6 +153,46 @@ private:
         std::mutex result_mutex;
         std::condition_variable result_cv;
         std::optional<std::int32_t> pending_raa_result;
+
+        boost::system::error_code write(const std::vector<std::uint8_t>& message) {
+            boost::system::error_code ec;
+            const std::lock_guard<std::mutex> lock(write_mutex);
+            boost::asio::write(*socket, boost::asio::buffer(message), ec);
+            return ec;
+        }
+        // Wakes the thread that reads, which then ends the connection.
+        void hang_up() const { ::shutdown(socket->native_handle(), SHUT_RDWR); }
+    };
+
+    // ADR-0974: the sessions of one connection are divided over some lanes, each with its thread.
+    // What a lane knows of its sessions is its own, so it needs no lock.
+    struct Lane {
+        static constexpr std::size_t kMostWaiting = 10000;
+
+        Lane(const sbi_core::http2::TlsConfig& tls, std::shared_ptr<PeerConnection> of)
+            : catalog_client(tls), balance_client(tls), peer(std::move(of)) {}
+        // Until all that waits is served.
+        void finish() {
+            const auto done = std::make_shared<std::promise<void>>();
+            while (!worker.try_post([done] { done->set_value(); })) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            done->get_future().wait();
+        }
+
+        // One client for one thread (sbi_core::http2::Client's contract).
+        sbi_core::http2::Client catalog_client;
+        sbi_core::http2::Client balance_client;
+        // Diameter Session-Id -> the ref of the session, set by CCR-Initial. Not shared between
+        // connections: after a reconnect the peer starts new sessions. ADR-0839, ADR-0955: what a
+        // session has used is in Valkey (CreditSessions::usage), for the CHF that closes it.
+        std::unordered_map<std::string, std::string> session_to_ref;
+        std::unordered_map<std::string, std::string> offline_session_to_ref; // Rf, ACR
+        std::unordered_map<std::string, std::string> sl_session_to_id;       // Sy, SLR and STR
+        // ADR-0955: sessions whose client never ended them are forgotten here, now and then.
+        std::size_t forget_closed_at = 1024;
+        const std::shared_ptr<PeerConnection> peer;
+        sbi_core::BoundedWorker worker{kMostWaiting}; // last: its thread uses the others
     };
     std::mutex sessions_mutex_;
     std::unordered_map<std::string, std::shared_ptr<PeerConnection>> session_to_connection_;
@@ -186,6 +234,13 @@ private:
 
     void accept_loop();
     void handle_connection(boost::asio::ip::tcp::socket socket);
+    bool serve_request(Lane& lane,
+                       const diameter_core::Header& header,
+                       const std::vector<std::uint8_t>& message,
+                       const std::vector<diameter_core::Avp>& avps);
+    // ADR-0291: DIAMETER_TOO_BUSY.
+    static boost::system::error_code answer_too_busy(PeerConnection& peer,
+                                                     const diameter_core::Header& header);
 
     boost::asio::io_context ioc_;
     boost::asio::ip::tcp::acceptor acceptor_;
@@ -212,6 +267,7 @@ private:
     opentelemetry::metrics::Counter<std::uint64_t>* slr_initial_counter_;
     opentelemetry::metrics::Counter<std::uint64_t>* slr_intermediate_counter_;
     opentelemetry::metrics::Counter<std::uint64_t>* str_counter_;
+    const std::size_t lanes_per_connection_;
     std::thread accept_thread_;
     std::atomic<bool> stop_{false};
 };

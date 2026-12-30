@@ -10,6 +10,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <nf_config/nf_config.hpp>
 #include <vector>
 
@@ -153,6 +154,15 @@ std::optional<nlohmann::json> find_characteristic_value(
         return c.productSpecCharacteristicValue.front().value;
     }
     return std::nullopt;
+}
+
+// `times` the time and the money of a rating that has one unit of its price.
+static void scale_time_grant(RatingResult& rating, int times) {
+    const auto unit = static_cast<std::uint32_t>(rating.unitSize);
+    rating.grant->time = unit * static_cast<std::uint32_t>(times);
+    if (rating.cost.has_value() && rating.cost->value.has_value()) {
+        rating.cost->value = rating.unitPrice * times;
+    }
 }
 
 nlohmann::json
@@ -350,6 +360,7 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     result.cost = price.price;
     result.tariffId = price.id;
     result.tariffVersion = price.version;
+    result.offeringId = offering.id;
     result.offeringName = offering.name;
     result.priceName = price.name;
     result.unitPrice = price.price.has_value() ? price.price->value.value_or(0.0) : 0.0;
@@ -375,6 +386,18 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "unitQuotaThreshold");
         v.has_value() && v->is_number_integer()) {
         result.unitQuotaThreshold = v->get<std::int64_t>();
+    }
+
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "unitsPerGrant");
+        v.has_value() && grant.time.has_value()) { // ADR-0989
+        if (v->is_number_integer() && *v >= 1 && *v <= 1000) {
+            result.unitsPerGrant = v->get<int>();
+            scale_time_grant(result, result.unitsPerGrant);
+        } else {
+            spdlog::warn("chf: unitsPerGrant of ProductOfferingPrice {} is no number from 1 to "
+                         "1000, one unit is granted at a time",
+                         price.id.value_or(""));
+        }
     }
 
     // ADR-0970: before the quota sizing, whose bounds are then those of the limited grant, and
@@ -634,6 +657,14 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
     return supi;
 }
 
+// ADR-0987: who uses the balance, for the limits of an employee and a department on a shared one.
+static std::vector<bss_sid::RelatedParty> the_user(const std::string& supi) {
+    bss_sid::RelatedParty party{};
+    party.id = supi;
+    party.role = "user";
+    return {party};
+}
+
 ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_client,
                                           const std::string& supi,
                                           const bss_sid::Money& cost,
@@ -663,6 +694,7 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
     reserve_req.bucket = bucket;
     reserve_req.description = description;
     reserve_req.usageType = "monetary";
+    reserve_req.relatedParty = the_user(supi);
 
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
@@ -833,6 +865,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         again.bucket = bucket;
         again.description = settlement.description;
         again.usageType = "monetary";
+        again.relatedParty = the_user(settlement.supi);
         const auto reserved = post("/reserveBalance", ":reserve", json(again).dump());
         if (!reserved.has_value()) {
             return false;
@@ -849,6 +882,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     unreserve_req.bucket = bucket;
     unreserve_req.description = settlement.description + " (unreserve before commit)";
     unreserve_req.usageType = "monetary";
+    unreserve_req.relatedParty = the_user(settlement.supi);
     const auto unreserved = post("/reserveBalance", ":unreserve", json(unreserve_req).dump());
     if (!unreserved.has_value()) {
         return false;
@@ -883,6 +917,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     adjust_req.adjustType = "oneTime";
     adjust_req.description = settlement.description + " (commit)";
     adjust_req.usageType = "monetary";
+    adjust_req.relatedParty = the_user(settlement.supi);
     const auto debited = post("/adjustBalance", ":debit", json(adjust_req).dump());
     if (!debited.has_value()) {
         return false;
@@ -1130,6 +1165,15 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
     if (result.service_denied) {
         result.balance_refused = true; // refused on every interface; Nchf also says why
         spdlog::info("chf: {} is suspended or terminated, nothing granted for {}", supi, ref);
+    } else if (const auto end = by_customer && operation == "Update"
+                                    ? charging_data_store.product_end(ref)
+                                    : std::nullopt;
+               end.has_value() && *end <= std::time(nullptr)) {
+        // ADR-0986: a session is settled as a share of what it was granted, so it does not go on at
+        // another price. The provisioning ends it, and the next one has the price of what is left.
+        result.service_denied = true;
+        result.balance_refused = true;
+        spdlog::info("chf: the product of {} has ended, nothing more granted for {}", supi, ref);
     } else if (!by_customer || customer.has_value()) {
         result.rating = build_rating_grant(catalog_client,
                                            static_cast<std::int64_t>(usage.ratingGroup),
@@ -1139,6 +1183,21 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                                            attributes,
                                            catalog_snapshot,
                                            customer.has_value() ? &*customer : nullptr);
+    }
+    if (customer.has_value() && result.rating.offeringId.has_value()) { // ADR-0986
+        if (const auto end = customer->ends.find(*result.rating.offeringId);
+            end != customer->ends.end()) {
+            const std::int64_t left = std::max<std::int64_t>(1, end->second - std::time(nullptr));
+            result.rating.validityTimeSec =
+                std::min(result.rating.validityTimeSec.value_or(left), left);
+            const bool free =
+                !result.rating.cost.has_value() || result.rating.cost->value.value_or(0.0) == 0.0;
+            if (free && result.rating.grant.has_value() && result.rating.grant->time.has_value()) {
+                result.rating.grant->time =
+                    std::min<std::int64_t>(*result.rating.grant->time, left);
+            }
+            charging_data_store.pin_product_end(ref, end->second);
+        }
     }
     if (exact_service_units.has_value()) {
         rate_exact_service_units(result.rating, *exact_service_units);
@@ -1151,17 +1210,29 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
         // ADR-0888: the CHF that does this request again, after this one died, asks for the same
         // reservation and adds it once.
-        const auto which = fmt::format(
+        auto which = fmt::format(
             "{}:{}:{}", invocation_sequence_number, usage.ratingGroup, usage.uPFID.value_or(""));
-        const auto reservation = charging_data_store.reservation_key(ref, which);
-        const auto outcome =
-            postpaid ? ReserveOutcome::Reserved
-                     : reserve_subscriber_balance(balance_client,
-                                                  supi,
-                                                  *result.rating.cost,
-                                                  "Nchf_ConvergedCharging_" + operation + " " + ref,
-                                                  ref,
-                                                  reservation);
+        auto reservation = charging_data_store.reservation_key(ref, which);
+        const auto reserve = [&] {
+            return postpaid ? ReserveOutcome::Reserved
+                            : reserve_subscriber_balance(balance_client,
+                                                         supi,
+                                                         *result.rating.cost,
+                                                         "Nchf_ConvergedCharging_" + operation +
+                                                             " " + ref,
+                                                         ref,
+                                                         reservation);
+        };
+        auto outcome = reserve();
+        if (outcome == ReserveOutcome::Refused && result.rating.unitsPerGrant > 1) {
+            // ADR-0989: too little for several minutes at once can be enough for one.
+            // A repeat of this request is refused the same and comes here again, with the same
+            // keys.
+            scale_time_grant(result.rating, 1);
+            which += ":one";
+            reservation = charging_data_store.reservation_key(ref, which);
+            outcome = reserve();
+        }
         if (outcome == ReserveOutcome::Failed) {
             charging_data_store.forget_reservation(ref, which); // it is undone, see there
         }

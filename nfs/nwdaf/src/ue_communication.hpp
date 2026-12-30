@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
@@ -34,6 +36,34 @@ struct Communication {
     std::string dnn;                      // empty: the report carried none
     std::optional<nlohmann::json> snssai; // the report's Snssai, verbatim
 };
+
+// The collected reports of one PDU session, sorted by time, one per time. The octets are
+// cumulative.
+struct UsageReport {
+    std::chrono::system_clock::time_point at;
+    std::uint64_t ul = 0;
+    std::uint64_t dl = 0;
+    // ADR-0942: uplink and downlink per flow description, in the two above too.
+    std::map<std::string, std::pair<std::uint64_t, std::uint64_t>> flows{};
+};
+struct UsageSession {
+    std::string dnn;                      // empty: the report carried none
+    std::optional<nlohmann::json> snssai; // the report's Snssai, verbatim
+    std::vector<UsageReport> reports;     // at least one
+};
+std::vector<UsageSession> usage_sessions(const std::vector<nlohmann::json>& items,
+                                         const std::string& supi);
+
+// What the session sent from one report to the next. A count that went down was reset (e.g. the
+// URR was re-created) and counts from zero.
+struct UsageGrowth {
+    std::uint64_t ul = 0;
+    std::uint64_t dl = 0;
+};
+UsageGrowth usage_growth(const UsageReport& from, const UsageReport& to);
+
+// The same slice: SST and SD, the SD without regard to case.
+bool same_snssai(const nlohmann::json& reported, const sbi_gen::Snssai& wanted);
 
 struct UeCommunicationQuery {
     std::string supi;
@@ -73,7 +103,8 @@ std::optional<std::string>
 ue_communication_app_error(const std::optional<std::vector<std::string>>& app_ids);
 
 // The Nsmf_EventExposure subscription (TS 29.508 NsmfEventExposure) the NWDAF creates at the SMF
-// for one SUPI: UPF_EVENT with USER_DATA_USAGE_MEASURES, volume, per session, PERIODIC.
+// for one SUPI: UPF_EVENT with USER_DATA_USAGE_MEASURES, volume, per flow (which tells the
+// session too, ADR-0942), PERIODIC.
 nlohmann::json smf_usage_subscription(const std::string& supi,
                                       const std::string& notif_id,
                                       const std::string& notif_uri,

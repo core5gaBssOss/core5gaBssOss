@@ -827,6 +827,16 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0934](decisions/ADR-0934-the-nssf-maps-slices-for-visitors-and-knows-restricted.md) The NSSF maps slices for visitors and knows restricted slices and slice groups
 - [0935](decisions/ADR-0935-slice-subnets-of-the-5g-core-are-ordered-over-a-management.md) Slice subnets of the 5G core are ordered over a management interface
 - [0936](decisions/ADR-0936-network-slices-are-ordered-as-a-tmf640-service.md) Network slices are ordered as a TMF640 service
+- [0937](decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md) An application asks the NEF for the NWDAF's analytics
+- [0938](decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md) NWDAF DN_PERFORMANCE: the traffic rate per DNN and slice from the UPF's usage reports
+- [0939](decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md) The SMF refuses sessions under congestion and says how long to wait
+- [0940](decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md) NWDAF SM_CONGESTION: how long congestion control kept each phone waiting
+- [0941](decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md) NWDAF DISPERSION: at which cells and on which slices phones use their data
+- [0942](decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md) NWDAF PDU_SESSION_TRAFFIC from volumes per flow, and calls in the UPF's usage reports
+- [0943](decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md) NWDAF NSI_LOAD_LEVEL: the load of a slice and its instance
+- [0944](decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md) NWDAF MOVEMENT_BEHAVIOUR: how many phones are in an area and how many move
+- [0945](decisions/ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md) AMF counts the requests of each phone and reports them (SIGNALLING_MEASUREMENT_UE_RELATED_REPORT)
+- [0946](decisions/ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md) NWDAF SIGNALLING_STORM: which AMF gets too many requests, and from which phones
 - [0947](decisions/ADR-0947-the-speed-limit-of-a-session-without-a-subscribed-one-is-a.md) The speed limit of a session without a subscribed one is a setting of the PCF
 - [0948](decisions/ADR-0948-the-nwdaf-stops-in-seconds-although-a-peer-or-a-query-does.md) The NWDAF stops in seconds although a peer or a query does not answer
 - [0949](decisions/ADR-0949-each-service-of-a-session-has-its-own-final-charging-record.md) Each service of a session has its own final charging record
@@ -852,6 +862,28 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0970](decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md) a data grant is at most 512 MB, so a session comes back for the next part
 - [0982](decisions/ADR-0982-ctest-asks-each-test-program-for-its-tests-when-it-starts.md) ctest asks each test program for its tests when it starts
 - [0992](decisions/ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md) the README is a short front page and its details are pages in docs/readme
+- [0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md) a drone is authenticated by its USS at registration or when it sets up a session
+- [0972](decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md) The UAE server tells drone systems where their drones are and which are near
+- [0973](decisions/ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md) A drone registers at the UAE server with the key of its SIM
+- [0975](decisions/ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md) The UAE server plans flight routes round closed areas and within good coverage
+- [0976](decisions/ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md) The AMF authorizes V2X over PC5 at the gNB and asks the PCF for its UE policy
+- [0977](decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md) A PCF is found by the V2X, A2X and ProSe support that it registers
+- [0978](decisions/ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md) The VAE server tells V2X services which vehicles are near and where a service is offered
+- [0979](decisions/ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md) Ambient IoT: the ADM keeps the keys of the devices
+- [0980](decisions/ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md) Ambient IoT: the AMF carries NGAP between the AIOTF and the gNBs
+- [0981](decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md) Ambient IoT: the AIOTF takes inventories and sends commands
+- [0983](decisions/ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md) The AMF tells everyone that a phone is a RedCap device
+- [0984](decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md) Sensing (ISAC) waits for a 3GPP architecture
+- [0974](decisions/ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md) The CHF serves the sessions of one Diameter connection side by side
+- [0985](decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md) The CHF speaks CAP the way an MSC does
+- [0986](decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md) A product for a time is bought once and ends by itself
+- [0987](decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md) A company's shared balance has a limit for each department and employee
+- [0988](decisions/ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md) An offering names its network profile in the catalogue
+- [0989](decisions/ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md) The CHF can grant several minutes of a call at once
+- [0965](decisions/ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md) The search for missing CDRs no longer cuts the loads into Doris into small ones
+- [0990](decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md) The usage model learns only from subscribers with enough history
+- [0991](decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md) The charging database writes its checkpoints by time
+- [0817](decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md) Balance audit record partitioned by day and charging Postgres autovacuum tuned for append-heavy tables
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

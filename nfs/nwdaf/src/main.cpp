@@ -123,17 +123,24 @@
 #include "accuracy_monitor.hpp"
 #include "analytics.hpp"
 #include "collection_store.hpp"
+#include "dispersion.hpp"
+#include "dn_performance.hpp"
 #include "feature_store.hpp"
 #include "li_poi.hpp"
 #include "ml_consumer.hpp"
 #include "ml_store.hpp"
 #include "model_runtime.hpp"
+#include "movement_behaviour.hpp"
 #include "mtlf.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
+#include "nsi_load.hpp"
 #include "oam_collect.hpp"
+#include "pdu_session_traffic.hpp"
 #include "qos_mon_collect.hpp"
 #include "qos_sustainability.hpp"
+#include "signalling_storm.hpp"
+#include "sm_congestion.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
 #include "ue_communication.hpp"
@@ -182,11 +189,13 @@ constexpr const char* kNsacfPduCollection = "nsacf_pdu";
 // ADR-0652: the AMF's TS 29.518 LOCATION_REPORT notifications (Namf_EventExposure, ADR-0651),
 // collected through the DCCF for every UE (anyUE) onto one timeline the UE_MOBILITY analytic reads.
 constexpr const char* kAmfSource = "amf";
+constexpr const char* kAmfSignallingSource = "amf_signalling"; // ADR-0946
 // ADR-0756: the UPF's USER_DATA_USAGE_MEASURES reports for UE_COMMUNICATION (TS 23.288 6.7.3),
 // requested per SUPI through the SMF's UPF_EVENT relay and delivered by the UPF to /ue-comm, all
 // onto one timeline. The SMF subscription held for a SUPI is the collection "smf_ue_comm:<supi>".
 constexpr const char* kUpfUeCommSource = "upf_ue_comm";
 constexpr const char* kSmfUeCommPrefix = "smf_ue_comm:";
+constexpr const char* kSmfSmccSource = "smf_smcc"; // ADR-0940: the SMF's SMCC_EXP events
 
 // ADR-0381: state the energy-efficiency observable gauge's callback reads on each scrape. The
 // callback is a captureless function pointer (OTel AddCallback takes void* state), so what it
@@ -376,6 +385,9 @@ struct Analytics {
     // ADR-0756: UE_COMMUNICATION is computed only when the SMF it collects through is configured.
     bool ue_communication = false;
     nwdaf::UeCommunicationConfig ue_comm;
+    nwdaf::DispersionConfig dispersion;            // ADR-0941: likewise
+    nwdaf::SignallingStormConfig signalling_storm; // ADR-0946
+    nwdaf::SmCongestionConfig sm_congestion;       // ADR-0940: served when ue_communication is
 };
 
 // One collected NRF NotificationData (TS 29.510 6.1.6.2.x) as an NF-status observation: the
@@ -676,6 +688,20 @@ compute(const std::string& event_id,
         return data;
     }
 
+    if (event_id == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) {
+        // TS 23.288 6.3 (ADR-0943): the same reports of the NSACF.
+        const json asked = filter ? json(*filter) : json::object();
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> reports;
+        for (const auto& e : collected.events(kNsacfSource, p.from, p.to)) {
+            reports.push_back(e.event);
+        }
+        if (auto infos = nwdaf::nsi_load_level(reports, cfg.slice_quotas, asked); !infos.empty()) {
+            data.nsiLoadLevelInfos = std::move(infos);
+        }
+        return data;
+    }
+
     if (event_id == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL) {
         // TS 23.288 6.3 (ADR-0649): the NSACF's slice reports in the window against the quotas.
         const auto now = std::chrono::system_clock::now();
@@ -712,6 +738,42 @@ compute(const std::string& event_id,
             nwdaf::ue_mobility(notifications, target->supis->front(), p.from, p.to, p.max_objects);
         if (!slots.empty()) {
             data.ueMobs = std::move(slots);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::SIGNALLING_STORM) {
+        // TS 23.288 6.22 (ADR-0946): the AMFs' counts of requests per UE.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::signalling_storm_request_error(asked, target, cfg.signalling_storm)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> counts;
+        for (const auto& e : collected.events(kAmfSignallingSource, p.window_start, p.now)) {
+            counts.push_back(e.event);
+        }
+        if (auto infos = nwdaf::signalling_storm(counts, asked, p.from, p.to, cfg.signalling_storm);
+            !infos.empty()) {
+            data.signalStormInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) {
+        // TS 23.288 6.21 (ADR-0944): the AMF's location reports.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::movement_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> locations;
+        for (const auto& e : collected.events(kAmfSource, p.window_start, p.now)) {
+            locations.push_back(e.event);
+        }
+        if (auto infos = nwdaf::movement_behaviour(locations, asked, target, p.from, p.to);
+            !infos.empty()) {
+            data.movBehavInfos = std::move(infos);
         }
         return data;
     }
@@ -788,6 +850,92 @@ compute(const std::string& event_id,
         auto comms = nwdaf::ue_communication(items, q);
         if (!comms.empty()) {
             data.ueComms = std::move(comms);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::DN_PERFORMANCE && cfg.ue_communication) {
+        // TS 23.288 6.14 (ADR-0938): the traffic rates in the same usage reports of the UPF.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::dn_performance_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> items;
+        for (const auto& e : collected.events(kUpfUeCommSource, p.window_start, p.now)) {
+            items.push_back(e.event);
+        }
+        auto q = nwdaf::dn_performance_query(asked);
+        q.supis = *target->supis;
+        q.from = p.from;
+        q.to = p.to;
+        q.max_objects = p.max_objects;
+        if (auto infos = nwdaf::dn_performance(items, q); !infos.empty()) {
+            data.dnPerfInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::DISPERSION && cfg.ue_communication) {
+        // TS 23.288 6.10 (ADR-0941): the UPF's usage reports and the AMF's location reports.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::dispersion_request_error(asked, target, cfg.dispersion)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        const auto events = [&](const char* source) {
+            std::vector<json> out;
+            for (const auto& e : collected.events(source, p.window_start, p.now)) {
+                out.push_back(e.event);
+            }
+            return out;
+        };
+        if (auto infos = nwdaf::dispersion(events(kUpfUeCommSource),
+                                           events(kAmfSource),
+                                           asked,
+                                           *target->supis,
+                                           {p.from, p.to, p.max_objects},
+                                           cfg.dispersion);
+            !infos.empty()) {
+            data.disperInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC && cfg.ue_communication) {
+        // TS 23.288 6.20 (ADR-0942): the volumes per flow in the UPF's usage reports.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::pdu_session_traffic_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> items;
+        for (const auto& e : collected.events(kUpfUeCommSource, p.window_start, p.now)) {
+            items.push_back(e.event);
+        }
+        if (auto infos = nwdaf::pdu_session_traffic(
+                items, asked, *target->supis, {p.from, p.to, p.max_objects});
+            !infos.empty()) {
+            data.pduSesTrafInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::SM_CONGESTION && cfg.ue_communication) {
+        // TS 23.288 6.12 (ADR-0940): what the SMF told the UEs that asked for sessions.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::sm_congestion_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> events;
+        for (const auto& e : collected.events(kSmfSmccSource, p.window_start, p.now)) {
+            events.push_back(e.event);
+        }
+        if (auto infos = nwdaf::sm_congestion(
+                events, asked, *target->supis, p.from, p.to, cfg.sm_congestion);
+            !infos.empty()) {
+            data.smccExps = std::move(infos);
         }
         return data;
     }
@@ -1012,6 +1160,21 @@ int main() {
         nf_config::fatal("nwdaf: qos_sustainability_direction must be DL or UL");
     }
     std::string ue_comm_error;
+    const auto dispersion_cfg = nwdaf::parse_dispersion_config(config, ue_comm_error); // ADR-0941
+    if (!dispersion_cfg) {
+        spdlog::critical("nwdaf: {}", ue_comm_error);
+        return 1;
+    }
+    const auto storm_cfg = nwdaf::parse_signalling_storm_config(config, ue_comm_error); // ADR-0946
+    if (!storm_cfg) {
+        spdlog::critical("nwdaf: {}", ue_comm_error);
+        return 1;
+    }
+    const auto smcc_cfg = nwdaf::parse_sm_congestion_config(config, ue_comm_error); // ADR-0940
+    if (!smcc_cfg) {
+        spdlog::critical("nwdaf: {}", ue_comm_error);
+        return 1;
+    }
     const auto ue_comm_cfg = nwdaf::parse_ue_communication_config(config, ue_comm_error);
     if (!ue_comm_cfg) {
         nf_config::fatal("nwdaf: " + ue_comm_error);
@@ -1149,6 +1312,9 @@ int main() {
     analytics.oam_cells = oam_cells;
     analytics.ue_communication = smf_base.has_value(); // ADR-0756: collected through that SMF
     analytics.ue_comm = *ue_comm_cfg;
+    analytics.sm_congestion = *smcc_cfg;
+    analytics.signalling_storm = *storm_cfg;
+    analytics.dispersion = *dispersion_cfg;
     if (oam_pm_base) { // ADR-0743: only with the OAM collection it reads
         analytics.user_data_congestion = *udc_cfg;
     }
@@ -1178,6 +1344,7 @@ int main() {
             nwdaf::SliceQuota quota;
             quota.max_ues = q.value("max_ues", std::int64_t{0});
             quota.max_pdu_sessions = q.value("max_pdus", std::int64_t{0});
+            quota.nsi_id = q.value("nsi_id", std::string{}); // ADR-0943
             if (quota.max_ues <= 0 && quota.max_pdu_sessions <= 0) {
                 throw std::runtime_error("data_collection.slice_quotas: slice " +
                                          nwdaf::slice_key(s) +
@@ -1617,6 +1784,134 @@ int main() {
                         {sbi_core::invalid_query_param("event-filter", *why)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::DISPERSION) { // ADR-0941
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of DISPERSION are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::dispersion_request_error(
+                        filter ? json(*filter) : json::object(), target, analytics.dispersion)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC) { // ADR-0942
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "PDU_SESSION_TRAFFIC has no predictions",
+                        "PREDICTION_NOT_ALLOWED");
+                }
+                if (const auto bad = nwdaf::pdu_session_traffic_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::SIGNALLING_STORM) { // ADR-0946
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of SIGNALLING_STORM are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::signalling_storm_request_error(
+                        filter ? json(*filter) : json::object(),
+                        target,
+                        analytics.signalling_storm)) {
+                    const char* const parameter = bad->first == "tgtUe"   ? "tgt-ue"
+                                                  : bad->first == "event" ? "event-id"
+                                                                          : "event-filter";
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(parameter, bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) { // ADR-0944
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of MOVEMENT_BEHAVIOUR are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::movement_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) { // ADR-0943
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of NSI_LOAD_LEVEL are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad =
+                        nwdaf::nsi_load_request_error(filter ? json(*filter) : json::object())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param("event-filter", bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::SM_CONGESTION) { // ADR-0940
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(400,
+                                                             "Bad Request",
+                                                             "SM_CONGESTION has no predictions",
+                                                             "PREDICTION_NOT_ALLOWED");
+                }
+                if (const auto bad = nwdaf::sm_congestion_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
+            if (ev->second == sbi_gen::NwdafEvent::DN_PERFORMANCE) { // ADR-0938
+                if (const auto bad = nwdaf::dn_performance_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE) {
                 if (const auto bad = network_perf_request_error(
                         filter ? filter->networkArea : std::nullopt, target)) {
@@ -1661,9 +1956,14 @@ int main() {
                         : "analytics ID '" + ev->second +
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
+                              "NSI_LOAD_LEVEL, MOVEMENT_BEHAVIOUR, SIGNALLING_STORM, "
                               "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
-                              "OAM collection is configured, UE_COMMUNICATION when an SMF is "
-                              "configured; QOS_SUSTAINABILITY on subscriptions)";
+                              "OAM collection is configured, UE_COMMUNICATION, "
+                              "DN_PERFORMANCE, SM_CONGESTION, DISPERSION and PDU_SESSION_TRAFFIC "
+                              "when an SMF is "
+                              "configured; "
+                              "QOS_SUSTAINABILITY on "
+                              "subscriptions)";
                 return sbi_core::http2::problem_response(404, "Not Found", why, std::nullopt);
             }
             analytics_counter->Add(1);
@@ -1688,7 +1988,8 @@ int main() {
 
     // ---- Nnwdaf_EventsSubscription -----------------------------------------------------------
     // ADR-0652: a UE_MOBILITY subscription whose target is not one SUPI could never be notified.
-    const auto ue_mobility_subscription_error = [](const sbi_gen::NnwdafEventsSubscription& sub)
+    const auto ue_mobility_subscription_error =
+        [&analytics](const sbi_gen::NnwdafEventsSubscription& sub)
         -> std::optional<sbi_core::http2::Response> {
         for (std::size_t i = 0; i < sub.eventSubscriptions.size(); ++i) {
             const auto& es = sub.eventSubscriptions[i];
@@ -1737,6 +2038,148 @@ int main() {
                             json::json_pointer("/eventSubscriptions/" + std::to_string(i) +
                                                (target_why ? "/tgtUe" : "/appIds")),
                             why)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::DISPERSION) { // ADR-0941
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of DISPERSION are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad =
+                        nwdaf::dispersion_request_error(json(es), es.tgtUe, analytics.dispersion)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC) { // ADR-0942
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "PDU_SESSION_TRAFFIC has no predictions",
+                        "PREDICTION_NOT_ALLOWED");
+                }
+                if (const auto bad = nwdaf::pdu_session_traffic_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::SIGNALLING_STORM) { // ADR-0946
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of SIGNALLING_STORM are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::signalling_storm_request_error(
+                        json(es), es.tgtUe, analytics.signalling_storm)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) { // ADR-0944
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of MOVEMENT_BEHAVIOUR are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::movement_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL) { // ADR-0943
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of NSI_LOAD_LEVEL are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::nsi_load_request_error(json(es))) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION) { // ADR-0940
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(400,
+                                                             "Bad Request",
+                                                             "SM_CONGESTION has no predictions",
+                                                             "PREDICTION_NOT_ALLOWED");
+                }
+                if (const auto bad = nwdaf::sm_congestion_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE) {
+                // ADR-0938: SUPIs, whose collection the subscription starts.
+                if (const auto bad = nwdaf::dn_performance_request_error(json(es), es.tgtUe)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
                 }
                 continue;
             }
@@ -1971,7 +2414,7 @@ int main() {
         [&](const sbi_core::http2::Request& req) {
             const auto source = req.path_params.at("source");
             const bool from_nsacf = source == kNsacfUesCollection || source == kNsacfPduCollection;
-            const bool from_amf = source == kAmfSource;
+            const bool from_amf = source == kAmfSource || source == kAmfSignallingSource;
             if (source != kNrfSource && !from_nsacf && !from_amf) {
                 return problem(400,
                                "Bad Request",
@@ -1995,8 +2438,14 @@ int main() {
                 if (dn.contains("amfEventNotifs") && dn.at("amfEventNotifs").is_array()) {
                     try {
                         for (const auto& r : dn.at("amfEventNotifs")) {
-                            collected.append(kAmfSource, r);
                             ++n;
+                            if (source == kAmfSource) {
+                                collected.append(kAmfSource, r);
+                                continue;
+                            }
+                            for (const auto& counts : nwdaf::signalling_counts(r)) { // ADR-0946
+                                collected.append(kAmfSignallingSource, counts);
+                            }
                         }
                     } catch (const std::exception& e) {
                         return sbi_core::http2::problem_response(
@@ -2112,6 +2561,30 @@ int main() {
             return resp;
         },
         // ADR-0499: TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
+        sbi_core::http2::RouteAuth::None);
+
+    // ---- inbound: the SMF's SMCC_EXP events (ADR-0940) ----------------------------------------
+    server.add_route(
+        "POST",
+        std::string(kInboundPrefix) + "/smcc",
+        [&](const sbi_core::http2::Request& req) {
+            json body;
+            try {
+                body = json::parse(req.body);
+            } catch (const json::parse_error& e) {
+                return sbi_core::http2::problem_response(
+                    400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
+            }
+            const auto events = nwdaf::smcc_events(body);
+            for (const auto& event : events) {
+                collected.append(kSmfSmccSource, event);
+            }
+            collected_counter->Add(events.size());
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation.
         sbi_core::http2::RouteAuth::None);
 
     // ---- inbound: the UPF's USER_DATA_USAGE_MEASURES reports (ADR-0756) -----------------------
@@ -2750,6 +3223,25 @@ int main() {
             json{{"dataSub", json{{"amfDataSub", amf_sub}}},
                  {"dataNotifUri", self_base + kInboundPrefix + "/notifications/" + kAmfSource},
                  {"dataNotifCorrId", kAmfSource}});
+        // ADR-0946: how many requests each UE sends, for SIGNALLING_STORM.
+        if (analytics.signalling_storm.report_period_seconds > 0) {
+            const json counts_sub{
+                {"eventList",
+                 json::array({json{
+                     {"type", sbi_gen::AmfEventType::SIGNALLING_MEASUREMENT_UE_RELATED_REPORT}}})},
+                {"anyUE", true},
+                {"options",
+                 json{{"trigger", sbi_gen::AmfEventTrigger::PERIODIC},
+                      {"repPeriod", analytics.signalling_storm.report_period_seconds}}}};
+            collectors.emplace_back(
+                run_collection,
+                std::string(kAmfSignallingSource),
+                std::string("AMF signalling counts"),
+                json{{"dataSub", json{{"amfDataSub", counts_sub}}},
+                     {"dataNotifUri",
+                      self_base + kInboundPrefix + "/notifications/" + kAmfSignallingSource},
+                     {"dataNotifCorrId", kAmfSignallingSource}});
+        }
     } else {
         spdlog::info("nwdaf: data_collection.via_dccf is false -- NF_LOAD from NRF discovery "
                      "snapshots only");
@@ -2874,13 +3366,22 @@ int main() {
                     }
                     std::optional<sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo> filter;
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
-                        es.nwPerfRequs || es.dnns) {
+                        es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets ||
+                        es.disperReqs || es.pduSesTrafReqs || es.nsiIdInfos || es.anySlice ||
+                        es.sigStormReqs) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
                         filter->snssais = es.snssaia; // TS 29.520 EventSubscription's own spelling
                         filter->networkArea = es.networkArea;
                         filter->dnns = es.dnns;
+                        filter->dnPerfReqs = es.dnPerfReqs;
+                        filter->disperReqs = es.disperReqs;
+                        filter->pduSesTrafReqs = es.pduSesTrafReqs;
+                        filter->nsiIdInfos = es.nsiIdInfos;
+                        filter->anySlice = es.anySlice;
+                        filter->sigStormReqs = es.sigStormReqs;
+                        filter->listOfAnaSubsets = es.listOfAnaSubsets;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
                             filter->nwPerfTypes = std::vector<sbi_gen::NetworkPerfType>{};
@@ -2926,6 +3427,19 @@ int main() {
                         }
                         continue;
                     }
+                    if (es.event.value == sbi_gen::NwdafEvent::SIGNALLING_STORM && data &&
+                        !data->signalStormInfos) {
+                        continue; // ADR-0946: no storm seen
+                    }
+                    if (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL && data &&
+                        es.nsiLevelThrds) { // ADR-0943
+                        if (data->nsiLoadLevelInfos) {
+                            nwdaf::apply_nsi_thresholds(*data->nsiLoadLevelInfos, json(es));
+                        }
+                        if (!data->nsiLoadLevelInfos || data->nsiLoadLevelInfos->empty()) {
+                            continue; // none has reached its threshold
+                        }
+                    }
                     if (es.event.value == sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL && data &&
                         es.loadLevelThreshold) {
                         continue; // no slice data yet, and a threshold cannot have been reached
@@ -2943,6 +3457,18 @@ int main() {
                                  !data->ueMobs) ||
                                 (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION &&
                                  !data->ueComms) ||
+                                (es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE &&
+                                 !data->dnPerfInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR &&
+                                 !data->movBehavInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL &&
+                                 !data->nsiLoadLevelInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION &&
+                                 !data->smccExps) ||
+                                (es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC &&
+                                 !data->pduSesTrafInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::DISPERSION &&
+                                 !data->disperInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NETWORK_PERFORMANCE &&
                                  !data->nwPerfs))) {
                         // ADR-0652: no location report for the UE in the period.
@@ -2952,6 +3478,13 @@ int main() {
                     } else if (data) {
                         en.ueMobs = data->ueMobs;
                         en.ueComms = data->ueComms;
+                        en.dnPerfInfos = data->dnPerfInfos;
+                        en.smccExps = data->smccExps;
+                        en.nsiLoadLevelInfos = data->nsiLoadLevelInfos;
+                        en.movBehavInfos = data->movBehavInfos;
+                        en.signalStormInfos = data->signalStormInfos;
+                        en.pduSesTrafInfos = data->pduSesTrafInfos;
+                        en.disperInfos = data->disperInfos;
                         en.nwPerfs = data->nwPerfs;
                         en.nfLoadLevelInfos = data->nfLoadLevelInfos;
                         en.abnorBehavrs = data->abnorBehavrs;
@@ -3104,6 +3637,9 @@ int main() {
                                               sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
                                               sbi_gen::NwdafEvent::SERVICE_EXPERIENCE,
                                               sbi_gen::NwdafEvent::SLICE_LOAD_LEVEL,
+                                              sbi_gen::NwdafEvent::NSI_LOAD_LEVEL,
+                                              sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR,
+                                              sbi_gen::NwdafEvent::SIGNALLING_STORM,
                                               sbi_gen::NwdafEvent::UE_MOBILITY,
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
         if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected
@@ -3114,6 +3650,10 @@ int main() {
         }
         if (analytics.ue_communication) { // ADR-0756
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::UE_COMMUNICATION);
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::DN_PERFORMANCE);      // ADR-0938
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::SM_CONGESTION);       // ADR-0940
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::DISPERSION);          // ADR-0941
+            nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC); // ADR-0942
         }
     }
     if (is_mtlf) {
@@ -3145,22 +3685,24 @@ int main() {
     // NWDAF's /qos-mon inbound route. One replica creates the subscription (open_collection lock);
     // it outlives the replica by design -- no takeover/unsubscribe in this slice, disclosed, the
     // same shape as the DCCF collection. Retries until the SMF answers 201.
-    std::thread qos_mon_sub_thread([&] {
+    const auto subscribe_at_smf = [&](const char* source,
+                                      const std::string& event,
+                                      const std::string& path,
+                                      const json& target) {
         bool mine = false; // ADR-0954: also after an error
-        sbi_core::keep_running("nwdaf: SMF QOS_MON subscription", pause, [&] {
+        sbi_core::keep_running(("nwdaf: SMF " + event + " subscription").c_str(), pause, [&] {
             if (!smf_base) {
                 return;
             }
-            mine = mine ||
-                   collected.open_collection(
-                       kSmfQosMonSource, json{{"replica", instance_id}, {"selfBase", self_base}});
+            mine = mine || collected.open_collection(
+                               source, json{{"replica", instance_id}, {"selfBase", self_base}});
             if (!mine) {
-                return; // another replica holds the QOS_MON subscription
+                return; // another replica holds the subscription
             }
-            const json subscription{
-                {"notifId", "nwdaf-qosmon-" + instance_id},
-                {"notifUri", self_base + std::string(kInboundPrefix) + "/qos-mon"},
-                {"eventSubs", json::array({json{{"event", "QOS_MON"}}})}};
+            json subscription{{"notifId", "nwdaf-" + path + "-" + instance_id},
+                              {"notifUri", self_base + std::string(kInboundPrefix) + "/" + path},
+                              {"eventSubs", json::array({json{{"event", event}}})}};
+            subscription.update(target);
             while (running.load()) {
                 long status = -1;
                 std::string error;
@@ -3182,23 +3724,32 @@ int main() {
                     }
                 }
                 if (status == 201) {
-                    spdlog::info("nwdaf: subscribed to the SMF's Nsmf_EventExposure QOS_MON at {}",
+                    spdlog::info("nwdaf: subscribed to the SMF's Nsmf_EventExposure {} at {}",
+                                 event,
                                  *smf_base);
                     return;
                 }
-                spdlog::warn(
-                    "nwdaf: SMF QOS_MON subscription not accepted yet (status {} {}), retrying",
-                    status,
-                    error);
+                spdlog::warn("nwdaf: SMF {} subscription not accepted yet (status {} {}), retrying",
+                             event,
+                             status,
+                             error);
                 if (!pause(10)) {
                     return;
                 }
             }
         });
+    };
+    std::thread qos_mon_sub_thread(
+        [&] { subscribe_at_smf(kSmfQosMonSource, "QOS_MON", "qos-mon", json::object()); });
+    // ADR-0940: every UE, as TS 23.288 6.12.4 step 2 has it, kept as long as all collected data.
+    std::thread smcc_sub_thread([&] {
+        if (is_anlf) {
+            subscribe_at_smf(kSmfSmccSource, "SMCC_EXP", "smcc", json{{"anyUeInd", true}});
+        }
     });
 
     // ADR-0756: per-SUPI collection for UE_COMMUNICATION (TS 23.288 6.7.3.4 step 2c). Every
-    // interval: each SUPI a stored UE_COMMUNICATION subscription targets gets one
+    // interval: each SUPI a stored UE_COMMUNICATION or DN_PERFORMANCE subscription targets gets one
     // Nsmf_EventExposure UPF_EVENT subscription at the SMF (one replica, open_collection lock); a
     // SUPI no subscription targets any more has its SMF subscription deleted. Only the replica that
     // created an SMF subscription deletes it; one that dies leaves it behind (disclosed, as for
@@ -3242,6 +3793,12 @@ int main() {
                             if (es.event.value == sbi_gen::NwdafEvent::UE_COMMUNICATION &&
                                 es.tgtUe && es.tgtUe->supis && es.tgtUe->supis->size() == 1) {
                                 wanted.insert(es.tgtUe->supis->front());
+                            }
+                            if ((es.event.value == sbi_gen::NwdafEvent::DN_PERFORMANCE ||
+                                 es.event.value == sbi_gen::NwdafEvent::DISPERSION ||
+                                 es.event.value == sbi_gen::NwdafEvent::PDU_SESSION_TRAFFIC) &&
+                                es.tgtUe && es.tgtUe->supis) { // ADR-0938, ADR-0941: same reports
+                                wanted.insert(es.tgtUe->supis->begin(), es.tgtUe->supis->end());
                             }
                         }
                     }
@@ -3356,6 +3913,7 @@ int main() {
     }
     if (qos_mon_sub_thread.joinable()) {
         qos_mon_sub_thread.join();
+        smcc_sub_thread.join();
     }
     if (oam_setup_thread.joinable()) {
         oam_setup_thread.join();

@@ -16,8 +16,10 @@
 #include "amf_ue_id_index_store.hpp"
 #include "gnb_association_registry.hpp"
 #include "peer_endpoints.hpp"
+#include "uas_core/uav_authentication.hpp"
 #include "ue_context_store.hpp"
 #include "ue_security_context_store.hpp"
+#include "v2x.hpp"
 
 // AMF's NGAP/N2 termination (TS 38.413) + minimal NAS-5GS (TS 24.501), per docs/DECISIONS.md's
 // staged NGAP/NAS plan (Stage 1: NG Setup; Stage 2: InitialUEMessage -> RegistrationRequest ->
@@ -143,6 +145,7 @@ public:
     // ADR-0486: same, for an SMS payload (DL NAS TRANSPORT, payload container type SMS) -- the
     // SMSF's CP-ACK / CP-DATA arriving as N1N2MessageTransfer n1MessageClass SMS.
     bool send_dl_nas_sms(const std::string& supi, const std::vector<std::uint8_t>& sms);
+    bool send_dl_nas_ue_policy(const std::string& supi, const std::vector<std::uint8_t>& policy);
 
     // ADR-0393: encodes (amf::nas::encode_deregistration_accept) and sends a secured
     // DEREGISTRATION ACCEPT over the registered UE's live association, get-and-incrementing its
@@ -160,7 +163,8 @@ public:
                                      std::uint32_t amf_ue_id,
                                      Access access,
                                      bool re_registration_required,
-                                     const Nssai& not_authorized = {}); // ADR-0907
+                                     const Nssai& not_authorized = {}, // ADR-0907
+                                     bool uas_not_allowed = false);
     // ADR-0907: protects a plain NAS message and sends it, in a DOWNLINK NAS TRANSPORT (with the
     // Allowed NSSAI when there is one) or in what `in_ngap` makes of it. False when the UE is not
     // on that connection.
@@ -184,6 +188,8 @@ public:
 
     // ADR-0917, ADR-0921: a new RFSP index, or network time over the radio, for a connected UE.
     // False when it has no connection.
+    // ADR-0976: what the UE may do over PC5, for its gNB. False: it is not connected.
+    bool send_v2x(const std::string& supi, const amf::V2xForGnb& v2x);
     bool send_policy(const std::string& supi,
                      std::optional<long> rfsp,
                      const std::optional<amf::AccessTime>& time);
@@ -263,6 +269,10 @@ std::vector<std::uint8_t> build_amf_configuration_update(const Nssai& supported_
 // ADR-0907: the owner of a slice wants the UE authenticated again for it, or takes the slice from
 // it. The work goes on after this has returned. False: no such UE is registered here.
 bool slice_notice(const std::string& supi, const SNssaiBytes& slice, bool revoked);
+// The USS wants the drone authenticated again, sends it something, or takes its authorization back
+// (TS 23.256 5.2.4.3 and 5.2.7). The work goes on after this has returned. False: there is no such
+// UUAA here.
+bool uuaa_notice(const std::string& supi, const uas::UavNotice& notice);
 // ADR-0903: another AMF has the UE now, with all its PDU sessions but those still in its entry of
 // the UeContextStore, which are released.
 void registration_moved(const std::string& supi, const std::string& registration_id);

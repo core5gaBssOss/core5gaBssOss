@@ -17,6 +17,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -26,6 +28,7 @@
 #include <vector>
 
 #include "chf_requests.hpp"
+#include "scripted_chf.hpp"
 #include "scripted_upf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -41,135 +44,9 @@ namespace http2 = sbi_core::http2;
 constexpr std::uint32_t kSessionUrr = 1;   // the SMF's URR for the default rating group
 constexpr std::uint64_t kStep = 1'000'000; // config/smf.json no_grant_report_octets
 
-http2::TlsConfig test_tls() {
-    return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
-            .key_path = CERTS_DIR "/hello-nf/key.pem",
-            .ca_path = CERTS_DIR "/ca/ca.crt",
-            .verify = {}};
-}
-
-class ServerThread {
-public:
-    explicit ServerThread(boost::asio::io_context& ioc)
-        : ioc_(ioc), thread_([&ioc] { ioc.run(); }) {}
-    ~ServerThread() {
-        ioc_.stop();
-        thread_.join();
-    }
-    ServerThread(const ServerThread&) = delete;
-    ServerThread& operator=(const ServerThread&) = delete;
-
-private:
-    boost::asio::io_context& ioc_;
-    std::thread thread_;
-};
-
-// Answers Create and every Update with what the test set.
-class ScriptedChf {
-public:
-    explicit ScriptedChf(const json& create) : server_(ioc_, "127.0.0.1", 7784, test_tls()) {
-        const std::string api = "/nchf-convergedcharging/v3/chargingdata";
-        server_.add_route("POST", api, [this, create](const http2::Request& req) {
-            {
-                const std::scoped_lock lock(mutex_);
-                if (out_of_order_) {
-                    http2::Response r;
-                    r.status = 503;
-                    return r;
-                }
-                creates_.push_back(json::parse(req.body));
-                keys_.push_back(req.headers.find("3gpp-sbi-request-info")->second);
-                if (lose_answers_) {
-                    http2::Response r;
-                    r.status = 504;
-                    return r;
-                }
-            }
-            auto r = answer(req, create);
-            r.status = 201;
-            r.headers.emplace("location", "https://127.0.0.1:7784/chargingdata/chg-1");
-            return r;
-        });
-        server_.add_route("POST", api + "/{ref}/update", [this](const http2::Request& req) {
-            const std::scoped_lock lock(mutex_);
-            updates_.push_back(json::parse(req.body));
-            if (out_of_order_) {
-                http2::Response r;
-                r.status = 503;
-                return r;
-            }
-            return answer(req, next_);
-        });
-        server_.add_route("POST", api + "/{ref}/release", [this](const http2::Request& req) {
-            const std::scoped_lock lock(mutex_);
-            releases_.push_back(json::parse(req.body));
-            keys_.push_back(req.headers.find("3gpp-sbi-request-info")->second);
-            http2::Response r;
-            r.status = lose_answers_ ? 504 : 204;
-            return r;
-        });
-        server_.start();
-        thread_.emplace(ioc_);
-    }
-    void next(json unit_information) {
-        const std::scoped_lock lock(mutex_);
-        next_ = std::move(unit_information);
-    }
-    void out_of_order(bool yes) {
-        const std::scoped_lock lock(mutex_);
-        out_of_order_ = yes;
-    }
-    // It works on each Create and Release, and the SMF does not hear of it.
-    void lose_answers(bool yes) {
-        const std::scoped_lock lock(mutex_);
-        lose_answers_ = yes;
-    }
-    // The idempotency keys of the Creates and Releases, in order.
-    std::vector<std::string> keys() {
-        const std::scoped_lock lock(mutex_);
-        return keys_;
-    }
-    std::vector<json> creates() {
-        const std::scoped_lock lock(mutex_);
-        return creates_;
-    }
-    std::vector<json> updates() {
-        const std::scoped_lock lock(mutex_);
-        return updates_;
-    }
-    std::vector<json> releases() {
-        const std::scoped_lock lock(mutex_);
-        return releases_;
-    }
-
-private:
-    static http2::Response answer(const http2::Request& req, const json& information) {
-        const auto body = json::parse(req.body);
-        json units = json::array();
-        for (const auto& usage : body.value("multipleUnitUsage", json::array())) {
-            auto unit = information;
-            unit["ratingGroup"] = usage.at("ratingGroup");
-            units.push_back(unit);
-        }
-        return http2::Response::json(
-            200,
-            json{{"invocationTimeStamp", body.at("invocationTimeStamp")},
-                 {"invocationSequenceNumber", body.at("invocationSequenceNumber")},
-                 {"multipleUnitInformation", units}}
-                .dump());
-    }
-    boost::asio::io_context ioc_;
-    http2::Server server_;
-    std::mutex mutex_;
-    json next_ = json::object();
-    bool out_of_order_ = false;
-    bool lose_answers_ = false;
-    std::vector<std::string> keys_;
-    std::vector<json> creates_;
-    std::vector<json> updates_;
-    std::vector<json> releases_;
-    std::optional<ServerThread> thread_;
-};
+using nf_test::ScriptedChf;
+using nf_test::ServerThread;
+using nf_test::test_tls;
 
 using Limits = std::pair<std::uint64_t, std::uint64_t>;
 
@@ -833,5 +710,35 @@ TEST(SmfNoUpf, ASessionWithoutOneIsRefusedWithACause) {
     ASSERT_TRUE(parts.has_value());
     // PDU SESSION ESTABLISHMENT REJECT (0xC3), 5GSM cause #26.
     EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A", 5));
+    EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
+}
+
+// ADR-0939: a DNN with too many new sessions. The phone is told how long to wait.
+TEST(SmfCongested, ASessionAboveTheLimitIsRefusedWithABackOffTime) {
+    std::ifstream in(CONFIG_DIR "/smf.json");
+    auto config = json::parse(in);
+    config["congestion_control"] =
+        json::array({{{"dnn", "ims"},
+                      {"sessions_per_minute", 0},
+                      {"back_off_seconds", {{"from", 90}, {"to", 90}}}}});
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("smf-congested-" + std::to_string(::getpid()) + ".json");
+    std::ofstream(file) << config.dump();
+    ::setenv("SMF_CONFIG_FILE", file.c_str(), 1);
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    lab.start(); // "internet" has no limit
+    ::unsetenv("SMF_CONFIG_FILE");
+    std::filesystem::remove(file);
+    ASSERT_FALSE(HasFatalFailure());
+    const auto creates = lab.chf.creates().size();
+    const auto resp = lab.ask_for_session("ims");
+    ASSERT_TRUE(resp.has_value());
+    EXPECT_EQ(resp->status, 503);
+    const auto parts =
+        sbi_core::multipart::parse(resp->headers.find("content-type")->second, resp->body);
+    ASSERT_TRUE(parts.has_value());
+    EXPECT_EQ(json::parse(parts->at(0).body).at("error").at("cause"), "DNN_CONGESTION");
+    // 5GSM cause #26 and the back-off timer: 3 times 30 seconds.
+    EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A\x37\x01\x83", 8));
     EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
 }

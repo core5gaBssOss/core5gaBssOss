@@ -55,6 +55,7 @@ struct HandoverRequest { // 9.2.3.4
     std::uint8_t amf_pointer = 0;
     Bytes source_to_target;
     std::optional<AccessTime> time; // ADR-0921
+    V2xForGnb v2x;                  // ADR-0976
 };
 Bytes encode_handover_request(const HandoverRequest& in);
 
@@ -109,6 +110,7 @@ struct PathSwitchAcknowledge { // 9.2.3.9
     std::vector<SessionTransfer> released;
     Nssai allowed_nssai;
     std::optional<AccessTime> time; // ADR-0921
+    V2xForGnb v2x;                  // ADR-0976
 };
 Bytes encode_path_switch_acknowledge(const PathSwitchAcknowledge& in);
 Bytes encode_path_switch_failure(const UeIds& ue, const std::vector<SessionTransfer>& released);

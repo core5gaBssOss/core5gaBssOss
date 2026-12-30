@@ -29,4 +29,9 @@ sbi_core::http2::Response order_not_found() {
     return sbi_core::http2::problem_response(404, "Not Found", "order not found", std::nullopt);
 }
 
+sbi_core::http2::Response company_not_found() {
+    return sbi_core::http2::problem_response(
+        404, "Not Found", "no such shared balance", std::nullopt);
+}
+
 } // namespace provisioning::order_api

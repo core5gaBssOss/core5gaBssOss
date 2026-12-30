@@ -621,6 +621,45 @@ TEST(CdrDorisOutage, UnderTrafficTheIntervalHolds) {
     traffic.join();
 }
 
+// ADR-0965: sessions end all the time, and the search for their missing CDRs does not make many
+// small requests of what the interval collects. Each session is still checked.
+TEST(CdrDorisOutage, SessionsThatEndAllTheTimeDoNotShortenTheInterval) {
+    const TempDir dir;
+    auto options = doris_options();
+    options.batch_size = 1000;
+    options.flush_interval_ms = 2000;
+    options.journal_dir = dir.path();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable; CI has one";
+    }
+    EXPECT_EQ(writer.flush_interval(), 2s);
+    EXPECT_EQ(writer.batch_size(), 1000);
+    const auto prefix = "ending-" + std::to_string(::getpid()) + "-";
+    std::atomic<int> gaps = 0;
+    int ended = 0;
+    const auto inserts = cdr_inserts.load();
+    {
+        chf::CdrGapChecker checker(
+            writer,
+            [&](const std::string&, const std::vector<std::int64_t>& missing) {
+                gaps += missing == std::vector<std::int64_t>{2} ? 1 : 1000;
+            },
+            writer.flush_interval());
+        const auto until = std::chrono::steady_clock::now() + 8s;
+        for (; std::chrono::steady_clock::now() < until; ++ended) {
+            const auto ref = prefix + std::to_string(ended);
+            write_releases(writer, ref, 1, 1);
+            write_releases(writer, ref, 3, 3); // CDR 2 is missing
+            checker.check(ref);
+            std::this_thread::sleep_for(5ms);
+        }
+        EXPECT_LE(cdr_inserts - inserts, 10) << "more than two requests per interval";
+        EXPECT_GT(gaps.load(), 0) << "nothing is checked while there is traffic";
+    }
+    EXPECT_EQ(gaps.load(), ended);
+}
+
 // ADR-0892, for both ways into Doris.
 class CdrLoading : public testing::TestWithParam<bool> {
 protected:

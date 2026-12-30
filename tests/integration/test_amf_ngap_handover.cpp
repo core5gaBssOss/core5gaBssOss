@@ -1080,6 +1080,23 @@ TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
         }
         ASSERT_EQ(status, 201) << body;
+
+        // ADR-0945: how many requests each UE sends, told every two seconds.
+        auto signalling = json::parse(sub_req.body);
+        auto& wanted = signalling["subscription"];
+        wanted["eventList"] =
+            json::array({json{{"type", "SIGNALLING_MEASUREMENT_UE_RELATED_REPORT"}}});
+        wanted["notifyCorrelationId"] = "signalling";
+        sub_req.body = signalling.dump();
+        const auto refused = client.send(sub_req);
+        ASSERT_TRUE(refused.has_value());
+        EXPECT_EQ(refused->status, 400) << "without a period: " << refused->body;
+        wanted["options"] = {{"trigger", "PERIODIC"}, {"repPeriod", 2}};
+        sub_req.body = signalling.dump();
+        const auto accepted = client.send(sub_req);
+        ASSERT_TRUE(accepted.has_value());
+        ASSERT_EQ(accepted->status, 201) << accepted->body;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500)); // the AMF looks once a second
     }
 
     NgapTestGnb gnb;
@@ -1090,11 +1107,28 @@ TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
     RegisteredUe ue;
     ASSERT_NO_FATAL_FAILURE(register_ue(gnb, kUeRanId, ue));
 
+    const auto of_registration = [](const json& n) {
+        return n.at("notifyCorrelationId") == "nwdaf-ue-mobility-1";
+    };
+    const auto counts_registration = [](const json& n) {
+        const auto& info =
+            n.at("reportList").at(0).value("signallingMeasurementUeRelatedInfo", json::object());
+        for (const auto& one : info.value("ueRelatedInfoList", json::array())) {
+            for (const auto& count : one.at("ueSignallingInfoList")) {
+                if (one.at("supi") == nf_test::kTestSupi &&
+                    count.at("ueSignallingType") == "INITIAL_REGISTRATION") {
+                    return count.at("numOfReq") == 1 && count.at("numOfReqReject") == 0;
+                }
+            }
+        }
+        return false;
+    };
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < deadline) {
         {
             std::lock_guard<std::mutex> lock(notifications_mutex);
-            if (!notifications.empty()) {
+            if (std::ranges::any_of(notifications, of_registration) &&
+                std::ranges::any_of(notifications, counts_registration)) {
                 break;
             }
         }
@@ -1104,8 +1138,11 @@ TEST(AmfNgapTestGnb, RegistrationIsNotifiedToNamfEventExposureSubscribers) {
     std::lock_guard<std::mutex> lock(notifications_mutex);
     ASSERT_FALSE(notifications.empty())
         << "the AMF never sent Namf_EventExposure_Notify for the registration";
-    const auto& n = notifications.front();
-    EXPECT_EQ(n.at("notifyCorrelationId").get<std::string>(), "nwdaf-ue-mobility-1");
+    EXPECT_TRUE(std::ranges::any_of(notifications, counts_registration))
+        << "one registration counted: " << json(notifications).dump();
+    const auto found = std::ranges::find_if(notifications, of_registration);
+    ASSERT_NE(found, notifications.end());
+    const auto& n = *found;
     EXPECT_TRUE(n.contains("amfId"));
     const auto& reports = n.at("reportList");
     bool saw_rm = false;

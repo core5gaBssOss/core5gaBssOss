@@ -483,6 +483,51 @@ void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const j
 
 } // namespace
 
+namespace {
+
+// ADR-0987: `delta` more for the party that uses a shared balance and for its department. False,
+// and nothing changed, when that takes one of them over its limit; less is always possible. A
+// party without a row has no limit. The caller has locked the bucket's row, so these cannot cross.
+bool count_for_party(pqxx::work& txn,
+                     const std::string& bucket_id,
+                     const std::vector<bss_sid::RelatedParty>& parties,
+                     double delta,
+                     bool enforce,
+                     std::string& refused_by) {
+    if (parties.empty() || delta == 0.0) {
+        return true;
+    }
+    static const std::string kLevels =
+        "FROM balance_mgmt.spending_limit l WHERE l.bucket_id = $1 AND (l.party_id = $2 OR "
+        "l.party_id = (SELECT parent_id FROM balance_mgmt.spending_limit WHERE bucket_id = $1 AND "
+        "party_id = $2))";
+    // The period in UTC; what was used in an earlier one does not count.
+    static const std::string kSince =
+        "(CASE l.period WHEN 'none' THEN l.period_start ELSE date_trunc(l.period, now() AT TIME "
+        "ZONE 'UTC') AT TIME ZONE 'UTC' END)";
+    static const std::string kUsed =
+        "(CASE WHEN l.period_start < " + kSince + " THEN 0 ELSE l.used END)";
+    if (enforce && delta > 0.0) {
+        const auto over =
+            txn.exec("SELECT l.party_id " + kLevels + " AND l.amount IS NOT NULL AND " + kUsed +
+                         " + $3::numeric > l.amount ORDER BY l.parent_id IS "
+                         "NULL LIMIT 1",
+                     pqxx::params{bucket_id, parties.front().id, delta});
+        if (!over.empty()) {
+            refused_by = over[0][0].as<std::string>();
+            return false;
+        }
+    }
+    txn.exec("UPDATE balance_mgmt.spending_limit u SET used = n.used, period_start = n.since FROM "
+             "(SELECT l.party_id AS party, GREATEST(0, " +
+                 kUsed + " + $3::numeric) AS used, GREATEST(l.period_start, " + kSince +
+                 ") AS since " + kLevels + ") n WHERE u.bucket_id = $1 AND u.party_id = n.party",
+             pqxx::params{bucket_id, parties.front().id, delta});
+    return true;
+}
+
+} // namespace
+
 MutationResult<bss_sid::AdjustBalance>
 BalanceStore::adjust(bss_sid::AdjustBalance request,
                      const std::optional<std::string>& idempotency_key) {
@@ -504,6 +549,9 @@ BalanceStore::adjust(bss_sid::AdjustBalance request,
                  "$1, updated_at = now() WHERE id = $2 AND remaining_value_amount + $1 >= 0",
                  pqxx::params{amount, bucket_id})
             .affected_rows() > 0;
+    if (std::string party; succeeded) { // it was held before, so it is within the limits
+        count_for_party(txn, bucket_id, request.relatedParty, -amount, /*enforce=*/false, party);
+    }
 
     const auto adjust_id = next_id(txn, "adjust_balance_id_seq");
     request.id = adjust_id;
@@ -591,7 +639,19 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                        "- $1, updated_at = now() WHERE id = $2 AND reserved_value_amount >= $1",
                        pqxx::params{refund, bucket_id});
     }
-    const bool succeeded = upd.affected_rows() > 0;
+    bool succeeded = upd.affected_rows() > 0;
+    if (std::string party; succeeded && !count_for_party(txn,
+                                                         bucket_id,
+                                                         request.relatedParty,
+                                                         amount,
+                                                         /*enforce=*/true,
+                                                         party)) {
+        succeeded = false;
+        request.reason = "the limit of " + party + " is reached";
+        txn.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = remaining_value_amount + "
+                 "$1, reserved_value_amount = reserved_value_amount - $1 WHERE id = $2",
+                 pqxx::params{amount, bucket_id});
+    }
 
     const auto reserve_id = next_id(txn, "reserve_balance_id_seq");
     request.id = reserve_id;

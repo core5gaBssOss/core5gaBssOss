@@ -2,8 +2,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "discovery_authz.hpp"
 
@@ -45,7 +47,21 @@ struct ServedQuery {
     // ADR-0933: `amf-region-id` and `amf-set-id`, for an AMF, or empty.
     std::string amf_region_id;
     std::string amf_set_id;
+    // ADR-0977: what a PCF must have in its pcfInfo, by the names there: `v2xSupportInd` and the
+    // like with their value, `v2xCapability` and the like with the capabilities asked for.
+    nlohmann::json pcf_info = nlohmann::json::object();
 };
+
+// The query parameters of pcf_info (TS 29.510 table 6.2.3.2.3.1-1): the name in the query, the one
+// in the pcfInfo.
+inline constexpr std::array<std::pair<const char*, const char*>, 3> kPcfSupport{
+    {{"v2x-support-ind", "v2xSupportInd"},
+     {"a2x-support-ind", "a2xSupportInd"},
+     {"prose-support-ind", "proseSupportInd"}}};
+inline constexpr std::array<std::pair<const char*, const char*>, 3> kPcfCapabilities{
+    {{"v2x-capability", "v2xCapability"},
+     {"a2x-capability", "a2xCapability"},
+     {"prose-capability", "proseCapability"}}};
 
 // The profile with its sNssais reduced to those asked for, or nullopt when it does not serve what
 // is asked. An SMF or UPF must have the slice and the DNN in the same item of its smfInfo or

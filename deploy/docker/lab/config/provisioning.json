@@ -2,10 +2,11 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "advertised_ipv4": "172.30.0.70",
+  "advertised_ipv4": "172.30.0.72",
   "orchestration_database_url": "postgresql://postgres@postgres-chf:5432/orchestration",
   "charging_database_url": "postgresql://postgres@postgres-chf:5432/charging",
   "db_pool_size": 8,
+  "product_end_check_seconds": 5,
   "udr_base_url": "https://udr:7781",
   "serving_plmn_id": "99970",
   "authentication": {

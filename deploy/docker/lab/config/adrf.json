@@ -1,6 +1,6 @@
 {
   "port": 7804,
-  "advertised_ipv4": "172.30.0.11",
+  "advertised_ipv4": "172.30.0.12",
   "self_base_url": "https://adrf:7804",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9490",

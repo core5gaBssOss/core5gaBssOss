@@ -88,17 +88,18 @@ PlanResult plan_for(const json& sub) {
         }
     }
     if (const auto it = event.find("granularityOfMeasurement");
-        it != event.end() && *it != "PER_SESSION") {
+        it != event.end() && *it != "PER_SESSION" && *it != "PER_FLOW") {
         return reject(at + "/granularityOfMeasurement",
-                      "only PER_SESSION is supported by this UPF");
+                      "only PER_SESSION and PER_FLOW are supported by this UPF");
     }
     if (event.contains("appIds") || event.contains("trafficFilters")) {
         return reject(at + (event.contains("appIds") ? "/appIds" : "/trafficFilters"),
-                      "per-application and per-flow measurement are not supported by this UPF");
+                      "this UPF measures the flows of the session's PDRs, not chosen ones");
     }
 
     Plan plan;
     plan.immediate = event.value("immediateFlag", false);
+    plan.per_flow = event.value("granularityOfMeasurement", json()) == "PER_FLOW";
     plan.notify_uri = sub.value("eventNotifyUri", std::string{});
     plan.correlation_id = sub.value("notifyCorrelationId", std::string{});
 
@@ -202,19 +203,28 @@ std::optional<Clock::time_point> parse_date_time(const std::string& s) {
 }
 
 json notification_item(const Plan& plan,
-                       const usage::Volumes& volumes,
+                       const Measured& measured,
                        Clock::time_point now,
                        Clock::time_point start) {
+    const auto measurement = [](const usage::Volumes& volumes) {
+        return json{{"volumeMeasurement",
+                     {{"totalVolume", traffic_volume(volumes.total)},
+                      {"ulVolume", traffic_volume(volumes.uplink)},
+                      {"dlVolume", traffic_volume(volumes.downlink)}}}};
+    };
     json item{
         {"eventType", kUserDataUsageMeasures},
         {"timeStamp", date_time(now)},
         {"startTime", date_time(start)},
-        {"userDataUsageMeasurements",
-         json::array({json{{"volumeMeasurement",
-                            {{"totalVolume", traffic_volume(volumes.total)},
-                             {"ulVolume", traffic_volume(volumes.uplink)},
-                             {"dlVolume", traffic_volume(volumes.downlink)}}}}})},
+        {"userDataUsageMeasurements", json::array({measurement(measured.session)})},
     };
+    for (const auto& [description, volumes] : measured.flows) {
+        if (plan.per_flow && volumes.total > 0) {
+            auto one = measurement(volumes);
+            one["flowInfo"] = {{"flowDescription", description}};
+            item["userDataUsageMeasurements"].push_back(std::move(one));
+        }
+    }
     std::array<char, INET6_ADDRSTRLEN> text{};
     if (plan.ue.ipv4.has_value()) {
         inet_ntop(AF_INET, plan.ue.ipv4->data(), text.data(), text.size());

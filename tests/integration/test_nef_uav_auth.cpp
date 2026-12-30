@@ -35,8 +35,8 @@ TEST(NefUavAuth, UssRequestCarriesOnlyTs29255Attributes) {
     EXPECT_EQ(out.at("notifyCorrId"), "c1");
     EXPECT_EQ(out.at("pei"), "imei-490154203237518");
     EXPECT_EQ(out.at("authContainer")[0].at("authMsgPayload").at("contentId"), "aa1");
-    // authMsgType: Bytes (TS 29.256) vs enum UUAA/C2AUTH (TS 29.255), no mapping -- not carried.
-    EXPECT_FALSE(out.at("authContainer")[0].contains("authMsgType"));
+    // The octet of TS 24.501 9.11.2.15 (TS 29.256) and its name (TS 29.255).
+    EXPECT_EQ(out.at("authContainer")[0].at("authMsgType"), "UUAA");
     for (const char* k :
          {"authServerAddress", "authNotificationURI", "nfType", "dnn", "sNssai", "ueLocInfo"}) {
         EXPECT_FALSE(out.contains(k)) << k << " is not a TS29255 UAVAuthInfo attribute";
@@ -70,7 +70,7 @@ TEST(NefUavAuth, ConsumerResponseDropsUnmappableAttributes) {
     EXPECT_EQ(out.at("notifyCorrId"), "c1");
     EXPECT_EQ(out.at("authProfIndex"), "p1");
     EXPECT_EQ(out.at("authContainer")[0].at("authResult"), "AUTH_SUCCESS");
-    EXPECT_FALSE(out.at("authContainer")[0].contains("authMsgType"));
+    EXPECT_EQ(out.at("authContainer")[0].at("authMsgType"), "AQ==");
     // BitRate (TS 29.255) vs Ambr {uplink, downlink} (TS 29.256): no mapping -- not carried.
     EXPECT_FALSE(out.contains("authSessAmbr"));
 }
@@ -135,6 +135,48 @@ TEST(NefUavAuth, ContextStoreIsBounded) {
     EXPECT_FALSE(store.put(b)) << "full";
     EXPECT_TRUE(store.put(a)) << "replacing an existing context is not growth";
     EXPECT_EQ(store.find_by_corr("c1")->gpsi, "g1");
-    store.erase("g1", "s");
+    store.erase(a);
     EXPECT_EQ(store.size(), 0U);
+}
+
+TEST(NefUavAuth, EachConsumerHasItsOwnContext) {
+    nef::uav::ContextStore store(3);
+    nef::uav::Context amf{
+        .notify_corr_id = "c1", .uss_base_url = "u", .gpsi = "g", .service_level_id = "s"};
+    amf.consumer_notify_uri = "https://amf/1";
+    auto smf = amf;
+    smf.notify_corr_id = "c2";
+    smf.consumer_notify_uri = "https://smf/1";
+    smf.authorized = true;
+    ASSERT_TRUE(store.put(amf));
+    ASSERT_TRUE(store.put(smf));
+    EXPECT_EQ(store.find("g", "s", "https://amf/1")->notify_corr_id, "c1");
+    EXPECT_FALSE(store.find("g", "s", std::nullopt).has_value());
+    EXPECT_EQ(store.find_any("g", "s")->notify_corr_id, "c2") << "the authorized one";
+    EXPECT_FALSE(store.find_any("g", "").has_value());
+    store.erase(smf);
+    EXPECT_EQ(store.find_any("g", "s")->notify_corr_id, "c1");
+}
+
+TEST(NefUavAuth, C2AuthorizationHasItsOwnTypeAndResult) {
+    auto info = nnef_info();
+    EXPECT_FALSE(nef::uav::only_c2(info));
+    info.authContainer->front().authMsgType = "Ag==";
+    EXPECT_TRUE(nef::uav::only_c2(info));
+    const json out = nef::uav::to_uss_request(info, "https://nef/n", "c1");
+    EXPECT_EQ(out.at("authContainer")[0].at("authMsgType"), "C2AUTH");
+    info.authContainer.reset();
+    EXPECT_FALSE(nef::uav::only_c2(info));
+
+    // A refused C2 authorization leaves the UUAA beside it successful, in either order.
+    const json uuaa{{"authMsgType", "UUAA"}, {"authResult", "AUTH_SUCCESS"}};
+    const json c2{{"authMsgType", "C2AUTH"}, {"authResult", "AUTH_FAIL"}};
+    for (const auto& both : {json::array({uuaa, c2}), json::array({c2, uuaa})}) {
+        EXPECT_EQ(nef::uav::final_auth_result(json{
+                      {"authContainer", both}}.get<sbi_gen::UAVAuthResponse_Naf_Authentication>()),
+                  "AUTH_SUCCESS");
+    }
+    EXPECT_EQ(nef::uav::final_auth_result(json{{"authContainer", json::array({c2})}}
+                                              .get<sbi_gen::UAVAuthResponse_Naf_Authentication>()),
+              "AUTH_FAIL");
 }

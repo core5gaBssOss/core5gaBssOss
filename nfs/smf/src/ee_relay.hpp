@@ -38,6 +38,7 @@ namespace smf::ee {
 inline constexpr const char* kPduSesEst = "PDU_SES_EST";
 inline constexpr const char* kPduSesRel = "PDU_SES_REL";
 inline constexpr const char* kUpfEvent = "UPF_EVENT";
+inline constexpr const char* kSmccExp = "SMCC_EXP"; // ADR-0939
 
 // What a PDU session contributes to an EventNotification and to a UPF subscription. From the SM
 // context the SMF stores at establishment.
@@ -50,6 +51,7 @@ struct SessionInfo {
     std::string ue_ipv4;        // empty when the session has none
     std::string ue_ipv6_prefix; // the same
     std::string upf_ip;         // the N4 peer, to pick the UPF instance; empty when unknown
+    nlohmann::json more = nlohmann::json::object(); // other members of the EventNotification
 };
 SessionInfo session_info(const std::string& sm_context_ref, const nlohmann::json& sm_context);
 

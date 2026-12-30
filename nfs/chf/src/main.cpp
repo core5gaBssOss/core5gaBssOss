@@ -704,7 +704,9 @@ int main() {
             nf_config::fatal("chf: direct-insert CDR mode is configured but Doris (the CDR sink) "
                              "is unreachable, or cdr_journal_dir cannot be used (see above)");
         }
-        spdlog::info("chf: connected to Doris (CDF)");
+        spdlog::info("chf: connected to Doris (CDF), CDRs are sent every {} ms or {} at a time",
+                     cdr_writer.flush_interval().count(),
+                     cdr_writer.batch_size());
     } else if (cdr_event_bus_brokers.empty()) {
         nf_config::fatal("chf: no CDR sink -- direct-insert is off and no event-bus brokers are "
                          "configured; CDRs would have nowhere to persist");
@@ -935,7 +937,8 @@ int main() {
                           "never reached the CDR store",
                           ref,
                           numbers);
-        });
+        },
+        std::max(cdr_writer.flush_interval(), std::chrono::milliseconds(1000)));
     auto release_counter = meter->CreateUInt64Counter("chf_charging_data_release_total",
                                                       "Total Nchf_ConvergedCharging_Release calls");
     auto update_counter = meter->CreateUInt64Counter("chf_charging_data_update_total",
@@ -1064,6 +1067,12 @@ int main() {
     // use" after the SBI port was already overridable.
     const auto diameter_port =
         nf_config::require<unsigned short>(config, "diameter_port", "CHF_DIAMETER_PORT");
+    // ADR-0974: how many sessions of one peer are served at a time.
+    const auto diameter_lanes = nf_config::require<std::size_t>(
+        config, "diameter_lanes_per_connection", "CHF_DIAMETER_LANES_PER_CONNECTION");
+    if (diameter_lanes < 1 || diameter_lanes > 256) {
+        nf_config::fatal("chf: diameter_lanes_per_connection must be from 1 to 256");
+    }
     const auto cap_port = nf_config::require<unsigned short>(config, "cap_port", "CHF_CAP_PORT");
     chf::DiameterServer diameter_server(diameter_port,
                                         kDiameterOriginHost,
@@ -1088,7 +1097,8 @@ int main() {
                                         acr_stop_counter.get(),
                                         slr_initial_counter.get(),
                                         slr_intermediate_counter.get(),
-                                        str_counter.get());
+                                        str_counter.get(),
+                                        diameter_lanes);
     // P15 (ADR-0285): the Diameter front door's own TPS ceiling, separate from the SBI one --
     // "per-protocol" is what P15 asks for, and a shared budget would let an SBI storm starve Gy.
     // OFF unless `diameter_max_tps` is configured; see diameter_server.cpp's own Result-Code
@@ -1208,7 +1218,7 @@ int main() {
     server.add_route(
         "POST",
         "/internal-billing/v1/runs",
-        [&cdr_writer, &balance_client](const sbi_core::http2::Request& req) {
+        [&cdr_writer, &balance_client, &customer_products](const sbi_core::http2::Request& req) {
             json body;
             try {
                 body = json::parse(req.body);
@@ -1302,7 +1312,23 @@ int main() {
                              subscribers.size(),
                              body["billingAccountId"].get<std::string>());
             }
-            const auto items = chf::cdrs_to_billing_items(cdrs);
+            auto items = chf::cdrs_to_billing_items(cdrs);
+            if (customer_products.has_value()) { // ADR-0986: products with a price of their own
+                for (const auto& subscriber :
+                     subscribers.empty() ? std::vector<std::string>{""} : subscribers) {
+                    const auto charges = customer_products->charges(
+                        balance_client, subscriber, query.period_start, query.period_end);
+                    if (!charges.has_value()) { // a bill without them would ask for too little
+                        return sbi_core::http2::problem_response(
+                            503,
+                            "Service Unavailable",
+                            "the products bought in this period are not known",
+                            std::nullopt);
+                    }
+                    const auto bought = chf::purchases_to_billing_items(*charges);
+                    items.insert(items.end(), bought.begin(), bought.end());
+                }
+            }
             const auto result =
                 billing::run_bill(body["billingAccountId"].get<std::string>(),
                                   body["billNo"].get<std::string>(),

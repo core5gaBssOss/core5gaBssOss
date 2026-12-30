@@ -99,6 +99,7 @@ add_executable(integration_tests
     test_udr_aiot_data.cpp
     test_udr_oam_provisioning.cpp
     test_customer_orders.cpp
+    test_company_limits.cpp
     test_udm_ueau_from_udr.cpp
     test_udm_udr_overload.cpp
     test_udm_invalid_params.cpp
@@ -123,7 +124,7 @@ add_executable(integration_tests
     test_amf_pdu_session_resource_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp
     test_amf_pdu_session_resource_modify.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_modify.cpp
     test_amf_pdu_session_resource_release.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_release.cpp
-    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp
+    test_amf_initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/initial_context_setup.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/v2x.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/handover_messages.cpp
     test_amf_paging.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/paging.cpp
     test_access_policies.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/am_policy.cpp
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/access_policies.cpp
@@ -614,6 +615,67 @@ target_compile_definitions(ees_tests PRIVATE
 )
 gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
 
+# ADR-0972: the UAE server for drones through the real nrf, nef and uae; its subscriptions are in
+# Valkey (UAE_REDIS_URL) or the last tests skip.
+add_executable(uae_tests test_uae.cpp)
+target_link_libraries(uae_tests PRIVATE uae_core GTest::gtest_main)
+add_dependencies(uae_tests nrf nef aanf uae)
+target_compile_definitions(uae_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    UAE_PATH="$<TARGET_FILE:uae>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    UAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/uae.json"
+)
+gtest_discover_tests(uae_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0978: the VAE server for vehicles, in the same way (VAE_REDIS_URL).
+add_executable(vae_tests test_vae.cpp)
+target_link_libraries(vae_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest_main)
+add_dependencies(vae_tests nrf nef vae)
+target_compile_definitions(vae_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    VAE_PATH="$<TARGET_FILE:vae>"
+    NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
+    VAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/vae.json"
+)
+gtest_discover_tests(vae_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0979: the ADM for Ambient IoT devices through the real nrf, udr and adm.
+add_executable(adm_tests test_adm.cpp)
+target_link_libraries(adm_tests PRIVATE adm_core sbi_core GTest::gtest_main)
+add_dependencies(adm_tests nrf udr adm)
+target_compile_definitions(adm_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    ADM_PATH="$<TARGET_FILE:adm>"
+    ADM_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/adm.json"
+)
+gtest_discover_tests(adm_tests PROPERTIES TIMEOUT 300)
+
+# ADR-0980, ADR-0981: Ambient IoT through the real nrf, udr, adm, amf and aiotf.
+add_executable(aiotf_tests test_aiotf.cpp ngap_test_gnb.cpp)
+target_link_libraries(aiotf_tests PRIVATE
+    aiot_core ngap_core ngap_generated sbi_core sbi_generated GTest::gtest_main)
+add_dependencies(aiotf_tests nrf udr adm amf aiotf nef)
+target_compile_definitions(aiotf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    ADM_PATH="$<TARGET_FILE:adm>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    AIOTF_PATH="$<TARGET_FILE:aiotf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+)
+gtest_discover_tests(aiotf_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0928: the 5G DDNMF, PC3a and its charging on N48, through the real nrf, udr, udm, aanf, chf
 # and ddnmf; its entries are in Valkey (DDNMF_REDIS_URL) or the last tests skip.
 add_executable(ddnmf_tests test_ddnmf.cpp)
@@ -871,6 +933,7 @@ target_include_directories(upf_idle_datapath_tests PRIVATE ${CMAKE_SOURCE_DIR}/n
 target_link_libraries(upf_idle_datapath_tests PRIVATE sbi_generated ngap_core ngap_generated pfcp_core sbi_core cap GTest::gtest GTest::gtest_main)
 add_dependencies(upf_idle_datapath_tests upf)
 target_compile_definitions(upf_idle_datapath_tests PRIVATE UPF_PATH="$<TARGET_FILE:upf>"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     UPF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/upf.json")
 gtest_discover_tests(upf_idle_datapath_tests PROPERTIES TIMEOUT 120 RESOURCE_LOCK pfcp_8805)
 
@@ -1193,6 +1256,14 @@ gtest_discover_tests(nwdaf_user_data_congestion_tests PROPERTIES TIMEOUT 60)
 # ADR-0756: UE_COMMUNICATION from the UPF's USER_DATA_USAGE_MEASURES reports. No processes, no
 # network.
 add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
+    test_nwdaf_dn_performance.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dn_performance.cpp
+    test_nwdaf_sm_congestion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/sm_congestion.cpp
+    test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
+    test_nwdaf_nsi_load.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/nsi_load.cpp
+    test_nwdaf_movement_behaviour.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/movement_behaviour.cpp
+    test_nwdaf_signalling_storm.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/signalling_storm.cpp
+    test_nwdaf_pdu_session_traffic.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/pdu_session_traffic.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/ue_communication.cpp)
 target_include_directories(nwdaf_ue_communication_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src)
 target_link_libraries(nwdaf_ue_communication_tests PRIVATE sbi_generated sbi_core
@@ -1245,6 +1316,7 @@ target_link_libraries(smf_no_grant_tests PRIVATE
     pfcp_core sbi_core nf_config GTest::gtest GTest::gtest_main)
 add_dependencies(smf_no_grant_tests nrf smf pcf)
 target_compile_definitions(smf_no_grant_tests PRIVATE
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     SMF_PATH="$<TARGET_FILE:smf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
@@ -1289,6 +1361,35 @@ add_executable(nef_ims_events_tests test_nef_ims_events.cpp
 target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0937
+add_executable(nef_analytics_exposure_tests test_nef_analytics_exposure.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/analytics_exposure.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)
+target_include_directories(nef_analytics_exposure_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_analytics_exposure_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_analytics_exposure_tests PROPERTIES TIMEOUT 60)
+add_executable(nef_analytics_e2e_tests test_nef_analytics_e2e.cpp)
+target_link_libraries(nef_analytics_e2e_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nef_analytics_e2e_tests nrf nef nwdaf)
+target_compile_definitions(nef_analytics_e2e_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nef_analytics_e2e_tests PROPERTIES TIMEOUT 300)
+add_executable(nwdaf_sm_congestion_e2e_tests test_nwdaf_sm_congestion_e2e.cpp)
+target_link_libraries(nwdaf_sm_congestion_e2e_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_sm_congestion_e2e_tests nrf smf nwdaf)
+target_compile_definitions(nwdaf_sm_congestion_e2e_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nwdaf_sm_congestion_e2e_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0921: the network time over the radio (N89) with scripted peers.
 add_executable(time_distribution_tests test_time_distribution.cpp
@@ -1573,3 +1674,31 @@ target_compile_definitions(amf_reallocation_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(amf_reallocation_tests PROPERTIES TIMEOUT 300)
+
+# UUAA-MM, TS 23.256 5.2.2: a drone, its USS and the core between them.
+add_executable(uas_core_tests test_uas_core.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/uuaa.cpp ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
+target_include_directories(uas_core_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/amf/src)
+target_link_libraries(uas_core_tests PRIVATE uas_core sbi_core sbi_generated ngap_core
+    ngap_generated aka_crypto GTest::gtest GTest::gtest_main)
+gtest_discover_tests(uas_core_tests PROPERTIES TIMEOUT 60)
+
+add_executable(drone_authentication_tests
+    test_drone_authentication.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
+target_link_libraries(drone_authentication_tests PRIVATE
+    sbi_core pfcp_core ngap_core ngap_generated aka_crypto libpqxx::pqxx OpenSSL::SSL OpenSSL::Crypto
+    GTest::gtest GTest::gtest_main)
+add_dependencies(drone_authentication_tests nrf udr udm ausf pcf smf nef amf)
+target_compile_definitions(drone_authentication_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    AUSF_PATH="$<TARGET_FILE:ausf>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(drone_authentication_tests PROPERTIES TIMEOUT 300)

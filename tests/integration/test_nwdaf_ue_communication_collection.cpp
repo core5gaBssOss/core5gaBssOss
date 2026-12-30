@@ -190,6 +190,56 @@ TEST_F(NwdafUeCommunicationE2e, UpfUsageReportsBecomeUeCommunicationStatistics) 
     EXPECT_EQ(c.at("trafChar").at("ulVol"), 1000);
     EXPECT_EQ(c.at("trafChar").at("dlVol"), 4000);
     EXPECT_EQ(c.at("perioCommInd"), false);
+
+    // ADR-0938: DN_PERFORMANCE from the same reports. 5000 octets in 20 s of traffic.
+    const auto rates =
+        send("GET", "/nnwdaf-analyticsinfo/v1/analytics?event-id=DN_PERFORMANCE&tgt-ue=" + tgt);
+    ASSERT_TRUE(rates.has_value());
+    ASSERT_EQ(rates->status, 200) << rates->body;
+    const auto infos = json::parse(rates->body).at("dnPerfInfos");
+    ASSERT_EQ(infos.size(), 1U) << rates->body;
+    EXPECT_EQ(infos.at(0).at("dnn"), "internet");
+    const auto rate =
+        infos.at(0).at("dnPerf").at(0).at("perfData").at("avgTrafficRate").get<std::string>();
+    EXPECT_NEAR(std::stod(rate), 2000.0, 120.0) << rate; // the reports tell whole seconds
+    EXPECT_TRUE(rate.ends_with(" bps")) << rate;
+    const auto any = send("GET",
+                          "/nnwdaf-analyticsinfo/v1/analytics?event-id=DN_PERFORMANCE&tgt-ue=" +
+                              url_encode(json{{"anyUe", true}}.dump()));
+    ASSERT_TRUE(any.has_value());
+    EXPECT_EQ(any->status, 400) << any->body;
+
+    // ADR-0941: DISPERSION. All of the data was used on one slice.
+    const auto spread = send(
+        "GET",
+        "/nnwdaf-analyticsinfo/v1/analytics?event-id=DISPERSION&tgt-ue=" + tgt + "&event-filter=" +
+            url_encode(json{{"snssais",
+                             json::array({upf_usage(supi, now, started, 0, 0)
+                                              .at("notificationItems")
+                                              .at(0)
+                                              .at("snssai")})}}
+                           .dump()));
+    ASSERT_TRUE(spread.has_value());
+    ASSERT_EQ(spread->status, 200) << spread->body;
+    const auto on = json::parse(spread->body).at("disperInfos").at(0).at("disperCollects").at(0);
+    EXPECT_EQ(on.at("disperAmount"), 5000) << on;
+    EXPECT_EQ(on.at("disperClass"), "FIXED") << on;
+    EXPECT_EQ(on.at("usageRank"), 1) << on;
+
+    // ADR-0942: PDU_SESSION_TRAFFIC. No flow was told, so none of it is the expected one.
+    const json expected{{"flowDescs", json::array({"permit out 17 from any 5004 to assigned"})}};
+    const auto traffic =
+        send("GET",
+             "/nnwdaf-analyticsinfo/v1/analytics?event-id=PDU_SESSION_TRAFFIC&tgt-ue=" + tgt +
+                 "&event-filter=" +
+                 url_encode(json{{"dnns", json::array({"internet"})},
+                                 {"pduSesTrafReqs", json::array({expected})}}
+                                .dump()));
+    ASSERT_TRUE(traffic.has_value());
+    ASSERT_EQ(traffic->status, 200) << traffic->body;
+    const auto told = json::parse(traffic->body).at("pduSesTrafInfos").at(0);
+    EXPECT_FALSE(told.contains("tdMatchTrafs")) << told;
+    EXPECT_EQ(told.at("tdUnmatchTrafs").at(0).at("allVol"), 5000) << told;
 }
 
 TEST_F(NwdafUeCommunicationE2e, AnalyticsWithoutOneSupiIsRejectedNamingTgtUe) {

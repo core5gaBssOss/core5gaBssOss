@@ -3,7 +3,7 @@
   "pc3a_port": 7846,
   "pc3a_threads": 16,
   "pc3a_max_connections": 1000,
-  "advertised_ipv4": "172.30.0.23",
+  "advertised_ipv4": "172.30.0.25",
   "metrics_bind_address": "0.0.0.0:9556",
   "nrf_base_url": "https://nrf:7777",
   "aanf_base_url": "https://aanf:7824",

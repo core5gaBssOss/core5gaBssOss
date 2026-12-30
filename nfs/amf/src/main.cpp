@@ -54,9 +54,8 @@
 // - TS29518_Namf_AIoT.yaml (api root /namf-aiot/v1): MessageDelivery, real structural validation
 //   of AiotMessageReq (accepts both its real application/json and multipart/related encodings --
 //   dispatched on the real Content-Type header, reusing sbi_core::multipart::is_multipart_related),
-//   then a real 204 -- disclosed: this lab has no real Ambient IoT device/NG-RAN stack behind it
-//   (TS 23.369 is a Tier 3 R19 feature per CLAUDE.md), so "successfully received" is honest but
-//   nothing is actually forwarded to a device.
+//   then a real 204. Since ADR-0980 the message goes to the gNB, and what the gNB sends goes to
+//   the AIOTF (aiot_relay.hpp).
 // - TS29518_Namf_MBSCommunication.yaml (api root /namf-mbs-comm/v1): N2MessageTransfer, real
 //   multipart/related-only structural validation (MbsN2MessageTransferReqData), then a real 200
 //   with result=N2_INFO_TRANSFER_INITIATED -- same disclosed "no real N2 delivery pipeline"
@@ -118,6 +117,7 @@
 #include "TS29518_Namf_MT.hpp"
 #include "TS29526_Nnssaaf_NSSAA.hpp"
 #include "TS29673_Nucmf_UERCM.hpp"
+#include "aiot_relay.hpp"
 #include "am_policy.hpp"
 #include "amf_reallocation.hpp"
 #include "event_exposure.hpp"
@@ -477,6 +477,32 @@ int main() {
                 .key_path = CERTS_DIR "/amf/key.pem",
                 .ca_path = CERTS_DIR "/ca/ca.crt",
             });
+    }
+
+    // UUAA-MM, TS 23.256 5.2.2.
+    const auto uuaa = amf::parse_uuaa(config.value("uas", json::object()));
+    if (!uuaa.has_value()) {
+        spdlog::critical("amf: uas: {}", uuaa.error());
+        return 1;
+    }
+    peers.uuaa = *uuaa;
+    if (uuaa->enabled) {
+        if (peers.slice_subscriptions == nullptr) {
+            spdlog::critical("amf: uas needs slice_admission \"subscription\": the UDM knows which "
+                             "UE is a drone");
+            return 1;
+        }
+        peers.uav_authentication = std::make_shared<uas::UavAuthentication>(
+            nf_config::require<std::string>(config, "nef_base_url", "AMF_NEF_BASE_URL"),
+            nrf_base,
+            amf_instance_id,
+            "AMF",
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/amf/cert.pem",
+                .key_path = CERTS_DIR "/amf/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            },
+            uuaa->timeout);
     }
 
     // ADR-0909: TS 23.501 5.4.4.1a, N55.
@@ -885,6 +911,15 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    const auto most_aiot_sessions = nf_config::require<std::size_t>(config, "aiot_max_sessions");
+    amf::AiotRelay aiot(gnb_associations, // ADR-0980
+                        most_aiot_sessions,
+                        {.cert_path = CERTS_DIR "/amf/cert.pem",
+                         .key_path = CERTS_DIR "/amf/key.pem",
+                         .ca_path = CERTS_DIR "/ca/ca.crt",
+                         .verify = {}});
+    peers.aiot = &aiot;
+    peers.n1n2_subscriptions = &ue_n1n2_subs;
     // ADR-0932: the slices of the tracking areas, for the NSSF (N22).
     const auto nssf_slices = amf::parse_nssf_slices(config.value("nssf_slices", json::object()));
     if (!nssf_slices.has_value()) {
@@ -1391,6 +1426,24 @@ int main() {
         },
         sbi_core::http2::RouteAuth::None);
 
+    // ADR-0976, TS 29.525 4.2.4.2. What this PCF changes for a UE comes with N1N2MessageTransfer;
+    // the update tells its triggers alone, none of which this AMF reports yet.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/ue-policy-notify/{supi}/update",
+        [&ue_contexts](const sbi_core::http2::Request& req) {
+            const auto& supi = req.path_params.at("supi");
+            const auto context = ue_contexts.get(supi);
+            if (!context.has_value() ||
+                !context->value("registration", json::object()).contains("uePolAssoId")) {
+                return problem_response(
+                    404, "Not Found", "No UE policy association of " + supi, "CONTEXT_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+
     // ADR-0917, TS 29.507 4.2.4.2: the PCF changed the access policy of a UE.
     server.add_route(
         "POST",
@@ -1531,6 +1584,27 @@ int main() {
                        : err;
         },
         sbi_core::http2::RouteAuth::None);
+    // Nnef_Authentication_AuthNotify, TS 29.256 5.2.2.3, at the authNotificationURI of the UE.
+    server.add_route(
+        "POST",
+        "/namf-callback/v1/uuaa/{supi}",
+        [](const sbi_core::http2::Request& req) {
+            const auto type = req.headers.find("content-type");
+            const auto notice = uas::parse_uav_notice(
+                type == req.headers.end() ? std::string{} : type->second, req.body);
+            if (!notice.has_value()) {
+                return problem_response(
+                    400, "Bad Request", notice.error(), "MANDATORY_IE_INCORRECT");
+            }
+            if (!amf::ngap::uuaa_notice(req.path_params.at("supi"), *notice)) {
+                return problem_response(
+                    404, "Not Found", "No such UAV is authorized here", "CONTEXT_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
     // ADR-0909, TS 29.673 5.2.2.6; the callback is this AMF's own, so there is no token.
     server.add_route(
         "POST",
@@ -1631,6 +1705,59 @@ int main() {
                 sbi_gen::N1N2MessageTransferRspData sms_resp;
                 sms_resp.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
                 return sbi_core::http2::Response::json(200, json(sms_resp).dump());
+            }
+            // ADR-0976, TS 23.502 4.2.4.3 steps 2 and 3. An idle UE is not paged for its policy.
+            if (body->n1MessageContainer.has_value() &&
+                body->n1MessageContainer->n1MessageClass.value == sbi_gen::N1MessageClass::UPDP) {
+                if (!ue_ngap_registry.send_dl_nas_ue_policy(ue_context_id, *n1_bytes)) {
+                    return problem_response(
+                        504, "Gateway Timeout", "The UE is not connected", "UE_NOT_REACHABLE");
+                }
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData told;
+                told.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
+                return sbi_core::http2::Response::json(200, json(told).dump());
+            }
+            // ADR-0976, TS 23.287 6.5.7: the PC5 QoS parameters of the PCF, kept with the UE and
+            // told to its gNB, now or when the UE connects.
+            if (body->n2InfoContainer.has_value() &&
+                body->n2InfoContainer->n2InformationClass.value ==
+                    sbi_gen::N2InformationClass::V2X) {
+                const auto& v2x = body->n2InfoContainer->v2xInfo;
+                std::vector<std::uint8_t> qos;
+                if (const auto type = req.headers.find("content-type");
+                    type != req.headers.end() && v2x.has_value() && v2x->n2Pc5Pol.has_value()) {
+                    const auto parts = sbi_core::multipart::parse(type->second, req.body);
+                    for (const auto& part :
+                         parts.has_value() ? *parts : std::vector<sbi_core::multipart::Part>{}) {
+                        if (part.content_id == v2x->n2Pc5Pol->ngapData.contentId) {
+                            qos.assign(part.body.begin(), part.body.end());
+                        }
+                    }
+                }
+                if (!amf::ngap::is_pc5_qos(qos)) {
+                    return problem_response(400,
+                                            "Bad Request",
+                                            "n2Pc5Pol has no PC5 QoS parameters of TS 38.413",
+                                            "INVALID_MSG_FORMAT");
+                }
+                std::string hex;
+                for (const auto octet : qos) {
+                    hex += fmt::format("{:02x}", octet);
+                }
+                amf::V2xForGnb now;
+                ue_contexts.change(ue_context_id, [&](json& context) {
+                    context[amf::kV2xPc5Qos] = hex;
+                    now = amf::v2x_of(context);
+                });
+                const bool sent = ue_ngap_registry.send_v2x(ue_context_id, now);
+                spdlog::info("amf: PC5 QoS parameters for SUPI {}{}",
+                             ue_context_id,
+                             sent ? "" : ", its gNB gets them once it is connected");
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData done;
+                done.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
+                return sbi_core::http2::Response::json(200, json(done).dump());
             }
             if (!body->pduSessionId.has_value()) {
                 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0635): MANDATORY_IE_MISSING carries
@@ -1872,24 +1999,24 @@ int main() {
             return resp;
         });
 
-    server.add_route("DELETE",
-                     std::string(kApiRoot) +
-                         "/ue-contexts/{ueContextId}/n1-n2-messages/subscriptions/{subscriptionId}",
-                     [&ue_n1n2_subs](const sbi_core::http2::Request& req) {
-                         const auto ue_context_id = req.path_params.at("ueContextId");
-                         const auto sub_id = req.path_params.at("subscriptionId");
-                         auto existing = ue_n1n2_subs.get(sub_id);
-                         if (!existing.has_value() || existing->ue_context_id != ue_context_id) {
-                             return problem_response(404,
-                                                     "Not Found",
-                                                     "No such N1N2 subscription",
-                                                     "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         ue_n1n2_subs.remove(sub_id);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kApiRoot) +
+            "/ue-contexts/{ueContextId}/n1-n2-messages/subscriptions/{subscriptionId}",
+        [&ue_n1n2_subs](const sbi_core::http2::Request& req) {
+            const auto ue_context_id = req.path_params.at("ueContextId");
+            const auto sub_id = req.path_params.at("subscriptionId");
+            auto existing = ue_n1n2_subs.get(sub_id);
+            if (!existing.has_value() || existing->ue_context_id != ue_context_id) {
+                return problem_response(
+                    404, "Not Found", "No such N1N2 subscription", "SUBSCRIPTION_NOT_FOUND");
+            }
+            ue_n1n2_subs.remove(sub_id);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        },
+        sbi_core::http2::RouteAuth::None);
 
     server.add_route(
         "POST",
@@ -2090,43 +2217,46 @@ int main() {
 
     // ---- TS29518_Namf_EventExposure.yaml (ADR-0199) ----
 
-    server.add_route("POST",
-                     std::string(kEventExposureApiRoot) + "/subscriptions",
-                     [&amf_event_subs, &ue_locations, &area_presence, &event_subscribe_counter](
-                         const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         bool done = false;
-                         const auto id = amf_event_subs.create(body->subscription);
-                         auto reports = amf::immediate_reports(body->subscription,
-                                                               ue_locations,
-                                                               std::chrono::system_clock::now(),
-                                                               done,
-                                                               &area_presence,
-                                                               id);
-                         if (done) {
-                             amf_event_subs.remove(id); // the answer holds its only report
-                         }
-                         event_subscribe_counter->Add(1);
-                         sbi_gen::AmfCreatedEventSubscription resp_data;
-                         if (!reports.empty()) {
-                             resp_data.reportList = std::move(reports);
-                         }
-                         resp_data.subscription = body->subscription;
-                         resp_data.subscriptionId = id;
-                         json j = resp_data;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace("location",
-                                              std::string(kEventExposureApiRoot) +
-                                                  "/subscriptions/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
+    server.add_route(
+        "POST",
+        std::string(kEventExposureApiRoot) + "/subscriptions",
+        [&amf_event_subs, &ue_locations, &area_presence, &event_subscribe_counter](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            if (const auto why = amf::signalling_error(body->subscription)) {
+                return problem_response(400, "Bad Request", *why, "OPTIONAL_IE_INCORRECT");
+            }
+            bool done = false;
+            const auto id = amf_event_subs.create(body->subscription);
+            auto reports = amf::immediate_reports(body->subscription,
+                                                  ue_locations,
+                                                  std::chrono::system_clock::now(),
+                                                  done,
+                                                  &area_presence,
+                                                  id);
+            if (done) {
+                amf_event_subs.remove(id); // the answer holds its only report
+            }
+            event_subscribe_counter->Add(1);
+            sbi_gen::AmfCreatedEventSubscription resp_data;
+            if (!reports.empty()) {
+                resp_data.reportList = std::move(reports);
+            }
+            resp_data.subscription = body->subscription;
+            resp_data.subscriptionId = id;
+            json j = resp_data;
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            resp.headers.emplace("content-type", "application/json");
+            resp.headers.emplace("location",
+                                 std::string(kEventExposureApiRoot) + "/subscriptions/" + id);
+            resp.body = j.dump();
+            return resp;
+        });
 
     server.add_route(
         "PATCH",
@@ -2198,6 +2328,9 @@ int main() {
             auto body = parse_json_body<sbi_gen::AmfCreateEventSubscription>(req, err);
             if (!body.has_value()) {
                 return err;
+            }
+            if (const auto why = amf::signalling_error(body->subscription)) {
+                return problem_response(400, "Bad Request", *why, "OPTIONAL_IE_INCORRECT");
             }
             const auto id = amf_set_event_subs.create(body->subscription);
             set_event_subscribe_counter->Add(1);
@@ -2278,31 +2411,37 @@ int main() {
                          return resp;
                      });
 
-    // ---- TS29518_Namf_AIoT.yaml (ADR-0200) ----
+    // ---- TS29518_Namf_AIoT.yaml (ADR-0200, ADR-0980) ----
 
     server.add_route("POST",
                      std::string(kAiotApiRoot) + "/transfer",
-                     [&aiot_message_delivery_counter](const sbi_core::http2::Request& req) {
+                     [&aiot_message_delivery_counter, &aiot](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         std::optional<sbi_gen::AiotMessageReq> body;
-                         const auto ct_it = req.headers.find("content-type");
-                         if (ct_it != req.headers.end() &&
-                             sbi_core::multipart::is_multipart_related(ct_it->second)) {
-                             body = parse_multipart_json_body<sbi_gen::AiotMessageReq>(req, err);
-                         } else {
-                             body = parse_json_body<sbi_gen::AiotMessageReq>(req, err);
-                         }
+                         const auto type = req.headers.find("content-type");
+                         const bool multipart =
+                             type != req.headers.end() &&
+                             sbi_core::multipart::is_multipart_related(type->second);
+                         const auto body =
+                             multipart
+                                 ? parse_multipart_json_body<sbi_gen::AiotMessageReq>(req, err)
+                                 : parse_json_body<sbi_gen::AiotMessageReq>(req, err);
                          if (!body.has_value()) {
                              return err;
                          }
                          aiot_message_delivery_counter->Add(1);
-                         // Disclosed gap: this lab has no real Ambient IoT device/NG-RAN stack
-                         // (TS 23.369 is a Tier 3 R19 feature per CLAUDE.md) -- the message is
-                         // structurally validated and accepted, but nothing is actually forwarded
-                         // to a device.
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                         const json data = *body;
+                         std::vector<std::uint8_t> ngap;
+                         if (multipart) {
+                             const auto wanted =
+                                 data.value("/aiotMessage/aiotNgapData/contentId"_json_pointer, "");
+                             for (const auto& part :
+                                  sbi_core::multipart::parse(type->second, req.body).value()) {
+                                 if (part.content_id == wanted) {
+                                     ngap.assign(part.body.begin(), part.body.end());
+                                 }
+                             }
+                         }
+                         return aiot.transfer(data, ngap);
                      });
 
     // ---- TS29518_Namf_MBSCommunication.yaml (ADR-0200) ----

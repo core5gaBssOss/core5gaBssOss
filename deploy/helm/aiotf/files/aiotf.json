@@ -1,0 +1,60 @@
+{
+  "port": 7853,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9562",
+  "nrf_base_url": "https://nrf:7777",
+  "scp_base_url": "",
+  "sbi_alternatives": [],
+  "adm_base_url": "https://adm:7852",
+  "self_base_url": "https://aiotf:7853",
+  "af_authorization": true,
+  "cipher_commands": true,
+  "min_time_interval_seconds": 1,
+  "session_timeout_seconds": 60,
+  "max_operations": 200,
+  "max_named_devices": 100,
+  "workers": 4,
+  "ng_ran_nodes": [
+    {
+      "ran_node_id": {
+        "plmnId": {
+          "mcc": "999",
+          "mnc": "70"
+        },
+        "gNbId": {
+          "bitLength": 32,
+          "gNBValue": "00000100"
+        }
+      },
+      "amf_base_url": "https://amf:7778",
+      "areas": [
+        {
+          "plmnId": {
+            "mcc": "999",
+            "mnc": "70"
+          },
+          "aiotAreaCode": "000001"
+        }
+      ],
+      "readers": [
+        {
+          "index": 1,
+          "areas": [
+            {
+              "plmnId": {
+                "mcc": "999",
+                "mnc": "70"
+              },
+              "aiotAreaCode": "000002"
+            }
+          ],
+          "location": {
+            "customLocInfo": "Warehouse 1, gate 1"
+          }
+        }
+      ]
+    }
+  ],
+  "oauth2_required": true
+}

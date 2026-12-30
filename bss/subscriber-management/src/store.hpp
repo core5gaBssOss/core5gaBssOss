@@ -108,8 +108,10 @@ struct Subscriber {
     std::optional<std::string> chargingMode; // "PREPAID" | "POSTPAID"
     std::optional<int> billCycleDay;         // 1-28
     nlohmann::json servicePreferences = nlohmann::json::object();
-    // ADR-0850, read only: the offerings of the products active now, oldest first.
+    // ADR-0850, read only: the products active now. Those that end come first, the next to end
+    // before the others (ADR-0986), then the oldest.
     std::vector<std::string> productOfferingIds;
+    std::vector<std::optional<std::string>> productEndDates; // of each one above; absent: no end
     // ADR-0876, read only: pendingActive | active | suspended | terminated.
     std::optional<std::string> status;
 };
@@ -126,6 +128,12 @@ public:
     // The subscriber who has this SUPI, or the last one who had it (status terminated; ADR-0876).
     std::optional<Subscriber> get_by_supi(const std::string& supi);
     std::vector<Subscriber> list();
+
+    // ADR-0986: what was paid once for products bought in [from, to), UTC, oldest first. Without
+    // `supi` of everybody. [{id, supi, productOfferingId, name, date, oneTimePrice: {value, unit}}]
+    nlohmann::json product_charges(const std::optional<std::string>& supi,
+                                   const std::string& from,
+                                   const std::string& to);
 
     // ADR-0335: record a lifecycle transition, and the status change with it, in ONE transaction.
     //

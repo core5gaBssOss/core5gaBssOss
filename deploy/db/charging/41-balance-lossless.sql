@@ -91,8 +91,17 @@ CREATE SEQUENCE IF NOT EXISTS topup_balance_id_seq;
 CREATE SEQUENCE IF NOT EXISTS adjust_balance_id_seq;
 CREATE SEQUENCE IF NOT EXISTS reserve_balance_id_seq;
 CREATE SEQUENCE IF NOT EXISTS audit_record_id_seq;
+-- ADR-0817: partitioned by day on recorded_at, like reserve_balance (40-balance.sql), and handed to
+-- pg_partman in 70-partition-management.sql. Every balance mutation writes one row here with its
+-- JSONB after_snapshot, so this was the largest single table in the 2026-12-19 TESTMASTER run (6.2M rows
+-- after 8 h) and its autovacuum pass coincided with the CHF SBI timeout alert. Daily partitions keep
+-- each vacuum small and let an operator detach old days instead of deleting rows. The primary key
+-- includes the partition key, as PostgreSQL requires; `id` still comes from audit_record_id_seq, so
+-- it stays unique. No retention is set: that remains the operator's compliance decision (ADR-0283).
+-- An existing deployment keeps its unpartitioned table (CREATE TABLE IF NOT EXISTS); ADR-0817
+-- describes the manual migration.
 CREATE TABLE IF NOT EXISTS audit_record (
-    id              TEXT PRIMARY KEY,
+    id              TEXT NOT NULL,
     entity_type     TEXT NOT NULL,
     entity_id       TEXT NOT NULL,
     action          TEXT NOT NULL,
@@ -100,6 +109,8 @@ CREATE TABLE IF NOT EXISTS audit_record (
     before_snapshot JSONB,
     after_snapshot  JSONB,
     ai_advisory_ref TEXT,
-    recorded_at     TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    recorded_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (recorded_at, id)
+) PARTITION BY RANGE (recorded_at);
+CREATE TABLE IF NOT EXISTS audit_record_default PARTITION OF audit_record DEFAULT;
 CREATE INDEX IF NOT EXISTS idx_bal_audit_entity ON audit_record (entity_type, entity_id);

@@ -1,6 +1,6 @@
 {
   "port": 7778,
-  "advertised_ipv4": "172.30.0.13",
+  "advertised_ipv4": "172.30.0.15",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://nrf:7777",
@@ -38,6 +38,21 @@
     "timeout_ms": 20000,
     "retry_seconds": 60
   },
+  "nef_base_url": "https://nef:7790",
+  "uas": {
+    "enabled": false,
+    "services": [
+      {
+        "dnn": "uas"
+      }
+    ],
+    "on_failure": "keep_registered",
+    "timeout_ms": 10000,
+    "ue_answer_ms": 30000,
+    "t3555_ms": 6000,
+    "retry_seconds": 60
+  },
+  "aiot_max_sessions": 1000,
   "ucmf_base_url": "https://ucmf:7835",
   "radio_capability_ids": {
     "enabled": false,

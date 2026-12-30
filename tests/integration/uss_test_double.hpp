@@ -91,13 +91,22 @@ public:
 
     // TS 29.255 4.2.2.3: POST a ReauthRevokeNotify to the notifyUri the NEF gave.
     static sbi_core::http2::ClientResponse notify(const std::string& notify_uri,
-                                                  const nlohmann::json& reauth_revoke_notify) {
+                                                  nlohmann::json reauth_revoke_notify,
+                                                  const std::string& payload = {}) {
         sbi_core::http2::Client client(tls());
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = notify_uri;
-        req.headers.emplace("content-type", "application/json");
-        req.body = reauth_revoke_notify.dump();
+        if (payload.empty()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = reauth_revoke_notify.dump();
+        } else {
+            reauth_revoke_notify["authContainer"] =
+                nlohmann::json::array({{{"authMsgPayload", {{"contentId", "a"}}}}});
+            auto with_payload = multipart_response(200, reauth_revoke_notify, "a", payload);
+            req.headers = std::move(with_payload.headers);
+            req.body = std::move(with_payload.body);
+        }
         auto resp = client.send(req);
         return resp.has_value() ? *resp : sbi_core::http2::ClientResponse{};
     }

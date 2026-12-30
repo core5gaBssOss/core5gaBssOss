@@ -6,6 +6,8 @@
 // Needs CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_BPF and /dev/net/tun; skipped without them.
 // scripts/test/upf-datapath-in-container.sh runs it in a container that has them.
 
+#include "sbi_core/http2_client.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <arpa/inet.h>
@@ -128,6 +130,7 @@ protected:
         std::ifstream in(UPF_CONFIG_TEMPLATE);
         auto cfg = nlohmann::json::parse(in);
         cfg["advertised_ipv4"] = "127.0.0.2";
+        cfg["oauth2_required"] = false; // no NRF here
         cfg["dl_buffering"] = {{"max_age_seconds", 3}, {"report_again_seconds", 2}};
         const std::string path = std::string(::testing::TempDir()) + "upf_idle.json";
         std::ofstream(path) << cfg.dump(2);
@@ -499,6 +502,89 @@ TEST_F(UpfIdleDatapath, NoPacketForTheAnchorLeavesHereWhenTheSessionEnds) {
     phone.join();
     EXPECT_GT(reached, sessions) << "the test sent too little";
     EXPECT_EQ(left_here() - before, 0u) << "of " << reached << " for the anchor";
+}
+
+// ADR-0942: what the NWDAF is told of a session has the flows with a URR of their own in it, also
+// after such a flow has gone, and says how much each had.
+TEST_F(UpfIdleDatapath, TheUsageReportHasTheSessionAndItsFlows) {
+    ASSERT_TRUE(active_at(kFirstGnb, 0x11));
+    const std::string flow = "permit out 17 from any to assigned 9998";
+    Bytes pdi;
+    add(pdi,
+        IeType::SourceInterface,
+        pfcp_core::encode_source_interface(pfcp_core::InterfaceValue::Core));
+    add(pdi, IeType::UeIpAddress, pfcp_core::encode_ue_ip_address_ipv4(kUe, true));
+    pfcp_core::SdfFilter filter;
+    filter.flow_description = flow;
+    add(pdi, IeType::SdfFilter, pfcp_core::encode_sdf_filter(filter));
+    Bytes pdr;
+    add(pdr, IeType::PdrId, pfcp_core::encode_pdr_id(20));
+    add(pdr, IeType::Precedence, pfcp_core::encode_precedence(10));
+    add(pdr, IeType::Pdi, pdi);
+    add(pdr, IeType::FarId, pfcp_core::encode_far_id(smf::kDlFarId));
+    add(pdr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    Bytes urr;
+    add(urr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    add(urr, IeType::MeasurementMethod, pfcp_core::encode_measurement_method_volume());
+    add(urr, IeType::ReportingTriggers, pfcp_core::encode_reporting_triggers_volume());
+    add(urr, IeType::VolumeQuota, pfcp_core::encode_volume_total(1'000'000));
+    Bytes ies;
+    add(ies, IeType::CreatePdr, pdr);
+    add(ies, IeType::CreateUrr, urr);
+    ASSERT_TRUE(modify(ies));
+
+    sbi_core::http2::Client client({.cert_path = CERTS_DIR "/upf/cert.pem",
+                                    .key_path = CERTS_DIR "/upf/key.pem",
+                                    .ca_path = CERTS_DIR "/ca/ca.crt",
+                                    .verify = {}});
+    using nlohmann::json;
+    const auto told = [&] {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = "https://127.0.0.1:7796/nupf-ee/v1/ee-subscriptions";
+        req.headers.emplace("content-type", "application/json");
+        const json event{{"type", "USER_DATA_USAGE_MEASURES"},
+                         {"immediateFlag", true},
+                         {"measurementTypes", json::array({"VOLUME_MEASUREMENT"})},
+                         {"granularityOfMeasurement", "PER_FLOW"}};
+        req.body = json{{"subscription",
+                         {{"eventList", json::array({event})},
+                          {"eventNotifyUri", "https://127.0.0.1:1/none"},
+                          {"notifyCorrelationId", "c"},
+                          {"nfId", "00000000-0000-4000-8000-000000000001"},
+                          {"ueIpAddress", {{"ipv4Addr", "10.45.0.2"}}},
+                          {"eventReportingMode", {{"trigger", "ONE_TIME"}}}}}}
+                       .dump();
+        const auto resp = client.send(req);
+        EXPECT_TRUE(resp.has_value() && resp->status == 201) << (resp ? resp->body : resp.error());
+        const auto body = json::parse(resp ? resp->body : "{}");
+        return body.contains("reportList")
+                   ? body.at("reportList").at(0).at("userDataUsageMeasurements")
+                   : json();
+    };
+    const auto octets = [](std::size_t n) { return std::to_string(n) + " B"; };
+
+    to_phone("web page");
+    ASSERT_EQ(at(first_gnb, 0x11), "web page");
+    for (int i = 0; i < 2; ++i) {
+        dn.send(kUe, 9998, Bytes(100, 'v'));
+        ASSERT_EQ(at(first_gnb, 0x11).size(), 100U);
+    }
+    const auto before = told();
+    ASSERT_EQ(before.size(), 2U) << before;
+    EXPECT_EQ(before.at(0).at("volumeMeasurement").at("dlVolume"), octets(sent_octets + 256));
+    EXPECT_EQ(before.at(1).at("flowInfo").at("flowDescription"), flow);
+    EXPECT_EQ(before.at(1).at("volumeMeasurement").at("dlVolume"), octets(256));
+
+    Bytes gone_pdr;
+    add(gone_pdr, IeType::PdrId, pfcp_core::encode_pdr_id(20));
+    Bytes gone_urr;
+    add(gone_urr, IeType::UrrId, pfcp_core::encode_urr_id(10));
+    Bytes removal;
+    add(removal, IeType::RemovePdr, gone_pdr);
+    add(removal, IeType::RemoveUrr, gone_urr);
+    ASSERT_TRUE(modify(removal));
+    EXPECT_EQ(told(), before) << "a call that ended is still in the volume";
 }
 
 // ADR-0922 (TS 23.502 4.3.2.2.2): this UPF passes the sessions of two visitors on. Their home
