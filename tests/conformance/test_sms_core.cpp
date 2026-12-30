@@ -136,6 +136,28 @@ TEST(SmsRp, RpDataMoRoundTrips) {
     EXPECT_EQ(*rp->user_data, kSubmit);
 }
 
+TEST(SmsDeliver, SaysWhenTheServiceCentreTookIt) {
+    using namespace std::chrono_literals;
+    const auto at = std::chrono::sys_days{std::chrono::year{2026} / std::chrono::October / 14} +
+                    12h + 34min + 56s;
+    const auto deliver = [](const Bytes& scts) {
+        Bytes tpdu{0x04, 0x0B, 0x91, 0x64, 0x07, 0x28, 0x15, 0x53, 0xF8, 0x00, 0x00};
+        tpdu.insert(tpdu.end(), scts.begin(), scts.end());
+        tpdu.push_back(0x00);
+        return tpdu;
+    };
+    for (const int quarters : {0, 16, -14, 47}) {
+        EXPECT_EQ(service_centre_time(deliver(encode_scts(at, quarters))), at) << quarters;
+    }
+    auto wrong = encode_scts(at);
+    wrong[1] = 0x31; // month 13
+    EXPECT_FALSE(service_centre_time(deliver(wrong)));
+    wrong[1] = 0xF1;
+    EXPECT_FALSE(service_centre_time(deliver(wrong)));
+    EXPECT_FALSE(service_centre_time(Bytes{0x04, 0x0B, 0x91, 0x64}));
+    EXPECT_FALSE(service_centre_time(Bytes{}));
+}
+
 TEST(SmsRp, RpErrorCarriesCauseAndOptionalTpdu) {
     const auto scts =
         encode_scts(std::chrono::sys_days{std::chrono::year{2026} / std::chrono::October / 14} +

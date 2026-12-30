@@ -904,6 +904,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1010](decisions/ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md) A search for a tag costs only when the tag answers
 - [1011](decisions/ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md) Use that looks strange stops, the customer is asked, and silence means go on
 - [1012](decisions/ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md) The NWDAF tells whether a listed thing moves or left its area, never where it is
+- [1013](decisions/ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md) The SMSF tells whether an SMS came late, before its charge is closed
+- [1014](decisions/ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md) The VAE tells whether a person steers a vehicle from afar
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

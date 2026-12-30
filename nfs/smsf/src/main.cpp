@@ -48,6 +48,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -372,6 +373,20 @@ int main() {
         li_poi = std::make_unique<smsf::SmsfLiPoi>(std::move(poi_cfg));
         li_poi->start();
     }
+
+    // ADR-1013: the CHF is told whether an SMS came late, before its charge is closed.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config,
+                                      "smsf",
+                                      smsf_instance_id,
+                                      nrf_base,
+                                      sbi_core::http2::TlsConfig{
+                                          .cert_path = CERTS_DIR "/smsf/cert.pem",
+                                          .key_path = CERTS_DIR "/smsf/key.pem",
+                                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                                      });
+    const std::chrono::seconds late_after(
+        nf_config::require<std::uint32_t>(config.at("mt_sms"), "late_after_seconds"));
 
     // ADR-0848: N46. Declared before the workers that report SMS outcomes to it.
     std::unique_ptr<smsf::SmsCharging> sms_charging;
@@ -853,6 +868,8 @@ int main() {
         "POST",
         std::string(kApiRoot) + "/ue-contexts/{supi}/send-mt-sms",
         [&contexts,
+         &charging_facts,
+         late_after,
          &activation_gate,
          &send_mt_sms_counter,
          &mt_transactions,
@@ -1011,7 +1028,19 @@ int main() {
                 return not_delivered("unrecognised MT failure");
             }
 
-            report_charging(rp_failure(outcome->rp));
+            const auto failure = rp_failure(outcome->rp);
+            if (charging_facts != nullptr && charging.sms && !failure) {
+                if (const auto sent = sms_core::service_centre_time(*request->rp.user_data)) {
+                    charging_facts->tell(
+                        supi, "late", std::chrono::system_clock::now() - *sent > late_after);
+                    if (!charging_facts->taken(std::chrono::milliseconds(1000))) {
+                        spdlog::warn("smsf: the SMS for {} is charged before the CHF knows whether "
+                                     "it was late",
+                                     supi);
+                    }
+                }
+            }
+            report_charging(failure);
 
             // Step 7: the delivery report (RP-ACK or RP-ERROR from the UE) in the 200 response.
             if (li_poi) {

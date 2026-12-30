@@ -132,6 +132,8 @@ private:
               app_keys::PhoneCaller::Method method = app_keys::PhoneCaller::Method::Post);
     void start(Api api, const std::string& id, const nlohmann::json& kept, bool update);
     void reserve(const std::string& id, const nlohmann::json& data);
+    // ADR-1014: tells the CHF whether a remote driving session of the vehicle stands. With mutex_.
+    void tell_steered(const std::string& ue);
     void reported(const std::string& delivery, const std::string& ue, bool well);
     void reserved(const std::string& id, const std::string& ue, bool well);
     void adapt(const std::string& ue, const std::string& service, const std::string& loa);

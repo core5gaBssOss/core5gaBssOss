@@ -2436,6 +2436,11 @@
      "max_concurrent": {
       "type": "integer",
       "minimum": 1
+     },
+     "late_after_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "An SMS that takes longer than this is late: the CHF is told, for prices that depend on it"
      }
     }
    }

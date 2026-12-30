@@ -902,7 +902,9 @@
   "ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md",
   "ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md",
   "ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md",
-  "ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md"
+  "ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md",
+  "ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md",
+  "ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md"
  ],
  "split_commit": "0530e4f"
 }

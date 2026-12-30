@@ -177,6 +177,27 @@
       },
       "x-parsed-by": "nfs/smsf/src/main.cpp"
     },
+    "charging_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "chf_base_url": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "retry_interval_ms": {
+          "type": "integer"
+        },
+        "max_queued": {
+          "type": "integer"
+        }
+      }
+    },
     "mo_sms": {
       "type": "object",
       "additionalProperties": false,
@@ -232,6 +253,11 @@
         "max_concurrent": {
           "type": "integer",
           "minimum": 1
+        },
+        "late_after_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "An SMS that takes longer than this is late: the CHF is told, for prices that depend on it"
         }
       },
       "x-parsed-by": "nfs/smsf/src/main.cpp"
@@ -304,6 +330,8 @@
   "x-apply": "restart",
   "x-review": [
     "self_base_url: present in the file but no source line visibly reads it",
+    "charging_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: present in the file but no source line visibly reads it",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

@@ -84,7 +84,14 @@ void ChargingFacts::tell(const std::string& subject,
         before = value;
     }
     queue_.push_back({subject, fact, std::move(value), std::chrono::system_clock::now(), until});
-    cv_.notify_one();
+    ++told_count_;
+    cv_.notify_all();
+}
+
+bool ChargingFacts::taken(std::chrono::milliseconds at_most) {
+    std::unique_lock lock(mutex_);
+    const auto mine = told_count_;
+    return cv_.wait_for(lock, at_most, [&] { return told_count_ - queue_.size() >= mine; });
 }
 
 bool ChargingFacts::send(const Entry& entry) {
@@ -136,6 +143,7 @@ void ChargingFacts::run() {
         lock.lock();
         if (done) {
             queue_.pop_front();
+            cv_.notify_all();
         } else if (stopping_) {
             spdlog::error("{}: {} facts were not told to the CHF", nf_, queue_.size());
             return;

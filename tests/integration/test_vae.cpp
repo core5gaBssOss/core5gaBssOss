@@ -611,6 +611,7 @@ TEST_F(VaeVehicles, AGroupIsFormedAndAMessageReachesItsMembers) {
 
 // TS 23.286 9.19, TS 24.486 6.13.2.4 to 6.13.2.6.
 TEST_F(VaeVehicles, ASessionStartsChangesAndEnds) {
+    ASSERT_TRUE(nf_test::register_chf());
     enrol_both();
     json wanted{{"ueId", "car-1"},
                 {"serviceId", "platooning"},
@@ -637,15 +638,26 @@ TEST_F(VaeVehicles, ASessionStartsChangesAndEnds) {
     EXPECT_EQ(call("DELETE", session).status, 503);
     EXPECT_EQ(call("GET", session).status, 200) << "it goes on";
     refuses.clear();
+    // ADR-1014: a person steers as long as one of the vehicle's sessions stands.
+    const auto steered = [&] { return peers.facts(kCar, "person-steers"); };
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return !steered().empty(); }, 5s));
+    wanted["ueId"] = "car-1";
+    const auto second = made(kSessions, wanted);
+    ASSERT_TRUE(told(3, "/v2x/sessions"));
+    EXPECT_EQ(call("DELETE", second).status, 204);
+    EXPECT_EQ(steered(), json::array({true})) << "the first one stands";
     EXPECT_EQ(call("DELETE", session).status, 204);
     EXPECT_EQ(call("GET", session).status, 404);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return steered().size() == 2; }, 5s));
+    EXPECT_EQ(steered(), json::array({true, false}));
 
     refuses = {"session-oriented-service-info"};
     wanted.erase("appQosReq");
     const auto refused = made(kSessions, wanted);
-    ASSERT_TRUE(told(3, "/v2x/sessions"));
-    EXPECT_EQ(peers.told("/v2x/sessions")[2].at("result"), "FAIL");
+    ASSERT_TRUE(told(4, "/v2x/sessions"));
+    EXPECT_EQ(peers.told("/v2x/sessions")[3].at("result"), "FAIL");
     EXPECT_EQ(call("DELETE", refused).status, 204);
+    EXPECT_EQ(steered().size(), 2u) << "one that the vehicle refused does not count";
 }
 
 // TS 23.286 9.13 to 9.15, TS 24.486 6.10, 6.12 and 6.16.1.

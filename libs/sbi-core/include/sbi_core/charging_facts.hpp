@@ -13,6 +13,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
@@ -56,6 +57,9 @@ public:
               const std::string& fact,
               nlohmann::json value,
               std::optional<std::chrono::system_clock::time_point> until = std::nullopt);
+    // Waits until the CHF has taken all that was told before, for a charge that is closed right
+    // after. False: not in this time.
+    bool taken(std::chrono::milliseconds at_most);
 
 private:
     struct Entry {
@@ -75,6 +79,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<Entry> queue_;
+    std::uint64_t told_count_ = 0; // that ever were in the queue
     std::map<std::pair<std::string, std::string>, nlohmann::json> told_;
     bool stopping_ = false;
     std::thread worker_;

@@ -5902,3 +5902,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1010 | TS 29.522 4.4.49 (Ambient IoT), TS 29.569 `AIoTNotif`; TS 32.254 5.4 for the charge. Test: `NefCharging.ASearchCostsOnlyWhenTheTagAnswers`. Accepted. |
 | ADR-1011 | TS 23.288 6.7.5 (ABNORMAL_BEHAVIOUR), TS 23.040, TS 23.038 6.1.2.1.1; own interfaces of the CHF and the SMSC. Tests: `StrangeUse.*`, `SmscEndToEnd.ATextOfTheOperatorAndTheAnswer`, `SmscText.*`. Accepted. |
 | ADR-1012 | TS 29.518 LOCATION_REPORT (collected since ADR-0652); the CHF's own facts interface. Test: `NwdafChargingFacts.ThePriceFollowsTheLoadOfTheSlice`. Accepted. |
+| ADR-1013 | TS 23.040 9.2.2.1, 9.2.3.11 (TP-SCTS); the CHF's own facts interface. Tests: `SmsCharging.AnSmsThatComesLateIsFree`, `SmsDeliver.SaysWhenTheServiceCentreTookIt`. Accepted. |
+| ADR-1014 | TS 23.286 9.19, TS 29.486 VAE_SessionOrientedService; the CHF's own facts interface. Test: `VaeVehicles.ASessionStartsChangesAndEnds`. Accepted. |

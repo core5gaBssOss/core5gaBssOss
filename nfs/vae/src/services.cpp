@@ -350,6 +350,7 @@ void Services::start(Api api, const std::string& id, const json& kept, bool upda
                         if (auto now = stores_.sessions.get(id)) {
                             (*now)["established"] = true;
                             stores_.sessions.replace(id, *now);
+                            tell_steered(data_of(*now).at("ueId").get<std::string>());
                         }
                     }
                     peers_.notify(uri,
@@ -470,6 +471,17 @@ Services::replace(Api api, const std::string& id, const json& data) {
     return true;
 }
 
+void Services::tell_steered(const std::string& ue) {
+    if (peers_.fact) {
+        peers_.fact(peers_.gpsi_of(ue),
+                    "person-steers",
+                    std::ranges::any_of(stores_.sessions.all(), [&](const auto& one) {
+                        return one.second.value("established", false) &&
+                               data_of(one.second).at("ueId") == ue;
+                    }));
+    }
+}
+
 Services::Removed Services::remove(Api api, const std::string& id) {
     const auto kept = resources(api).get(id);
     if (!kept.has_value()) {
@@ -500,6 +512,9 @@ Services::Removed Services::remove(Api api, const std::string& id) {
         }
         last = *now;
         reservations_.erase(id);
+        if (api == Api::Sessions && last.value("established", false)) {
+            tell_steered(data_of(last).at("ueId").get<std::string>());
+        }
         if (api == Api::Messages) {
             for (const auto& [delivery, one] : stores_.deliveries.all()) {
                 if (one.at("subscription") == id) {
