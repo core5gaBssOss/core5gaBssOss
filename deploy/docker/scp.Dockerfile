@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/scp/scp /build/scp
 
 EXPOSE 7791/tcp 9479/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/scp"]

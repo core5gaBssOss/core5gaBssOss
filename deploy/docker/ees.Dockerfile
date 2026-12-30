@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/ees/ees /build/ees
 
 EXPOSE 7845/tcp 9555/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/ees"]

@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/sepp/sepp /build/sepp
 
 EXPOSE 7820/tcp 7821/tcp 9494/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/sepp"]

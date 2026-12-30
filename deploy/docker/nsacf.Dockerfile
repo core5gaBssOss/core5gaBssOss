@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/nsacf/nsacf /build/nsacf
 
 EXPOSE 7797/tcp 9484/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/nsacf"]

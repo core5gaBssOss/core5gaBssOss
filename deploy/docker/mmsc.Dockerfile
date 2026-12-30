@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/mmsc/mmsc /build/mmsc
 
 EXPOSE 7844/tcp 9554/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/mmsc"]

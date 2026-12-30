@@ -97,4 +97,7 @@ COPY --from=builder /build/build/bss/product-catalog/product-catalog /build/prod
 
 EXPOSE 7785/tcp 9473/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/product-catalog"]

@@ -24,10 +24,25 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. AANF_PORT=tcp://10.96.0.12:7824 would
       # replace the NF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+        sysctls: # its port is below 1024
+          - name: net.ipv4.ip_unprivileged_port_start
+            value: "0"
       containers:
         - name: easdf
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: sbi
               containerPort: 7841

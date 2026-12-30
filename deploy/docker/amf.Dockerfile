@@ -127,4 +127,7 @@ COPY config/amf.json /build/config/amf.json
 # li_poi.enabled -- config/amf.json defaults it off).
 EXPOSE 7778/tcp 9465/tcp 7807/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/amf"]

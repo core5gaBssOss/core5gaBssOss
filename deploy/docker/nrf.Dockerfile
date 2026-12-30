@@ -108,4 +108,8 @@ EXPOSE 7777/tcp 9464/tcp
 # scripts/gen-lab-pki.sh) -- consistent with this being a lab image, not a real deployment with a
 # provisioned PKI. Mount /build/certs as a volume to persist across restarts if that matters for a
 # given lab run; ephemeral-per-container is the default and is fine for most uses.
+# ADR-1021: not root. Group 0 reads the key files (0640).
+RUN install -d -o 10001 -g 0 -m 0770 /build/certs
+USER 10001:0
+
 ENTRYPOINT ["/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"]

@@ -86,4 +86,7 @@ COPY --from=builder /build/build/bss/provisioning/provisioning /build/provisioni
 
 EXPOSE 7802/tcp 9498/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/provisioning"]

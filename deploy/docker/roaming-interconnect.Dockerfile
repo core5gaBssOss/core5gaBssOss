@@ -86,4 +86,7 @@ COPY --from=builder /build/build/bss/roaming-interconnect/roaming-interconnect /
 
 EXPOSE 7788/tcp 9476/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/roaming-interconnect"]

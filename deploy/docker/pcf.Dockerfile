@@ -99,4 +99,7 @@ COPY --from=builder /build/build/nfs/pcf/pcf /build/pcf
 
 EXPOSE 7783/tcp 9470/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/pcf"]

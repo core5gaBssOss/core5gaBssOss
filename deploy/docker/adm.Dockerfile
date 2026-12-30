@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/adm/adm /build/adm
 
 EXPOSE 7852/tcp 9561/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/adm"]

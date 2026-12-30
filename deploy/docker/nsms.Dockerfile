@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/nsms/nsms /build/nsms
 
 EXPOSE 7848/tcp 9558/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/nsms"]

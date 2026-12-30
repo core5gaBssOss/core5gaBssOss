@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/adrf/adrf /build/adrf
 
 EXPOSE 7804/tcp 9490/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/adrf"]

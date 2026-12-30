@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/cbcf/cbcf /build/cbcf
 
 EXPOSE 7836/tcp 9535/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/cbcf"]

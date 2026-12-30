@@ -39,12 +39,28 @@
     "x1_allow_deactivate_all": true
   },
   "aaa_realms": [],
+  "suci": {
+    "accept_null_scheme": true,
+    "keys": [
+      {
+        "id": 1,
+        "profile": "A",
+        "private_key_file": "udm/suci-1.key"
+      },
+      {
+        "id": 2,
+        "profile": "B",
+        "private_key_file": "udm/suci-2.key"
+      }
+    ]
+  },
   "home_plmns": [
     {
       "mcc": "999",
       "mnc": "70"
     }
   ],
+  "sim_key_file": "udm/sim-keys",
   "oauth2_required": true,
   "store_max_entries": 1000000,
   "store_max_entries_per_consumer": 500000,

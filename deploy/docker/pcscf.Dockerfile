@@ -85,4 +85,10 @@ COPY --from=builder /build/build/nfs/pcscf/pcscf /build/pcscf
 # IPsec towards the UEs is set up in the kernel: the container needs CAP_NET_ADMIN (ADR-0831).
 EXPOSE 7831/tcp 5060/tcp 5060/udp 5062/tcp 5062/udp 5063-5066/udp 6062/tcp 6062/udp 9503/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+# Its program alone gets the rights for the phones' IPsec and tunnels.
+RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
+    && rm -rf /var/lib/apt/lists/* && setcap cap_net_admin+ep /build/pcscf
+USER 10001:0
+
 ENTRYPOINT ["/build/pcscf"]

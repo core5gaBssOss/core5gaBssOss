@@ -85,4 +85,7 @@ COPY --from=builder /build/build/simulators/oam-pm/oam-pm /build/oam-pm
 
 EXPOSE 7840/tcp 9540/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/oam-pm"]

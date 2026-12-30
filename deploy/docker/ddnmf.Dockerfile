@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/ddnmf/ddnmf /build/ddnmf
 
 EXPOSE 7846/tcp 9556/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/ddnmf"]

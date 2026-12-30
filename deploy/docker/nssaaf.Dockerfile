@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/nssaaf/nssaaf /build/nssaaf
 
 EXPOSE 7834/tcp 9533/tcp 3799/udp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/nssaaf"]

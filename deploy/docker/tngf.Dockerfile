@@ -84,4 +84,10 @@ COPY --from=builder /build/build/nfs/tngf/tngf /build/tngf
 
 EXPOSE 500/udp 4500/udp 2152/udp 1812/udp 9551/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+# Its program alone gets the rights for the phones' IPsec and tunnels.
+RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
+    && rm -rf /var/lib/apt/lists/* && setcap cap_net_admin,cap_net_raw+ep /build/tngf
+USER 10001:0
+
 ENTRYPOINT ["/build/tngf"]

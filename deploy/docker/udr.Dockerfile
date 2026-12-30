@@ -98,4 +98,7 @@ COPY --from=builder /build/build/nfs/udr/udr /build/udr
 
 EXPOSE 7781/tcp 9468/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/udr"]

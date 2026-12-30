@@ -105,4 +105,7 @@ COPY --from=builder /build/config /build/config
 
 EXPOSE 7808/tcp 9492/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/li-admf"]

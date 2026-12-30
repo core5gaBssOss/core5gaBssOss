@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/icscf/icscf /build/icscf
 
 EXPOSE 6061/tcp 6061/udp 9502/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/icscf"]

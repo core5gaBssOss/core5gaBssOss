@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/bsf/bsf /build/bsf
 
 EXPOSE 7789/tcp 9477/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/bsf"]

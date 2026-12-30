@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/scscf/scscf /build/scscf
 
 EXPOSE 7829/tcp 6060/tcp 6060/udp 9501/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/scscf"]

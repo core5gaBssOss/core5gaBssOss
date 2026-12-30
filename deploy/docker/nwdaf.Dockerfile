@@ -104,4 +104,7 @@ COPY --from=builder /build/specs/3gpp/33128-attachments/urn_3GPP_ns_li_3GPPX1Ext
 
 EXPOSE 7798/tcp 7797/tcp 9485/tcp 9486/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/nwdaf"]

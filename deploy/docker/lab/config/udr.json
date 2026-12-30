@@ -12,6 +12,7 @@
   "oam_provisioning_allowed_clients": [
     "provisioning"
   ],
+  "sim_key_file": "udr/sim-keys",
   "oauth2_required": true,
   "store_max_entries": 1000000,
   "store_max_entries_per_consumer": 1000000,

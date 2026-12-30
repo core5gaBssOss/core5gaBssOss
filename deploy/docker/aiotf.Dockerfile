@@ -84,4 +84,7 @@ COPY --from=builder /build/build/nfs/aiotf/aiotf /build/aiotf
 
 EXPOSE 7853/tcp 9562/tcp
 
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
+
 ENTRYPOINT ["/build/aiotf"]

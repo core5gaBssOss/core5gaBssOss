@@ -19,15 +19,23 @@ services:
     volumes:
       - certs_data:/build/certs
       - ../../scripts:/build/scripts:ro
+      # ADR-1021: what the NFs write. A volume of an earlier release still belongs to root.
+      - ddnmf_charging:/state/ddnmf
+      - nwdaf_training_data:/state/nwdaf
+      - smsf_state:/state/smsf
+      - mmsc_charging:/state/mmsc
+      - chf_state:/state/chf
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown 10001:0 {} +"
 
   nrf:
     build:
       context: ../..
       dockerfile: deploy/docker/nrf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -52,6 +60,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/amf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -85,6 +95,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/smf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -152,6 +164,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/udm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -196,6 +210,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/udr.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -224,6 +240,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/ausf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -245,6 +263,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/pcf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -264,6 +284,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nssf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -283,6 +305,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/bsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -302,6 +326,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nef.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -323,6 +349,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/scp.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -342,6 +370,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/eir.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -364,6 +394,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/oam-pm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -382,6 +414,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/sepp.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -404,6 +438,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/aanf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -426,6 +462,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/capif.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -446,6 +484,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/hss.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -466,6 +506,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/scscf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -491,6 +533,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/imsgwf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -517,6 +561,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/imsas.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -542,6 +588,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/dcsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -614,6 +662,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/icscf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -670,6 +720,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/tsctsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -690,6 +742,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/akma-af.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -716,6 +770,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nssaaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -737,6 +793,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/easdf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -754,6 +812,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/ucmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -775,6 +835,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/ees.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -799,6 +861,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/uae.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -824,6 +888,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/adm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -843,6 +909,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/aiotf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -868,6 +936,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/vae.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -892,6 +962,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/ddnmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -924,6 +996,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nssms.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -949,6 +1023,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nsms.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -970,6 +1046,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/gba-bsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -990,6 +1068,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nswof.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1009,6 +1089,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/cbcf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1029,6 +1111,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nsacf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1051,6 +1135,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nwdaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1094,6 +1180,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/nwdaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1139,6 +1227,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/li-mdf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1162,6 +1252,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/li-mdf3.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1188,6 +1280,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/mfaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1232,6 +1326,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/udsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1260,6 +1356,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/dccf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1313,6 +1411,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/li-admf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1356,6 +1456,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/adrf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1392,6 +1494,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/smsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1434,6 +1538,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/smsc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1481,6 +1587,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/mmsc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     environment:
       # ADR-0862: charges the CHF has not taken yet survive a restart.
       MMSC_CHARGING_SPOOL_DIR: /var/lib/mmsc/charging
@@ -1514,6 +1622,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/gmlc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1533,6 +1643,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/lmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1552,6 +1664,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/product-catalog.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1576,6 +1690,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/balance-management.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1774,6 +1890,10 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/oam-gui-bff.Dockerfile
+    # The user of the host whose secret (0600) is mounted below; make sets LAB_UID.
+    user: "${LAB_UID:-1000}:0"
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2115,6 +2235,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/chf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2185,6 +2307,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/subscriber-management.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2211,6 +2335,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/roaming-interconnect.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2240,6 +2366,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/provisioning.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
