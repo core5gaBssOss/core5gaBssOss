@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 21 of them everything the CHF has to know is in the charging request or in the catalogue. For 7 more a network function tells it (ADR-1004), which is tested at both ends but not yet in one run. For the other 25
+**What does not work yet:** for 22 of them everything the CHF has to know is in the charging request or in the catalogue. For 10 more a network function tells it (ADR-1004), which is tested at both ends but not yet in one run. For the other 21
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -35,7 +35,7 @@ A price is given back when a promise is broken.
 | 10 | **Rain check** | A day pass gets longer by the minutes in which the cell was congested | NWDAF congestion, passes | a fact with an end in `chargingScope` | the time to give back |
 | 11 | **Forecast or free** | A company pays for a forecast only when it comes true | NWDAF accuracy check | `chargedWhile`, `chargedIf` | the forecast came true |
 | 12 | **Message on time** | An SMS that arrives later than promised costs nothing | SMSC, SMSF | `chargedWhile`, `chargedIf` | the SMS was late |
-| 13 | **Exact time or free** | A factory pays for network time only while it is within the promised accuracy | TSCTSF | `chargedWhile`, `chargedIf` | the clock is exact |
+| 13 | **Exact time or free** | A factory pays for network time only while it is within the promised accuracy | TSCTSF | `chargedWhile`, `chargedIf` | - (TSCTSF) |
 | 14 | **Slice by the deadline** | A slice ordered for Monday 8:00 costs less with each hour it is late | slice management, TMF640 | a fact in `chargingScope` | hours late |
 | 15 | **Slow is free** | When your speed falls to the last step, further data costs nothing | speed steps | `chargedWhile`, `chargedIf` | - (CHF) |
 
@@ -53,7 +53,7 @@ Money is held first and taken only when the result is there.
 | 21 | **Answered calls only** | A delivery firm pays for calls that lasted at least ten seconds | IMS, Diameter Ro | `freeBelowSeconds` | - |
 | 22 | **Seen, then paid** | A picture message costs the sender only when somebody opens it | MMSC | a price for the message type | - |
 | 23 | **Stolen phone watch** | A small fee, only when the lost phone shows up again in the network | 5G-EIR, AMF events | `chargedIf` | the phone was seen |
-| 24 | **Proof of place** | A signed record that a truck was at a place at a time, paid for each proof | GMLC, LMF | a price for each proof | the record is not signed yet |
+| 24 | **Proof of place** | A signed record that a truck was at a place at a time, paid for each proof | GMLC, LMF | a price for each proof, signed (ADR-1005) | - |
 
 ## A purse with a purpose
 
@@ -91,8 +91,8 @@ The price depends on how many take part.
 |---|---|---|---|---|---|
 | 39 | **Convoy price** | The more vehicles drive together, the cheaper each message | VAE groups | a fact in `chargingScope` | - (VAE server) |
 | 40 | **Full stadium price** | Each fan who joins the premium slice makes it cheaper for all | NSACF, slices | a fact in `chargingScope` | - (NWDAF) |
-| 41 | **Side by side** | Two friends have cheaper data while they are near each other | 5G DDNMF | a fact in `chargingScope` | friends are near |
-| 42 | **Swarm price** | Ten drones in one corridor pay less for each control link | UAE server, slices | a fact in `chargingScope` | drones in the corridor |
+| 41 | **Side by side** | Two friends have cheaper data while they are near each other | 5G DDNMF | a fact in `chargingScope` | - (VAE server) |
+| 42 | **Swarm price** | Ten drones in one corridor pay less for each control link | UAE server, slices | a fact in `chargingScope` | - (UAE server) |
 | 43 | **Shared ride** | Everybody in the car pays an equal part of its data | shared balance, V2X slice | purse of several owners | - |
 
 ## It costs only while it matters

@@ -15,6 +15,9 @@
 | VAE server (V2X) | `quality-missed`, when the network cannot keep the QoS (TS 23.286 9.20) | the vehicle | 8 |
 | VAE server | `vehicles`, the size of a dynamic group (TS 24.486 6.8) | the group | 39 |
 | UAE server (drones) | `c2-mode`, the link that steers the drone (TS 24.257) | the drone | 47 |
+| VAE server | `friend-near`, somebody is in the range of its subscription (TS 23.286 9.16) | the vehicle or phone | 41 |
+| UAE server | `drones`, how many are together, itself among them (TS 23.255 7.8) | the drone | 42 |
+| TSCTSF | `clock-exact`, the network gives it the time (TS 29.565 ASTI) | the UE | 13 |
 | CHF | `counter.<policyCounterId>`, the status of a spending counter (ADR-0833) until its month ends | the subscriber | 15 |
 | NWDAF | `slice-load` in percent and `slice-ues`, from the reports of the NSACF (TS 23.288 6.3) | the slice | 32, 35, 40 |
 
@@ -23,12 +26,14 @@
 **Limits.**
 
 - The other facts of `PRODUCT_IDEAS.md` have no sender yet; the last column there names them.
+- With two subscriptions for the same UE and another range the last one that changes counts.
 - What waits in memory is lost when the NF stops. After a restart a fact is told again only when it changes.
+- `clock-exact` says that the time is given, not that somebody measured how exact it is.
 - The size of a V2X group counts those who joined by the application, not who drives together.
 - The load of a slice is that of the last three reports, and needs `data_collection.slice_quotas`.
 - Both ends are tested, the NF and the CHF, but not yet together in one run.
 
-**Verified.** `vae_tests` (12) and `uae_tests` (26): the servers send their facts once for each change, in order. `SmfPduSessionChargingInfo.*` and `PolicyCounter.*`. `scripts/test/ideas-in-containers.sh` with two plays for each segment: 53 products, 328 charges, 0 wrong; "Slow is free" there with the counter of the CHF itself. The facts of the NWDAF have no test yet.
+**Verified.** `vae_tests` (12) and `uae_tests` (26): the servers send their facts once for each change, in order. `TsctsfTime.*`, `SmfPduSessionChargingInfo.*` and `PolicyCounter.*`. `scripts/test/ideas-in-containers.sh` with two plays for each segment: 53 products, 328 charges, 0 wrong; "Slow is free" there with the counter of the CHF itself. The facts of the NWDAF have no test yet.
 
 **Rejected alternatives.**
 

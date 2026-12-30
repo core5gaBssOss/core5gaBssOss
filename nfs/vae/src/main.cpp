@@ -150,6 +150,8 @@ public:
         }
     }
 
+    // ADR-1004, before the server runs: whom to tell what a price can depend on.
+    void tell_facts(sbi_core::ChargingFacts* facts) { facts_ = facts; }
     bool knows(const std::string& ue) const { return ues_.contains(ue); }
     bool reported(const std::string& gpsi, const json& notification) {
         return tracker_.notified(gpsi, notification);
@@ -203,12 +205,19 @@ public:
             }
             last = told;
         }
+        if (facts_ != nullptr) {
+            facts_->tell(host->second, "friend-near", !near.empty());
+        }
         if (!near.empty()) { // nearbyUeInfo has at least one: that all have left cannot be told
             send(subscription.at("notifUri").get<std::string>(),
                  {{"resourceUri", self_base_ + kNearby + "/" + id}, {"nearbyUeInfo", near}});
         }
     }
-    void forget(const std::string& id) {
+    void forget(const std::string& id, const json& subscription) {
+        if (const auto host = ues_.find(subscription.at("ueId").get<std::string>());
+            facts_ != nullptr && host != ues_.end()) {
+            facts_->tell(host->second, "friend-near", nullptr);
+        }
         const std::lock_guard lock(mutex_);
         told_.erase(id);
     }
@@ -241,6 +250,7 @@ private:
     ue_tracking::Tracker tracker_;
     std::mutex mutex_;
     std::map<std::string, json> told_; // by subscription
+    sbi_core::ChargingFacts* facts_ = nullptr;
     sbi_core::http2::Client client_{vae_tls()};
     sbi_core::BoundedWorker notices_{10000};
     // Last: their threads end before what they use does.
@@ -372,6 +382,9 @@ int main() {
         "vae_requests_total", "Requests by API, method and result");
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
 
+    // ADR-1004: declared before what tells it something.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "vae", instance_id, nrf_base, vae_tls());
     std::optional<ue_tracking::Resources> subscriptions;
     std::optional<Nearby> nearby;
     const auto link = nf_config::require<json>(config, "vehicle_link");
@@ -400,6 +413,7 @@ int main() {
                        nrf_base,
                        instance_id,
                        *state.map("ues"));
+        nearby->tell_facts(charging_facts.get());
         for (const char* name : {"messages",
                                  "deliveries",
                                  "groups",
@@ -472,9 +486,6 @@ int main() {
             key->path = vehicle->reception.path;
             return *key;
         });
-    // ADR-1004: declared before what tells it something.
-    const auto charging_facts =
-        sbi_core::make_charging_facts(config, "vae", instance_id, nrf_base, vae_tls());
     vae::Services services(
         std::move(*settings),
         {.send =
@@ -561,10 +572,13 @@ int main() {
     });
     route("DELETE", one, kNearby, [&](const Request& req) {
         const auto& id = req.path_params.at("subscriptionId");
+        const auto kept = subscriptions->get(id);
         if (!subscriptions->remove(id)) {
             return not_there();
         }
-        nearby->forget(id);
+        if (kept.has_value()) {
+            nearby->forget(id, *kept);
+        }
         nearby->follow_soon();
         return no_content();
     });

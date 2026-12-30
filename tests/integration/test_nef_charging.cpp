@@ -6,10 +6,13 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/json_body.hpp"
+#include "sbi_core/jwt.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
 
 #include <atomic>
 #include <chrono>
@@ -19,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -126,7 +130,13 @@ public:
                 resp.headers.emplace("location", req.path + "/ee-1");
                 return resp;
             });
-        server_.add_route("POST", "/af/notify", [this](const http2::Request&) {
+        server_.add_route("POST", "/af/notify", [this](const http2::Request& req) {
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                const auto it = req.headers.find("location-proof");
+                proof_ = it == req.headers.end() ? std::string{} : it->second;
+                told_ = json::parse(req.body);
+            }
             ++notifications;
             http2::Response resp;
             resp.status = 204;
@@ -160,6 +170,11 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         return person_;
     }
+    // The last notification to the AF, and the record of ADR-1005 that came with it.
+    std::pair<json, std::string> told() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return {told_, proof_};
+    }
     std::string callback() {
         const std::lock_guard<std::mutex> lock(mutex_);
         return callback_;
@@ -176,6 +191,8 @@ public:
 private:
     std::mutex mutex_;
     std::string callback_;
+    std::string proof_;
+    json told_;
     std::string customer_;
     double person_ = 0.0;
     // As the balance management: a repeated Idempotency-Key gets the first answer, nothing moves.
@@ -213,6 +230,7 @@ protected:
         cfg["udm_base_url"] = peers.base();
         cfg["application_functions"] = functions;
         cfg["capif"].update(capif);
+        cfg["signed_location_reports"]["enabled"] = proofs;
         charging["enabled"] = true;
         charging["timeout_ms"] = 3000;
         charging["retry_interval_ms"] = 300;
@@ -325,6 +343,7 @@ protected:
                                     ("nef-charging-" + std::to_string(::getpid()) + ".json"))
                                        .string();
     double spent_at_start = 0.0;
+    bool proofs = false;
     std::string cause;
     json capif = json::object(); // over the "capif" setting of the NEF
     std::optional<nf_test::SpawnedProcess> nrf_, chf_, nef_;
@@ -344,6 +363,52 @@ TEST_F(NefCharging, CallsAndNotificationsAreChargedToTheAfOnceTheyAreDone) {
     EXPECT_EQ(report(), 204);
     EXPECT_EQ(peers.notifications, 1);
     EXPECT_TRUE(pays(3 * kOneCall));
+}
+
+// The public key of a certificate, in a file of its own.
+static std::string public_key_of(const std::string& certificate, const std::string& path) {
+    const std::unique_ptr<BIO, decltype(&BIO_free)> in(BIO_new_file(certificate.c_str(), "r"),
+                                                       BIO_free);
+    const std::unique_ptr<X509, decltype(&X509_free)> cert(
+        PEM_read_bio_X509(in.get(), nullptr, nullptr, nullptr), X509_free);
+    const std::unique_ptr<BIO, decltype(&BIO_free)> out(BIO_new_file(path.c_str(), "w"), BIO_free);
+    PEM_write_bio_PUBKEY(out.get(), X509_get0_pubkey(cert.get()));
+    return path;
+}
+
+// ADR-1005: who has the certificate of the NEF can check later where somebody was.
+TEST_F(NefCharging, AReportOfAPlaceComesWithARecordThatOthersCanCheck) {
+    proofs = true;
+    ASSERT_NO_FATAL_FAILURE(start({{"mode", "PEC"}, {"rating_group", 44}}));
+    auto wanted = monitoring();
+    wanted["monitoringType"] = "LOCATION_REPORTING";
+    ASSERT_EQ(send("POST", kMonitoring, wanted), 201);
+    EXPECT_TRUE(pays(kOneCall));
+    const json place{
+        {"nrLocation",
+         {{"tai", {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "000001"}}},
+          {"ncgi", {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"nrCellId", "000000010"}}}}}};
+    ASSERT_EQ(send("POST",
+                   peers.callback(),
+                   json::array({{{"referenceId", 0},
+                                 {"eventType", "LOCATION_REPORTING"},
+                                 {"report", {{"location", place}}},
+                                 {"timeStamp", "2026-12-30T10:00:00Z"}}})),
+              204);
+    EXPECT_TRUE(pays(2 * kOneCall)) << "the proof is paid for, as each notification";
+    const auto [told, proof] = peers.told();
+    ASSERT_FALSE(proof.empty()) << told;
+
+    const auto key = public_key_of(std::string(CERTS_DIR) + "/nef/cert.pem", nef_config + ".pub");
+    sbi_core::jwt::Verifier check(key, "nef.operator.test");
+    const auto good = check.verify(proof);
+    EXPECT_TRUE(good.valid) << good.error;
+    EXPECT_EQ(good.audience, "af-0897");
+    EXPECT_EQ(good.claims.at("notification"), told);
+    EXPECT_TRUE(told.at("monitoringEventReports")[0].contains("locationInfo")) << told;
+    auto changed = proof;
+    changed[proof.find('.') + 20] = changed[proof.find('.') + 20] == 'A' ? 'B' : 'A';
+    EXPECT_FALSE(check.verify(changed).valid);
 }
 
 // ADR-1001: the person whom a request is about gets a part of its price, once.

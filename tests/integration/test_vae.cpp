@@ -110,7 +110,7 @@ protected:
         cfg["vehicle_messages"]["timeout_ms"] = 2000;
         cfg["vehicle_messages"]["report_seconds"] = 3;
         cfg["qos_allocation_seconds"] = 2;
-        cfg["charging_facts"]["enabled"] = with_vehicles;
+        cfg["charging_facts"]["enabled"] = true;
         cfg["charging_facts"]["chf_base_url"] = peers.base();
         cfg["layer2_groups"] = {{"first", 0xF00001}, {"last", 0xF00002}};
         cfg["service_levels"] = {{"HIGH", "v2x-high"}};
@@ -322,6 +322,7 @@ protected:
 
 // TS 23.286 9.16.3, 9.16.4 and 9.16.6.
 TEST_F(VaeServer, TellsWhichVehiclesAreNear) {
+    ASSERT_TRUE(nf_test::register_chf());
     const auto wanted = near("car-1", 5000);
     const auto made = call("POST", kNearby, wanted);
     ASSERT_EQ(made.status, 201) << made.body;
@@ -354,6 +355,17 @@ TEST_F(VaeServer, TellsWhichVehiclesAreNear) {
     EXPECT_EQ(call("GET", location).status, 404);
     EXPECT_EQ(call("DELETE", location).status, 404);
     EXPECT_TRUE(follows(0)) << "nobody wants to know";
+    // ADR-1004: the CHF heard of the friend who came, went and came back, until nobody looked.
+    json facts;
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            facts = peers.facts(kCar, "friend-near");
+            return !facts.empty() && facts.back().is_null();
+        },
+        10s));
+    const auto count = [&](bool near) { return std::ranges::count(facts, json(near)); };
+    EXPECT_GE(count(true), 2) << facts;
+    EXPECT_GE(count(false), 1) << facts;
 }
 
 // TS 29.486 5.6.2.2.2.

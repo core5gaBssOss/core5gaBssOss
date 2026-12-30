@@ -491,7 +491,7 @@ protected:
         cfg["consumers"] = consumers;
         cfg["drone_link"]["enabled"] = with_drones;
         cfg["drone_link"]["bind_address"] = "127.0.0.1";
-        cfg["charging_facts"]["enabled"] = with_drones;
+        cfg["charging_facts"]["enabled"] = true;
         cfg["charging_facts"]["chf_base_url"] = peers.base();
         cfg["uas_groups"] = {{"uas-1@operator.test", {kFirst, kSecond}}};
         cfg["drone_messages"]["timeout_ms"] = 2000;
@@ -632,6 +632,7 @@ TEST_F(UaeServer, TellsWhereADroneIsAndThatItIsLost) {
 
 // 7.8.2: a drone's own system hears of the drones that come near.
 TEST_F(UaeServer, TellsWhichDronesAreNear) {
+    ASSERT_TRUE(nf_test::register_chf());
     // The second drone is known since another system follows it.
     ASSERT_EQ(call("POST", kStatus, status_of({uav("gpsi", kSecond)})).status, 200);
     const auto made = call("POST", kNear, near(kFirst, 5000));
@@ -662,6 +663,9 @@ TEST_F(UaeServer, TellsWhichDronesAreNear) {
     ASSERT_EQ(moves(kSecond, "000000020"), 204);
     ASSERT_TRUE(told("/uss/uav-status", 4));
     EXPECT_EQ(peers.told("/near").size(), 1U);
+    // ADR-1004: alone, two together, alone again.
+    ASSERT_TRUE(told("/chf-admin/v1/facts/" + std::string(kFirst) + "/drones", 3));
+    EXPECT_EQ(peers.facts(kFirst, "drones"), json::array({1, 2, 1}));
 }
 
 TEST_F(UaeServer, KeepsItsSubscriptionsOverARestart) {

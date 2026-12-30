@@ -168,6 +168,8 @@ public:
         asking_.set_timeouts(answer, answer);
     }
 
+    // ADR-1004, before the server runs: whom to tell what a price can depend on.
+    void tell_facts(sbi_core::ChargingFacts* facts) { facts_ = facts; }
     void manage(uae::Management& management) {
         management_ = &management;
     } // before the server runs
@@ -246,12 +248,18 @@ public:
             }
             last = told;
         }
+        if (facts_ != nullptr) { // the drones together, itself among them
+            facts_->tell(host, "drones", near.size() + 1);
+        }
         if (!near.empty()) { // uavsInfo has at least one: that all have left cannot be told
             send(kept.at("subscription").at("notifUri").get<std::string>(),
                  {{"subscId", id}, {"hostUavLoc", uavs.at(host).location}, {"uavsInfo", near}});
         }
     }
-    void forget(const std::string& id) {
+    void forget(const std::string& id, const json& kept) {
+        if (facts_ != nullptr) {
+            facts_->tell(kept.value("gpsi", std::string{}), "drones", nullptr);
+        }
         const std::lock_guard lock(mutex_);
         told_.erase(id);
     }
@@ -295,6 +303,7 @@ private:
     ue_tracking::Tracker tracker_;
     std::mutex mutex_;
     std::map<std::string, json> told_; // by subscription
+    sbi_core::ChargingFacts* facts_ = nullptr;
     uae::Management* management_ = nullptr;
     sbi_core::http2::Client client_{uae_tls()};
     sbi_core::http2::Client asking_{uae_tls()};
@@ -358,6 +367,9 @@ int main() {
 
     std::optional<ue_tracking::Resources> status;
     std::optional<ue_tracking::Resources> dynamic_info;
+    // ADR-1004: declared before what tells it something.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "uae", instance_id, nrf_base, uae_tls());
     std::optional<Service> service;
     std::optional<uae::Drones> drones;
     std::optional<ue_tracking::Resources> c2;
@@ -381,6 +393,7 @@ int main() {
                         self_base + kCallback,
                         *state.map("uavs"),
                         device_timeout);
+        service->tell_facts(charging_facts.get());
         c2.emplace(*state.map("c2"), most);
         uss.emplace(*state.map("uss"), most);
         daa.emplace(*state.map("daa"), most);
@@ -452,9 +465,6 @@ int main() {
             key->address = drone->address;
             return *key;
         });
-    // ADR-1004: declared before what tells it something.
-    const auto charging_facts =
-        sbi_core::make_charging_facts(config, "uae", instance_id, nrf_base, uae_tls());
     uae::Management management(
         {.server_id = self_base,
          .groups = nf_config::require<std::map<std::string, std::vector<std::string>>>(
@@ -630,10 +640,11 @@ int main() {
         }
         route("DELETE", one, [&](const Request& req) {
             const auto& id = req.path_params.at("id");
+            const auto kept = resources.get(id);
             if (!resources.remove(id)) {
                 return not_there();
             }
-            service->forget(id);
+            service->forget(id, kept.value_or(json::object()));
             service->follow_soon();
             return no_content();
         });

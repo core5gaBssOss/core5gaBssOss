@@ -178,6 +178,21 @@
       },
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "signed_location_reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "private_key_file": {
+          "type": "string"
+        }
+      }
+    },
     "exposure_charging": {
       "type": "object",
       "additionalProperties": false,
@@ -571,6 +586,7 @@
   ],
   "x-apply": "restart",
   "x-review": [
+    "signed_location_reports: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "capif: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "capif.apis: empty array, item type unknown",

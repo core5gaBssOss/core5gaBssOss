@@ -1002,18 +1002,41 @@ int main() {
                 .ca_path = CERTS_DIR "/ca/ca.crt",
             });
     }
+    // ADR-1005: a report that says where somebody is goes out with a record that the AF can show to
+    // others: a JWS (RFC 7515) of the whole notification, for the AF, in a header of our own. The
+    // notification itself is that of TS 29.122.
+    std::unique_ptr<sbi_core::jwt::Issuer> proofs;
+    if (const auto wanted = config.value("signed_location_reports", json::object());
+        wanted.value("enabled", false)) {
+        proofs = std::make_unique<sbi_core::jwt::Issuer>(
+            std::string(CERTS_DIR) + "/" + wanted.at("private_key_file").get<std::string>(),
+            wanted.at("issuer").get<std::string>());
+    }
     // Sends `body` to the AF, charged when that is switched on.
-    const auto notify_af = [&af_client, &charging](const std::string& af_id,
-                                                   std::string_view api_root,
-                                                   const std::string& destination,
-                                                   const std::string& body,
-                                                   const std::string& what) {
+    const auto notify_af = [&af_client, &charging, &proofs](const std::string& af_id,
+                                                            std::string_view api_root,
+                                                            const std::string& destination,
+                                                            const std::string& body,
+                                                            const std::string& what) {
         const auto deliver = [&] {
             sbi_core::http2::ClientRequest out;
             out.method = "POST";
             out.url = destination;
             out.headers.emplace("content-type", "application/json");
             out.body = body;
+            if (proofs != nullptr && api_root == kAfMonitoringEventApiRoot) {
+                const auto told = json::parse(body);
+                const auto reports = told.value("monitoringEventReports", json::array());
+                if (std::ranges::any_of(
+                        reports, [](const json& one) { return one.contains("locationInfo"); })) {
+                    constexpr auto kKept = std::chrono::hours(24 * 365 * 10);
+                    out.headers.emplace(
+                        "location-proof",
+                        proofs
+                            ->issue(af_id, af_id, "location-proof", kKept, {{"notification", told}})
+                            .token);
+                }
+            }
             const auto resp = af_client.send(out);
             const int status = resp.has_value() ? resp->status : 0;
             if (status < 200 || status >= 300) {

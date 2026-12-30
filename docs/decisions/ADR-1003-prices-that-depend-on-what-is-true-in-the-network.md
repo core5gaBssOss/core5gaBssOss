@@ -22,7 +22,7 @@ not say so, and TS 32.291 has no field for it.
 - `chargedWhile` counts from the first grant to the end by the clock of the CHF. It is a part of the time, also for a price per GB: what was used in which minute is not known. A fact that comes late counts late.
 - `cheapest` compares the price of a unit; prices per GB and per hour cannot be compared.
 - A session holds its full price until it ends, also when it will cost nothing.
-- Energy (36, 37) is an estimate of the NWDAF, nothing measures it here. The record of "Proof of place" is not signed yet.
+- Energy (36, 37) is an estimate of the NWDAF, nothing measures it here.
 
 **Verified.** `ChargingCondition.*`, 6 tests without I/O. `scripts/test/ideas-in-containers.sh`: 53 products, each for a consumer and an enterprise, 162 charges, 0 wrong, with every share, purse and balance. It showed on the way that a product which grants nothing is no refusal, so `refuseIf` was added.
 

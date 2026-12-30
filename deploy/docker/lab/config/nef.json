@@ -25,6 +25,11 @@
     "https://amf:7778"
   ],
   "application_functions": {},
+  "signed_location_reports": {
+    "enabled": false,
+    "issuer": "nef.operator.test",
+    "private_key_file": "nef/key.pem"
+  },
   "exposure_charging": {
     "enabled": false,
     "chf_base_url": "https://chf:7784",

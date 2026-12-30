@@ -175,6 +175,7 @@ protected:
     std::vector<json> told;
     std::optional<std::vector<tsctsf::Amf>> amfs = {{{.instance = "amf1", .root = "https://amf1"}}};
     Clock::time_point now = *sbi_core::parse_rfc3339("2026-12-26T10:00:00Z");
+    std::vector<std::pair<std::string, bool>> clocks; // ADR-1004, for the CHF
 
     tsctsf::Asti asti{
         {.self_base = "https://tsctsf.test",
@@ -191,7 +192,9 @@ protected:
                           const auto& body) { return direct(method, url, body); },
          .amfs = [this](const json&) { return amfs; },
          .notify = [this](const std::string&, const json& body) { told.push_back(body); },
-         .now = [this] { return now; }}};
+         .now = [this] { return now; },
+         .clock_exact = [this](const std::string& supi,
+                               bool active) { clocks.emplace_back(supi, active); }}};
 };
 
 } // namespace
@@ -352,6 +355,8 @@ TEST_F(TsctsfTime, AUeThatRegistersLaterGetsItThenAndAgain) {
     asti.pcf_for_ue(kUe, {{"eventNotifs", json::array({here_event()})}});
     EXPECT_EQ(at_pcf.back().method, "POST");
     EXPECT_EQ(told.back().at("stateConfigs")[0].at("event"), "ASTI_ENABLED");
+    const std::vector<std::pair<std::string, bool>> all{{kUe, true}, {kUe, false}, {kUe, true}};
+    EXPECT_EQ(clocks, all);
 }
 
 TEST_F(TsctsfTime, AContextThatThePcfEndsIsDeletedAndAskedForAgain) {
