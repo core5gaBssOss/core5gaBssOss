@@ -14,7 +14,7 @@ import seed_bundles as sb
 
 
 def readme_products():
-    with open(sb.ROOT + "/README.md") as f:
+    with open(sb.ROOT + "/docs/readme/products.md") as f:
         table = f.read().split("| Commercial product | Status |", 1)[1].split("\n\n", 1)[0]
     return re.findall(r"^\| \*\*(.+?)\*\*", table, re.M)
 
@@ -24,7 +24,7 @@ class Products(unittest.TestCase):
         self.assertEqual(sorted(readme_products()), sorted(pr.README_PRODUCTS))
 
     def test_the_readme_has_every_case_with_its_charge(self):
-        with open(sb.ROOT + "/README.md") as f:
+        with open(sb.ROOT + "/docs/readme/products.md") as f:
             readme = f.read()
         for number, (case, offering, _, eur) in enumerate(pr.CASES, 1):
             self.assertIn("| %d | %s | %s | %s | %s |" % (number, offering, case, pr.amount(eur), pr.amount(eur / 2)), readme)

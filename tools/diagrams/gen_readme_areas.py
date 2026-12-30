@@ -6,8 +6,8 @@ if a tile is unassigned or assigned twice, so the table's totals always equal th
 and in-pipeline counts and the tile names come from the JSON, never from this file -- only the
 grouping, the ADR pointers and two disclosed status overrides are written here.
 
-    python3 tools/diagrams/gen_readme_areas.py          # rewrite the table in README.md
-    python3 tools/diagrams/gen_readme_areas.py --check  # CI: fail if README.md is stale
+    python3 tools/diagrams/gen_readme_areas.py          # rewrite the table in docs/readme/r19-areas.md
+    python3 tools/diagrams/gen_readme_areas.py --check  # CI: fail if it is stale
 """
 import json
 import pathlib
@@ -94,22 +94,22 @@ def table() -> str:
 
 
 def main() -> int:
-    path = root / "README.md"
+    path = root / "docs/readme/r19-areas.md"
     text = path.read_text()
     if START not in text or END not in text:
-        print(f"README.md has no {START} ... {END} block")
+        print(f"docs/readme/r19-areas.md has no {START} ... {END} block")
         return 1
     before, rest = text.split(START, 1)
     after = rest.split(END, 1)[1]
     new = before + table() + after
     if "--check" in sys.argv:
         if new != text:
-            print("README.md 'R19 at a glance' table is stale -- run tools/diagrams/gen_readme_areas.py")
+            print("the 'R19 at a glance' table is stale -- run tools/diagrams/gen_readme_areas.py")
             return 1
-        print("README.md 'R19 at a glance' table matches architecture.json")
+        print("the 'R19 at a glance' table matches architecture.json")
         return 0
     path.write_text(new)
-    print("wrote README.md 'R19 at a glance' table")
+    print("wrote the 'R19 at a glance' table")
     return 0
 
 

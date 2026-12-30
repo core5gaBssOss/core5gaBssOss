@@ -7,7 +7,7 @@ the missing side, this check fails until the state is updated. Comment lines do 
 
 It proves that the code is there, not that it conforms to the specification.
 
-    gen_reference_points.py            write docs/REFERENCE_POINTS.md and the counts in README.md
+    gen_reference_points.py            write docs/REFERENCE_POINTS.md and the counts in docs/readme/new-in-v0.4.0.md
     gen_reference_points.py --check    fail when a state is wrong or a file is out of date (CI lint)
 
 For every built point the register also names the settings of each node, checked against the operator
@@ -21,7 +21,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs/reference-points.json"
 TARGET = ROOT / "docs/REFERENCE_POINTS.md"
-README = ROOT / "README.md"
+README = ROOT / "docs/readme/new-in-v0.4.0.md"
 SCHEMAS = ROOT / "gui/web/src/schemas/nf-config"
 BEGIN, END = "<!-- reference-points:begin -->", "<!-- reference-points:end -->"
 STATES = {
@@ -167,7 +167,7 @@ def main():
         return 1
     readme = README.read_text(encoding="utf-8")
     if readme.count(BEGIN) != 1 or readme.count(END) != 1:
-        print("FAIL: README.md has no reference point markers")
+        print("FAIL: docs/readme/new-in-v0.4.0.md has no reference point markers")
         return 1
     start, end = readme.index(BEGIN), readme.index(END) + len(END)
     wanted = {

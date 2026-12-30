@@ -51,6 +51,7 @@ tests are right. The correction is written and comes with v0.5.0; it has not met
 
 ### Added
 
+- The README is a short front page with an index; its details are 14 pages in `docs/readme/`, word for word ([ADR-0992](docs/decisions/ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md)).
 - The CHF grants at most 512 MB of data at once (`max_volume_grant_megabytes`), so a session comes back for the next part and its speed can be changed while it runs, also on a 10 GB bundle ([ADR-0970](docs/decisions/ADR-0970-a-data-grant-is-at-most-512-mb-so-a-session-comes-back-for.md)).
 - The test plan of v0.5.0: cases and CDRs spread equally over 50,000 consumer and 50,000 enterprise customers ([ADR-0969](docs/decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)).
 - **Slice prices (S-NSSAI) and enterprise bundles shared by a department**, and the rule for the test of each release: 100,000 customers, half enterprise, 2 million CDRs, every product ([ADR-0968](docs/decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)).

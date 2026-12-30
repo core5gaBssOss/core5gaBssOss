@@ -1,0 +1,264 @@
+[← README](../../README.md)
+
+<h2 align="center">Commercial products the CHF/BSS model supports today</h2>
+
+Product and tariff definitions are **TMF620 catalog data, not code** (principle P7): CHF's rating
+engine reads `ratingGroup`, `validityTime`, `quotaHoldingTime` and the volume/time/unit quota
+thresholds from a `ProductOfferingPrice`'s own `prodSpecCharValueUse` extension points, and grants
+from its `unitOfMeasure`. So the shapes below are expressed by configuring offerings, not by
+changing C++.
+
+Stated at the honest level of detail — what is really expressible today, and what is not:
+
+| Commercial product | Status | What backs it |
+|---|---|---|
+| **Slice- / UPF- / DNN-scoped bundle** (e.g. 10 GB on slice 1, 5 GB on slice 10, or an allowance tied to one UPF) | **Supported** | a `chargingScope` characteristic on the offering price constrains it by any attribute the N40 request carries — `sNSSAI`, `uPFID`, `dnnId`, `ratType`, `hPlmnId`, `servingCNPlmnId` and more (ADR-0303). An array means any-of, so one bundle can span several slices. Catalog data, so a new scoped product is not a code change. **All three protocols**: N40 scopes on the TS 32.291 request, Diameter Gy on every AVP the peer sent — by wire code (`Gy.avp.432`) and by real TS 32.299 name (`Gy.Rating-Group`), 613 names cross-checked four ways — and CAMEL/CAP on the InitialDP's own parameters (ADR-0346, ADR-0351). **CAP scoping is not yet exercised end-to-end** — unit-tested at the edges only, see ADR-0351 Update 2026-12-06 (ADR-0753, after v0.3.0): the SMF now sends the session's DNN and S-NSSAI to the CHF on N40 (`pDUSessionChargingInformation`); in v0.3.0 it sent neither, so DNN- and slice-scoped prices could not match on N40 traffic (found by the v0.3.0 qualification run). |
+| **Data bundle** (e.g. 10 GB) | **Supported** | `unitOfMeasure` GB/MB → `GrantedUnit.totalVolume`, with real quota consumption tracking and re-authorization driven by UPF usage measurement over PFCP (ADR-0050); granted in parts of at most 512 MB, `max_volume_grant_megabytes` of the CHF (ADR-0970) |
+| **Service-unit bundle** (e.g. N events/messages) | **Supported** | any non-GB/MB `unitOfMeasure` → `GrantedUnit.serviceSpecificUnits` |
+| **Prepaid / real-time balance** | **Supported** | reserve-then-finalize against a TMF654 balance bucket; CHF refuses to record a reservation it could not make, so no traffic is served against money that was never held (ADR-0281). **Finalization is proportional to reported usage** (ADR-0297): a subscriber who uses 1 GB of a 5 GB reservation is charged for 1 GB, on both the HTTP `Nchf_ConvergedCharging` Release and the Diameter Gy CCR-T paths. Over-usage never debits more than was reserved. **Optional settlement on the sum of usage intervals** (ADR-0804, `usage_settlement_mode` = `sum_of_intervals`, paired with the SMF/UPF `since_last_report` of ADR-0803): the HTTP Release then settles on every Update's interval plus its own, kept per ChargingDataRef in Redis, with a retransmitted Update counted once; the default `release_figure` is unchanged. Gy CCR-T still settles on its own figure |
+| **Tiered / fair-use throttling** | **Supported** | an operator maps a spending-limit status to an `authSessAmbr` change in `policy_counter_actions`, which PCF pushes to SMF (ADR-0286); SMF installs it as a real PFCP `CreateQer` with an MBR at establishment (ADR-0308), and **re-authorises it mid-session** when a spending limit is later crossed -- a changed `authSessAmbr` becomes an N4 `UpdateQer` (or `CreateQer` if the session had none) that UPF accepts (ADR-0328), so hitting a quota throttles a session already in progress rather than only a new one. The rate the UE is told in the NAS Accept and the rate UPF enforces come from one read of PCF's decision, so they cannot drift. An `authSessAmbr` this build cannot parse sends **no** QER and logs loudly, leaving the session unthrottled rather than throttled by a guessed value. The UPF holds both directions to that rate, downloads included, since [ADR-0846](../decisions/ADR-0846-the-upf-holds-a-session-to-its-uplink-and-downlink-session.md) (2026-12-22; before it, one uplink path only); measured in unit tests at 1, 10 and 100 Mbps, not yet with real traffic |
+| **Voice + data bundle** | **Supported (monetary pooling)** | one offering price whose `ratingGroup` is an array covers several rating groups, so voice and data are a single product with one price, validity and lifecycle rather than two that drift apart (ADR-0309). Spend was always pooled — both debit the same balance bucket. **Not** pooled: a single *unit* allowance decremented by both ("10 GB usable as data or minutes"), which would need a minutes-to-octets conversion no specification defines. A CAP-charged call priced in SEC/MIN is billed for the seconds used (ADR-0304); one priced in GB still bills its whole grant. Voice usage through the whole core is being built (ADR-0745): an IMS PDU session whose voice flow has its own rating group; the PFCP SDF Filter IE and the PCF's voice PCC rule are done. The UPF part is in an open PR: the voice PDR shares the session's N3 tunnel, voice packets (IPv4) are classified by the PDR's SDF filter and counted and reported under their own URR, in their own QoS flow downlink; the voice QER's gate is enforced (a voice flow charged online with no units granted is dropped, fail closed), its bit rate is not enforced yet. Update 2026-12-06 (ADR-0745 voice phase 1, test kit): an IMS PDU session (DNN `ims`, pool 10.46.0.0/16) in the UERANSIM UE config, a LAB voice+data offering (RG 1 data per 100 MB, RG 2 voice media per 1 MB, `scripts/e2e-voice/seed-voice-data-offering.sh`), an RTP-like media generator (`tools/voice-rtp`, simulated G.711 media, no SIP/IMS signalling) and a pilot that counts CDRs per rating group (`scripts/e2e-voice/pilot.sh`); RG 2 CDRs need the SMF and UPF voice parts of ADR-0745. Per-call voice (ADR-0745 phase 2, open PR): an N5 AF session's media component becomes a PCC rule the SMF adds by a network-requested PDU session modification (N1 command, NGAP PDU Session Resource Modify, N4 SDF rules); stock UERANSIM cannot take part yet, so no call has been run end to end. Update 2026-12-06: UERANSIM is patched for that modification in the project's public AGPL-3.0 fork (ADR-0747, merged since); built, not yet run against the core. Update 2026-12-06 (ADR-0750): for a call added to a running IMS session (ADR-0745 phase 2) only the downlink voice octets are rated on the voice rating group; its uplink octets are rated on the session's rating group until Traffic Endpoints. Update 2026-12-06 (ADR-0752, after v0.3.0): the CHF now rates every price of an offering, not only the first, so the voice kit's offering with a separate RG 1 data price and RG 2 voice price charges both; in v0.3.0 only its first price was consulted, and the v0.3.0 qualification run used one price with `ratingGroup` `[1, 2]` instead. |
+| **Roaming bundle** | **Partial — rating done, settlement not** | rating now distinguishes roaming from home traffic: a derived `roaming` attribute (`servingCNPlmnId != hPlmnId`) scopes an offering, so one roaming tariff covers every partner network rather than needing one offering per PLMN, and it composes with slice/DNN scopes (ADR-0305). Omitted rather than defaulted when the request carries no PLMN pair, so home traffic is never silently rated as roaming or the reverse. TMF651 `InterconnectAgreement` and `libs/tap3-core` (GSMA TD.57 TAP 3.12, 112 codec functions, both directions) exist; **TAP IN/OUT batch processing is not built yet** (C5 of ADR-0300), and RAP (TD.32) / NRTRDE (TD.35) would need those documents |
+| **Time-based bundle** (e.g. 24-hour pass, per-minute voice) | **Supported** | a `unitOfMeasure` of SEC/MIN/HOUR/DAY produces a real `GrantedUnit.time` (ADR-0304), finalized proportionally against elapsed seconds. This one change also closed two disclosed deferred items it was the root cause of: CAP's `maxCallPeriodDuration` was always 0 because it derives from `grant->time`, and CAP could not charge proportionally because its report is in time while its grant was in volume. On 5G PDU sessions the SMF did not report `usedUnitContainer.time` before [ADR-0806](../decisions/ADR-0806-upf-measures-duration-and-the-smf-reports-usedunitcontainer.md) (open PR, stacked on ADR-0803): with it the UPF measures duration (DURAT, Inactivity Detection Time) and the SMF reports the seconds, so a per-minute voice bundle is drawn down; not yet run end to end |
+| **Shared / family / group bundle** | **Supported** | a TMF654 `Bucket` with `isShared: true` whose `relatedParty` names its members: every member's usage reserves and debits against that one bucket, so a family genuinely draws down a single allowance (ADR-0307). No new resource and no schema change were needed — `isShared` and `relatedParty` are the standard's own fields and both columns already existed. An expired or suspended shared bucket is refused in the store rather than at each call site, and a subscriber never resolves to a bucket they are not a member of |
+| **Postpaid billing / invoicing** | **Partial — bill generation done, delivery not** | real TS 32.298 BER-encoded CDRs land in Doris with retention and archival (ADR-0283), and `billing::run_bill` aggregates TMF678 `AppliedCustomerBillingRate` line items into a real `CustomerBill` with derived totals, marking items billed so a re-run cannot double-charge (ADR-0310). Line items are produced from real Release CDRs by `chf::cdrs_to_billing_items`, with the amount the session was settled at and its currency (ADR-0849), and the chain is covered end to end by `test_cdr_billing_chain.cpp`. **Still absent**: a bill-cycle scheduler, delivery, dunning and payment. Mixed-currency accounts and zero-activity bills omit the amount rather than stating a wrong or fabricated one |
+| **Slice prices (S-NSSAI)** (e.g. low latency at one price, IoT at another) | **Supported** | the scope `sNSSAI` gives each slice its own price; one price can cover several slices, or one slice together with one data network ([ADR-0303](../decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). The SMF sends the slice of every session. A slice without its own price pays the general price of the offering |
+| **Enterprise shared bundle** (e.g. data, Wi-Fi data, calls, SMS, MMS, edge services, nearby discovery and API calls for a department) | **Supported for one level** | the employees of a department share one balance for every service that is charged; each department has its own, gets its own bill, and one bill can cover the whole company ([ADR-0307](../decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)). Money is shared, not a count of GB or minutes. **Not built:** a limit of the company above its departments, or of one employee inside a department; planned for v0.5.0 |
+| **4G data** (e.g. 1 GB on 4G at its own price) | **Supported** | a P-GW charges over Diameter Gy (RFC 8506); a price with the scope `protocol` = `Gy` is for 4G only, so one offering has a 4G and a 5G price ([ADR-0967](../decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). Tested with a scripted P-GW, no 4G radio |
+| **Wi-Fi data** (e.g. cheaper data at home on Wi-Fi) | **Supported** | a price with the scope `ratType` = `WLAN` or `TRUSTED_WLAN`; the SMF tells the CHF the access of each session ([ADR-0851](../decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)), phones come in through the N3IWF or the TNGF ([ADR-0887](../decisions/ADR-0887-our-own-n3iwf-and-tngf-in-c.md)) |
+| **MMS** (e.g. 100 picture messages) | **Supported** | the MMSC charges sending, for each recipient, and fetching on N100 ([ADR-0926](../decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md)) |
+| **Edge services** (e.g. 1,000 discoveries for a provider) | **Supported** | the EES charges registration and discovery of edge applications on N49 ([ADR-0927](../decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md)); off as shipped (`edge_charging` in `config/ees.json`) |
+| **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
+| **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
+
+**Every product is tested in every load run** ([ADR-0967](../decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
+[`bundles.json`](../../scripts/e2e-voice/bundles.json); [`product_round.py`](../../scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
+each charge with a price worked out by hand. CI fails when a row of the table above has no test. A pass by time, such as the 24-hour pass, is
+charged for the time used, in proportion: one hour of a EUR 2.40 day costs EUR 0.10. A pass with one fixed price for the day is not built.
+
+**Shared balances pay for every service**, not only data, calls and SMS: Wi-Fi and 4G data, MMS, edge services, nearby discovery and API calls too, for a family and
+for a department. In the cases named *shared* each family and each department has ten people, one for each service.
+
+**All products and their tests.** Prices are test prices, not a rate card. Every bundle's customers also call by VoNR, VoLTE, 3G and 2G and send SMS; what a bundle
+does not price is charged at the standard tariff.
+
+| Bundle in the main traffic | Customers of 100,000 | Segment | LAB prices in EUR |
+|---|---|---|---|
+| Data 10 GB | 10,000 | consumer, prepaid | Data 10.00 per 10 GB |
+| Combo voice, SMS and data | 12,000 | consumer, prepaid | Data 4.00 per 5 GB; VoNR 0.02 per minute; VoLTE 0.02 per minute; 3G call 0.02 per minute; 2G call 0.02 per minute; SMS 2.00 per 100 SMS |
+| SMS 1000 | 4,000 | consumer, prepaid | SMS 10.00 per 1,000 SMS |
+| 100 minutes | 6,000 | consumer, prepaid | VoNR 1.50 per 100 minutes; VoLTE 1.50 per 100 minutes; 3G call 1.50 per 100 minutes; 2G call 1.50 per 100 minutes |
+| Family, one balance for four | 8,000 | consumer, prepaid | Data 15.00 per 20 GB |
+| Data with speed steps | 10,000 | consumer, prepaid | Data 1.00 per 100 MB |
+| Business Combo | 16,000 | enterprise, postpaid | Data 0.80 per GB; VoNR 0.01 per minute; VoLTE 0.01 per minute; 3G call 0.01 per minute; 2G call 0.01 per minute; SMS 1.00 per 100 SMS |
+| Business shared, one balance for ten | 20,000 | enterprise, prepaid | Data 50.00 per 100 GB; VoNR 10.00 per 1,000 minutes; VoLTE 10.00 per 1,000 minutes; 3G call 10.00 per 1,000 minutes; 2G call 10.00 per 1,000 minutes; SMS 15.00 per 1,000 SMS |
+| Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
+| Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
+
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers.
+
+| # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
+|---|---|---|---|---|
+| 1 | 24-hour pass | 1 minute | 0.001667 | 0.000833 |
+| 2 | 24-hour pass | 1 hour | 0.1 | 0.05 |
+| 3 | 24-hour pass | 12 hours | 1.2 | 0.6 |
+| 4 | 24-hour pass | 24 hours | 2.4 | 1.2 |
+| 5 | 1-hour pass | 15 minutes | 0.15 | 0.075 |
+| 6 | 1-hour pass | 60 minutes | 0.6 | 0.3 |
+| 7 | 7-day pass | 1 day | 2 | 1 |
+| 8 | 7-day pass | 7 days | 14 | 7 |
+| 9 | Data 10 GB | 1 MB | 0.001 | 0.0005 |
+| 10 | Data 10 GB | 500 MB | 0.5 | 0.25 |
+| 11 | Data 10 GB | 5 GB | 5 | 2.5 |
+| 12 | Data 10 GB | all 10 GB | 10 | 5 |
+| 13 | Data 100 MB | 1 MB | 0.01 | 0.005 |
+| 14 | Data 100 MB | 50 MB | 0.5 | 0.25 |
+| 15 | Data 100 MB | all 100 MB | 1 | 0.5 |
+| 16 | price per data network | internet, 500 MB | 1 | 0.5 |
+| 17 | price per data network | voice network, 500 MB | 0.5 | 0.25 |
+| 18 | price per data network | office, 500 MB | 0.2 | 0.1 |
+| 19 | price per data network | factory, 500 MB | 0.2 | 0.1 |
+| 20 | price per data network | another network, 500 MB | 2 | 1 |
+| 21 | price per UPF | UPF A, 500 MB | 0.5 | 0.25 |
+| 22 | price per UPF | UPF B, 500 MB | 1 | 0.5 |
+| 23 | price per UPF | another UPF, 500 MB | 3 | 1.5 |
+| 24 | price per slice | broadband 1-000001, 500 MB | 1 | 0.5 |
+| 25 | price per slice | premium broadband 1-000002, 500 MB | 1.5 | 0.75 |
+| 26 | price per slice | low latency 2, 500 MB | 5 | 2.5 |
+| 27 | price per slice | IoT 3, 500 MB | 0.2 | 0.1 |
+| 28 | price per slice | vehicles 4, 500 MB | 3 | 1.5 |
+| 29 | price per slice | machines 5, 500 MB | 4 | 2 |
+| 30 | price per slice | operator's own 128, 500 MB | 2.5 | 1.25 |
+| 31 | price per slice | another slice 1-000003, 500 MB | 2 | 1 |
+| 32 | two slices, one price | first slice 1-000001, 500 MB | 0.6 | 0.3 |
+| 33 | two slices, one price | second slice 1-000002, 500 MB | 0.6 | 0.3 |
+| 34 | two slices, one price | outside both, 500 MB | 1.5 | 0.75 |
+| 35 | slice and data network | company slice and office, 500 MB | 0.4 | 0.2 |
+| 36 | slice and data network | company slice, internet, 500 MB | 1.2 | 0.6 |
+| 37 | slice and data network | another slice, office, 500 MB | 1.2 | 0.6 |
+| 38 | slice and data network | another slice, internet, 500 MB | 1.2 | 0.6 |
+| 39 | calls on a slice | voice slice, 10 minutes | 0.1 | 0.05 |
+| 40 | calls on a slice | another slice, 10 minutes | 0.3 | 0.15 |
+| 41 | price per access | Wi-Fi, 500 MB | 0.2 | 0.1 |
+| 42 | price per access | trusted Wi-Fi, 500 MB | 0.3 | 0.15 |
+| 43 | price per access | 4G radio, 500 MB | 0.6 | 0.3 |
+| 44 | price per access | RedCap device, 500 MB | 0.4 | 0.2 |
+| 45 | price per access | fixed line, 500 MB | 0.1 | 0.05 |
+| 46 | price per access | satellite, low orbit, 50 MB | 1 | 0.5 |
+| 47 | price per access | satellite, high orbit, 50 MB | 1 | 0.5 |
+| 48 | price per access | 5G radio, 500 MB | 1 | 0.5 |
+| 49 | roaming | at home, 500 MB | 0.5 | 0.25 |
+| 50 | roaming | partner network, 500 MB | 2.5 | 1.25 |
+| 51 | roaming | partner network on Wi-Fi, 500 MB | 1.5 | 0.75 |
+| 52 | roaming | another network abroad, 50 MB | 1 | 0.5 |
+| 53 | roaming | another network abroad on Wi-Fi, 50 MB | 1 | 0.5 |
+| 54 | calls | VoNR, 10 seconds | 0.01 | 0.005 |
+| 55 | calls | VoNR, 1 minute | 0.06 | 0.03 |
+| 56 | calls | VoNR, 10 minutes | 0.6 | 0.3 |
+| 57 | calls | VoNR, 1 hour | 3.6 | 1.8 |
+| 58 | calls | VoLTE, 10 seconds | 0.005 | 0.0025 |
+| 59 | calls | VoLTE, 1 minute | 0.03 | 0.015 |
+| 60 | calls | VoLTE, 10 minutes | 0.3 | 0.15 |
+| 61 | calls | VoLTE, 1 hour | 1.8 | 0.9 |
+| 62 | data, minutes and SMS as one | 1 GB of data | 2 | 1 |
+| 63 | data, minutes and SMS as one | 10 minutes | 0.12 | 0.06 |
+| 64 | data, minutes and SMS as one | 100 minutes | 1.2 | 0.6 |
+| 65 | data, minutes and SMS as one | 50 SMS | 0.1 | 0.05 |
+| 66 | SMS 100 | 1 SMS | 0.04 | 0.02 |
+| 67 | SMS 100 | 3 SMS | 0.12 | 0.06 |
+| 68 | SMS 100 | 10 SMS | 0.4 | 0.2 |
+| 69 | SMS 100 | all 100 SMS | 4 | 2 |
+| 70 | MMS 100 | 1 phone | 0.06 | 0.03 |
+| 71 | MMS 100 | 3 phones | 0.18 | 0.09 |
+| 72 | MMS 100 | 20 phones | 1.2 | 0.6 |
+| 73 | MMS 100 | all 100 | 6 | 3 |
+| 74 | edge services | 1 request | 0.02 | 0.01 |
+| 75 | edge services | 10 requests | 0.2 | 0.1 |
+| 76 | edge services | all 1,000 requests | 20 | 10 |
+| 77 | nearby discovery | 1 match | 0.02 | 0.01 |
+| 78 | nearby discovery | 10 matches | 0.2 | 0.1 |
+| 79 | nearby discovery | all 100 matches | 2 | 1 |
+| 80 | API calls | 1 call | 0.004 | 0.002 |
+| 81 | API calls | 100 calls | 0.4 | 0.2 |
+| 82 | API calls | all 1,000 calls | 4 | 2 |
+| 83 | 4G data | 4G, 1 MB | 0.003 | 0.0015 |
+| 84 | 4G data | 4G, 500 MB in two reports | 1.5 | 0.75 |
+| 85 | 4G data | 4G, 1 GB in four reports | 3 | 1.5 |
+| 86 | 4G data | 4G, company access point, 500 MB | 0.5 | 0.25 |
+| 87 | 4G data | the same offering on 5G, 500 MB | 4.5 | 2.25 |
+| 88 | all services | 5G data, 500 MB | 0.4 | 0.2 |
+| 89 | all services | Wi-Fi data, 500 MB | 0.1 | 0.05 |
+| 90 | all services | 4G data, 500 MB | 0.3 | 0.15 |
+| 91 | all services | VoNR, 10 minutes | 0.2 | 0.1 |
+| 92 | all services | VoLTE, 10 minutes | 0.1 | 0.05 |
+| 93 | all services | 2 SMS | 0.06 | 0.03 |
+| 94 | all services | 1 MMS | 0.08 | 0.04 |
+| 95 | all services | 1 edge request | 0.02 | 0.01 |
+| 96 | all services | 1 nearby match | 0.04 | 0.02 |
+| 97 | all services | 1 API call | 0.01 | 0.005 |
+| 98 | all services | shared: 5G data, 500 MB | 0.4 | 0.2 |
+| 99 | all services | shared: Wi-Fi data, 500 MB | 0.1 | 0.05 |
+| 100 | all services | shared: 4G data, 500 MB | 0.3 | 0.15 |
+| 101 | all services | shared: VoNR, 10 minutes | 0.2 | 0.1 |
+| 102 | all services | shared: VoLTE, 10 minutes | 0.1 | 0.05 |
+| 103 | all services | shared: 2 SMS | 0.06 | 0.03 |
+| 104 | all services | shared: 1 MMS | 0.08 | 0.04 |
+| 105 | all services | shared: 1 edge request | 0.02 | 0.01 |
+| 106 | all services | shared: 1 nearby match | 0.04 | 0.02 |
+| 107 | all services | shared: 1 API call | 0.01 | 0.005 |
+
+**The test of each release** ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
+without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
+belongs to a test case, and each case has the same number of consumers, enterprise customers and CDRs ([ADR-0969](../decisions/ADR-0969-from-v0-5-0-the-test-cases-and-the-cdrs-are-spread-equally.md)). The run of v0.4.0 began before this rule, with 80,000 consumer
+and 20,000 enterprise customers.
+
+**New products of each release.** Every release adds the products that its new functions make possible:
+
+| Release | New products | What makes them possible |
+|---|---|---|
+| v0.4.0 | Data with speed steps of 100, 10 and 1 Mbps | [ADR-0855](../decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md) |
+| v0.4.0 | Each customer pays the prices of the products they bought | [ADR-0850](../decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md) |
+| v0.4.0 | Own prices abroad, by radio (5G, Wi-Fi) and by UPF | [ADR-0851](../decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md) |
+| v0.4.0 | Combo of data, VoNR, VoLTE, 2G and 3G calls and SMS, for consumers and business | [ADR-0856](../decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md), [ADR-0857](../decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md) |
+| v0.4.0 | MMS, Edge services, Nearby discovery, API calls | [ADR-0926](../decisions/ADR-0926-the-mmsc-charges-sending-and-fetching-a-multimedia-message.md), [ADR-0927](../decisions/ADR-0927-the-ees-registers-edge-application-servers-and-is-charged.md), [ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md), [ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md) |
+| v0.4.0 | Prices for each network slice (S-NSSAI), and bundles that a family or a department shares for every service | [ADR-0303](../decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](../decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
+| v0.5.0, planned | Company hierarchy: company, departments and employees share every service, with a limit at each level | not built yet ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)) |
+| v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
+
+**Which product applies to which customer** ([ADR-0850](../decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with
+`customer_products.enabled` in `config/chf.json`, the CHF rates each customer only from the products
+they bought, then from the operator's standard tariff, and a postpaid customer needs no balance. It
+is off by default; off, every customer is rated from the first catalogue price that matches, so
+different products must then differ by slice, data network or rating group.
+
+**Throttled bundles** ([ADR-0855](../decisions/ADR-0855-speed-levels-of-100-10-and-1-mbps-for-throttled-bundles.md)): the shipped `speed-limit` counter takes a customer to 100, 10 and 1 Mbps
+as their monthly spending rises. A customer gets it through a network profile with `policy_counter`; everyone else keeps
+their speed. **Roaming-, radio- and UPF-specific prices** ([ADR-0851](../decisions/ADR-0851-the-smf-tells-the-chf-the-networks-the-radio-and-the-upf-of.md)): the SMF tells the CHF the networks,
+the radio type and the UPF of each session.
+
+**Load traffic for voice and SMS** ([ADR-0856](../decisions/ADR-0856-charged-vonr-volte-2g-3g-and-sms-traffic-for-the-load-runs.md)): `tools/service-traffic-gen` charges VoNR, VoLTE,
+3G and 2G calls at the CHF and sends SMS from phone to phone, at a fixed rate. The calls exist at the charging
+interfaces only: no SIP, radio or voice packets.
+
+**Customers and bundles for load runs** ([ADR-0857](../decisions/ADR-0857-the-bundles-and-the-100-000-customers-of-the-load-run.md)): `scripts/e2e-voice/seed_bundles.py`
+creates nine consumer and enterprise bundles, Combo included, and onboards customers with them through the order API.
+
+**Every `Partial` row above is committed work, not a permanent state** (ADR-0300, user-directed): a
+standard telco has to be able to sell all of them. The attribute-based mechanism that paragraph
+planned is built (ADR-0303): any attribute arriving at CHF on N40 or N28 -- `sNssai`, `uPFID`, `dnn`,
+`ratType`, `servingNetworkId` -- can both rate and scope a product, so "10 GB on slice 1, 5 GB on
+slice 10, or an allowance tied to a UPF" are configurations of one mechanism. What is still open
+are the three `Partial` rows: unit pooling across voice and data, roaming settlement, and postpaid
+bill delivery. TAP OUT batch construction and TAP IN validation are built (ADR-0306,
+`bss/roaming-interconnect`, on top of `libs/tap3-core`, GSMA TD.57 TAP 3.12); real roaming CDR file
+ingestion and settlement are not. RAP (TD.32) and NRTRDE (TD.35) remain unstarted and would need
+those documents.
+
+AI-assisted quota sizing (ONNX, in-process) adjusts **volume** grants only; service-specific-unit
+grants are deliberately excluded (ADR-0248's own disclosed scope).
+
+**Phase 7 requirement (user-directed, ADR-0289):** every product configuration surface above must be
+editable **from the GUI** — no product, tariff, quota, throttle or partner change may require editing
+a file or a database by hand. Concretely that means TMF620 offerings and prices including their
+`prodSpecCharValueUse` characteristics, TMF654 balance buckets and top-ups, the N28 spending-limit
+`policy_counter_actions` mapping, NSACF slice admission quotas, and TMF651 interconnect agreements.
+All of them are already JSON-shaped data behind real APIs, which is what makes the GUI a rendering
+problem rather than a re-architecture.
+
+Full phase plan: [`PROMPT.md`](../../PROMPT.md).
+
+<h2 align="center">What that means in practice</h2>
+
+**On charging — the whole surface, not a demo slice.**
+
+- **All 25 charging-information types TS 32.291 defines** are detected, scoped and stored — the
+  complete set, not a convenient subset.
+- **Charge anything that arrives.** 5G N40, 4G Diameter Gy and CAMEL/CAP all rate from the *same*
+  catalog against the *same* offerings. A tariff written once prices the 5G session, the legacy
+  data session and the CAMEL voice call.
+- **613 AVP names** generated from TS 32.299 and agreed by four independent derivations before a
+  single one is emitted, so a Gy attribute is scopable **by name**, never only by number — and an
+  AVP the dictionary has never heard of is still scopable the moment it arrives.
+- **Duplicate-safe by construction.** TS 29.500 clause 5.2.8 idempotency keys are claimed
+  atomically *before* a charging request is processed, so a retransmitted Release cannot
+  double-charge or orphan a session.
+- **5,000,000 CDR rows driven through the real N40 path and rated** (ADR-0455, 2026-10-05): 1,240,000
+  sessions plus 10,000 warm-up over 99,999 distinct subscribers (Consumer and Enterprise), four CHFs,
+  host Release binaries on a single host, `failed=0` and no error or critical log lines on any CHF,
+  at 35.7 sessions/s. The earlier 3.3M-row corpus granted nothing and cost nothing, so it is not a
+  charging result. Not measured: the feature table against the raw CDRs beyond row and subscriber
+  counts, and anything on more than one host.
+
+**On AI — advisory, auditable, and switchable off.**
+
+- **Inference is in-process C++** via ONNX Runtime. No Python anywhere on the runtime path, ever;
+  training is a sidecar that produces an artifact, not a dependency.
+- **AI quota sizing ships with a kill switch, default OFF.** Billing is not a place to discover
+  what a model does.
+- **Every AI-influenced decision is auditable**: the RatingDecision row records the model id and
+  version, the input feature vector, the output score, and *which deterministic bound actually
+  applied* — so an operator can always answer "why was I charged this?"
+- **One feature store, computed once** from CHF's own CDRs, so a model, a revenue query and a bill
+  run cannot quietly disagree about the same subscriber's usage.
+- **Every model versioned in MLflow** with training-data lineage and a drift path through
+  `Nnwdaf_MLModelMonitor`.

@@ -7,7 +7,7 @@ Four checks, each a way the diagram could drift from the code (ADR-0356, ADR-036
    docs/diagrams/architecture.json -- so a JSON edit without a re-render, or a hand edit of the
    SVG, fails the build. This is what makes a rendered image acceptable where ADR-0356 had
    rejected one: the render step is a check, not something to remember.
-2. README.md leads with the overview, links the companion diagrams, and embeds both checked maps.
+2. README.md shows the overview; docs/readme/architecture.md links the companion diagrams and embeds both checked maps.
 3. Every tile drawn solid ("built") names a `source` -- a directory or file in this repository,
    or a service in deploy/docker/docker-compose.yml -- and that source exists. A solid tile for
    something that is not in the tree is the overclaim CLAUDE.md forbids; this makes it a build
@@ -38,10 +38,11 @@ for theme, name in maps:
         failures.append(f"{name} is stale against architecture.json -- run tools/diagrams/render_architecture.py")
 
 # 2. README embeds the overview first and keeps both inventory variants available.
+# The README shows the overview; docs/readme/architecture.md has every diagram.
 readme = (root / "README.md").read_text()
-architecture = readme.partition('<h2 align="center">Architecture</h2>')[2]
-architecture = architecture.partition('<h2 align="center">Source of truth</h2>')[0]
-first_image = re.search(r'<img\s+src="([^"]+)"', architecture)
+overview = readme.partition('<h2 align="center">Architecture</h2>')[2]
+architecture = (root / "docs/readme/architecture.md").read_text().replace('"../diagrams/', '"docs/diagrams/').replace("(../diagrams/", "(docs/diagrams/")
+first_image = re.search(r'<img\s+src="([^"]+)"', overview)
 # The overview may be shown as its web-sized preview (docs/diagrams/web/, page-load size); the
 # full-resolution PNG must then still be linked (checked with the other crystal assets below).
 if not first_image or first_image[1] not in (
@@ -51,7 +52,7 @@ if not first_image or first_image[1] not in (
     failures.append("README Architecture must lead with the overview image")
 for name in (f"docs/diagrams/{name}" for _, name in maps):
     if name not in architecture:
-        failures.append(f"README Architecture does not embed the checked map {name}")
+        failures.append(f"docs/readme/architecture.md does not embed the checked map {name}")
 for name in (
     "readme-architecture", "5gc-interface-map", "nwdaf-ai-flow", "deployment-topology",
     "charging-bss-oss-flow", "coverage-atlas", "sbi-trust-flow", "5g-aka-registration",
@@ -59,7 +60,7 @@ for name in (
     for ext in ("svg", "png"):
         asset = f"docs/diagrams/crystal/{name}-{release}.{ext}"
         if asset not in architecture or not (root / asset).is_file():
-            failures.append(f"README Architecture is missing {asset}")
+            failures.append(f"docs/readme/architecture.md is missing {asset}")
 # Every picture in these folders says which release it shows, in its name.
 for folder in ("docs/diagrams", "docs/diagrams/crystal", "docs/diagrams/web"):
     for picture in sorted((root / folder).iterdir()):

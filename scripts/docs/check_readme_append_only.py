@@ -4,7 +4,8 @@ user-directed and strict).
 
 usage: check_readme_append_only.py BASE [HEAD]
   BASE, HEAD: git object specs of the two README versions, e.g. origin/main:README.md, or :README.md
-  for the staged version. HEAD defaults to README.md in the working tree.
+  for the staged version. HEAD defaults to the same file in the working tree. The pages of the README
+  in docs/readme/ are checked the same way (ADR-0992), e.g. origin/main:docs/readme/products.md.
 
 Fails when, from BASE to HEAD:
   - a section heading (<h2>...</h2> or a Markdown heading) disappears, unless the rename is listed
@@ -113,8 +114,9 @@ def approved_removals(base_spec, head_spec):
 def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
+    name = sys.argv[1].rsplit(":", 1)[1]
     base = git_show(sys.argv[1])
-    head = git_show(sys.argv[2]) if len(sys.argv) == 3 else open("README.md").read()
+    head = git_show(sys.argv[2]) if len(sys.argv) == 3 else open(name).read()
     errs = []
     head_h = headings(head)
     renames = approved_renames(sys.argv[2] if len(sys.argv) == 3 else None)
@@ -145,15 +147,15 @@ def main():
     head_set = set(h_lines)
     changed = [l for l in b_lines if l not in head_set]
     if changed:
-        print(f"{len(changed)} line(s) of the base README are no longer present verbatim (updated in place or removed):")
+        print(f"{len(changed)} line(s) of the base {name} are no longer present verbatim (updated in place or removed):")
         for l in changed:
             print("  -", l[:160])
     for e in errs:
         print("FAIL:", e)
     if errs:
-        print("README.md is append/update only (CLAUDE.md guardrail 10, ADR-0512): never remove anything from it.")
+        print(f"{name} is append/update only (CLAUDE.md guardrail 10, ADR-0512): never remove anything from it.")
         sys.exit(1)
-    print(f"OK: README.md {len(b_lines)} -> {len(h_lines)} non-blank lines, {b_words} -> {h_words} words, no section removed")
+    print(f"OK: {name} {len(b_lines)} -> {len(h_lines)} non-blank lines, {b_words} -> {h_words} words, no section removed")
 
 
 if __name__ == "__main__":

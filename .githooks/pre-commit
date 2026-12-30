@@ -8,7 +8,9 @@
 
 set -euo pipefail
 
-git diff --cached --quiet -- README.md && exit 0
-git cat-file -e HEAD:README.md 2>/dev/null || exit 0
-
-exec python3 scripts/docs/check_readme_append_only.py HEAD:README.md :README.md
+# The pages of the README in docs/readme/ are protected the same way (ADR-0992).
+{ echo README.md; git ls-tree --name-only HEAD docs/readme/; } | while read -r page; do
+  git diff --cached --quiet -- "$page" && continue
+  git cat-file -e "HEAD:$page" 2>/dev/null || continue
+  python3 scripts/docs/check_readme_append_only.py "HEAD:$page" ":$page"
+done
