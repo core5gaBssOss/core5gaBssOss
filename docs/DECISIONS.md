@@ -922,6 +922,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
 - [1029](decisions/ADR-1029-settings-take-effect-while-a-node-runs.md) Settings take effect while a node runs
 - [1030](decisions/ADR-1030-one-command-installs-the-core-in-kubernetes-with-its.md) One command installs the core in Kubernetes with its databases
+- [1031](decisions/ADR-1031-the-databases-of-charging-and-analytics-in-kubernetes.md) The databases of charging and analytics in Kubernetes
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):

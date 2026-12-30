@@ -1,0 +1,6 @@
+apiVersion: v2
+name: doris
+description: "Doris with the charging records, the stored analytics data and the features (ADR-1031). One server, as in the Compose lab."
+type: application
+version: 0.1.0
+appVersion: "0.6.0"
