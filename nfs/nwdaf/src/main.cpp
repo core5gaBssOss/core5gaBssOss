@@ -128,6 +128,7 @@
 #include "dn_performance.hpp"
 #include "feature_store.hpp"
 #include "li_poi.hpp"
+#include "location_facts.hpp"
 #include "ml_consumer.hpp"
 #include "ml_store.hpp"
 #include "model_runtime.hpp"
@@ -2411,6 +2412,14 @@ int main() {
         }
     };
 
+    const auto location_settings =
+        nwdaf::parse_location_facts(nf_config::require<json>(config, "location_facts"));
+    if (!location_settings.has_value()) {
+        nf_config::fatal("nwdaf: location_facts: " + location_settings.error());
+    }
+    nwdaf::LocationFacts location_facts(*location_settings);
+    std::mutex location_facts_mutex;
+
     // ---- inbound: what the Messaging Framework delivers for a collection --------------------
     server.add_route(
         "POST",
@@ -2445,6 +2454,14 @@ int main() {
                             ++n;
                             if (source == kAmfSource) {
                                 collected.append(kAmfSource, r);
+                                if (charging_facts != nullptr) { // ADR-1012
+                                    const std::lock_guard lock(location_facts_mutex);
+                                    for (auto& f : location_facts.after(
+                                             r, std::chrono::system_clock::now())) {
+                                        charging_facts->tell(
+                                            f.supi, f.name, std::move(f.value), f.until);
+                                    }
+                                }
                                 continue;
                             }
                             for (const auto& counts : nwdaf::signalling_counts(r)) { // ADR-0946

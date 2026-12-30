@@ -220,6 +220,47 @@
       },
       "x-parsed-by": "nfs/nwdaf/src/usage_pipeline.cpp"
     },
+    "location_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "still_after_seconds": {
+          "type": "integer"
+        },
+        "things": {
+          "type": "array",
+          "title": "Rental cars, trackers and the like: the CHF is told whether they move and whether they left their area",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "supi_prefix"
+            ],
+            "properties": {
+              "supi_prefix": {
+                "type": "string",
+                "pattern": "^imsi-[0-9]{6,15}$",
+                "title": "How their SUPIs begin, or one whole SUPI"
+              },
+              "area": {
+                "type": "array",
+                "title": "Tracking area codes of their area; empty: they have none",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Fa-f0-9]{6}$"
+                }
+              }
+            }
+          },
+          "x-parsed-by": "nfs/nwdaf/src/location_facts.cpp"
+        }
+      },
+      "x-cpp-type": "json"
+    },
     "strange_use": {
       "type": "object",
       "additionalProperties": false,
@@ -867,6 +908,7 @@
     "feature_store_port",
     "feature_store_user",
     "fetch_buffer_ttl_seconds",
+    "location_facts",
     "metrics_bind_address",
     "mtlf_base_url",
     "notification_interval_seconds",
@@ -887,6 +929,7 @@
   "x-apply": "restart",
   "x-review": [
     "nf_load_default_nf_types: present in the file but no source line visibly reads it",
+    "location_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "strange_use: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "data_collection: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "data_collection.nrf_status_nf_types: empty array, item type unknown",

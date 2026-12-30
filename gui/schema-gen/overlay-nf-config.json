@@ -4140,6 +4140,36 @@
   }
  },
  "nwdaf": {
+  "location_facts.things": {
+   "source": "nfs/nwdaf/src/location_facts.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Rental cars, trackers and the like: the CHF is told whether they move and whether they left their area",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "supi_prefix"
+     ],
+     "properties": {
+      "supi_prefix": {
+       "type": "string",
+       "pattern": "^imsi-[0-9]{6,15}$",
+       "title": "How their SUPIs begin, or one whole SUPI"
+      },
+      "area": {
+       "type": "array",
+       "title": "Tracking area codes of their area; empty: they have none",
+       "uniqueItems": true,
+       "items": {
+        "type": "string",
+        "pattern": "^[A-Fa-f0-9]{6}$"
+       }
+      }
+     }
+    }
+   }
+  },
   "data_collection.slice_quotas": {
    "source": "nfs/nwdaf/src/main.cpp",
    "schema": {

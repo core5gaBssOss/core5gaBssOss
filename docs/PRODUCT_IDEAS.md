@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 15 more a network function tells it (ADR-1004, ADR-1008, ADR-1009, ADR-1011); five of these are tested from the network function to the CHF in one run, the other ten at both ends. For the other 15
+**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 17 more a network function tells it (ADR-1004, ADR-1008, ADR-1009, ADR-1011, ADR-1012); seven of these are tested from the network function to the CHF in one run, the other ten at both ends. For the other 13
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -101,8 +101,8 @@ An event in the network starts and stops the charge.
 
 | # | Product | Idea | Uses | Rule | Told by the test, not yet by the network |
 |---|---|---|---|---|---|
-| 44 | **Pay while it moves** | A rental car costs nothing on the days it stands still | AMF location events, NWDAF movement | `chargedWhile` | the car moves |
-| 45 | **Silent guard** | A tracker is free inside its area and costs only after it leaves | AMF area of interest, GMLC | `chargedWhile` | the tracker left its area |
+| 44 | **Pay while it moves** | A rental car costs nothing on the days it stands still | AMF location events, NWDAF movement | `chargedWhile` | - |
+| 45 | **Silent guard** | A tracker is free inside its area and costs only after it leaves | AMF area of interest, GMLC | `chargedWhile` | - |
 | 46 | **Hands on the wheel** | Remote help is paid only for the minutes in which a person steers | UAE control modes, VAE sessions | `chargedWhile` | a person steers |
 | 47 | **Second pilot** | A standby drone system costs little, and its full price only when it takes over | UAE change of drone system | `chargedWhile` | - (UAE server) |
 | 48 | **Cheapest door** | At a border or a doorway the session takes the cheapest of your balances, abroad, at home or on Wi-Fi | RAT type, roaming scope | `cheapest` | - |

@@ -166,6 +166,11 @@ TEST(NwdafChargingFacts, ThePriceFollowsTheLoadOfTheSlice) {
     quota["max_ues"] = 100;
     config["data_collection"]["slice_quotas"] = json::array({quota});
     config["charging_facts"]["enabled"] = true;
+    const auto car = "imsi-99970177" + std::to_string(::getpid() % 9'000'000 + 1'000'000);
+    config["location_facts"] = {
+        {"enabled", true},
+        {"still_after_seconds", 4},
+        {"things", json::array({{{"supi_prefix", "imsi-99970177"}, {"area", {"00000A"}}}})}};
     const auto file = std::filesystem::temp_directory_path() /
                       ("charging-facts-nwdaf-" + std::to_string(::getpid()));
     std::ofstream(file) << config.dump();
@@ -243,6 +248,52 @@ TEST(NwdafChargingFacts, ThePriceFollowsTheLoadOfTheSlice) {
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return granted(33) == 1; }, 15s)) << granted(33);
     ASSERT_NO_FATAL_FAILURE(smf_measures("9900 Mbps"));
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return granted(33) == 4; }, 15s)) << granted(33);
+
+    // ADR-1012: a listed car moves, leaves its area and stands; of another phone nothing is told.
+    sbi_core::OAuth2Client tokens(nf_test::test_af_client(),
+                                  std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                  nf_test::kTestAfInstanceId,
+                                  "chf-admin",
+                                  "CHF");
+    const auto fact = [&](const std::string& supi, const char* name) -> json {
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7784/chf-admin/v1/facts/" + supi;
+        req.headers.emplace("authorization", "Bearer " + tokens.get_bearer_token().value_or(""));
+        const auto resp = client.send(req);
+        const auto facts = json::parse(resp ? resp->body : "", nullptr, false);
+        return facts.is_object() ? facts.value(name, json()) : json("no answer");
+    };
+    const auto comes = [&](const std::string& supi, const char* cell, const char* tac) {
+        const json plmn{{"mcc", "999"}, {"mnc", "70"}};
+        const json report{{"type", "LOCATION_REPORT"},
+                          {"state", {{"active", true}}},
+                          {"timeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+                          {"supi", supi},
+                          {"location",
+                           {{"nrLocation",
+                             {{"tai", {{"plmnId", plmn}, {"tac", tac}}},
+                              {"ncgi", {{"plmnId", plmn}, {"nrCellId", cell}}}}}}}};
+        const json one{{"notifyCorrelationId", "amf"}, {"reportList", json::array({report})}};
+        const auto taken =
+            post("https://127.0.0.1:7798/nwdaf-inbound/v1/notifications/amf",
+                 {{"dataAnaNotif", {{"dataNotif", {{"amfEventNotifs", json::array({one})}}}}}});
+        ASSERT_EQ(taken.status, 204) << taken.body;
+    };
+    const std::string person = "imsi-999701004000001";
+    ASSERT_NO_FATAL_FAILURE(comes(person, "000000001", "00000a"));
+    ASSERT_NO_FATAL_FAILURE(comes(person, "000000002", "00000b"));
+    ASSERT_NO_FATAL_FAILURE(comes(car, "000000001", "00000a"));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return fact(car, "outside") == false; }, 10s));
+    EXPECT_TRUE(fact(car, "moves").is_null()) << "one cell is no movement";
+    ASSERT_NO_FATAL_FAILURE(comes(car, "000000001", "00000a"));
+    ASSERT_NO_FATAL_FAILURE(comes(car, "000000002", "00000b"));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return fact(car, "moves") == true; }, 3s));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return fact(car, "outside") == true; }, 3s));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return fact(car, "moves").is_null(); }, 8s))
+        << "it stands";
+    EXPECT_TRUE(fact(person, "moves").is_null());
+    EXPECT_TRUE(fact(person, "outside").is_null());
 }
 
 // ADR-1008: the SMF tells the CHF that a phone has to wait, until the wait is over.

@@ -5901,3 +5901,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1009 | TS 29.257 5.8 (flight route), TS 23.255 7.10; the CHF's own facts interface. Test: `UaeServer.PlansAFlightRoute`. Accepted. |
 | ADR-1010 | TS 29.522 4.4.49 (Ambient IoT), TS 29.569 `AIoTNotif`; TS 32.254 5.4 for the charge. Test: `NefCharging.ASearchCostsOnlyWhenTheTagAnswers`. Accepted. |
 | ADR-1011 | TS 23.288 6.7.5 (ABNORMAL_BEHAVIOUR), TS 23.040, TS 23.038 6.1.2.1.1; own interfaces of the CHF and the SMSC. Tests: `StrangeUse.*`, `SmscEndToEnd.ATextOfTheOperatorAndTheAnswer`, `SmscText.*`. Accepted. |
+| ADR-1012 | TS 29.518 LOCATION_REPORT (collected since ADR-0652); the CHF's own facts interface. Test: `NwdafChargingFacts.ThePriceFollowsTheLoadOfTheSlice`. Accepted. |

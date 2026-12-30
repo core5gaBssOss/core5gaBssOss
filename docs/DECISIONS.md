@@ -903,6 +903,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1009](decisions/ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md) The UAE server tells whether a drone arrived or may not fly
 - [1010](decisions/ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md) A search for a tag costs only when the tag answers
 - [1011](decisions/ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md) Use that looks strange stops, the customer is asked, and silence means go on
+- [1012](decisions/ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md) The NWDAF tells whether a listed thing moves or left its area, never where it is
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

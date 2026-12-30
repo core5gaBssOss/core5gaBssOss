@@ -52,6 +52,11 @@
     "floor_octets": 200000000,
     "max_reported": 1000
   },
+  "location_facts": {
+    "enabled": false,
+    "still_after_seconds": 300,
+    "things": []
+  },
   "strange_use": {
     "enabled": false,
     "period_seconds": 300,
