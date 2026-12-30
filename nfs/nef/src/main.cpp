@@ -176,7 +176,7 @@
 #include "area_count.hpp"
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
-#include "exposure_charging.hpp"
+#include "exposure_charging/exposure_charging.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
 #include "racs.hpp"
@@ -974,32 +974,33 @@ int main() {
     sbi_core::http2::Client af_client(std::move(af_client_tls));
 
     // ADR-0897: TS 32.254 5.4, N44.
-    const auto exposure_charging =
-        nef::parse_exposure_charging(config.value("exposure_charging", json::object()));
-    if (!exposure_charging.has_value()) {
-        nf_config::fatal("nef: exposure_charging: " + exposure_charging.error());
+    const auto charging_settings = exposure_charging::parse_exposure_charging(
+        config.value("exposure_charging", json::object()));
+    if (!charging_settings.has_value()) {
+        nf_config::fatal("nef: exposure_charging: " + charging_settings.error());
     }
     // Whom an AF identifier belongs to.
-    const auto application_functions =
-        nef::parse_application_functions(config.value("application_functions", json::object()));
+    const auto application_functions = exposure_charging::parse_application_functions(
+        config.value("application_functions", json::object()));
     if (!application_functions.has_value()) {
         nf_config::fatal("nef: application_functions: " + application_functions.error());
     }
-    if (exposure_charging->enabled && application_functions->empty()) {
+    if (charging_settings->enabled && application_functions->empty()) {
         spdlog::warn("nef: application_functions is empty: any caller can name any AF, and that AF "
                      "pays for the call");
     }
-    std::unique_ptr<nef::ExposureCharging> charging;
-    if (exposure_charging->enabled) {
-        charging =
-            std::make_unique<nef::ExposureCharging>(*exposure_charging,
-                                                    nef_instance_id,
-                                                    nrf_base,
-                                                    sbi_core::http2::TlsConfig{
-                                                        .cert_path = CERTS_DIR "/nef/cert.pem",
-                                                        .key_path = CERTS_DIR "/nef/key.pem",
-                                                        .ca_path = CERTS_DIR "/ca/ca.crt",
-                                                    });
+    std::unique_ptr<exposure_charging::ExposureCharging> charging;
+    if (charging_settings->enabled) {
+        charging = std::make_unique<exposure_charging::ExposureCharging>(
+            *charging_settings,
+            "nef",
+            nef_instance_id,
+            nrf_base,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/nef/cert.pem",
+                .key_path = CERTS_DIR "/nef/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
     }
     // Sends `body` to the AF, charged when that is switched on.
     const auto notify_af = [&af_client, &charging](const std::string& af_id,
@@ -1030,7 +1031,7 @@ int main() {
             deliver();
             return;
         }
-        nef::ApiEvent event;
+        exposure_charging::ApiEvent event;
         event.af_id = af_id;
         event.api = api_root.substr(1, api_root.find('/', 1) - 1);
         event.direction = "NOTIFICATION";
@@ -9394,7 +9395,7 @@ int main() {
                             &application_functions](const sbi_core::http2::Request& req,
                                                     const std::string& route,
                                                     const sbi_core::http2::Handler& handler) {
-        if (!nef::may_act_as(*application_functions, req, route)) {
+        if (!exposure_charging::may_act_as(*application_functions, req, route)) {
             spdlog::warn("nef: {} may not use the AF identifier in {}", req.token_sub, req.path);
             return sbi_core::http2::problem_response(
                 403,

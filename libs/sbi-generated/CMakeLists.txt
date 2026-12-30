@@ -175,6 +175,11 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29591_Nnef_ECSAddress.yaml
     TS29558_Eees_EASRegistration.yaml
     TS24558_Eees_EASDiscovery.yaml
+    TS29257_UAE_C2OperationModeManagement.yaml
+    TS29257_UAE_ChangeUSSManagement.yaml
+    TS29257_UAE_DAASupport.yaml
+    TS29257_UAE_FlightPathMonitoring.yaml
+    TS29257_UAE_NTZManagement.yaml
     TS29257_UAE_FlightRouteSupport.yaml
     TS29257_UAE_RealtimeUAVStatus.yaml
     TS29257_UAE_UAVDynamicInfo.yaml
@@ -399,6 +404,11 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_EASRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASDiscovery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_C2OperationModeManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_ChangeUSSManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_DAASupport.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_FlightPathMonitoring.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_NTZManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_FlightRouteSupport.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_RealtimeUAVStatus.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_UAVDynamicInfo.yaml

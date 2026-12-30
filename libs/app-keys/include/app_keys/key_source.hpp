@@ -22,6 +22,11 @@ struct PhoneContext {
     std::string supi;                   // or, when the AAnF tells this application that instead:
     std::string gpsi;
     std::chrono::system_clock::time_point until;
+    // Of one connection, from the PhoneListener:
+    std::string id{};        // the A-KID or B-TID it came with
+    std::string address{};   // the IP address it called from
+    std::string path{};      // what it called, or what is called at the device; empty: "/"
+    unsigned short port = 0; // to call it at; 0: the one of the settings
 };
 
 // The key as the password of HTTP Digest, in Base64 (TS 33.222 5.3, TS 33.535 B.1.2.2).

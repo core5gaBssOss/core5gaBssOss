@@ -16,6 +16,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-0994](docs/decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md));
   two operators can share APIs, and a person can allow an application to use an API about them and take it back
   ([ADR-0995](docs/decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md)).
+- **Drones, the whole application server:** the UAE server serves all 8 APIs of TS 29.257 and sends messages to the
+  drones: control modes, change of the drone system, collision warnings, flight path monitoring and no-transmit
+  zones. A new product, drone traffic management, has a price for each request
+  ([ADR-0996](docs/decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)).
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`

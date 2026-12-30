@@ -34,3 +34,5 @@ server's name into `gpsi_af_fqdns` of the AAnF. Being authorized by the USS (ADR
 **Verified:** `uae_tests` 11 of 11; in `UaeServer.ADroneRegistersItselfOnly` a client with the derived key goes through
 the real AAnF, NRF and UAE server: it registers, updates, outlasts a restart, de-registers, and is refused for another
 drone's ID and with a wrong key. Not verified: a real drone or UE; the AAnF's key came from a stand-in for the AUSF.
+
+**Update 2026-12-30:** ADR-0996 brings messages to the drones, and the name of the C2 policy element, `policy-of-C2-switching`.

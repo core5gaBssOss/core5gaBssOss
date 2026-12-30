@@ -1,17 +1,20 @@
 // nfs/uae: the UAE Server, the application enabler for drones (UAS). A drone operator's system
 // (USS) hears from it where its drones are, whether they are connected, and which others are near
-// (ADR-0972).
+// (ADR-0972), and configures the drones through it (ADR-0996).
 //
-// Stage 2: TS 23.255 V19.5.0 7.5 and 7.8. Stage 3: TS 29.257 V19.8.0 5.3 and 5.6
-// (TS29257_UAE_RealtimeUAVStatus.yaml v1.2.0, TS29257_UAE_UAVDynamicInfo.yaml v1.1.0);
-// specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It registers with the NRF as an AF:
-// TS29510_Nnrf_NFManagement.yaml has no NFType for a UAE server.
+// Stage 2: TS 23.255 V19.5.0 7.4 to 7.11. Stage 3: all eight APIs of TS 29.257 V19.5.0
+// (TS29257_UAE_*.yaml: C2OperationModeManagement v1.2.0, RealtimeUAVStatus v1.2.0,
+// ChangeUSSManagement v1.1.0, DAASupport v1.1.0, UAVDynamicInfo v1.1.0, FlightPathMonitoring
+// v1.0.0, FlightRouteSupport v1.0.0, NTZManagement v1.0.0); specs/5G_APIs-REL-19, forge.3gpp.org
+// REL-19, commit bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no
+// NFType for a UAE server.
 //
-// DISCLOSED, not hidden: 2 of the 8 APIs of TS 29.257. The SEAL servers of TS 23.434 that TS 23.255
+// DISCLOSED, not hidden: the SEAL servers of TS 23.434 that TS 23.255
 // takes the places of the drones from do not exist in this project; the monitoring events of the
 // NEF (TS 29.122) are used in their place. They name the cell of a drone, so its coordinates are
-// those the operator gives for the cell. Of the link to the drones themselves (U1-AE, TS 24.257
-// V19.4.0; XML, no OpenAPI YAML) it has the registration only (ADR-0973). No other UAE servers.
+// those the operator gives for the cell. The link to the drones themselves (U1-AE, TS 24.257
+// V19.4.0; XML, no OpenAPI YAML) leaves much open; what is chosen here is in ADR-0973 and ADR-0996.
+// No other UAE servers.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -57,8 +60,12 @@
 #include "TS29257_UAE_UAVDynamicInfo.hpp"
 #include "app_keys/key_source.hpp"
 #include "app_keys/phone_listener.hpp"
+#include "app_keys/phone_sender.hpp"
 #include "capif_aef/exposer.hpp"
 #include "drones.hpp"
+#include "exposure_charging/exposure_charging.hpp"
+#include "management.hpp"
+#include "management_routes.hpp"
 #include "nearby.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
@@ -136,7 +143,7 @@ Response no_content() {
     return out;
 }
 
-// What the two APIs share, and the notifications.
+// What the APIs share, and the notifications.
 class Service {
 public:
     // Throws when `uavs` cannot be read.
@@ -147,7 +154,8 @@ public:
             const std::string& nrf_base,
             const std::string& instance_id,
             const std::string& callback_base,
-            nf_config::StateMap& uavs)
+            nf_config::StateMap& uavs,
+            std::chrono::milliseconds answer)
         : status_(status), dynamic_info_(dynamic_info), cells_(std::move(cells)),
           tracker_(nef_client_,
                    nef_base,
@@ -155,7 +163,14 @@ public:
                    instance_id,
                    callback_base,
                    uavs,
-                   [this](const std::string& gpsi) { changed(gpsi); }) {}
+                   [this](const std::string& gpsi) { changed(gpsi); }) {
+        asking_.set_timeouts(answer, answer);
+    }
+
+    void manage(uae::Management& management) {
+        management_ = &management;
+    } // before the server runs
+    std::map<std::string, ue_tracking::UeState> places() const { return tracker_.all(); }
 
     bool reported(const std::string& gpsi, const json& notification) {
         return tracker_.notified(gpsi, notification);
@@ -172,6 +187,9 @@ public:
         for (const auto& [id, kept] : dynamic_info_.all()) {
             out.insert(kept.at("gpsi").get<std::string>());
         }
+        if (management_ != nullptr) {
+            out.merge(management_->wanted());
+        }
         return out;
     }
     void follow_soon() {
@@ -187,6 +205,9 @@ public:
         // Whoever moved may be near any host.
         for (const auto& [id, kept] : dynamic_info_.all()) {
             tell_nearby(id, kept);
+        }
+        if (management_ != nullptr) {
+            management_->moved(gpsi);
         }
     }
     // TS 29.257 5.3.2.4.2.
@@ -234,15 +255,18 @@ public:
         told_.erase(id);
     }
 
-private:
+    // A notification whose answer matters. Blocks.
+    std::optional<std::pair<int, std::string>> ask(const std::string& uri, const json& body) {
+        const auto resp = asking_.send(notification(uri, body));
+        if (!resp.has_value()) {
+            spdlog::warn("uae: a notification was not answered: {}", resp.error());
+            return std::nullopt;
+        }
+        return std::pair{static_cast<int>(resp->status), resp->body};
+    }
     void send(const std::string& uri, json body) {
         if (!notices_.try_post([this, uri, body = std::move(body)] {
-                sbi_core::http2::ClientRequest req;
-                req.method = "POST";
-                req.url = uri;
-                req.headers.emplace("content-type", "application/json");
-                req.body = body.dump();
-                const auto resp = client_.send(req);
+                const auto resp = client_.send(notification(uri, body));
                 if (!resp.has_value() || resp->status / 100 != 2) {
                     spdlog::warn("uae: a notification was not taken: {}",
                                  resp.has_value() ? "HTTP " + std::to_string(resp->status)
@@ -253,6 +277,16 @@ private:
         }
     }
 
+private:
+    static sbi_core::http2::ClientRequest notification(const std::string& uri, const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = uri;
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        return req;
+    }
+
     ue_tracking::Resources& status_;
     ue_tracking::Resources& dynamic_info_;
     const ue_tracking::Cells cells_;
@@ -260,7 +294,9 @@ private:
     ue_tracking::Tracker tracker_;
     std::mutex mutex_;
     std::map<std::string, json> told_; // by subscription
+    uae::Management* management_ = nullptr;
     sbi_core::http2::Client client_{uae_tls()};
+    sbi_core::http2::Client asking_{uae_tls()};
     sbi_core::BoundedWorker notices_{10000};
     // Last: their threads end before what they use does.
     sbi_core::BoundedWorker nef_{100};
@@ -323,6 +359,15 @@ int main() {
     std::optional<ue_tracking::Resources> dynamic_info;
     std::optional<Service> service;
     std::optional<uae::Drones> drones;
+    std::optional<ue_tracking::Resources> c2;
+    std::optional<ue_tracking::Resources> uss;
+    std::optional<ue_tracking::Resources> daa;
+    std::optional<ue_tracking::Resources> paths;
+    std::optional<ue_tracking::Resources> zones;
+    std::optional<ue_tracking::Resources> hosts;
+    const auto device = nf_config::require<json>(config, "drone_messages");
+    const auto device_timeout =
+        std::chrono::milliseconds(nf_config::require<int>(device, "timeout_ms"));
     try {
         status.emplace(*state.map("status"), most);
         dynamic_info.emplace(*state.map("dynamic-info"), most);
@@ -333,7 +378,14 @@ int main() {
                         nrf_base,
                         instance_id,
                         self_base + kCallback,
-                        *state.map("uavs"));
+                        *state.map("uavs"),
+                        device_timeout);
+        c2.emplace(*state.map("c2"), most);
+        uss.emplace(*state.map("uss"), most);
+        daa.emplace(*state.map("daa"), most);
+        paths.emplace(*state.map("flight-paths"), most);
+        zones.emplace(*state.map("zones"), most);
+        hosts.emplace(*state.map("hosts"), most);
         drones.emplace(
             *state.map("drones"),
             nf_config::require<std::size_t>(u1, "max_drones"),
@@ -377,6 +429,48 @@ int main() {
         const auto known = uav_ids.find(uav_id.value("caaId", ""));
         return known == uav_ids.end() ? std::string{} : known->second;
     };
+    std::optional<app_keys::KeySource> keys; // of the drones, below
+    app_keys::PhoneSender to_drones(
+        {.name_space = kAkma,
+         .media_type = uae::kUaeInfoType,
+         .port = nf_config::require<unsigned short>(device, "port"),
+         .timeout = device_timeout},
+        nf_config::require<std::size_t>(device, "at_a_time"),
+        10000,
+        [&](const std::string& gpsi) -> std::optional<app_keys::PhoneContext> {
+            const auto drone = drones->get(gpsi, uae::Drones::Clock::now());
+            if (!drone.has_value() || !keys.has_value() || drone->address.empty()) {
+                return std::nullopt;
+            }
+            auto key = keys->get(drone->a_kid, app_keys::kTls13PskProtocol);
+            if (!key.has_value()) {
+                spdlog::info("uae: no key for a drone: {}", key.error().why);
+                return std::nullopt;
+            }
+            key->id = drone->a_kid;
+            key->address = drone->address;
+            return *key;
+        });
+    uae::Management management(
+        {.server_id = self_base,
+         .groups = nf_config::require<std::map<std::string, std::vector<std::string>>>(
+             config, "uas_groups"),
+         .direct_range = nf_config::require<double>(device, "direct_c2_range_metres"),
+         .follow_drones = nf_config::require<bool>(device, "follow_registered_drones"),
+         .answer = 2 * device_timeout},
+        {.send =
+             [&](const std::string& gpsi, std::string document, app_keys::PhoneSender::Done done) {
+                 to_drones.send(gpsi, std::move(document), std::move(done));
+             },
+         .notify = [&](const std::string& uri, json body) { service->send(uri, std::move(body)); },
+         .ask = [&](const std::string& uri, const json& body) { return service->ask(uri, body); },
+         .places = [&] { return service->places(); },
+         .gpsi_of = gpsi_of},
+        {.c2 = *c2, .uss = *uss, .daa = *daa, .paths = *paths, .zones = *zones, .hosts = *hosts},
+        *drones,
+        *cells);
+    service->manage(management);
+
     // Each API's own part: a subscription of its YAML as what is kept, or the refusal.
     using Checked = tl::expected<json, Response>;
     const auto check_status = [&](const json& wanted) -> Checked {
@@ -548,6 +642,10 @@ int main() {
     serve.operator()<sbi_gen::UAVDynInfoSubsc>(
         kDynamicInfo, 201, *dynamic_info, check_dynamic_info, tell_near);
 
+    uae::add_routes(
+        {.add = guarded, .follow = [&] { service->follow_soon(); }, .self_base = self_base},
+        management);
+
     // TS 29.257 5.8.2.2, TS 23.255 7.10.
     guarded("POST", kFlightRoute, "/uae-frs/v1", [&](const Request& req) {
         Response no;
@@ -645,8 +743,29 @@ int main() {
          json::array(
              {sbi_core::nrf::service_entry("uae-uav-status", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("uae-udi", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-c2opmode-mngt", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-ucm", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-daa", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-fpm", "v1", "1.0.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("uae-ntz", "v1", "1.0.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("uae-frs", "v1", "1.0.0", profile_ipv4, port)})},
     };
+    // TS 32.254 5.4: who calls an API pays for it.
+    std::unique_ptr<exposure_charging::ExposureCharging> charging;
+    if (const auto settings = exposure_charging::parse_exposure_charging(
+            config.value("exposure_charging", json::object()));
+        !settings.has_value()) {
+        nf_config::fatal("uae: exposure_charging: " + settings.error());
+    } else if (settings->enabled) {
+        charging = std::make_unique<exposure_charging::ExposureCharging>(
+            *settings, "uae", instance_id, nrf_base, server_tls, "/uae-");
+        server.set_interceptor([&charging](const Request& req,
+                                           const std::string& route,
+                                           const sbi_core::http2::Handler& handler) {
+            return route.starts_with(kCallback) ? handler(req)
+                                                : charging->on_request(req, route, handler);
+        });
+    }
     if (capif_exposer) {
         capif_exposer->start(server);
     }
@@ -656,13 +775,14 @@ int main() {
     const std::jthread again([&](const std::stop_token& stop) {
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5))) {
             service->follow_soon();
-            drones->expire(uae::Drones::Clock::now());
+            for (const auto& gpsi : drones->expire(uae::Drones::Clock::now())) {
+                management.gone(gpsi);
+            }
         }
     });
 
     // U1-AE. A drone or a controller shows itself with a key of its SIM (AKMA), and the AAnF names
     // its GPSI, so nobody registers another's.
-    std::optional<app_keys::KeySource> keys;
     std::optional<app_keys::PhoneListener> listener;
     if (nf_config::require<bool>(u1, "enabled")) {
         const auto timeout = std::chrono::milliseconds(nf_config::require<int>(u1, "timeout_ms"));
@@ -696,11 +816,27 @@ int main() {
             },
             [&](const app_keys::PhoneContext& phone, const std::string& document) {
                 app_keys::PhoneListener::Reply reply;
-                const auto asked = uae::parse_uae_info(document);
-                if (!asked.has_value()) {
+                const auto message = uae::read_message(document);
+                if (!message.has_value()) {
                     reply.status = 400;
                     return reply;
                 }
+                auto asked = uae::parse_uae_info(*message);
+                if (!asked.has_value()) {
+                    auto answer = management.from_drone(phone.gpsi, *message);
+                    requests_total->Add(1,
+                                        {{"api", "u1-ae"},
+                                         {"method", "message"},
+                                         {"result", std::to_string(answer.status)}});
+                    reply.status = answer.status;
+                    if (answer.message.has_value()) {
+                        reply.body = uae::write_message(std::move(*answer.message));
+                    }
+                    service->follow_soon(); // a host may have come
+                    return reply;
+                }
+                asked->a_kid = phone.id;
+                asked->address = phone.address;
                 const auto now = uae::Drones::Clock::now();
                 const auto named = uav_ids.find(asked->uav_id);
                 const bool own = asked->uav_id == phone.gpsi ||
@@ -716,6 +852,14 @@ int main() {
                                     {{"api", "u1-ae"},
                                      {"method", asked->ends ? "de-registration" : "registration"},
                                      {"result", done ? "success" : "failure"}});
+                if (done && asked->ends) {
+                    management.gone(phone.gpsi);
+                } else if (done) {
+                    management.registered(phone.gpsi);
+                }
+                if (done) {
+                    service->follow_soon();
+                }
                 reply.body = uae::write_result(asked->ends, done, left);
                 return reply;
             });

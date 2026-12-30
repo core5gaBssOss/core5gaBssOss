@@ -45,7 +45,8 @@ public:
     std::vector<Reply> send(unsigned short port,
                             const std::vector<std::string>& bodies,
                             const std::string& type,
-                            boost::beast::http::verb method = boost::beast::http::verb::post) {
+                            boost::beast::http::verb method = boost::beast::http::verb::post,
+                            const std::string& path = "/") {
         namespace asio = boost::asio;
         namespace http = boost::beast::http;
         std::vector<Reply> out;
@@ -55,7 +56,7 @@ public:
             stream.lowest_layer().connect({asio::ip::make_address("127.0.0.1"), port});
             stream.handshake(asio::ssl::stream_base::client);
             for (const auto& body : bodies) {
-                http::request<http::string_body> req{method, "/", 11};
+                http::request<http::string_body> req{method, path, 11};
                 req.set(http::field::host, "application.operator.test");
                 req.set(http::field::content_type, type);
                 req.body() = body;
@@ -73,8 +74,8 @@ public:
         }
         return out;
     }
-    Reply send(unsigned short port, const std::string& body) {
-        return send(port, std::vector{body}, type_).back();
+    Reply send(unsigned short port, const std::string& body, const std::string& path = "/") {
+        return send(port, std::vector{body}, type_, boost::beast::http::verb::post, path).back();
     }
 
 private:

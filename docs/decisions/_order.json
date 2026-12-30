@@ -885,7 +885,8 @@
   "ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md",
   "ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md",
   "ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md",
-  "ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md"
+  "ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md",
+  "ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md"
  ],
  "split_commit": "0530e4f"
 }

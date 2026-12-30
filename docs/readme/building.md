@@ -74,7 +74,8 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    mmsc (multimedia messages between phones, charged on N100),
                    ees (application servers near the phones, charged on N49),
                    ddnmf (phones find each other nearby with ProSe, charged on N48),
-                   uae (tells drone operators where their drones are and which are near),
+                   uae (tells drone operators where their drones are and which are near, and sends their
+                   settings, warnings and no-transmit zones to the drones),
                    vae (tells V2X services which vehicles are near and where a service is offered),
                    aiotf (finds, reads and writes tags without a battery, Ambient IoT),
                    adm (the data and the keys of those tags),

@@ -2,10 +2,6 @@
 
 #include <charconv>
 #include <cstdint>
-#include <libxml/parser.h>
-#include <libxml/tree.h>
-#include <memory>
-#include <string_view>
 
 namespace uae {
 namespace {
@@ -14,70 +10,36 @@ constexpr std::string_view kNamespace = "urn:3gpp:ns:uaeInfo:1.0";
 constexpr std::size_t kMostText = 4096;
 constexpr std::int64_t kLongestLifetime = 10LL * 365 * 86400;
 
-bool is(const xmlNode* node, std::string_view name) {
-    return node->type == XML_ELEMENT_NODE && node->ns != nullptr &&
-           reinterpret_cast<const char*>(node->ns->href) == kNamespace &&
-           reinterpret_cast<const char*>(node->name) == name;
-}
-
-const xmlNode* child(const xmlNode* parent, std::string_view name) {
-    for (const auto* node = parent->children; node != nullptr; node = node->next) {
-        if (is(node, name)) {
-            return node;
-        }
-    }
-    return nullptr;
-}
-
-// Without the spaces around it; empty when it is not there.
-std::string text(const xmlNode* parent, std::string_view name) {
-    const auto* node = child(parent, name);
-    if (node == nullptr) {
-        return "";
-    }
-    const std::unique_ptr<xmlChar, decltype(xmlFree)> content(xmlNodeGetContent(node), xmlFree);
-    const std::string_view all = content ? reinterpret_cast<const char*>(content.get()) : "";
-    const auto first = all.find_first_not_of(" \t\r\n");
-    return first == std::string_view::npos
-               ? ""
-               : std::string(all.substr(first, all.find_last_not_of(" \t\r\n") - first + 1));
-}
-
 } // namespace
 
-std::optional<DroneRequest> parse_uae_info(const std::string& document) {
-    const std::unique_ptr<xmlDoc, decltype(&xmlFreeDoc)> doc(
-        xmlReadMemory(document.data(),
-                      static_cast<int>(document.size()),
-                      nullptr,
-                      nullptr,
-                      XML_PARSE_NONET | XML_PARSE_NOERROR | XML_PARSE_NOWARNING),
-        &xmlFreeDoc);
-    // No DTD: with it come entities.
-    if (!doc || doc->intSubset != nullptr || doc->extSubset != nullptr) {
-        return std::nullopt;
-    }
-    const auto* root = xmlDocGetRootElement(doc.get());
+std::optional<Element> read_message(const std::string& document) {
+    auto root = ue_tracking::read_xml(document, kNamespace);
     // <uae-info> in the schema (7.3.2), <UAE-info> in the procedures (clause 6).
-    if (root == nullptr || (!is(root, "uae-info") && !is(root, "UAE-info"))) {
+    if (!root.has_value() || (root->name != "uae-info" && root->name != "UAE-info") ||
+        root->children.empty()) {
         return std::nullopt;
     }
+    return std::move(root->children.front());
+}
+
+std::string write_message(Element message) {
+    return ue_tracking::write_xml({.name = "uae-info", .children = {std::move(message)}},
+                                  kNamespace);
+}
+
+std::optional<DroneRequest> parse_uae_info(const Element& message) {
     DroneRequest out;
-    const auto* message = child(root, "registration-info");
-    if (message == nullptr) {
-        message = child(root, "de-registration-info");
-        out.ends = true;
-    }
-    if (message == nullptr) {
+    out.ends = message.name == "de-registration-info";
+    if (!out.ends && message.name != "registration-info") {
         return std::nullopt;
     }
-    out.uav_id = text(message, "UAV-id");
-    out.information = text(message, "UAS-UE-information");
+    out.uav_id = message.value("UAV-id");
+    out.information = message.value("UAS-UE-information");
     if (out.uav_id.empty() || out.uav_id.size() > kMostText || out.information.size() > kMostText) {
         return std::nullopt;
     }
-    if (child(message, "proposed-registration-lifetime") != nullptr) {
-        const auto digits = text(message, "proposed-registration-lifetime");
+    if (const auto* lifetime = message.child("proposed-registration-lifetime")) {
+        const auto& digits = lifetime->text;
         std::int64_t value = 0;
         const auto [end, error] =
             std::from_chars(digits.data(), digits.data() + digits.size(), value);
@@ -91,16 +53,13 @@ std::optional<DroneRequest> parse_uae_info(const std::string& document) {
 }
 
 std::string write_result(bool ends, bool success, std::optional<std::chrono::seconds> lifetime) {
-    const std::string message = ends ? "de-registration-info" : "registration-info";
-    std::string out = R"(<?xml version="1.0" encoding="UTF-8"?>)"
-                      "\n<uae-info xmlns=\"" +
-                      std::string(kNamespace) + "\"><" + message + ">";
+    Element message{.name = ends ? "de-registration-info" : "registration-info"};
     if (!ends && lifetime.has_value()) {
-        out += "<registration-lifetime>" + std::to_string(lifetime->count()) +
-               "</registration-lifetime>";
+        message.children.push_back(
+            {.name = "registration-lifetime", .text = std::to_string(lifetime->count())});
     }
-    out += std::string("<result>") + (success ? "success" : "failure") + "</result>";
-    return out + "</" + message + "></uae-info>\n";
+    message.children.push_back({.name = "result", .text = success ? "success" : "failure"});
+    return write_message(std::move(message));
 }
 
 } // namespace uae

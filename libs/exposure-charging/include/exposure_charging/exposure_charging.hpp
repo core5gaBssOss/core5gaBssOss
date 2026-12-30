@@ -7,6 +7,9 @@
 //   IEC  5.4.2.2, 5.4.2.4  the CHF is asked first; without its grant nothing happens.
 //
 // ECUR (5.4.2.3, 5.4.2.5) is not built.
+//
+// The NEF, and since ADR-0996 other servers with APIs for applications. TS 32.254 knows the SCEF,
+// NEF and CCF only, so theirs are reported as those of a NEF, by the name of the server.
 
 #include "sbi_core/charging_events.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -22,7 +25,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
-namespace nef {
+namespace exposure_charging {
 
 // The `exposure_charging` setting.
 struct ExposureChargingSettings {
@@ -62,23 +65,30 @@ struct ApiEvent {
     std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
 };
 
-// The invocation of a northbound API by `req`; nothing for a request on any other path.
+constexpr const char* kNefApis = "/3gpp-"; // TS 29.122, TS 29.522
+
+// The invocation of a northbound API by `req`; nothing for a request on any other path. `apis`: how
+// the paths of those APIs begin.
 std::optional<ApiEvent> invocation_of(const sbi_core::http2::Request& req,
-                                      const std::string& route);
+                                      const std::string& route,
+                                      const std::string& apis = kNefApis);
 
 // The Charging Data Request [Event] of TS 32.254 table 6.2a.1.2.1.1. `result` is the HTTP status
 // of an event that is over (PEC), nothing before it (IEC). A failed one counts no unit.
 nlohmann::json charging_request(const ApiEvent& event,
-                                const std::string& nef_instance_id,
+                                const std::string& nf_instance_id,
                                 std::int64_t rating_group,
                                 std::optional<int> result);
 
 class ExposureCharging {
 public:
+    // `nf`: the name of the server, as in "nef".
     ExposureCharging(ExposureChargingSettings settings,
-                     std::string nef_instance_id,
+                     std::string nf,
+                     std::string nf_instance_id,
                      const std::string& nrf_base,
-                     sbi_core::http2::TlsConfig tls);
+                     sbi_core::http2::TlsConfig tls,
+                     std::string apis = kNefApis);
 
     // For Server::set_interceptor.
     sbi_core::http2::Response on_request(const sbi_core::http2::Request& req,
@@ -97,8 +107,10 @@ private:
     void report(const ApiEvent& event, const std::string& key, int result);
 
     const ExposureChargingSettings settings_;
-    const std::string nef_instance_id_;
+    const std::string nf_;
+    const std::string nf_instance_id_;
+    const std::string apis_;
     sbi_core::ChargingEvents events_;
 };
 
-} // namespace nef
+} // namespace exposure_charging

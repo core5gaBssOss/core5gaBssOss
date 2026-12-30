@@ -32,6 +32,7 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
 | **Tracking of goods** (e.g. find and read the tags in a warehouse) | **Supported from v0.5.0** | the NEF charges each Ambient IoT request on its own rating group ([ADR-0981](../decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)); set `rating_groups` in `exposure_charging` of `config/nef.json`. Tested with simulated tags and readers |
 | **Drone services** (e.g. flight information for a drone operator, data on a slice of its own) | **Supported from v0.5.0** | the UAV flight assistance API of the NEF has its own price, and the slice scope gives the drone's data another. Tested with simulated drones |
+| **Drone traffic management** (e.g. 200 requests of a drone operator: control modes, no-transmit zones, collision warnings, flight paths) | **Supported from v0.5.0** | the UAE server charges each request of a drone system at its own price ([ADR-0996](../decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)); off as shipped (`exposure_charging` in `config/uae.json`). Tested with simulated drones |
 | **Vehicle services** (e.g. settings and data for a fleet) | **Supported from v0.5.0** | the service parameter API of the NEF, which sets the V2X policy of vehicles, has its own price, and so has data on the V2X slice. Tested with simulated vehicles |
 | **Analytics** (e.g. 1,000 requests about the load of the network) | **Supported from v0.5.0** | the analytics API of the NEF has its own price; every kind of analytics costs the same |
 | **Partner applications (CAPIF)** (e.g. 500 location requests for an app of a partner) | **Supported from v0.5.0** | the application is onboarded at the CAPIF core function, gets a token for the APIs it may use, and the NEF charges each call at its own price ([ADR-0994](../decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md)); set `capif` and `rating_groups` in `config/nef.json` |
@@ -62,7 +63,7 @@ does not price is charged at the standard tariff.
 | Business slice 1-000001 | 7,000 | enterprise, postpaid | Data on the slice 1.20 per GB |
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
-The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 138: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company, speed steps and partner applications are new (cases 108 to 138).
+The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 141: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company, speed steps, partner applications and drone traffic management are new (cases 108 to 141).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -204,6 +205,9 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 136 | partner applications | 1 call | 0.03 | 0.015 |
 | 137 | partner applications | 50 calls | 1.5 | 0.75 |
 | 138 | partner applications | all 500 calls | 15 | 7.5 |
+| 139 | drone traffic management | 1 request | 0.12 | 0.06 |
+| 140 | drone traffic management | 20 requests | 2.4 | 1.2 |
+| 141 | drone traffic management | all 200 requests | 24 | 12 |
 
 **The test of each release** ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
@@ -222,6 +226,7 @@ and 20,000 enterprise customers.
 | v0.4.0 | Prices for each network slice (S-NSSAI), and bundles that a family or a department shares for every service | [ADR-0303](../decisions/archive/ADR-0303-attribute-based-rating-c7-and-the-mechanism-c1-c2-c5-are.md), [ADR-0307](../decisions/archive/ADR-0307-shared-family-group-buckets-the-standard-already-had-the.md), [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
 | v0.5.0, planned | Company hierarchy: company, departments and employees share every service, with a limit at each level | built for v0.5.0 ([ADR-0987](../decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md)); planned in [ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md) |
 | v0.5.0, planned | Partner applications (CAPIF): an app of a partner is onboarded, gets a token for the APIs it may use, and pays for each call | built for v0.5.0 ([ADR-0993](../decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md), [ADR-0994](../decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md)) |
+| v0.5.0, planned | Drone traffic management: a price for each request of a drone system about control modes, no-transmit zones, collision warnings and flight paths | built for v0.5.0 ([ADR-0996](../decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)) |
 | v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
 
 **Which product applies to which customer** ([ADR-0850](../decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with

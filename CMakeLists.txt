@@ -90,6 +90,7 @@ add_subdirectory(libs/map-core)
 add_subdirectory(libs/tbcd-core)
 add_subdirectory(libs/sms-core) # ADR-0486
 add_subdirectory(libs/event-charging) # ADR-0926
+add_subdirectory(libs/exposure-charging) # ADR-0996
 add_subdirectory(libs/app-keys) # ADR-0928
 add_subdirectory(libs/ue-tracking) # ADR-0978
 add_subdirectory(libs/uas-core) # UUAA, TS 23.256

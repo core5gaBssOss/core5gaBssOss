@@ -5,6 +5,7 @@
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/nf_service.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
@@ -16,6 +17,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "test_tokens.hpp"
 
 namespace nf_test {
 
@@ -76,10 +79,53 @@ public:
                     200,
                     nlohmann::json{{"supi", supi}, {"gpsi", "msisdn-" + supi.substr(5)}}.dump());
             });
-        for (const std::string path : {"/uss/uav-status", "/near"}) {
+        // The PCF: what the NEF asks it for.
+        server_.add_route("POST",
+                          "/npcf-policyauthorization/v1/app-sessions",
+                          [this](const sbi_core::http2::Request& req) {
+                              const std::lock_guard lock(mutex_);
+                              told_[req.path].push_back(nlohmann::json::parse(req.body));
+                              auto resp = sbi_core::http2::Response::json(201, req.body);
+                              resp.headers.emplace("location",
+                                                   req.path + "/" +
+                                                       std::to_string(told_[req.path].size()));
+                              return resp;
+                          });
+        server_.add_route("POST",
+                          "/npcf-policyauthorization/v1/app-sessions/{id}/delete",
+                          [this](const sbi_core::http2::Request& req) {
+                              const std::lock_guard lock(mutex_);
+                              told_["/deleted"].push_back(req.path_params.at("id"));
+                              sbi_core::http2::Response resp;
+                              resp.status = 204;
+                              return resp;
+                          });
+        for (const std::string path : {"/v2x/messages",
+                                       "/v2x/reports",
+                                       "/v2x/groups",
+                                       "/v2x/sessions",
+                                       "/v2x/pc5",
+                                       "/v2x/requirements",
+                                       "/v2x/control/req-qos-adapt",
+                                       "/v2x/control/qos-change",
+                                       "/uss/uav-status",
+                                       "/near",
+                                       "/uss/c2mode-mngt-completion",
+                                       "/uss/inform-selec-c2mode",
+                                       "/uss/inform-c2mode-switch",
+                                       "/uss/daa-policy",
+                                       "/uss/daa-events",
+                                       "/uss/notify-comp",
+                                       "/uss/notify-events",
+                                       "/uss/change",
+                                       "/nchf-convergedcharging/v3/chargingdata"}) {
             server_.add_route("POST", path, [this, path](const sbi_core::http2::Request& req) {
                 const std::lock_guard lock(mutex_);
                 told_[path].push_back(nlohmann::json::parse(req.body));
+                if (const auto it = answers_.find(path); it != answers_.end()) {
+                    return sbi_core::http2::Response::json(path.starts_with("/nchf-") ? 201 : 200,
+                                                           it->second.dump());
+                }
                 sbi_core::http2::Response resp;
                 resp.status = 204;
                 return resp;
@@ -113,6 +159,11 @@ public:
         const std::lock_guard lock(mutex_);
         return told_[path];
     }
+    // From now on 200 with this, not 204.
+    void answer(const std::string& path, nlohmann::json body) {
+        const std::lock_guard lock(mutex_);
+        answers_[path] = std::move(body);
+    }
 
 private:
     std::mutex mutex_;
@@ -120,12 +171,32 @@ private:
     std::map<std::string, std::pair<std::string, std::string>> followed_;
     std::map<std::pair<std::string, std::string>, std::string> callbacks_;
     std::map<std::string, std::vector<nlohmann::json>> told_;
+    std::map<std::string, nlohmann::json> answers_;
     boost::asio::io_context ioc_;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
         boost::asio::make_work_guard(ioc_)};
     sbi_core::http2::Server server_;
     std::vector<std::thread> threads_;
 };
+
+// The NRF gives tokens only for a CHF that it knows; the Peers are that CHF.
+inline bool register_chf() {
+    sbi_core::http2::ClientRequest put;
+    put.method = "PUT";
+    put.url = std::string(kTestNrfBase) +
+              "/nnrf-nfm/v1/nf-instances/00000000-0000-4000-8000-0000000000cf";
+    put.headers.emplace("content-type", "application/json");
+    put.body = nlohmann::json{{"nfInstanceId", "00000000-0000-4000-8000-0000000000cf"},
+                              {"nfType", "CHF"},
+                              {"nfStatus", "REGISTERED"},
+                              {"ipv4Addresses", {"127.0.0.1"}},
+                              {"nfServices",
+                               nlohmann::json::array({sbi_core::nrf::service_entry(
+                                   "nchf-convergedcharging", "v3", "3.2.0", "127.0.0.1", 443)})}}
+                   .dump();
+    const auto resp = test_af_client().send(put);
+    return resp.has_value() && resp->status / 100 == 2;
+}
 
 inline std::string location_of(const sbi_core::http2::ClientResponse& resp) {
     const auto it = resp.headers.find("location");
