@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <pqxx/pqxx>
@@ -20,6 +21,8 @@
 
 #include "ngap_test_gnb.hpp"
 #include "no_charging.hpp"
+#include "scripted_chf.hpp"
+#include "scripted_upf.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "ue_nas_driver.hpp"
@@ -173,6 +176,7 @@ protected:
         } else {
             ::setenv("AMF_CONFIG_FILE", file.c_str(), 1);
         }
+        before_smf();
         smf.emplace(SMF_PATH);
         nef.emplace(NEF_PATH);
         amf.emplace(AMF_PATH);
@@ -195,6 +199,8 @@ protected:
         ::unsetenv("NEF_USS_DEFAULT_BASE_URL");
         ::unsetenv("NEF_USS_RESPONSE_TIMEOUT_MS");
     }
+
+    virtual void before_smf() {}
 
     // Up to the answer to the registration, which it returns.
     Bytes register_drone(const Bytes& container = device("uav-1") + payload("plan")) {
@@ -597,4 +603,79 @@ TEST_F(DroneSession, HasASessionOfItsOwnForC2) {
     corr_id = of_uss;
     EXPECT_EQ(uss_wants("REVOKE"), 204);
     EXPECT_EQ(hear_sm(), released());
+}
+
+// The same with a UPF and a CHF: what a drone's session costs its customer.
+class ChargedDroneSession : public DroneSession {
+protected:
+    void before_smf() override {
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000066f0", "UPF");
+        nf_test::register_test_nf("00000000-0000-4000-8000-0000000082f6", "CHF");
+    }
+    static constexpr std::uint64_t kGrant = 10'000;
+    static bool eventually(const std::function<bool()>& holds) {
+        return nf_test::wait_until_ready(holds, std::chrono::seconds(10));
+    }
+    static std::uint64_t used_in(const json& request) {
+        std::uint64_t octets = 0;
+        for (const auto& usage : request.value("multipleUnitUsage", json::array())) {
+            for (const auto& used : usage.value("usedUnitContainer", json::array())) {
+                octets += used.value("totalVolume", std::uint64_t{0});
+            }
+        }
+        return octets;
+    }
+
+    nf_test::WithCharging with_charging;
+    nf_test::ScriptedChf chf{json{{"grantedUnit", {{"totalVolume", kGrant}}}}};
+    nf_test::ScriptedUpf upf;
+};
+
+TEST_F(ChargedDroneSession, IsChargedOnceItsUssAgreed) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
+    EXPECT_TRUE(chf.creates().empty()) << "no money is held for a drone that nobody authorized";
+    EXPECT_EQ(upf.establishments(), 0U);
+    reply("right");
+    const auto accept = hear_sm();
+    ASSERT_GT(accept.size(), 4U);
+    ASSERT_EQ(accept[3], 0xC2);
+    const auto creates = chf.creates();
+    ASSERT_EQ(creates.size(), 1U);
+    EXPECT_EQ(creates[0].at("subscriberIdentifier"), nf_test::kTestSupi);
+    EXPECT_EQ(upf.establishments(), 1U);
+
+    chf.next({{"resultCode", "SUCCESS"}, {"grantedUnit", {{"totalVolume", kGrant}}}});
+    ASSERT_TRUE(upf.cp_seid().has_value());
+    upf.send_usage_report(*upf.cp_seid(), 1, 0, 9'000);
+    ASSERT_TRUE(eventually([&] { return !chf.updates().empty(); }));
+    EXPECT_EQ(used_in(chf.updates()[0]), 9'000U);
+    EXPECT_TRUE(chf.releases().empty());
+}
+
+TEST_F(ChargedDroneSession, CostsNothingWhenItsUssRefuses) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_EQ(ask_with(device("uav-1") + payload("plan")), question("question"));
+    reply("wrong");
+    EXPECT_EQ(hear_sm(), refusal());
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_TRUE(chf.creates().empty());
+    EXPECT_EQ(upf.establishments(), 0U);
+}
+
+TEST_F(ChargedDroneSession, PaysForWhatItUsedUntilItsUssTakesTheAuthorizationBack) {
+    ASSERT_NO_FATAL_FAILURE(register_as_a_phone());
+    ASSERT_NO_FATAL_FAILURE(set_up());
+    ASSERT_EQ(chf.creates().size(), 1U);
+    upf.final_usage({{1, 4'321}});
+    EXPECT_EQ(uss_wants("REVOKE"), 204);
+    ASSERT_TRUE(eventually([&] { return !chf.releases().empty(); }));
+    EXPECT_EQ(upf.deletions(), 1U);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_EQ(chf.releases().size(), 1U);
+    std::uint64_t used = used_in(chf.releases()[0]);
+    for (const auto& update : chf.updates()) {
+        used += used_in(update);
+    }
+    EXPECT_EQ(used, 4'321U);
 }

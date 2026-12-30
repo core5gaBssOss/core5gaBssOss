@@ -1687,7 +1687,7 @@ gtest_discover_tests(uas_core_tests PROPERTIES TIMEOUT 60)
 add_executable(drone_authentication_tests
     test_drone_authentication.cpp ngap_test_gnb.cpp ue_nas_driver.cpp)
 target_link_libraries(drone_authentication_tests PRIVATE
-    sbi_core ngap_core ngap_generated aka_crypto libpqxx::pqxx OpenSSL::SSL OpenSSL::Crypto
+    sbi_core pfcp_core ngap_core ngap_generated aka_crypto libpqxx::pqxx OpenSSL::SSL OpenSSL::Crypto
     GTest::gtest GTest::gtest_main)
 add_dependencies(drone_authentication_tests nrf udr udm ausf pcf smf nef amf)
 target_compile_definitions(drone_authentication_tests PRIVATE
