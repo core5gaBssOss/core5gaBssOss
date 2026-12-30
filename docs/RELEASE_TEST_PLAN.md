@@ -97,7 +97,7 @@ The 107 cases above, and these 28:
 | company limits | 6 |
 | speed steps | 4 |
 
-The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CDRs for each session, and each of their customers has at least one session. `equal_plan.py --total 2110000` prints the plan.
+The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CDRs for each session, and each of their customers has at least one session. `equal_plan.py --total 2110000` prints the plan. A small run in containers (22,680 CDRs, 1,080 customers, 84 CDRs for each case and segment) was right on 2026-12-30: 0 charges and 0 balances wrong.
 
 All 135 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 810 customers and 113 bills, 0 wrong.
 

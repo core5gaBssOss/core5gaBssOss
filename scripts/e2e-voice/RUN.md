@@ -215,3 +215,24 @@ nothing about real customers. Only UNEXPECTED_LARGE_RATE_FLOW uses the model.
   functions: the round sends the CHF what those send. Their own tests are in CI.
 - Faults that need days to show, such as memory that grows slowly.
 - It says nothing about production capacity.
+
+## Equal traffic, from v0.5.0 (ADR-0969)
+
+All product cases with the same number of customers and CDRs. The tools run where the CHF, the catalogue and the provisioning answer; `CERT_DIR` is the folder with the certificates.
+Try it small first: `scripts/test/equal-traffic-in-containers.sh`.
+
+```sh
+cd scripts/e2e-voice
+size="--total 2110000 --customers 100000 --first-imsi 999700800000001"
+python3 equal_plan.py --total 2110000                              # says whether every case fits
+python3 equal_traffic.py shared-balances $size > shared.sql        # then into the charging database with psql
+python3 equal_traffic.py run $size --first-msisdn 99970800000001 --state state.json --rate 100
+```
+
+A stopped run goes on with the same `run` command. At its end, write `cdrs.tsv` and `balances.tsv` with the two queries of `scripts/test/equal-traffic-in-containers.sh`, for the IMSIs of the run, and compare:
+
+```sh
+python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
+```
+
+It names every case with a missing CDR or a wrong charge, and ends with an error if there is one.
