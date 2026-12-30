@@ -8236,6 +8236,87 @@
         }
       }
     },
+    "background_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "utc_offset_minutes": {
+          "type": "integer"
+        },
+        "most_offers": {
+          "type": "integer"
+        },
+        "windows": {
+          "type": "array",
+          "title": "Hours of each day with room for big transfers that can wait",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to",
+              "rating_group",
+              "max_volume_bytes"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "title": "Opens at"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "title": "Closes at; before the opening time it is on the next day"
+              },
+              "rating_group": {
+                "type": "integer",
+                "minimum": 0,
+                "title": "Rating group of the data in it"
+              },
+              "max_volume_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "title": "Room for all transfers together, in bytes"
+              },
+              "max_bit_rate_dl": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "title": "Highest downlink rate that is told"
+              },
+              "max_bit_rate_ul": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+                "title": "Highest uplink rate that is told"
+              }
+            }
+          },
+          "x-parsed-by": "nfs/pcf/src/background_data.cpp"
+        }
+      },
+      "x-cpp-type": "json"
+    },
+    "charging_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "chf_base_url": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "retry_interval_ms": {
+          "type": "integer"
+        },
+        "max_queued": {
+          "type": "integer"
+        }
+      }
+    },
     "access_policies": {
       "type": "object",
       "additionalProperties": false,
@@ -8383,6 +8464,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "background_data",
     "chf_base_url",
     "metrics_bind_address",
     "nrf_base_url",
@@ -8400,6 +8482,9 @@
     "qos_reference_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "qos_reference_policies[].qosData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "qos_reference_policies[].qosData.arp: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "qos_reference_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "qos_reference_policies[].chargingData: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "background_data: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: present in the file but no source line visibly reads it"
   ]
 }

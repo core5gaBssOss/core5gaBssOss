@@ -109,19 +109,13 @@
 // (TS29543, 4 ops: CreatePDTQPolicy/GetIndPDTQPolicy/ModifyIndPDTQPolicy/DeleteIndPDTQPolicy) and
 // Npcf_BDTPolicyControl (TS29554, 4 ops: CreateBDTPolicy/GetBDTPolicy/UpdateBDTPolicy/
 // DeleteBDTPolicy) added -- the final 2 of PCF's own 7 real Tier-A gaps, closing task #163
-// entirely. No new name collisions found wiring either file. Disclosed: no real BDT decision
-// engine exists in this build, so CreateBDTPolicy's own created resource never has a real
-// `bdtPolData` (the set of transfer policies the PCF offers) -- `BdtPolicyData` itself requires a
-// real `bdtRefId` and at least one real `TransferPolicy`, neither of which this build can produce,
-// so it's honestly omitted (BdtPolicy's own `bdtPolData` is optional) rather than fabricated.
-// UpdateBDTPolicy's own consistent, disclosed consequence: a real `400` if the request tries to
-// select a transfer policy (`bdtPolData.selTransPolicyId`), since none were ever offered to
-// select from -- real `warnNotifReq`/`energyInd`/`notifUri` merge-patch fields on `bdtReqData`
-// still apply for real.
+// entirely. No new name collisions found wiring either file. What is offered, chosen and booked:
+// background_data.hpp (ADR-1015). Without windows in the configuration nothing is offered.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -160,6 +154,7 @@
 #include "access_policies.hpp"
 #include "access_time.hpp"
 #include "analytics.hpp"
+#include "background_data.hpp"
 #include "bsf_bindings.hpp"
 #include "dnn_policy.hpp"
 #include "influence.hpp"
@@ -3359,22 +3354,106 @@ int main() {
 
     // --- Npcf_BDTPolicyControl (ADR-0206, gap-closure task #163, third and final PCF slice) ---
 
+    // ADR-1015: the time windows, those that are booked (in the UDR), and what the CHF hears.
+    const auto background_settings =
+        pcf::parse_background_data(nf_config::require<json>(config, "background_data"));
+    if (!background_settings) {
+        nf_config::fatal("pcf: background_data: " + background_settings.error());
+    }
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config,
+                                      "pcf",
+                                      pcf_instance_id,
+                                      nrf_base_url,
+                                      sbi_core::http2::TlsConfig{
+                                          .cert_path = CERTS_DIR "/pcf/cert.pem",
+                                          .key_path = CERTS_DIR "/pcf/key.pem",
+                                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                                      });
+    const auto ask_udr = [&](const std::string& method,
+                             const std::string& reference,
+                             const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+        const auto token = udr_oauth.get_bearer_token();
+        if (!token.has_value()) {
+            spdlog::warn("pcf: no token for the UDR's background data: {}", token.error());
+            return std::nullopt;
+        }
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = udr_base_url + kUdrApiRoot + "/policy-data/bdt-data";
+        if (!reference.empty()) {
+            req.url += "/" + sbi_core::uri::encode_path_segment(reference);
+        }
+        req.headers.emplace("authorization", "Bearer " + *token);
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        auto resp = udr_client.send(req);
+        return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+    };
+    pcf::BackgroundData background_data(
+        *background_settings,
+        {.all = [&]() -> std::optional<std::vector<json>> {
+             const auto resp = ask_udr("GET", "", nullptr);
+             const auto all = json::parse(resp ? resp->body : "", nullptr, false);
+             return resp && resp->status == 200 && all.is_array()
+                        ? std::optional(all.get<std::vector<json>>())
+                        : std::nullopt;
+         },
+         .put =
+             [&](const std::string& reference, const json& data) {
+                 const auto resp = ask_udr("PUT", reference, data);
+                 return resp && resp->status == 201;
+             },
+         .remove =
+             [&](const std::string& reference) {
+                 const auto resp = ask_udr("DELETE", reference, nullptr);
+                 return resp && (resp->status == 204 || resp->status == 404);
+             }},
+        charging_facts == nullptr
+            ? pcf::BackgroundData::Open{}
+            : [&](const std::string& slice, std::optional<pcf::SystemTime> until) {
+                  charging_facts->tell(slice, "window", until.has_value(), until);
+              });
+    // TS 29.554 table 5.7.3-1 has no cause for these.
+    const auto no_policy = [](const pcf::BackgroundData::Failure& failure) {
+        using Wrong = pcf::BackgroundData::Wrong;
+        switch (failure.wrong) {
+            case Wrong::NoUdr:
+                return sbi_core::http2::problem_response(
+                    500, "Internal Server Error", failure.why, "SYSTEM_FAILURE");
+            case Wrong::Request:
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", failure.why, "MANDATORY_IE_INCORRECT");
+            case Wrong::NotOffered:
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", failure.why, "UNSPECIFIED_MSG_FAILURE");
+            case Wrong::NoRoom:
+                break;
+        }
+        return sbi_core::http2::problem_response(403, "Forbidden", failure.why, std::nullopt);
+    };
+
     server.add_route(
         "POST",
         std::string(kBdtPolicyControlApiRoot) + "/bdtpolicies",
-        [&bdt_policies, &bdt_create_counter](const sbi_core::http2::Request& req) {
+        [&bdt_policies, &bdt_create_counter, &background_data, &no_policy](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::BdtReqData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
-            // Disclosed simplification (ADR-0206): no real BDT decision engine exists in this
-            // build, so the created resource's own `bdtPolData` (the set of transfer policies
-            // the PCF offers) is honestly absent rather than fabricated -- `BdtPolicyData` itself
-            // requires a real `bdtRefId` and at least one real `TransferPolicy`, neither of which
-            // this build can produce.
             sbi_gen::BdtPolicy policy{};
             policy.bdtReqData = *body;
+            // Without windows in the configuration there is no `bdtPolData`: nothing is offered.
+            if (background_data.offers()) {
+                const auto decided = background_data.decide(policy, sbi_core::generate_uuid_v4());
+                if (!decided) {
+                    return no_policy(decided.error());
+                }
+            }
             json j = policy;
             const auto id = bdt_policies.create(j);
             bdt_create_counter->Add(1);
@@ -3400,49 +3479,46 @@ int main() {
                          return sbi_core::http2::Response::json(200, policy->dump());
                      });
 
-    server.add_route(
-        "PATCH",
-        std::string(kBdtPolicyControlApiRoot) + "/bdtpolicies/{bdtPolicyId}",
-        [&bdt_policies, &bdt_update_counter](const sbi_core::http2::Request& req) {
-            const auto id = req.path_params.at("bdtPolicyId");
-            auto stored = bdt_policies.get(id);
-            if (!stored.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No BDT policy " + id, "BDT_POLICY_NOT_FOUND");
-            }
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::PatchBdtPolicy>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            if (body->bdtPolData.has_value()) {
-                // Real, honest constraint: selecting a transfer policy requires this PCF to have
-                // real transfer policies on offer (see CreateBDTPolicy's own disclosed gap
-                // above) -- none exist in this build, so there is nothing valid to select.
-                return sbi_core::http2::problem_response(
-                    400,
-                    "Bad Request",
-                    "No transfer policies are available to select (no real BDT decision engine "
-                    "exists in this build)",
-                    "UNSPECIFIED_MSG_FAILURE");
-            }
-            auto policy = stored->get<sbi_gen::BdtPolicy>();
-            if (body->bdtReqData.has_value() && policy.bdtReqData.has_value()) {
-                if (body->bdtReqData->warnNotifReq.has_value()) {
-                    policy.bdtReqData->warnNotifReq = body->bdtReqData->warnNotifReq;
-                }
-                if (body->bdtReqData->energyInd.has_value()) {
-                    policy.bdtReqData->energyInd = body->bdtReqData->energyInd;
-                }
-                if (body->bdtReqData->notifUri.has_value()) {
-                    policy.bdtReqData->notifUri = body->bdtReqData->notifUri;
-                }
-            }
-            json j = policy;
-            bdt_policies.put(id, j);
-            bdt_update_counter->Add(1);
-            return sbi_core::http2::Response::json(200, j.dump());
-        });
+    server.add_route("PATCH",
+                     std::string(kBdtPolicyControlApiRoot) + "/bdtpolicies/{bdtPolicyId}",
+                     [&bdt_policies, &bdt_update_counter, &background_data, &no_policy](
+                         const sbi_core::http2::Request& req) {
+                         const auto id = req.path_params.at("bdtPolicyId");
+                         auto stored = bdt_policies.get(id);
+                         if (!stored.has_value()) {
+                             return sbi_core::http2::problem_response(
+                                 404, "Not Found", "No BDT policy " + id, "BDT_POLICY_NOT_FOUND");
+                         }
+                         sbi_core::http2::Response err;
+                         auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::PatchBdtPolicy>(req, err);
+                         if (!body.has_value()) {
+                             return err;
+                         }
+                         auto policy = stored->get<sbi_gen::BdtPolicy>();
+                         if (body->bdtReqData.has_value() && policy.bdtReqData.has_value()) {
+                             if (body->bdtReqData->warnNotifReq.has_value()) {
+                                 policy.bdtReqData->warnNotifReq = body->bdtReqData->warnNotifReq;
+                             }
+                             if (body->bdtReqData->energyInd.has_value()) {
+                                 policy.bdtReqData->energyInd = body->bdtReqData->energyInd;
+                             }
+                             if (body->bdtReqData->notifUri.has_value()) {
+                                 policy.bdtReqData->notifUri = body->bdtReqData->notifUri;
+                             }
+                         }
+                         if (body->bdtPolData.has_value()) {
+                             const auto chosen =
+                                 background_data.select(policy, body->bdtPolData->selTransPolicyId);
+                             if (!chosen) {
+                                 return no_policy(chosen.error());
+                             }
+                         }
+                         json j = policy;
+                         bdt_policies.put(id, j);
+                         bdt_update_counter->Add(1);
+                         return sbi_core::http2::Response::json(200, j.dump());
+                     });
 
     server.add_route("DELETE",
                      std::string(kBdtPolicyControlApiRoot) + "/bdtpolicies/{bdtPolicyId}",

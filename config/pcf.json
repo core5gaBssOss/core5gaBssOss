@@ -258,6 +258,18 @@
       }
     }
   ],
+  "background_data": {
+    "utc_offset_minutes": 0,
+    "most_offers": 5,
+    "windows": []
+  },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "access_policies": {
     "default_rfsp": 1,
     "sessions": []

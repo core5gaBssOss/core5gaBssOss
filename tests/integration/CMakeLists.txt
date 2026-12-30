@@ -279,6 +279,7 @@ target_compile_definitions(integration_tests PRIVATE
     UDR_PATH="$<TARGET_FILE:udr>"
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
+    PCF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/pcf.json"
     CHF_PATH="$<TARGET_FILE:chf>"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"

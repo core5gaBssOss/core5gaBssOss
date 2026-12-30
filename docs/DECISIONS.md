@@ -906,6 +906,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1012](decisions/ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md) The NWDAF tells whether a listed thing moves or left its area, never where it is
 - [1013](decisions/ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md) The SMSF tells whether an SMS came late, before its charge is closed
 - [1014](decisions/ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md) The VAE tells whether a person steers a vehicle from afar
+- [1015](decisions/ADR-1015-the-pcf-offers-time-windows-for-data-that-can-wait-and.md) The PCF offers time windows for data that can wait, and books them
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

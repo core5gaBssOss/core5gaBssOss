@@ -228,6 +228,55 @@
   }
  },
  "pcf": {
+  "background_data.windows": {
+   "source": "nfs/pcf/src/background_data.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Hours of each day with room for big transfers that can wait",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "from",
+      "to",
+      "rating_group",
+      "max_volume_bytes"
+     ],
+     "properties": {
+      "from": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+       "title": "Opens at"
+      },
+      "to": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+       "title": "Closes at; before the opening time it is on the next day"
+      },
+      "rating_group": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "Rating group of the data in it"
+      },
+      "max_volume_bytes": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "Room for all transfers together, in bytes"
+      },
+      "max_bit_rate_dl": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+       "title": "Highest downlink rate that is told"
+      },
+      "max_bit_rate_ul": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+       "title": "Highest uplink rate that is told"
+      }
+     }
+    }
+   }
+  },
   "policy_counter_actions": {
    "source": "nfs/pcf/src/main.cpp",
    "schema": {

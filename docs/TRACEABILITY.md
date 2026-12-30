@@ -5904,3 +5904,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1012 | TS 29.518 LOCATION_REPORT (collected since ADR-0652); the CHF's own facts interface. Test: `NwdafChargingFacts.ThePriceFollowsTheLoadOfTheSlice`. Accepted. |
 | ADR-1013 | TS 23.040 9.2.2.1, 9.2.3.11 (TP-SCTS); the CHF's own facts interface. Tests: `SmsCharging.AnSmsThatComesLateIsFree`, `SmsDeliver.SaysWhenTheServiceCentreTookIt`. Accepted. |
 | ADR-1014 | TS 23.286 9.19, TS 29.486 VAE_SessionOrientedService; the CHF's own facts interface. Test: `VaeVehicles.ASessionStartsChangesAndEnds`. Accepted. |
+| ADR-1015 | TS 29.554 V19.2.0 4.2.2.2, 4.2.3.2 (Npcf_BDTPolicyControl), TS 29.519 BdtData; the CHF's own facts interface. Test: `BdtPolicyControlIntegration.OffersBooksAndTellsWhenAWindowIsOpen`. Accepted. |

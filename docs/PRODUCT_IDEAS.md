@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 19 more a network function tells it (ADR-1004, ADR-1008, ADR-1009, ADR-1011 to ADR-1014); eight of these are tested from the network function to the CHF in one run, the other eleven at both ends. For the other 11
+**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 20 more a network function tells it (ADR-1004, ADR-1008, ADR-1009, ADR-1011 to ADR-1015); nine of these are tested from the network function to the CHF in one run, the other eleven at both ends. For the other 10
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -81,7 +81,7 @@ The price depends on how busy or how green the network is, and is fixed when you
 | 35 | **Last-minute slice** | An empty slice is sold by the hour, cheaper the emptier it is | NSI load, slice prices | a fact in `chargingScope` | - (NWDAF) |
 | 36 | **Green data** | The price falls when the slice needs little energy for each GB | NWDAF energy estimate | a fact in `chargingScope` | - (the energy is an estimate) |
 | 37 | **Energy budget** | A company's limit is in kWh in place of EUR | NWDAF energy estimate, company limits | `refuseIf` | the energy used, an estimate; prices are in EUR, not kWh |
-| 38 | **Patient machines** | Meters and sensors that let the network choose the time pay almost nothing | RedCap, background data policy | a fact in `chargingScope` | the quiet window |
+| 38 | **Patient machines** | Meters and sensors that let the network choose the time pay almost nothing | RedCap, background data policy | a fact in `chargingScope` | - (PCF, for a slice) |
 
 ## Together it is cheaper
 
