@@ -7762,7 +7762,6 @@ int main() {
          &charging_sessions,
          &uuaa_settings,
          &session_uuaa,
-         &self_base_url,
          &li_poi](const sbi_core::http2::Request& req,
                   AnchorCall* anchored,
                   const AuthorizedDrone* drone) {
