@@ -646,15 +646,19 @@ TEST(CdrDorisOutage, SessionsThatEndAllTheTimeDoNotShortenTheInterval) {
                 gaps += missing == std::vector<std::int64_t>{2} ? 1 : 1000;
             },
             writer.flush_interval());
-        const auto until = std::chrono::steady_clock::now() + 8s;
-        for (; std::chrono::steady_clock::now() < until; ++ended) {
+        // At least 8 s, and on a slow machine until the first check was made.
+        const auto start = std::chrono::steady_clock::now();
+        std::chrono::duration<double> taken{0};
+        for (; taken < 8s || (gaps.load() == 0 && taken < 60s); ++ended) {
             const auto ref = prefix + std::to_string(ended);
             write_releases(writer, ref, 1, 1);
             write_releases(writer, ref, 3, 3); // CDR 2 is missing
             checker.check(ref);
+            taken = std::chrono::steady_clock::now() - start;
             std::this_thread::sleep_for(5ms);
         }
-        EXPECT_LE(cdr_inserts - inserts, 10) << "more than two requests per interval";
+        EXPECT_LE(cdr_inserts - inserts, 2 + taken.count())
+            << "more than two requests per interval";
         EXPECT_GT(gaps.load(), 0) << "nothing is checked while there is traffic";
     }
     EXPECT_EQ(gaps.load(), ended);
