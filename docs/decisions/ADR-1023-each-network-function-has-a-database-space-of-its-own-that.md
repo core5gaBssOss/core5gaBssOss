@@ -30,6 +30,8 @@
 - A PostgreSQL server for each function: more than 10 servers, each with a standby, for data that fits in one.
 - One store for all data: sessions need memory, charging records need columns, settings need a majority vote.
 
+**Found by the tests, and corrected.**
+
 - The names of the Valkey servers for the watchers: looking up the name of a stopped container took five seconds, which kept the watchers from choosing a new primary. They use addresses.
 - The rights of an NF in Valkey did not include `INFO`, which its client asks for the role of a server. No NF would have started with the watchers.
 - `provisioning` lacked rights on six tables and two counters, so orders failed. `scripts/db/check_rights.py` compares the SQL of each program with its rights now, in CI too.
