@@ -10,12 +10,14 @@ from one place, but it had no end, and nobody got the rest back. A fault was fou
 - **Who is a member.** A SUPI, or the name under which a partner is charged. A purse comes before a company's balance.
 - **The end.** From `until` or `POST .../close` on, the balance management holds no more money of it. When no session holds any, the provisioning gives the rest to the owner, at once or at its next check (`product_end_check_seconds`).
 - **Two keys.** With `confirmBy`, the rest goes to `payTo` when all parties in it have confirmed (`POST .../confirm`), else to the owner.
+- **Other ways.** Several `owners` pay in equal parts and get the rest back in equal parts. `restTo` gives the rest to the members or to a named balance. With `repaidBy` a member pays back what was used, as much as there is: a loan. Members
+  come and go with `POST .../members`.
 - **A session stays with the balance that holds its money.** The balance management finds it by the charging data reference. This repairs the fault for every shared balance.
 
 **Limits.** Whoever may call the provisioning may confirm for a party: the parties have no login of their own here. A session that runs when the purse ends gets no more units, and its next session is paid by the member. A purse holds money
 only, in the currency of its owner. A purse cannot pay for another purse.
 
-**Verified.** `Purse.*` on the real charging database, 7 tests: limits and rest, a session that still runs, an end by time, joining during a session, two keys, 38 uses while two callers close it, what cannot be opened. `CompanyLimits.*`, `BalanceLossless.*` and `BalanceManagementWorkerPool.*` pass as before.
+**Verified.** `Purse.*` on the real charging database, 12 tests: limits and rest, a session that still runs, an end by time, joining during a session, two keys, 38 uses while two callers close it, several owners, the rest to others, a loan, members who come and go, no money made by rounding, what cannot be opened. `CompanyLimits.*`, `BalanceLossless.*` and `BalanceManagementWorkerPool.*` pass as before.
 
 **Rejected alternatives.** - **The members pay and are paid back later:** each of them would need money first.
 - **To close at once and correct the sessions later:** a session that still runs could spend money that the owner has already used.

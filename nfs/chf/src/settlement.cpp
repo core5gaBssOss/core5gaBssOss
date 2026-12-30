@@ -97,6 +97,10 @@ return 1)";
 void SettlementOutbox::write(const std::string& field,
                              const Settlement& settlement,
                              std::chrono::milliseconds before) {
+    auto shares = nlohmann::json::array();
+    for (const auto& share : settlement.shares) {
+        shares.push_back({{"to", share.person}, {"amount", share.amount}});
+    }
     const nlohmann::json entry{{"ref", settlement.charging_data_ref},
                                {"undo_in_bucket", settlement.undo_in_bucket},
                                {"unit", settlement.unit},
@@ -106,8 +110,7 @@ void SettlementOutbox::write(const std::string& field,
                                {"counted", settlement.counted.value_or(settlement.reserved)},
                                {"description", settlement.description},
                                {"key", settlement.key},
-                               {"share_person", settlement.share.person},
-                               {"share_amount", settlement.share.amount},
+                               {"shares", std::move(shares)},
                                {"since_ms", now_ms() + before.count()}};
     redis_.with([&](auto& r) { r.hset(kOpen, field, entry.dump()); });
 }
@@ -152,6 +155,11 @@ void SettlementOutbox::retry_open() {
             if (now_ms() - entry.value("since_ms", std::int64_t{0}) < interval_.count()) {
                 continue;
             }
+            std::vector<Share> shares; // ADR-1001
+            for (const auto& share : entry.value("shares", nlohmann::json::array())) {
+                shares.push_back(
+                    {.person = share.value("to", ""), .amount = share.value("amount", 0.0)});
+            }
             const Settlement settlement{.charging_data_ref = entry.value("ref", ""),
                                         .supi = entry.value("supi", ""),
                                         .reserved = entry.value("reserved", 0.0),
@@ -160,8 +168,7 @@ void SettlementOutbox::retry_open() {
                                         .key = entry.value("key", ""),
                                         .undo_in_bucket = entry.value("undo_in_bucket", ""),
                                         .unit = entry.value("unit", ""),
-                                        .share = {.person = entry.value("share_person", ""),
-                                                  .amount = entry.value("share_amount", 0.0)},
+                                        .shares = std::move(shares),
                                         .counted =
                                             entry.value("counted", entry.value("reserved", 0.0))};
             const bool undo = !settlement.undo_in_bucket.empty();

@@ -32,6 +32,7 @@
 #include "bss_sid/product.hpp"
 #include "catalog_snapshot.hpp"
 #include "cdr.hpp"
+#include "charging_condition.hpp"
 #include "customer_products.hpp"
 #include "rating_decision_store.hpp"
 #include "settlement.hpp"
@@ -94,6 +95,14 @@ struct RatingResult {
     int unitsPerGrant = 1;
     // ADR-1001: the part of the price, 0 to 1, that the person whom the request is about gets.
     double share = 0.0;
+    // ADR-1003: a use that is shorter costs nothing (`freeBelowSeconds`), and whether the cheapest
+    // of all that the customer has is taken in place of the first (`cheapest`).
+    double free_below = 0.0;
+    bool cheapest = false;
+    std::string share_to; // the balance the price names; empty: that person
+    // ADR-1003: the price is charged only while, or if, this is so.
+    std::optional<ChargingCondition> condition;
+    std::optional<ChargingCondition> refuse; // `refuseIf`: nothing is served, now and later
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
     std::optional<std::int64_t> volumeQuotaThreshold;
@@ -167,6 +176,11 @@ struct RatingResult {
 nlohmann::json
 collect_charging_attributes(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request,
                             const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage);
+
+// The value of a price's characteristic, by its name.
+std::optional<nlohmann::json> find_characteristic_value(
+    const std::vector<bss_sid::ProductSpecificationCharacteristicValueUse>& characteristics,
+    const std::string& name);
 
 // ADR-0303: does `attributes` satisfy an offering price's own `chargingScope` characteristic?
 //
@@ -282,9 +296,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  bool postpaid,
                                  double counted,
                                  // ADR-1001: from `amount_to_debit`, for another person.
-                                 const Share& share = {});
-// ADR-1001: whom a request to an exposed API is about ("msisdn-..."), empty when it does not say.
-std::string person_of(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
+                                 const std::vector<Share>& shares = {});
 // ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
 // settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
 void set_settlement_outbox(SettlementOutbox* outbox);

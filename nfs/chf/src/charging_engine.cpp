@@ -388,6 +388,37 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
         result.unitQuotaThreshold = v->get<std::int64_t>();
     }
 
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "freeBelowSeconds");
+        v.has_value() && v->is_number() && *v > 0.0) {
+        result.free_below = v->get<double>();
+    }
+    result.cheapest =
+        find_characteristic_value(price.prodSpecCharValueUse, "cheapest") == json(true);
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "refuseIf");
+        v.has_value()) { // ADR-1003
+        result.refuse = parse_condition(ChargingCondition::When::kIf, *v);
+        if (!result.refuse.has_value()) {
+            spdlog::warn("chf: refuseIf of ProductOfferingPrice {} is not understood, granting "
+                         "nothing",
+                         price.id.value_or(""));
+            return {true, std::nullopt};
+        }
+    }
+    for (const auto& [name, when] : {std::pair{"chargedWhile", ChargingCondition::When::kWhile},
+                                     std::pair{"chargedIf", ChargingCondition::When::kIf}}) {
+        const auto v = find_characteristic_value(price.prodSpecCharValueUse, name); // ADR-1003
+        if (!v.has_value()) {
+            continue;
+        }
+        const auto condition = parse_condition(when, *v);
+        if (!condition.has_value() || result.condition.has_value()) {
+            spdlog::warn("chf: {} of ProductOfferingPrice {} is not understood, granting nothing",
+                         name,
+                         price.id.value_or(""));
+            return {true, std::nullopt};
+        }
+        result.condition = condition;
+    }
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "personSharePercent");
         v.has_value()) { // ADR-1001
         if (v->is_number() && *v >= 0.0 && *v <= 100.0) {
@@ -395,6 +426,19 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
         } else {
             spdlog::warn("chf: personSharePercent of ProductOfferingPrice {} is no number from 0 "
                          "to 100, nobody gets a share",
+                         price.id.value_or(""));
+        }
+    }
+    if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "share");
+        v.has_value()) { // ADR-1001: to a balance that the price names
+        const auto part = v->is_object() ? v->value("percent", json()) : json();
+        const auto to = v->is_object() ? v->value("to", json()) : json();
+        if (part.is_number() && part >= 0.0 && part <= 100.0 && to.is_string() &&
+            is_safe_supi(to.get<std::string>()) && result.share == 0.0) {
+            result.share = part.get<double>() / 100.0;
+            result.share_to = to.get<std::string>();
+        } else {
+            spdlog::warn("chf: share of ProductOfferingPrice {} is not understood, nobody gets one",
                          price.id.value_or(""));
         }
     }
@@ -555,7 +599,15 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
             in_customer_order(catalog_snapshot->candidates(),
                               customer,
                               [](const CatalogCandidate& c) { return c.offering.id.value_or(""); });
+        std::optional<RatingResult> best;
+        const auto per_unit = [](const RatingResult& r) {
+            return r.unitSize > 0.0 ? r.unitPrice / r.unitSize : 0.0;
+        };
+        std::string offering; // of the last price that matched
         for (const auto& candidate : candidates) {
+            if (best.has_value() && candidate.offering.id.value_or("") == offering) {
+                continue; // one price of each product: its first that fits
+            }
             const auto attempt = try_rate_against(candidate.offering,
                                                   candidate.price,
                                                   rating_group,
@@ -564,9 +616,20 @@ RatingResult build_rating_grant(sbi_core::http2::Client& catalog_client,
                                                   quota_feature_store,
                                                   attributes,
                                                   customer != nullptr);
-            if (attempt.matched) {
+            if (!attempt.matched) {
+                continue;
+            }
+            if (!best.has_value() && (!attempt.result.has_value() || !attempt.result->cheapest)) {
                 return attempt.result.value_or(RatingResult{});
             }
+            offering = candidate.offering.id.value_or("");
+            if (attempt.result.has_value() &&
+                (!best.has_value() || per_unit(*attempt.result) < per_unit(*best))) {
+                best = attempt.result;
+            }
+        }
+        if (best.has_value()) {
+            return *best;
         }
         spdlog::info(
             "chf: no Active/isSellable ProductOfferingPrice configures ratingGroup {}, granting "
@@ -783,17 +846,17 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
                                  double counted,
-                                 const Share& share) {
+                                 const std::vector<Share>& shares) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
     if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
         report_spending(supi, amount_to_debit - counted);
-        if (share.person.empty()) {
+        if (shares.empty()) {
             return;
         }
-        total_reserved = 0.0; // only the share is to be settled
+        total_reserved = 0.0; // only the shares are to be settled
         amount_to_debit = 0.0;
     }
 
@@ -805,7 +868,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                           .key = {},
                           .undo_in_bucket = {},
                           .unit = {},
-                          .share = share,
+                          .shares = shares,
                           .counted = counted};
     const auto send = [&balance_client](const Settlement& s) {
         return send_settlement(balance_client, s);
@@ -821,48 +884,46 @@ void set_settlement_outbox(SettlementOutbox* outbox) {
     settlement_outbox() = outbox;
 }
 
-std::string person_of(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
-    if (!request.nEFChargingInformation.has_value()) {
-        return {};
-    }
-    return request.nEFChargingInformation->externalIndividualIdentifier.value_or("");
-}
-
-// ADR-1001: the credit goes to the person's own balance, found by the number. True when there is
-// nothing left to do.
-static bool give_share(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
-    const auto& share = settlement.share;
-    if (share.person.empty() || share.amount <= 0.0) {
+// ADR-1001: the credit goes to a balance by its name, or to that of a person by the number. True
+// when there is nothing left to do.
+static bool give_share(sbi_core::http2::Client& balance_client,
+                       const Settlement& settlement,
+                       const Share& share,
+                       const std::string& step) {
+    if (share.amount <= 0.0) {
         return true;
     }
-    if (!share.person.starts_with("msisdn-") || !is_safe_supi(share.person)) {
+    if (!is_safe_supi(share.person)) {
         spdlog::warn("chf: no share for {}: a person is found by the MSISDN only",
                      settlement.charging_data_ref);
         return true;
     }
-    sbi_core::http2::ClientRequest find;
-    find.method = "GET";
-    find.url = balance_management_base() + kBalanceManagementApiRoot +
-               "/bucket?logicalResource.id=" + share.person;
-    const auto found = balance_client.send(find);
-    if (!found.has_value() || found->status != 200) {
-        spdlog::warn("chf: the share of {} waits, the balance system does not say whose it is",
-                     settlement.charging_data_ref);
-        return false;
-    }
-    std::string bucket_id;
-    if (const auto buckets = json::parse(found->body, nullptr, false); buckets.is_array()) {
-        for (const auto& bucket : buckets) {
-            if (bucket.is_object() && bucket.value("usageType", "monetary") == "monetary") {
-                bucket_id = bucket.value("id", "");
-                break;
+    std::string bucket_id = share.person;
+    if (share.person.starts_with("msisdn-")) {
+        bucket_id.clear();
+        sbi_core::http2::ClientRequest find;
+        find.method = "GET";
+        find.url = balance_management_base() + kBalanceManagementApiRoot +
+                   "/bucket?logicalResource.id=" + share.person;
+        const auto found = balance_client.send(find);
+        if (!found.has_value() || found->status != 200) {
+            spdlog::warn("chf: a share of {} waits, the balance system does not say whose it is",
+                         settlement.charging_data_ref);
+            return false;
+        }
+        if (const auto buckets = json::parse(found->body, nullptr, false); buckets.is_array()) {
+            for (const auto& bucket : buckets) {
+                if (bucket.is_object() && bucket.value("usageType", "monetary") == "monetary") {
+                    bucket_id = bucket.value("id", "");
+                    break;
+                }
             }
         }
-    }
-    if (bucket_id.empty()) {
-        spdlog::warn("chf: no share for {}: the person has no balance here",
-                     settlement.charging_data_ref);
-        return true;
+        if (bucket_id.empty()) {
+            spdlog::warn("chf: no share for {}: the person has no balance here",
+                         settlement.charging_data_ref);
+            return true;
+        }
     }
     bss_sid::AdjustBalance credit{};
     bss_sid::Quantity amount{};
@@ -870,7 +931,7 @@ static bool give_share(sbi_core::http2::Client& balance_client, const Settlement
     credit.amount = amount;
     credit.bucket.emplace().id = bucket_id;
     credit.adjustType = "oneTime";
-    credit.reason = "share of the price of a request about this person";
+    credit.reason = "share of a price";
     credit.description = settlement.description + " (share)";
     credit.usageType = "monetary";
     sbi_core::http2::ClientRequest req;
@@ -878,13 +939,19 @@ static bool give_share(sbi_core::http2::Client& balance_client, const Settlement
     req.url = balance_management_base() + kBalanceManagementApiRoot + "/adjustBalance";
     req.headers.emplace("content-type", "application/json");
     if (!settlement.key.empty()) {
-        req.headers.emplace("idempotency-key", settlement.key + ":share");
+        req.headers.emplace("idempotency-key", settlement.key + step);
     }
     req.body = json(credit).dump();
     const auto resp = balance_client.send(req);
     if (!resp.has_value() || resp->status != 201) {
-        spdlog::warn("chf: the share of {} is not booked yet", settlement.charging_data_ref);
+        spdlog::warn("chf: a share of {} is not booked yet", settlement.charging_data_ref);
         return false;
+    }
+    if (const auto booked = json::parse(resp->body, nullptr, false);
+        booked.is_object() && booked.value("status", "") == "failed") {
+        spdlog::error("chf: no share for {}: there is no balance {}",
+                      settlement.charging_data_ref,
+                      bucket_id);
     }
     return true;
 }
@@ -892,8 +959,17 @@ static bool give_share(sbi_core::http2::Client& balance_client, const Settlement
 static bool settle_use(sbi_core::http2::Client& balance_client, const Settlement& settlement);
 
 bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& settlement) {
-    return (settlement.reserved <= 0.0 || settle_use(balance_client, settlement)) &&
-           give_share(balance_client, settlement);
+    if (settlement.reserved > 0.0 && !settle_use(balance_client, settlement)) {
+        return false;
+    }
+    bool done = true;
+    for (std::size_t i = 0; i < settlement.shares.size(); ++i) {
+        done =
+            give_share(
+                balance_client, settlement, settlement.shares[i], ":share" + std::to_string(i)) &&
+            done;
+    }
+    return done;
 }
 
 // The unreserve and then the debit, in this order: see finalize_subscriber_balance.
@@ -1287,14 +1363,55 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
         result.balance_refused = true;
         spdlog::info("chf: the product of {} has ended, nothing more granted for {}", supi, ref);
     } else if (!by_customer || customer.has_value()) {
+        // ADR-1003: a price can ask for a fact as "fact.<name>".
+        auto with_facts = attributes;
+        const auto subjects = fact_subjects(supi, attributes);
+        if (catalog_snapshot == nullptr || !catalog_snapshot->ready() ||
+            catalog_snapshot->uses_facts()) {
+            for (const auto& [fact, value] : charging_data_store.pin_facts(ref, subjects).items()) {
+                with_facts["fact." + fact] = value;
+            }
+        }
         result.rating = build_rating_grant(catalog_client,
                                            static_cast<std::int64_t>(usage.ratingGroup),
                                            supi,
                                            ai_quota_sizer,
                                            quota_feature_store,
-                                           attributes,
+                                           with_facts,
                                            catalog_snapshot,
                                            customer.has_value() ? &*customer : nullptr);
+        if (const auto& refuse = result.rating.refuse; refuse.has_value()) {
+            const auto now = unix_ms();
+            const auto history = charging_data_store.facts().history(subjects, refuse->fact);
+            if (charged_part(*refuse, history, now, now) > 0.0) {
+                spdlog::info("chf: {} is refused for {}: {}", ref, supi, refuse->fact);
+                result.rating = {};
+                result.service_denied = true;
+                result.balance_refused = true;
+            }
+        }
+        if (result.rating.share > 0.0 && result.rating.share_to.empty()) {
+            const auto person = attributes.find("NEF.externalIndividualIdentifier");
+            if (person != attributes.end() && person->is_string()) {
+                result.rating.share_to = person->get<std::string>();
+            }
+        }
+        if (auto& condition = result.rating.condition; condition.has_value()) {
+            condition->subjects = subjects;
+            if (operation == "Event") { // over when it is charged
+                const auto now = unix_ms();
+                const auto part =
+                    charged_part(*condition,
+                                 charging_data_store.facts().history(subjects, condition->fact),
+                                 now,
+                                 now);
+                result.rating.unitPrice *= part;
+                if (result.rating.cost.has_value() && result.rating.cost->value.has_value()) {
+                    *result.rating.cost->value *= part;
+                }
+                condition.reset();
+            }
+        }
     }
     if (customer.has_value() && result.rating.offeringId.has_value()) { // ADR-0986
         if (const auto end = customer->ends.find(*result.rating.offeringId);
@@ -1377,6 +1494,14 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             }
             grant.used_is_interval = used_is_interval;
             grant.upf = usage.uPFID.value_or("");
+            if (!result.rating.share_to.empty()) { // ADR-1001
+                grant.share = result.rating.share;
+                grant.share_to = result.rating.share_to;
+            }
+            grant.free_below = result.rating.free_below;
+            if (result.rating.condition.has_value()) {
+                grant.condition = to_json(*result.rating.condition).dump();
+            }
             const auto added = charging_data_store.add_grant(ref, reservation, grant);
             if (added.spent.has_value()) {
                 report_spending(supi, *added.spent);

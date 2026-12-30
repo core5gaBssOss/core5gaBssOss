@@ -151,6 +151,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/reference_numbers.cpp
     test_charging_scope.cpp
+    test_charging_condition.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
     test_smf_pdu_session_charging_info.cpp
@@ -176,6 +177,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_condition.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp
     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src/agent_scope.cpp

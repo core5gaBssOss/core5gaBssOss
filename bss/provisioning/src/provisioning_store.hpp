@@ -82,8 +82,10 @@ public:
 
     // ADR-1002: a purse, a shared balance with a purpose, filled from its owner's balance. Our own
     // API:
-    //   { "purse": its name, "owner": the balance that pays, "amount", "members": [who uses it: a
-    //     SUPI, or the name under which a partner is charged], "until"?: a time,
+    //   { "purse": its name, "owner": the balance that pays (or "owners": [..], in equal parts),
+    //     "amount", "members": [who uses it: a SUPI, or the name under which a partner is charged],
+    //     "until"?: a time, "restTo"?: owners | members | a balance: who gets the rest,
+    //     "repaidBy"?: a balance that pays back what was used (a loan),
     //     "payTo"? + "confirmBy"?: [..]: when all of them have confirmed, the rest goes to payTo }
     // Departments and limits are those of a company's balance (set_company_limit with "company" =
     // the purse). status: completed | rejected | notFound | conflict.
@@ -91,6 +93,8 @@ public:
     // No new use from now on; the rest goes back when the running sessions have paid.
     ProvisionResult close_purse(const std::string& purse);
     ProvisionResult confirm_purse(const std::string& purse, const nlohmann::json& request);
+    // {"add": [names]} or {"remove": [names]}
+    ProvisionResult change_purse_members(const std::string& purse, const nlohmann::json& request);
     std::optional<nlohmann::json> purse(const std::string& purse);
     // Gives back the rest of every purse that has ended and of which nothing is held.
     std::size_t end_purses();

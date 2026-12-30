@@ -1575,7 +1575,7 @@ int main() {
             bool refused = false;
             bool service_denied = false; // ADR-0876
             bool reserve_failed = false;
-            chf::Share share{.person = one_time ? chf::person_of(*body) : std::string()};
+            std::vector<chf::Share> shares; // ADR-1001
             if (body->multipleUnitUsage.has_value()) {
                 std::vector<sbi_gen::MultipleUnitInformation> granted;
                 for (const auto& usage : *body->multipleUnitUsage) {
@@ -1610,9 +1610,11 @@ int main() {
                     service_denied = service_denied || charged.service_denied;
                     reserve_failed =
                         reserve_failed || (!charged.reserved && !charged.balance_refused);
-                    if (charged.reserved && charged.rating.cost.has_value()) { // ADR-1001
-                        share.amount +=
-                            charged.rating.cost->value.value_or(0.0) * charged.rating.share;
+                    if (one_time && charged.reserved && charged.rating.cost.has_value() &&
+                        !charged.rating.share_to.empty()) {
+                        shares.push_back({.person = charged.rating.share_to,
+                                          .amount = charged.rating.cost->value.value_or(0.0) *
+                                                    charged.rating.share});
                     }
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
@@ -1653,8 +1655,8 @@ int main() {
                               (*event == chf::EventKind::Iec || (single_sms && !one_time));
             if (one_time || deny) {
                 const auto reserved_total = charging_data_store.get_reserved_total(ref);
-                if (deny || share.amount <= 0.0) {
-                    share = {};
+                if (deny) {
+                    shares.clear();
                 }
                 chf::finalize_subscriber_balance(balance_client,
                                                  supi,
@@ -1664,7 +1666,7 @@ int main() {
                                                  ref,
                                                  charging_data_store.is_postpaid(ref),
                                                  charging_data_store.get_counted(ref),
-                                                 share);
+                                                 shares);
                 charging_data_store.release(ref);
                 if (single_sms && !one_time) {
                     charging_data_store.remove_open_sms(ref);
@@ -1963,7 +1965,8 @@ int main() {
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref,
                                                  charging_data_store.is_postpaid(ref),
-                                                 charging_data_store.get_counted(ref));
+                                                 charging_data_store.get_counted(ref),
+                                                 chf::shares_of(parts));
             }
             if (reserved_total > 0.0) { // ADR-0867
                 rating_decision_store.record(
@@ -2357,6 +2360,50 @@ int main() {
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
+        });
+
+    // ADR-1003: a fact that prices depend on. {"value": true|false|number|string|null, "until"?}.
+    // Not a 3GPP resource, as the routes above.
+    server.add_route(
+        "PUT",
+        "/chf-admin/v1/facts/{subject}/{fact}",
+        [&charging_data_store](const sbi_core::http2::Request& req) {
+            const auto refuse = [](const std::string& why) {
+                return sbi_core::http2::problem_response(400, "Bad Request", why, std::nullopt);
+            };
+            const auto body = json::parse(req.body, nullptr, false);
+            const auto& subject = req.path_params.at("subject");
+            const auto& fact = req.path_params.at("fact");
+            if (!chf::Facts::is_subject(subject) || !chf::Facts::is_fact(fact)) {
+                return refuse("the name of the subject or of the fact is not possible");
+            }
+            if (!body.is_object() || !body.contains("value") || body.at("value").is_structured() ||
+                body.at("value").dump().size() > 256 ||
+                body.size() != (body.contains("until") ? 2U : 1U)) {
+                return refuse(R"(body must be {"value": one value, "until"?: a time})");
+            }
+            std::optional<std::int64_t> until;
+            if (body.contains("until")) {
+                const auto time =
+                    body.at("until").is_string()
+                        ? sbi_core::parse_rfc3339_to_time_t(body.at("until").get<std::string>())
+                        : std::nullopt;
+                if (!time.has_value() || *time * 1000 <= chf::unix_ms()) {
+                    return refuse("until must be a time to come");
+                }
+                until = static_cast<std::int64_t>(*time) * 1000;
+            }
+            charging_data_store.facts().set(subject, fact, body.at("value"), until);
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+    server.add_route(
+        "GET",
+        "/chf-admin/v1/facts/{subject}",
+        [&charging_data_store](const sbi_core::http2::Request& req) {
+            return sbi_core::http2::Response::json(
+                200, charging_data_store.facts().now({req.path_params.at("subject")}).dump());
         });
 
     // ADR-0867: how the charge of a session came about, and the same calculated again from what was

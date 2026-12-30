@@ -289,10 +289,9 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
             const auto granted_time = elapsed_seconds > 0
                                           ? grants.total.granted_time
                                           : std::max(grants.total.granted_time, 1.0);
-            const chf::SettlementInputs settlement{.reserved = grants.total.reserved,
-                                                   .granted_time = granted_time,
-                                                   .used_time =
-                                                       static_cast<double>(elapsed_seconds)};
+            auto settlement = grants.total; // with its share and conditions (ADR-1001, ADR-1003)
+            settlement.granted_time = granted_time;
+            settlement.used_time = static_cast<double>(elapsed_seconds);
             const auto debit =
                 chf::settle_credit_session(balance_client,
                                            charging_data_store_,

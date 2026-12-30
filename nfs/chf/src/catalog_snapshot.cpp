@@ -48,10 +48,21 @@ bool CatalogSnapshot::refresh(sbi_core::http2::Client& catalog_client) {
 
     auto new_candidates = build_catalog_candidates(offerings, prices);
 
+    bool uses_facts = false; // ADR-1003
+    for (const auto& price : prices) {
+        const auto scope = find_characteristic_value(price.prodSpecCharValueUse, "chargingScope");
+        if (scope.has_value() && scope->is_object()) {
+            for (const auto& [name, required] : scope->items()) {
+                uses_facts = uses_facts || name.starts_with("fact.");
+            }
+        }
+    }
+
     {
         std::lock_guard<std::mutex> lock(mutex_);
         candidates_ = std::move(new_candidates);
     }
+    uses_facts_.store(uses_facts, std::memory_order_release);
     ready_.store(true, std::memory_order_release);
     generation_.fetch_add(1, std::memory_order_acq_rel);
     const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(

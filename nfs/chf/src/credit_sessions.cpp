@@ -179,7 +179,8 @@ double settle_credit_session(sbi_core::http2::Client& balance_client,
                                     description,
                                     ref,
                                     sessions.is_postpaid(ref),
-                                    sessions.get_counted(ref));
+                                    sessions.get_counted(ref),
+                                    shares_of(parts));
     }
     if (reserved > 0.0) { // ADR-0867
         decisions.record(settlement_decision(ref, supi, parts, debit, currency));

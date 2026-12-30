@@ -39,6 +39,9 @@ public:
     // "no offerings configured" that this code already handles (grants nothing, not an error).
     bool ready() const { return ready_.load(std::memory_order_acquire); }
 
+    // ADR-1003: whether the scope of a price asks for a fact; else none has to be looked up.
+    bool uses_facts() const { return uses_facts_.load(std::memory_order_acquire); }
+
     // Monotonically increasing, bumped on every successful refresh -- exposed as a metric so a
     // reader can see the cache is actually turning over, not silently frozen.
     std::uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
@@ -56,6 +59,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<CatalogCandidate> candidates_;
     std::atomic<bool> ready_{false};
+    std::atomic<bool> uses_facts_{false};
     std::atomic<std::uint64_t> generation_{0};
     std::atomic<std::int64_t> last_refresh_unix_ms_{-1};
 };

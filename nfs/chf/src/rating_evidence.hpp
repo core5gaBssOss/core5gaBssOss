@@ -9,6 +9,7 @@
 
 #include "cdr.hpp"
 #include "rating_decision_store.hpp"
+#include "settlement.hpp"
 #include "usage_settlement.hpp"
 
 // ADR-0867: everything the amount of a session was calculated from, kept with its rating decisions,
@@ -30,6 +31,10 @@ struct SettlementInputs {
     double used_time = 0.0;
     double pool_octets_per_second = 0.0;
     double pool_octets_per_service_unit = 0.0;
+    double charged_part = 1.0; // ADR-1003: of the price, 0 to 1
+    double free_below = 0.0;   // ADR-1003: seconds; a shorter use is free
+    double share = 0.0;        // ADR-1001: the part of the cost that share_to gets, 0 to 1
+    std::string share_to;
 };
 
 // ADR-0890: what a session was granted (ChargingDataStore::get_grants); used_* are 0. `groups` is
@@ -47,6 +52,9 @@ std::vector<SettlementInputs> settlement_parts(const SessionGrants& grants, cons
 // What the session costs.
 double settlement_amount(const SettlementInputs& in);
 double settlement_amount(const std::vector<SettlementInputs>& parts);
+
+// ADR-1001: what each other party gets of the cost of these parts.
+std::vector<Share> shares_of(const std::vector<SettlementInputs>& parts);
 
 // ADR-0949: what a rating group used and cost in a session that ended. The volumes add up to
 // `used.volume` and the costs to settlement_amount(parts).

@@ -282,16 +282,23 @@ int main() {
                          const auto& purse = req.path_params.at("purse");
                          return purse_answer(store.close_purse(purse), purse, 200);
                      });
-    server.add_route("POST",
-                     "/provisioning/v1/purse/{purse}/confirm",
-                     [&store, purse_answer](const sbi_core::http2::Request& req) {
-                         const auto body = json::parse(req.body, nullptr, false);
-                         if (!body.is_object()) {
-                             return provisioning::order_api::malformed_body();
-                         }
-                         const auto& purse = req.path_params.at("purse");
-                         return purse_answer(store.confirm_purse(purse, body), purse, 200);
-                     });
+    using PurseChange = provisioning::ProvisionResult (provisioning::ProvisioningStore::*)(
+        const std::string&, const json&);
+    for (const auto& [what, change] :
+         {std::pair<const char*, PurseChange>{"confirm",
+                                              &provisioning::ProvisioningStore::confirm_purse},
+          {"members", &provisioning::ProvisioningStore::change_purse_members}}) {
+        server.add_route("POST",
+                         std::string("/provisioning/v1/purse/{purse}/") + what,
+                         [&store, purse_answer, change](const sbi_core::http2::Request& req) {
+                             const auto body = json::parse(req.body, nullptr, false);
+                             if (!body.is_object()) {
+                                 return provisioning::order_api::malformed_body();
+                             }
+                             const auto& purse = req.path_params.at("purse");
+                             return purse_answer((store.*change)(purse, body), purse, 200);
+                         });
+    }
 
     server.add_route("GET",
                      "/provisioning/v1/customerOrder/{id}",

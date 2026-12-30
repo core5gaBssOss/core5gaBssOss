@@ -185,7 +185,7 @@ TEST_F(Purse, TheMoneyMovesWhenBothHaveConfirmed) {
     EXPECT_EQ(state().at("state"), "open") << "one key, twice";
     EXPECT_EQ(has(seller_), 0.0);
     EXPECT_EQ(provisioning_.confirm_purse(purse_, {{"party", "seller"}}).status, "completed");
-    EXPECT_EQ(state().at("restTo"), seller_);
+    EXPECT_EQ(state().at("got"), json::array({seller_}));
     EXPECT_EQ(has(seller_), 40.0);
     EXPECT_EQ(has(sender_), 60.0);
 
@@ -222,6 +222,79 @@ TEST_F(Purse, ClosedInARushTheMoneyAddsUp) {
     EXPECT_EQ(state().at("state"), "closed");
     EXPECT_DOUBLE_EQ(has(sender_), 100.0 - 0.25 * served);
     EXPECT_EQ(has(purse_), 0.0);
+}
+
+TEST_F(Purse, SeveralOwnersPayAndGetBackEqualParts) {
+    sql("UPDATE balance_mgmt.bucket SET remaining_value_amount = 100 WHERE id IN ('" + seller_ +
+        "', '" + driver_ + "')");
+    const json three{{"purse", purse_},
+                     {"owners", {sender_, seller_, driver_}},
+                     {"amount", 10},
+                     {"members", {drone_}}};
+    ASSERT_EQ(provisioning_.open_purse(three).status, "completed");
+    EXPECT_NEAR(has(sender_) + has(seller_) + has(driver_), 290.0, 1e-9);
+    EXPECT_NEAR(has(driver_), 100 - 10.0 / 3, 1.1e-6);
+    EXPECT_TRUE(hold(drone_, "-ride", 6));
+    settle(drone_, "-ride", 6, 6);
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_NEAR(has(sender_) + has(seller_) + has(driver_), 294.0, 1e-9);
+    EXPECT_NEAR(has(sender_), 98.0, 2.1e-6);
+}
+
+TEST_F(Purse, TheRestCanGoToTheMembersOrToAnother) {
+    ASSERT_EQ(open({{"restTo", "members"}, {"members", {driver_, seller_, drone_}}}), "completed");
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(has(driver_), 25.0) << "the drone's company has no balance, the two others share";
+    EXPECT_EQ(has(seller_), 20.0);
+
+    purse_ += "-2";
+    ASSERT_EQ(open({{"restTo", seller_}}), "completed") << why_;
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(has(seller_), 60.0);
+    EXPECT_EQ(has(sender_), 20.0);
+}
+
+TEST_F(Purse, WhatWasLentComesBack) {
+    ASSERT_EQ(open({{"repaidBy", driver_}, {"members", {driver_}}}), "completed") << why_;
+    EXPECT_TRUE(hold(driver_, "-a", 3));
+    settle(driver_, "-a", 3, 3);
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(has(sender_), 100.0);
+    EXPECT_EQ(has(driver_), 2.0);
+
+    purse_ += "-2";
+    ASSERT_EQ(open({{"repaidBy", driver_}, {"members", {driver_}}}), "completed") << why_;
+    EXPECT_TRUE(hold(driver_, "-b", 9));
+    settle(driver_, "-b", 9, 9);
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(state().at("repaid"), 2.0) << "no more than the borrower has";
+    EXPECT_EQ(has(driver_), 0.0);
+    EXPECT_EQ(has(sender_), 93.0);
+}
+
+TEST_F(Purse, MembersComeAndGo) {
+    ASSERT_EQ(open({{"members", {drone_}}}), "completed") << why_;
+    const auto change = [this](const json& what) {
+        return provisioning_.change_purse_members(purse_, what).status;
+    };
+    EXPECT_FALSE(balance_.find_shared_bucket_for(driver_).has_value());
+    EXPECT_EQ(change({{"add", {driver_, drone_}}}), "completed");
+    EXPECT_EQ(state().at("members").size(), 2U);
+    ASSERT_TRUE(hold(driver_, "-x", 5));
+    EXPECT_EQ(change({{"remove", {driver_}}}), "completed");
+    settle(driver_, "-x", 5, 1);
+    EXPECT_EQ(has(purse_), 39.0) << "the use that ran is still paid by the purse";
+    EXPECT_FALSE(balance_.find_shared_bucket_for(driver_).has_value());
+    EXPECT_EQ(change({{"add", json::array()}}), "rejected");
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(change({{"add", {driver_}}}), "notFound");
+}
+
+TEST_F(Purse, NoMoneyIsMadeByRounding) {
+    ASSERT_EQ(open({{"amount", 40.0000019}}), "completed") << why_;
+    EXPECT_NEAR(has(sender_) + has(purse_), 100.0, 1e-9);
+    EXPECT_EQ(provisioning_.close_purse(purse_).status, "completed");
+    EXPECT_EQ(has(sender_), 100.0);
 }
 
 TEST_F(Purse, WhatCannotBeOpened) {

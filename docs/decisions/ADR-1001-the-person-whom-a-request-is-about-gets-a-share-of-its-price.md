@@ -6,6 +6,8 @@
 where a person is, the partner pays and the person gets nothing.
 
 **Decision:** - **A price can have a share.** The characteristic `personSharePercent` (0 to 100) of a TMF620 product offering price is catalogue data. The partner pays the same price as without it.
+- **Or a named balance.** The characteristic `share` with `percent` and `to` gives it to the balance that the price names: the owner of a building, of an edge server or of an application. Both work for one-time events and for sessions, of what the
+  session costs in the end.
 - **Whose share.** The person whom the request is about: `nEFChargingInformation.externalIndividualIdentifier` of TS 32.291, with the form `msisdn-<number>`. The provisioning writes this name to the logical resources (TMF654) of the
   customer's balance; a number belongs to one balance.
 - **Once.** The share is part of the settlement that debits the partner, is kept in the same outbox, and has its own idempotency key. When the balance management does not answer, both are repeated, and neither counts twice.

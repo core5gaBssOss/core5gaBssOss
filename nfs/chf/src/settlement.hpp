@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "nf_config/redis_router.hpp"
 
@@ -14,7 +15,7 @@ namespace chf {
 
 // What a finished session does to the balance: everything held goes back, what was used is debited.
 struct Share {
-    std::string person; // "msisdn-..."; empty: nobody
+    std::string person; // the name of a balance, or "msisdn-..."
     double amount = 0.0;
 };
 
@@ -32,7 +33,7 @@ struct Settlement {
     std::string undo_in_bucket;
     std::string unit;
     // ADR-1001: who gets a part of the debit, and how much.
-    Share share = {};
+    std::vector<Share> shares = {};
     // ADR-0950: what the subscriber's spending counters had for the session. nullopt: `reserved`.
     std::optional<double> counted = std::nullopt;
 };
