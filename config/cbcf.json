@@ -16,5 +16,7 @@
   ],
   "amf_refresh_seconds": 60,
   "amf_retry_seconds": 2,
-  "max_warnings": 500
+  "max_warnings": 500,
+  "max_tps": 0,
+  "tps_burst": 0
 }

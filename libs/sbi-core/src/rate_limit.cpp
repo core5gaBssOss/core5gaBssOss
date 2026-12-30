@@ -5,16 +5,26 @@
 
 namespace sbi_core {
 
-TokenBucket::TokenBucket(double sustained_tps, double burst_capacity)
-    : sustained_tps_(sustained_tps),
-      capacity_(burst_capacity > 0.0 ? burst_capacity : sustained_tps),
-      // Starts FULL, not empty: an NF that receives its configured burst immediately after startup
-      // is not in overload, and starting empty would shed a legitimate startup surge -- exactly
-      // the mass re-registration this is supposed to survive rather than amplify.
-      tokens_(burst_capacity > 0.0 ? burst_capacity : sustained_tps),
-      last_refill_(std::chrono::steady_clock::now()) {}
+TokenBucket::TokenBucket(double sustained_tps, double burst_capacity) {
+    set(sustained_tps, burst_capacity);
+}
+
+void TokenBucket::set(double sustained_tps, double burst_capacity) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    sustained_tps_ = sustained_tps;
+    capacity_ = burst_capacity > 0.0 ? burst_capacity : sustained_tps;
+    // Starts FULL, not empty: an NF that receives its configured burst immediately after startup is
+    // not in overload, and starting empty would shed a legitimate startup surge -- exactly the mass
+    // re-registration this is supposed to survive rather than amplify.
+    tokens_ = capacity_;
+    last_refill_ = std::chrono::steady_clock::now();
+    limited_ = sustained_tps > 0.0;
+}
 
 bool TokenBucket::try_acquire() {
+    if (!limited_.load(std::memory_order_relaxed)) {
+        return true;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     const auto now = std::chrono::steady_clock::now();
     const double elapsed = std::chrono::duration<double>(now - last_refill_).count();

@@ -137,6 +137,11 @@ TEST(SeppTopology, APartnerHasSoManyRequestsASecond) {
     EXPECT_TRUE(limiter.allow("b", t)); // its own
     EXPECT_TRUE(limiter.allow("a", t + std::chrono::milliseconds(500)));
     EXPECT_FALSE(limiter.allow("a", t + std::chrono::milliseconds(500)));
+    limiter.set(0); // ADR-1029: while it runs
+    EXPECT_TRUE(limiter.allow("a", t + std::chrono::milliseconds(500)));
+    limiter.set(1);
+    EXPECT_TRUE(limiter.allow("a", t + std::chrono::milliseconds(500)));
+    EXPECT_FALSE(limiter.allow("a", t + std::chrono::milliseconds(500)));
     sepp::RateLimiter none(0);
     EXPECT_TRUE(none.allow("a", t) && none.allow("a", t));
     EXPECT_EQ(sepp::api_name("/nudm-sdm/v2/imsi-1?x=1"), "nudm-sdm");

@@ -81,6 +81,7 @@
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/background.hpp"
 #include "sbi_core/charging_facts.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -4001,6 +4002,10 @@ int main() {
             }
         });
     });
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("nwdaf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nwdaf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

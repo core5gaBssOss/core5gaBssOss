@@ -18,6 +18,7 @@
 //     domain is the addresses of `sip_trusted_networks`. The I-CSCFs are configured (`icscfs`).
 
 #include "sbi_core/advertised_address.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -467,6 +468,12 @@ int main() {
                        {"heartBeatTimer", 30}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     spdlog::info("pcscf: SIP ready");
+    const auto tps_limit = sbi_core::read_tps_limit(config);
+    server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     sbi_core::run_multi_threaded(ioc);
     nrf_lifecycle.request_stop();

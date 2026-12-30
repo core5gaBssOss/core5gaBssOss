@@ -284,7 +284,8 @@ tl::expected<ClientResponse, std::string> Client::send(const ClientRequest& requ
 tl::expected<ClientResponse, std::string>
 Client::transfer(const ClientRequest& request, const std::optional<std::string>& bearer) {
     // ADR-0888: another instance when the one that is asked does not answer.
-    const auto match = alternatives::table().find(request.url);
+    const auto table = alternatives::table(); // as long as its groups are used
+    const auto match = table->find(request.url);
     if (!match || !request.resolve.empty() || !request.tls_exports.empty()) {
         return route(request, bearer);
     }
@@ -345,7 +346,7 @@ Client::transfer(const ClientRequest& request, const std::optional<std::string>&
 tl::expected<ClientResponse, std::string> Client::route(const ClientRequest& request,
                                                         const std::optional<std::string>& bearer) {
     // ADR-0883: indirect communication over the SCP, if this NF is set to it.
-    if (const auto routed = indirect::through_scp(request, indirect::settings())) {
+    if (const auto routed = indirect::through_scp(request, *indirect::settings())) {
         return transfer_direct(*routed, bearer);
     }
     return transfer_direct(request, bearer);

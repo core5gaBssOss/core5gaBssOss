@@ -4,8 +4,11 @@
 #include "sbi_core/sbi_headers.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <memory>
 #include <strings.h>
+#include <utility>
 
 namespace sbi_core::http2::indirect {
 
@@ -18,19 +21,31 @@ bool has_header(const ClientRequest& request, const char* name) {
 
 } // namespace
 
-const Settings& settings() {
-    static const Settings from_environment = [] {
-        const auto env = [](const char* name) {
-            const char* value = std::getenv(name);
-            return std::string(value == nullptr ? "" : value);
-        };
-        Settings s{.scp_api_root = env("SBI_SCP_API_ROOT"), .nf_type = env("SBI_USER_AGENT")};
-        while (s.scp_api_root.ends_with('/')) {
-            s.scp_api_root.pop_back();
-        }
-        return s;
-    }();
-    return from_environment;
+namespace {
+std::shared_ptr<const Settings> with_scp(std::string api_root) {
+    while (api_root.ends_with('/')) {
+        api_root.pop_back();
+    }
+    const char* nf_type = std::getenv("SBI_USER_AGENT");
+    return std::make_shared<const Settings>(Settings{.scp_api_root = std::move(api_root),
+                                                     .nf_type = nf_type == nullptr ? "" : nf_type});
+}
+
+std::atomic<std::shared_ptr<const Settings>>& current_settings() {
+    static std::atomic<std::shared_ptr<const Settings>> settings{[] {
+        const char* scp = std::getenv("SBI_SCP_API_ROOT");
+        return with_scp(scp == nullptr ? "" : scp);
+    }()};
+    return settings;
+}
+} // namespace
+
+std::shared_ptr<const Settings> settings() {
+    return current_settings().load();
+}
+
+void use_scp(std::string api_root) {
+    current_settings().store(with_scp(std::move(api_root)));
 }
 
 std::optional<ClientRequest> through_scp(const ClientRequest& request, const Settings& settings) {

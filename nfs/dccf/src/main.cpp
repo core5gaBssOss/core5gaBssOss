@@ -67,6 +67,7 @@
 //     expiry. A record whose fingerprint nobody subscribes to again is never removed.
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -1102,6 +1103,10 @@ int main() {
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(
         run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4, heartbeat_seconds);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("dccf: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS); MFAF at {}, AMF at {}, "
                  "NSACF at {}, NWDAF at {}",

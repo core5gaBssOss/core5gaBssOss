@@ -33,5 +33,7 @@
   },
   "ml_model_access_policy": "enforced",
   "ml_model_download_max_bytes": 268435456,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0
 }

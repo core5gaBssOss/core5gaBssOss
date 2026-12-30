@@ -20,5 +20,7 @@
   "max_calls": 100000,
   "store_max_entries": 100000,
   "store_max_entries_per_consumer": 100000,
-  "subscription_max_lifetime_seconds": 604800
+  "subscription_max_lifetime_seconds": 604800,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -48,6 +48,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -1089,6 +1090,10 @@ int main() {
                              management.managers,
                              "https://" + profile_ipv4 + ":" + std::to_string(port));
     }
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("nsacf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nsacf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

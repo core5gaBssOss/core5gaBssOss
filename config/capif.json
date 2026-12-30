@@ -28,5 +28,7 @@
   "peers": [],
   "access_control_policies": [
     {"apiName": "*", "apiInvokerId": "*", "allowedInvocationsPerSecond": 50}
-  ]
+  ],
+  "max_tps": 0,
+  "tps_burst": 0
 }

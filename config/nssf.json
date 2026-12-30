@@ -56,5 +56,7 @@
   "management": {
     "function_dn": "SubNetwork=core,ManagedElement=1,NssfFunction=1",
     "manager_certificate_names": ["nssms"]
-  }
+  },
+  "max_tps": 0,
+  "tps_burst": 0
 }

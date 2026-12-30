@@ -126,7 +126,7 @@ class InfluencePath : public testing::TestWithParam<bool> {};
 
 TEST_P(InfluencePath, TheAfsRequestReachesTheSmfAndItsEndToo) {
     const bool indirect = GetParam();
-    ASSERT_TRUE(sbi_core::http2::indirect::settings().scp_api_root.empty()) << "of this test";
+    ASSERT_TRUE(sbi_core::http2::indirect::settings()->scp_api_root.empty()) << "of this test";
     // The NEF's own configuration, with the SCP where the BSF's address would be.
     json config = json::parse(std::ifstream(NEF_CONFIG_TEMPLATE));
     if (indirect) {

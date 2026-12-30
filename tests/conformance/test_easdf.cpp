@@ -515,22 +515,23 @@ protected:
         DnsServer::Config config;
         config.listen = {"127.0.0.1"};
         config.port = 0;
-        upstream.emplace(
-            ioc, config, [this](const Bytes&, const Bytes& packet, const DnsServer::Reply& reply) {
-                ++asked;
-                const auto name = parse(packet)->name;
-                if (name != "silent.example") {
-                    reply(answer(
-                        packet,
-                        std::vector<Bytes>(name == "long.example" ? 60U : 1U, Bytes{192, 0, 2, 7}),
-                        60));
-                }
-            });
+        start(upstream,
+              config,
+              [this](const Bytes&, const Bytes& packet, const DnsServer::Reply& reply) {
+                  ++asked;
+                  const auto name = parse(packet)->name;
+                  if (name != "silent.example") {
+                      reply(answer(packet,
+                                   std::vector<Bytes>(name == "long.example" ? 60U : 1U,
+                                                      Bytes{192, 0, 2, 7}),
+                                   60));
+                  }
+              });
         config.servers = {{.address = {127, 0, 0, 1}, .port = closed_port()},
                           {.address = {127, 0, 0, 1}, .port = upstream->port()}};
         config.timeout = 400ms;
-        server.emplace(
-            ioc, config, [this](const Bytes& from, const Bytes& packet, DnsServer::Reply reply) {
+        start(
+            server, config, [this](const Bytes& from, const Bytes& packet, DnsServer::Reply reply) {
                 EXPECT_EQ(from, (Bytes{127, 0, 0, 1}));
                 server->ask({}, packet, [packet, reply](const auto& out, const Bytes&) {
                     reply(out.value_or(failure(packet, kServFail)));
@@ -540,6 +541,18 @@ protected:
     void TearDown() override {
         ioc.stop();
         threads.clear();
+    }
+    // The system gives a port that is free over UDP; over TCP another test may have it: once more.
+    void start(std::optional<DnsServer>& one, const DnsServer::Config& config, auto handler) {
+        for (int i = 0; !one; ++i) {
+            try {
+                one.emplace(ioc, config, handler);
+            } catch (const boost::system::system_error& e) {
+                if (i == 20 || e.code() != boost::asio::error::address_in_use) {
+                    throw;
+                }
+            }
+        }
     }
     unsigned short closed_port() {
         boost::asio::ip::udp::socket free(ioc, {boost::asio::ip::make_address("127.0.0.1"), 0});

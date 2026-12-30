@@ -6,6 +6,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -572,6 +573,10 @@ int main() {
 
     const std::jthread nrf_lifecycle(
         run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4, std::uint16_t{port});
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("ucmf: Version ID {}, highest entry {}, listening on https://{}:{}",
                  version,

@@ -12,7 +12,7 @@ namespace eir {
 // ADR-0894: the operator's `equipment_lists`. An entry is the beginning of an IMEI: 8 digits are a
 // type of phone (the TAC, TS 23.003 6.2), 14 digits one phone, anything between a range of serial
 // numbers. The longest entry that fits decides, so one phone of a permitted type can be prohibited.
-// Read once at the start and not changed after it, so it needs no lock.
+// Not changed after it is made, so it needs no lock.
 class EquipmentLists {
 public:
     // {"permitted": [...], "prohibited": [...], "tracked": [...]}

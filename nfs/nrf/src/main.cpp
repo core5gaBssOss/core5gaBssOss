@@ -37,6 +37,7 @@
 //     as NfRegistry/SubscriptionRegistry's own in-memory-only storage.
 
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -1184,6 +1185,10 @@ int main() {
     server.set_interceptor([&other_networks](const auto& req, const auto& route, const auto& next) {
         return other_networks.handle(req, route, next);
     });
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("nrf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nrf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

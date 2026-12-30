@@ -116,6 +116,7 @@
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/charging_facts.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -138,12 +139,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -714,6 +717,34 @@ void apply_media_rules(sbi_core::http2::Client& client,
     }
 }
 
+struct PolicyTables {
+    pcf::dnn_policy::DnnDecisions dnn_decisions;
+    sbi_gen::Ambr session_ambr; // ADR-0947
+    pcf::media_policy::Templates media_templates;
+    nlohmann::json policy_counter_actions = nlohmann::json::array(); // ADR-0286
+};
+
+// Throws std::runtime_error for a bad entry, rather than ignoring it.
+PolicyTables read_policy_tables(const nlohmann::json& settings) {
+    const auto good = [](auto read) {
+        if (!read) {
+            throw std::runtime_error(read.error());
+        }
+        return *std::move(read);
+    };
+    PolicyTables out{.dnn_decisions = good(pcf::dnn_policy::parse(settings)),
+                     .session_ambr = good(pcf::dnn_policy::default_session_ambr(settings)),
+                     .media_templates = good(pcf::media_policy::parse(settings)),
+                     .policy_counter_actions =
+                         settings.value("policy_counter_actions", nlohmann::json::array())};
+    spdlog::info("pcf: PCC rules for {} DNN(s), templates for {} kind(s) of media, {} "
+                 "policy-counter action(s)",
+                 out.dnn_decisions.size(),
+                 out.media_templates.size(),
+                 out.policy_counter_actions.size());
+    return out;
+}
+
 } // namespace
 
 int main() {
@@ -748,33 +779,23 @@ int main() {
     auto pc5_config = pcf::v2x::parse_pc5_config(config);
     // ADR-0745: PCC rules per DNN (e.g. the voice media rule of an IMS PDU session). A bad entry
     // stops the PCF here rather than being ignored at the first Create.
-    const auto dnn_decisions = pcf::dnn_policy::parse(config);
-    if (!dnn_decisions) {
-        spdlog::critical("pcf: {}", dnn_decisions.error());
+    // ADR-1029: the tables are taken while the PCF runs, for the sessions that come or change
+    // after.
+    std::atomic<std::shared_ptr<const PolicyTables>> policy_tables;
+    const auto take_policy_tables = [&policy_tables](const nlohmann::json& settings) {
+        policy_tables.store(std::make_shared<const PolicyTables>(read_policy_tables(settings)));
+    };
+    try {
+        take_policy_tables(config);
+    } catch (const std::exception& e) {
+        spdlog::critical("pcf: {}", e.what());
         return 1;
     }
-    for (const auto& [dnn, d] : *dnn_decisions) {
-        spdlog::info("pcf: DNN '{}' gets {} PCC rule(s) at SM policy creation (ADR-0745)",
-                     dnn,
-                     d.pcc_rules.size());
-    }
-    const auto session_ambr = pcf::dnn_policy::default_session_ambr(config); // ADR-0947
-    if (!session_ambr) {
-        spdlog::critical("pcf: {}", session_ambr.error());
-        return 1;
-    }
-    // ADR-0745 phase 2: the operator's media-to-PCC templates for N5 AF sessions.
-    const auto media_templates = pcf::media_policy::parse(config);
-    if (!media_templates) {
-        spdlog::critical("pcf: {}", media_templates.error());
-        return 1;
-    }
-    for (const auto& [med_type, t] : *media_templates) {
-        spdlog::info("pcf: an AF session's {} media component gets a PCC rule (precedence {}, "
-                     "ADR-0745 phase 2)",
-                     med_type,
-                     t.precedence);
-    }
+    const auto live_policy_tables = nf_config::on_change({"dnn_policy_decisions",
+                                                          "default_session_ambr",
+                                                          "media_component_policies",
+                                                          "policy_counter_actions"},
+                                                         take_policy_tables);
     // ADR-0883: which DNNs an AF may steer traffic of, and where to.
     auto influence_policies = pcf::influence::parse(config);
     if (!influence_policies) {
@@ -825,14 +846,6 @@ int main() {
     pcf::SmPolicyStore sm_policies;
 
     // ADR-0286: the operator-owned status->policy mapping, and PCF's own client for pushing it.
-    const auto policy_counter_actions = config.contains("policy_counter_actions")
-                                            ? config.at("policy_counter_actions")
-                                            : nlohmann::json::array();
-    if (!policy_counter_actions.empty()) {
-        spdlog::info("pcf: {} policy-counter action(s) configured -- spending-limit status changes "
-                     "will be pushed to the owning SMF",
-                     policy_counter_actions.size());
-    }
     sbi_core::http2::TlsConfig sm_notify_tls{
         .cert_path = CERTS_DIR "/pcf/cert.pem",
         .key_path = CERTS_DIR "/pcf/key.pem",
@@ -1287,7 +1300,7 @@ int main() {
         [&sm_policies](const std::string& supi, const std::string& dnn) {
             return sm_policies.ids_of(supi, dnn);
         },
-        [&sm_policies, &spending_limit_tracking, &policy_counter_actions](
+        [&sm_policies, &spending_limit_tracking, &policy_tables](
             const std::string& sm_policy_id) -> std::optional<json> {
             // Its own rules, or what a spending limit made of them (ADR-0833).
             const auto control = sm_policies.get(sm_policy_id);
@@ -1299,8 +1312,8 @@ int main() {
                 return control->value("policy", json::object()).value("sessRules", json::object());
             }
             json decision{{"sessRules", spending->own_sess_rules}};
-            for (const auto& action :
-                 matching_policy_actions(policy_counter_actions, spending->last_status)) {
+            for (const auto& action : matching_policy_actions(
+                     policy_tables.load()->policy_counter_actions, spending->last_status)) {
                 apply_policy_action(decision, action);
             }
             return decision.at("sessRules");
@@ -1602,23 +1615,21 @@ int main() {
          &chf_base_url,
          &self_base_url,
          &spending_limit_tracking,
-         &policy_counter_actions,
+         &policy_tables,
          &spending_limit_subscribe_counter,
          &register_binding,
          &influence,
          &analytics,
          &notifier,
-         &own_address,
-         &dnn_decisions,
-         &session_ambr](const sbi_core::http2::Request& req) {
+         &own_address](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::SmPolicyContextData>(req, err);
             if (!body.has_value()) {
                 return err;
             }
 
-            auto decision = build_default_decision(*body, *session_ambr);
-            pcf::dnn_policy::apply(*dnn_decisions, body->dnn, decision);
+            auto decision = build_default_decision(*body, policy_tables.load()->session_ambr);
+            pcf::dnn_policy::apply(policy_tables.load()->dnn_decisions, body->dnn, decision);
             sbi_gen::SmPolicyControl control{};
             control.context = *body;
             control.policy = decision;
@@ -1667,8 +1678,8 @@ int main() {
                         entry.own_sess_rules = json(decision).value("sessRules", json::object());
                         spending_limit_tracking.put(id, entry);
                         spending_limit_subscribe_counter->Add(1);
-                        const auto actions =
-                            matching_policy_actions(policy_counter_actions, subscribed->second);
+                        const auto actions = matching_policy_actions(
+                            policy_tables.load()->policy_counter_actions, subscribed->second);
                         if (!actions.empty()) {
                             json changed = decision;
                             for (const auto& action : actions) {
@@ -1724,7 +1735,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kSmApiRoot) + "/sm-policies/{smPolicyId}/update",
-        [&sm_policies, &sm_update_counter, &dnn_decisions, &session_ambr, &analytics](
+        [&sm_policies, &sm_update_counter, &policy_tables, &analytics](
             const sbi_core::http2::Request& req) {
             // SmPolicyUpdateContextData is an opaque fallback in the generated DTOs
             // (an `allOf` shape tools/sbi-codegen doesn't model -- see
@@ -1752,8 +1763,10 @@ int main() {
             // from the stored context rather than reading the report itself.
             // Disclosed, not silently assumed: matches the file header's stated
             // simplification.
-            control.policy = build_default_decision(control.context, *session_ambr);
-            pcf::dnn_policy::apply(*dnn_decisions, control.context.dnn, control.policy);
+            control.policy =
+                build_default_decision(control.context, policy_tables.load()->session_ambr);
+            pcf::dnn_policy::apply(
+                policy_tables.load()->dnn_decisions, control.context.dnn, control.policy);
             sm_policies.put(sm_policy_id, json(control));
             sm_update_counter->Add(1);
             json j = control.policy;
@@ -1862,7 +1875,7 @@ int main() {
          &spending_limit_notify_counter,
          &sm_policy_notify_client,
          &sm_policies,
-         &policy_counter_actions,
+         &policy_tables,
          &analytics,
          &policy_update_push_counter](const sbi_core::http2::Request& req) {
             // Real spec: this callback's own security scheme is the subscriber's choice (TS29594
@@ -1903,15 +1916,18 @@ int main() {
             // being deferred for lack of a rule to encode.
             notify_smf_of_policy_change(sm_policy_notify_client,
                                         sm_policies,
-                                        policy_counter_actions,
+                                        policy_tables.load()->policy_counter_actions,
                                         sm_policy_id,
                                         status,
                                         policy_update_push_counter.get());
 
             // ADR-0833: back to a status without an action -- the session gets its own rules back.
             if (before.has_value() && !before->own_sess_rules.empty() &&
-                !matching_policy_actions(policy_counter_actions, before->last_status).empty() &&
-                matching_policy_actions(policy_counter_actions, status).empty()) {
+                !matching_policy_actions(policy_tables.load()->policy_counter_actions,
+                                         before->last_status)
+                     .empty() &&
+                matching_policy_actions(policy_tables.load()->policy_counter_actions, status)
+                    .empty()) {
                 const bool pushed =
                     push_sm_policy_update(sm_policy_notify_client,
                                           sm_policies,
@@ -2023,7 +2039,7 @@ int main() {
          &policy_auth_create_counter,
          &sm_policies,
          &app_bindings,
-         &media_templates,
+         &policy_tables,
          &sm_policy_notify_client](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AppSessionContext>(req, err);
@@ -2086,7 +2102,7 @@ int main() {
             apply_media_rules(sm_policy_notify_client,
                               sm_policies,
                               app_bindings,
-                              *media_templates,
+                              policy_tables.load()->media_templates,
                               id,
                               asc,
                               routing);
@@ -2123,7 +2139,7 @@ int main() {
          &policy_auth_update_counter,
          &sm_policies,
          &app_bindings,
-         &media_templates,
+         &policy_tables,
          &sm_policy_notify_client](const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("appSessionId");
             auto ctx = app_sessions.get(id);
@@ -2178,7 +2194,7 @@ int main() {
                 apply_media_rules(sm_policy_notify_client,
                                   sm_policies,
                                   app_bindings,
-                                  *media_templates,
+                                  policy_tables.load()->media_templates,
                                   id,
                                   ctx->at("ascReqData"),
                                   routing);
@@ -2192,7 +2208,7 @@ int main() {
                       &policy_auth_delete_counter,
                       &sm_policies,
                       &app_bindings,
-                      &media_templates,
+                      &policy_tables,
                       &sm_policy_notify_client](const sbi_core::http2::Request& req) {
                          // EventsSubscReqData (the optional real request body here) has no
                          // mandatory fields -- accepted without requiring a specific typed parse,
@@ -2209,7 +2225,7 @@ int main() {
                          apply_media_rules(sm_policy_notify_client,
                                            sm_policies,
                                            app_bindings,
-                                           *media_templates,
+                                           policy_tables.load()->media_templates,
                                            id,
                                            json::object());
                          app_bindings.unbind_app(id);
@@ -3573,6 +3589,10 @@ int main() {
         return next(req);
     });
 
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("pcf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("pcf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

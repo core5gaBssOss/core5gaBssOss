@@ -37,7 +37,7 @@ public:
 
     // A node starts: {"version", "settings"}.
     nlohmann::json start(const std::string& node, const nlohmann::json& body);
-    // {"restart": bool}
+    // {"restart": bool}, and {"version", "settings"} when they are not at the version "seen".
     nlohmann::json report(const std::string& node, const nlohmann::json& body);
     void stopped(const std::string& node, const nlohmann::json& body);
 

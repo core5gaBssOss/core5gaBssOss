@@ -44,5 +44,7 @@
     "refresh_seconds": 60,
     "log_interval_ms": 5000,
     "max_logs": 100000
-  }
+  },
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -5,6 +5,7 @@
 // the scope of 3GPP and therefore ours: docs/operations/public-warnings.md.
 
 #include "sbi_core/advertised_address.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -311,6 +312,10 @@ int main() {
             });
     }
 
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     const std::jthread nrf_lifecycle(
         run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4, std::ref(distributor));

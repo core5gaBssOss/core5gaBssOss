@@ -41,6 +41,8 @@
       "allowedInvocationsPerSecond": 50
     }
   ],
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "capif",
   "redis_password_file": "/build/certs/capif/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

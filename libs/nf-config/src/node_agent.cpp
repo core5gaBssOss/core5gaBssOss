@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nf_config/databases.hpp"
+#include "nf_config/live_settings.hpp"
 #include "nf_config/nf_config.hpp"
 
 namespace nf_config {
@@ -144,8 +145,7 @@ private:
     }
 
 public:
-    void run(std::vector<Database> databases, int version) {
-        version_ = version;
+    void run(std::vector<Database> databases) {
         thread_ = std::thread([this, databases = std::move(databases)] { work(databases); });
         std::atexit([] { Agent::instance().stop(); });
     }
@@ -155,7 +155,7 @@ private:
         bool lost = false;
         while (!stopping_) {
             auto report = NodeFacts::instance().report();
-            report["version"] = version_;
+            report.update(LiveSettings::instance().report());
             auto& list = report["databases"] = json::array();
             for (const auto& d : databases) {
                 const auto ms = ask_database(d, 1s);
@@ -183,6 +183,12 @@ private:
                 ::kill(::getpid(), SIGTERM);
                 return;
             }
+            if (answer.status == 200 && answer.body.is_object() &&
+                answer.body.contains("settings") && answer.body.at("settings").is_object()) {
+                LiveSettings::instance().change_to(answer.body.at("settings"),
+                                                   answer.body.value("version", 0));
+                continue; // tells at once what became of it
+            }
             std::unique_lock lock(mutex_);
             wake_.wait_for(lock, kReportEvery, [this] { return stopping_.load(); });
         }
@@ -209,7 +215,6 @@ private:
     std::string instance_, host_, ca_, cert_, key_;
     std::vector<std::string> urls_;
     std::size_t at_ = 0;
-    int version_ = 0;
     std::mutex mutex_;
     std::condition_variable wake_;
     std::atomic<bool> stopping_{false};
@@ -329,7 +334,8 @@ json central_settings(const std::string& service, const std::string& file, json 
                 variables.insert(variable_of(service, key));
             }
             NodeFacts::instance().set_central(std::move(variables));
-            agent.run(databases_of(settings), answer.body.value("version", 0));
+            LiveSettings::instance().start(settings, answer.body.value("version", 0));
+            agent.run(databases_of(settings));
             received.emplace(service, settings);
             return settings;
         }

@@ -4,6 +4,7 @@
 // UDR subscription/auth/policy through the UDR's OAM provisioning API. Its own domain DB
 // (orchestration) + writes the consolidated charging DB. Fail-fast on any dependency.
 
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -513,6 +514,12 @@ int main() {
     });
 
     spdlog::info("provisioning: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
+    const auto tps_limit = sbi_core::read_tps_limit(config);
+    server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     sbi_core::run_multi_threaded(ioc);
     return 0;

@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Settings without a restart** ([ADR-1029](docs/decisions/ADR-1029-settings-take-effect-while-a-node-runs.md)): a running node takes a changed setting within ten seconds. First: the request limit, the alternative instances and the SCP address of every node, the policy tables of the PCF, the list of stolen phones of the EIR, and what the SEPP lets each partner network do. The console names what still needs a restart.
 - **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
   ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
   the drone, vehicle and edge servers publish their APIs there, check each call and charge it

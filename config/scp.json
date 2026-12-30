@@ -7,5 +7,7 @@
   "self_base_url": "https://127.0.0.1:7791",
   "oauth2_required": true,
   "fqdn": "scp.5gc.mnc070.mcc999.3gppnetwork.org",
-  "relay_threads": 128
+  "relay_threads": 128,
+  "max_tps": 0,
+  "tps_burst": 0
 }

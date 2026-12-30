@@ -105,6 +105,7 @@
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/charging_facts.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -12064,6 +12065,10 @@ int main() {
         spdlog::info("smf: Nsmf_EventExposure QOS_MON producer on (every {}s)", qos_mon_interval);
     }
 
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("smf: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("smf: Prometheus metrics at http://{}/metrics", metrics_bind_address);

@@ -4,7 +4,8 @@
 // <SERVICE>_<KEY> is one of them. With `node_config_base_url` (one address, or several with commas
 // between) the node gives them to the node-config service when it starts, and runs with what comes
 // back: the initial settings with the operators' changes. Then it reports every few seconds how it
-// is, and stops in order when an operator has asked for a restart.
+// is, takes the settings that changed since (live_settings.hpp), and stops in order when an
+// operator has asked for a restart.
 #pragma once
 
 #include <nlohmann/json.hpp>

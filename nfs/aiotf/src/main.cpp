@@ -16,6 +16,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -515,6 +516,10 @@ int main() {
     if (!areas.empty()) {
         profile["aiotfInfoList"]["1"] = {{"aiotAreaIDList", areas}};
     }
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     const std::jthread clock([&](const std::stop_token& stop) {
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {

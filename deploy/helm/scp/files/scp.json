@@ -8,6 +8,8 @@
   "oauth2_required": true,
   "fqdn": "scp.5gc.mnc070.mcc999.3gppnetwork.org",
   "relay_threads": 128,
+  "max_tps": 0,
+  "tps_burst": 0,
   "node_config_base_url": "https://node-config:7857",
   "node_config_certs_dir": "/build/certs"
 }

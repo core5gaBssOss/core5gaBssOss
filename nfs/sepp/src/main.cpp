@@ -42,6 +42,7 @@
 //     purposes) is advertised, and NFs do not discover the SEPP through the NRF here.
 
 #include "sbi_core/advertised_address.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -65,7 +66,9 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -413,13 +416,19 @@ int main() {
                                                 p.value("initiate", false)});
     }
     // ADR-1026: which services (API names) a partner may call; without the list, all.
-    std::map<std::string, std::vector<std::string>> allowed_services;
-    for (const auto& p : config.at("peers")) {
-        if (p.contains("allowed_services")) {
-            allowed_services.emplace(lower(p.at("fqdn").get<std::string>()),
-                                     p.at("allowed_services").get<std::vector<std::string>>());
+    using AllowedServices = std::map<std::string, std::vector<std::string>>;
+    const auto read_allowed_services = [](const json& settings) {
+        AllowedServices out;
+        for (const auto& p : settings.at("peers")) {
+            if (p.contains("allowed_services")) {
+                out.emplace(lower(p.at("fqdn").get<std::string>()),
+                            p.at("allowed_services").get<std::vector<std::string>>());
+            }
         }
-    }
+        return std::make_shared<const AllowedServices>(std::move(out));
+    };
+    std::atomic<std::shared_ptr<const AllowedServices>> allowed_services{
+        read_allowed_services(config)};
     // Target authority ("host:port", lower case) -> apiRoot this SEPP can reach (see header).
     std::map<std::string, std::string> local_nf_routes;
     if (config.contains("local_nf_routes")) {
@@ -446,6 +455,24 @@ int main() {
                          config.value("internal_domains", std::vector<std::string>{}));
     }
     sepp::RateLimiter limiter(config.value("partner_requests_per_second", 0.0));
+    // ADR-1029: a service is closed to a partner, or a partner slowed down, without a restart.
+    const auto live_partners =
+        nf_config::on_change({"peers", "partner_requests_per_second"}, [&](const json& settings) {
+            const auto partners = [](json peers) {
+                for (auto& p : peers) {
+                    p.erase("allowed_services");
+                }
+                return peers;
+            };
+            if (partners(settings.at("peers")) != partners(config.at("peers"))) {
+                throw nf_config::LiveSettings::NeedsRestart(
+                    "partners and their addresses change with a restart, only their "
+                    "allowed_services without");
+            }
+            const auto per_second = settings.value("partner_requests_per_second", 0.0);
+            allowed_services.store(read_allowed_services(settings));
+            limiter.set(per_second);
+        });
 
     sbi_core::init_metrics(metrics_bind_address);
     auto meter = sbi_core::get_meter("sepp");
@@ -503,10 +530,10 @@ int main() {
     const auto may_call = [&](const std::string& partner,
                               const std::string& authority,
                               const std::string& path) {
-        const auto list = allowed_services.find(partner);
+        const auto all = allowed_services.load();
+        const auto list = all->find(partner);
         const auto api = sepp::api_name(path);
-        return list == allowed_services.end() ||
-               std::ranges::find(list->second, api) != list->second.end() ||
+        return list == all->end() || std::ranges::find(list->second, api) != list->second.end() ||
                // A callback of one of our NFs has a path of its own, at an address that we gave.
                (!sepp::is_service_name(api) && topology && topology->reveal(authority));
     };
@@ -1506,6 +1533,12 @@ int main() {
         }
     });
 
+    const auto tps_limit = sbi_core::read_tps_limit(config);
+    sbi.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&sbi](const auto& settings) {
+            sbi_core::apply_common_settings(sbi, settings);
+        });
     sbi.start();
     n32.start();
     spdlog::info("sepp: NF side https://{}:{}, N32 https://{}:{} (TLS 1.3 + mTLS)",

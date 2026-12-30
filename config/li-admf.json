@@ -78,5 +78,7 @@
   "retry_interval_seconds": 60,
   "maximum_list_records": 500,
   "extra_document_content_types": [],
-  "keepalive_interval_seconds": 30
+  "keepalive_interval_seconds": 30,
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -25,6 +25,8 @@ NAME = f'node-config-test-{os.getpid()}'
 MEMBERS = [(23790 + 10 * i, 23791 + 10 * i) for i in range(3)]
 SERVICES = [23857, 23858]
 NRF_PORT = 23777
+EIR_PORT = 23792
+PCF_PORT = 23797
 passed = failed = 0
 
 
@@ -64,6 +66,12 @@ def main():
 
     def nrf():
         program('nrf', 'nfs/nrf/nrf', {'NRF_CONFIG_FILE': str(work / 'nrf.json')})
+
+    def nrf_answer():
+        return subprocess.run(['curl', '-s', '-m', '5', '--http2', '--cacert', CERTS / 'ca/ca.crt', '--cert',
+                               CERTS / 'udr/cert.pem', '--key', CERTS / 'udr/key.pem', '-o', '/dev/null', '-w',
+                               '%{http_code}', f'https://127.0.0.1:{NRF_PORT}/none'],
+                              capture_output=True, text=True).stdout
 
     def instances(service):
         code, body = ask(service, 'GET', '/nrf')
@@ -142,6 +150,106 @@ def main():
         print(f'     after {time.time() - began:.1f} s')
         check('it is the new one', ask(b, 'GET', '/nrf')[1]['settings']['heartbeat_sweep_interval_seconds'] == 43)
         restarted(b, 2)
+
+        # ADR-1029: without a restart
+        def limit(version, tps, more=None):
+            settings = ask(b, 'GET', '/nrf')[1]['settings'] | {'max_tps': tps, 'tps_burst': tps} | (more or {})
+            return ask(b, 'PUT', '/nrf', {'by': 'test', 'version': version, 'settings': settings})[0]
+
+        def refuses():
+            return '503' in [nrf_answer() for _ in range(6)]
+        process = programs['nrf'].pid
+        check('six requests at once are answered', not refuses())
+        check('a limit of one request in a second is set', limit(2, 1) == 200)
+        until('the running NRF refuses more', refuses, 15)
+        until('and reports version 3', lambda: [i['version'] for i in instances(b)] == [3], 15)
+        check('the limit goes, and a setting is changed that needs a restart',
+              limit(3, 0, {'heartbeat_sweep_interval_seconds': 44}) == 200)
+        until('the limit is gone', lambda: not refuses(), 15)
+        until('the NRF names what waits for the restart',
+              lambda: [(i['version'], i['waiting']) for i in instances(b)]
+              == [(3, ['heartbeat_sweep_interval_seconds'])], 15)
+        # A phone is blocked while the EIR runs.
+        config = json.loads((SOURCE / 'config/eir.json').read_text())
+        config |= {'port': EIR_PORT, 'metrics_bind_address': '127.0.0.1:23892', 'oauth2_required': False,
+                   'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                   'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+        (work / 'eir.json').write_text(json.dumps(config))
+        program('eir', 'nfs/eir/eir', {'EIR_CONFIG_FILE': str(work / 'eir.json')})
+
+        def phone():
+            return subprocess.run(['curl', '-s', '-m', '5', '--http2', '--cacert', CERTS / 'ca/ca.crt', '--cert',
+                                   CERTS / 'amf/cert.pem', '--key', CERTS / 'amf/key.pem',
+                                   f'https://127.0.0.1:{EIR_PORT}/n5g-eir-eic/v1/equipment-status'
+                                   '?pei=imei-437081610000019'], capture_output=True, text=True).stdout
+
+        def lists(version, prohibited):
+            settings = ask(b, 'GET', '/eir')[1]['settings']
+            settings['equipment_lists']['prohibited'] = prohibited
+            return ask(b, 'PUT', '/eir', {'by': 'test', 'version': version, 'settings': settings})[0]
+        until('a phone is permitted', lambda: 'WHITELISTED' in phone(), 20)
+        check('it is put on the list of stolen phones', lists(0, ['43708161000001']) == 200)
+        until('and is prohibited without a restart', lambda: 'BLACKLISTED' in phone(), 15)
+        check('a wrong list is stored', lists(1, ['no number']) == 200)
+        until('and refused by the EIR', lambda: any(
+            'equipment_lists' in i.get('refused', {}) for i in ask(b, 'GET', '/eir')[1]['instances']), 15)
+        check('which keeps the one before', 'BLACKLISTED' in phone())
+        check('no restart with it, the EIR would not start', ask(b, 'POST', '/eir/restart', {'by': 'test'})[0] == 409)
+        # The services of a partner network, while the SEPP runs.
+        config = json.loads((SOURCE / 'config/sepp.json').read_text())
+        config |= {'metrics_bind_address': '127.0.0.1:23893', 'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                   'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+        for i, key in enumerate(sorted(k for k in config if k.endswith('port'))):
+            config[key] = 23793 + i
+        (work / 'sepp.json').write_text(json.dumps(config))
+        program('sepp', 'nfs/sepp/sepp', {'SEPP_CONFIG_FILE': str(work / 'sepp.json')})
+
+        def sepp(field):
+            code, body = ask(b, 'GET', '/sepp')
+            return [i.get(field) for i in body['instances'] if i['running']] if code == 200 else None
+
+        def partner(version, **changed):
+            settings = ask(b, 'GET', '/sepp')[1]['settings']
+            settings['peers'][0] |= changed
+            return ask(b, 'PUT', '/sepp', {'by': 'test', 'version': version, 'settings': settings})[0]
+        until('the SEPP runs', lambda: 'peers' in ((sepp('live') or [[]])[0] or []), 20)
+        check('a partner may call one service only', partner(0, allowed_services=['nausf-auth']) == 200)
+        until('the SEPP has taken it', lambda: sepp('version') == [1] and sepp('waiting') == [[]], 15)
+        check('the address of the partner is changed', partner(1, mnc='099') == 200)
+        until('which waits for a restart', lambda: sepp('waiting') == [['peers']] and sepp('refused') == [{}], 15)
+        # The policy of a new session, while the PCF runs.
+        config = json.loads((SOURCE / 'config/pcf.json').read_text())
+        config |= {k: '' for k in config if k.endswith('_base_url')}
+        config |= {'port': PCF_PORT, 'metrics_bind_address': '127.0.0.1:23894', 'oauth2_required': False,
+                   'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}', 'udr_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                   'chf_base_url': f'https://127.0.0.1:{NRF_PORT}', 'self_base_url': f'https://127.0.0.1:{PCF_PORT}',
+                   'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+        (work / 'pcf.json').write_text(json.dumps(config))
+        program('pcf', 'nfs/pcf/pcf', {'PCF_CONFIG_FILE': str(work / 'pcf.json')})
+        session = {'supi': 'imsi-999700000000009', 'pduSessionId': 5, 'pduSessionType': 'IPV4', 'dnn': 'internet',
+                   'notificationUri': f'https://127.0.0.1:{NRF_PORT}/none', 'sliceInfo': {'sst': 1}}
+
+        def speed():
+            out = subprocess.run(['curl', '-s', '-m', '8', '--http2', '--cacert', CERTS / 'ca/ca.crt', '--cert',
+                                  CERTS / 'smf/cert.pem', '--key', CERTS / 'smf/key.pem', '-H',
+                                  'content-type: application/json', '-d', json.dumps(session),
+                                  f'https://127.0.0.1:{PCF_PORT}/npcf-smpolicycontrol/v1/sm-policies'],
+                                 capture_output=True, text=True).stdout
+            rules = json.loads(out or '{}').get('sessRules', {})
+            return [r['authSessAmbr']['downlink'] for r in rules.values()]
+
+        def ambr(version, downlink):
+            settings = ask(b, 'GET', '/pcf')[1]['settings']
+            settings['default_session_ambr'] = {'uplink': '1 Gbps', 'downlink': downlink}
+            return ask(b, 'PUT', '/pcf', {'by': 'test', 'version': version, 'settings': settings})[0]
+        until('a session gets the speed of the settings', lambda: speed() == ['1 Gbps'], 20)
+        check('another speed is set', ambr(0, '20 Mbps') == 200)
+        until('and the next session gets it', lambda: speed() == ['20 Mbps'], 15)
+        check('a speed that is none is stored', ambr(1, 'fast') == 200)
+        until('and refused by the PCF', lambda: any(
+            'default_session_ambr' in i.get('refused', {}) for i in ask(b, 'GET', '/pcf')[1]['instances']), 15)
+        check('which keeps the one before', speed() == ['20 Mbps'])
+        check('it is the same process', programs['nrf'].pid == process and programs['nrf'].poll() is None)
 
         subprocess.run(['docker', 'kill', f'{NAME}-1'], check=True, stdout=subprocess.DEVNULL)
         print('     two of three etcd members are dead: no majority')

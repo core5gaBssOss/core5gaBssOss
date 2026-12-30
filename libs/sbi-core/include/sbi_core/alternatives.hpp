@@ -43,8 +43,10 @@ private:
     std::vector<std::unique_ptr<Group>> groups_;
 };
 
-// SBI_ALTERNATIVES, set by nf_config::load.
-const Table& table();
+// What `use` got last, before it SBI_ALTERNATIVES, set by nf_config::load. A Match of a table is
+// good as long as the table.
+std::shared_ptr<const Table> table();
+void use(std::shared_ptr<const Table> table);
 
 bool can_be_repeated(const ClientRequest& request);
 

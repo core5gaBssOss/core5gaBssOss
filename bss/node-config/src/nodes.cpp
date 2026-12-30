@@ -162,7 +162,8 @@ json Nodes::report(const std::string& node, const json& body) {
     }
     state["host"] = text(body, "host");
     state["seen"] = now;
-    for (const auto* field : {"version", "fromEnvironment", "answers", "databases"}) {
+    for (const auto* field :
+         {"version", "fromEnvironment", "answers", "databases", "live", "waiting", "refused"}) {
         if (body.contains(field)) {
             state[field] = body.at(field);
         }
@@ -172,9 +173,19 @@ json Nodes::report(const std::string& node, const json& body) {
 
     // One instance after the other: the first that is older than the request, and only while as
     // many run as when it was made. An instance that does not come back leaves the others running.
+    auto out = json{{"restart", false}};
+    // ADR-1029: the settings that it has not seen yet.
+    if (const auto seen = body.find("seen"); seen != body.end() && seen->is_number_integer()) {
+        const auto document = read(node);
+        if (document && document->content.at("version") != *seen) {
+            const auto& c = document->content;
+            out["version"] = c.at("version");
+            out["settings"] = with_changes(c.at("initial"), c.at("changes"));
+        }
+    }
     const auto asked = store_.get(kRestart + node);
     if (!asked) {
-        return {{"restart", false}};
+        return out;
     }
     const auto request = json::parse(asked->value);
     const auto since = request.at("at").get<std::int64_t>();
@@ -193,7 +204,8 @@ json Nodes::report(const std::string& node, const json& body) {
     if (next.empty()) {
         store_.remove(kRestart + node);
     }
-    return {{"restart", next == key && running >= request.at("running").get<std::size_t>()}};
+    out["restart"] = next == key && running >= request.at("running").get<std::size_t>();
+    return out;
 }
 
 void Nodes::stopped(const std::string& node, const json& body) {
@@ -294,11 +306,20 @@ json Nodes::change(const std::string& node, const json& body) {
 
 void Nodes::restart(const std::string& node, const json& body) {
     const auto by = text(body, "by");
+    const auto all = instances(store_.list(kState + node + "/"), node);
     const auto running =
-        std::ranges::count_if(instances(store_.list(kState + node + "/"), node),
-                              [](const json& i) { return i.at("running").get<bool>(); });
+        std::ranges::count_if(all, [](const json& i) { return i.at("running").get<bool>(); });
     if (running == 0) {
         throw Refused(409, "no instance of " + node + " runs");
+    }
+    // ADR-1029: a program that refuses a setting while it runs does not start with it either.
+    for (const auto& i : all) {
+        const auto refused = i.value("refused", json::object());
+        if (i.at("running").get<bool>() && !refused.empty()) {
+            throw Refused(409,
+                          node + " refuses " + refused.begin().key() +
+                              " and would not start with it: correct it first");
+        }
     }
     store_.put(kRestart + node, json{{"by", by}, {"at", clock_()}, {"running", running}}.dump());
 }

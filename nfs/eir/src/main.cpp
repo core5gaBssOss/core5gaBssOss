@@ -22,6 +22,7 @@
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
+#include "sbi_core/common_settings.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -39,9 +40,11 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -169,13 +172,23 @@ int main() {
         nf_config::require<std::string>(config, "advertised_ipv4", "EIR_ADVERTISED_IPV4"),
         nrf_base);
 
-    const auto equipment =
-        eir::EquipmentLists::parse(config.value("equipment_lists", json::object()));
-    if (!equipment.has_value()) {
-        spdlog::critical("eir: equipment_lists: {}", equipment.error());
+    std::atomic<std::shared_ptr<const eir::EquipmentLists>> equipment;
+    const auto take_lists = [&equipment](const json& settings) {
+        auto lists = eir::EquipmentLists::parse(settings.value("equipment_lists", json::object()));
+        if (!lists.has_value()) {
+            throw std::runtime_error("equipment_lists: " + lists.error());
+        }
+        spdlog::info("eir: {} entries in the equipment lists", lists->size());
+        equipment.store(std::make_shared<const eir::EquipmentLists>(std::move(*lists)));
+    };
+    try {
+        take_lists(config);
+    } catch (const std::exception& e) {
+        spdlog::critical("eir: {}", e.what());
         return 1;
     }
-    spdlog::info("eir: {} entries in the equipment lists", equipment->size());
+    // ADR-1029: a phone is blocked without a restart.
+    const auto live_lists = nf_config::on_change({"equipment_lists"}, take_lists);
 
     sbi_core::init_metrics(metrics_bind_address);
 
@@ -238,7 +251,7 @@ int main() {
             }
             get_status_counter->Add(1);
 
-            auto status = equipment->status_of(pei_it->second);
+            auto status = equipment.load()->status_of(pei_it->second);
             if (!status.has_value()) {
                 // TS 29.511 6.1.3.2.3.1 / table 6.1.5.3-1: equipment unknown to the EIR.
                 return sbi_core::http2::problem_response(404,
@@ -256,6 +269,10 @@ int main() {
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(run_nrf_lifecycle, eir_instance_id, nrf_base, profile_ipv4);
 
+    const auto live_common_settings =
+        nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
+            sbi_core::apply_common_settings(server, settings);
+        });
     server.start();
     spdlog::info("eir: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("eir: Prometheus metrics at http://{}/metrics", metrics_bind_address);

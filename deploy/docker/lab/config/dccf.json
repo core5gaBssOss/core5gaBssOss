@@ -14,6 +14,8 @@
   "nwdaf_base_url": "https://nwdaf:7798",
   "user_consent_policy": "consumer-checked",
   "oauth2_required": true,
+  "max_tps": 0,
+  "tps_burst": 0,
   "redis_user": "dccf",
   "redis_password_file": "/build/certs/dccf/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",

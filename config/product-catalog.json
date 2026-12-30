@@ -4,5 +4,7 @@
   "db_pool_size": 16,
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9473",
-  "database_url": "postgresql://product_catalog@127.0.0.1:5434/charging"
+  "database_url": "postgresql://product_catalog@127.0.0.1:5434/charging",
+  "max_tps": 0,
+  "tps_burst": 0
 }

@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <stdexcept>
 #include <strings.h>
+#include <utility>
 
 namespace sbi_core::http2::alternatives {
 
@@ -66,12 +68,22 @@ std::optional<Table::Match> Table::find(const std::string& url) const {
     return std::nullopt;
 }
 
-const Table& table() {
-    static const Table from_environment = [] {
+namespace {
+std::atomic<std::shared_ptr<const Table>>& current_table() {
+    static std::atomic<std::shared_ptr<const Table>> table{[] {
         const char* value = std::getenv("SBI_ALTERNATIVES");
-        return Table(value == nullptr ? "" : value);
-    }();
-    return from_environment;
+        return std::make_shared<const Table>(value == nullptr ? "" : value);
+    }()};
+    return table;
+}
+} // namespace
+
+std::shared_ptr<const Table> table() {
+    return current_table().load();
+}
+
+void use(std::shared_ptr<const Table> table) {
+    current_table().store(std::move(table));
 }
 
 bool can_be_repeated(const ClientRequest& request) {
