@@ -263,3 +263,33 @@ python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances bal
 ```
 
 It names every case with a missing CDR or a wrong charge, and ends with an error if there is one.
+
+## Runs one after the other, without a person (ADR-1020)
+
+`run_queue.py` does the steps of this page for each run in a list: traffic, checks, evidence, cleaning, next run. It needs no approval in between.
+Each step is a command of the machine's own scripts, and a check is a step that ends with an error when something is wrong.
+
+- It deletes the data of a run only after all its checks passed and its evidence is copied. If not, it stops and deletes nothing.
+- A check that counts faults has `"at_most": 0`. No answer, an error text or a higher number stops the queue.
+- Each run has its own compose project and its own named volumes. A clean step removes those by name. No `prune`, no "unused", no `DELETE` in a shared table.
+- No `du` and no `docker system df` while the traffic runs: on 2026-12-30 twelve calls failed in the minute of such a scan.
+- `python3 scripts/e2e-voice/run_queue.py check queue.json` shows each command and runs nothing. Read it once, then start the queue.
+
+To go on after a logout or a reboot, as `~/.config/systemd/user/run-queue.service`:
+
+```ini
+[Unit]
+Description=Load runs, one after the other
+[Service]
+ExecStart=/usr/bin/python3 <repository>/scripts/e2e-voice/run_queue.py start <folder>/queue.json
+[Install]
+WantedBy=default.target
+```
+
+```sh
+loginctl enable-linger
+systemctl --user enable --now run-queue
+python3 scripts/e2e-voice/run_queue.py status <folder>/queue.json
+```
+
+A step that ran when the machine went down stops the queue, because its traffic could be sent twice. Give a step `"repeat": true` only when it can be started again.
