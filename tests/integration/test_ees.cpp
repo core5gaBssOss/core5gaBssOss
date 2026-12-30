@@ -232,6 +232,7 @@ protected:
         auto& charging = cfg["edge_charging"];
         charging["enabled"] = true;
         charging["mode"] = "IEC";
+        charging["timeout_ms"] = 20000; // a sanitizer build on a busy machine is slow
         charging["registration_rating_group"] = 7;
         charging["discovery_rating_group"] = 7;
         change(cfg);

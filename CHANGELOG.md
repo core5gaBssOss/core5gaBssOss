@@ -31,6 +31,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-0998](docs/decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md)).
 - **Ambient IoT:** running inventories and commands go on after a restart of the AIOTF
   ([ADR-0999](docs/decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md)).
+- **NRF memory:** the NRF kept the result of every discovery for ever and grew by about 2 MB an hour in the 8 million run.
+  A result is now kept for its validity period, and at most 10,000 of them.
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`

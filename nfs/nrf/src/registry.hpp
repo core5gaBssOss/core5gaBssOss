@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -126,18 +127,32 @@ private:
 // `GET /searches/{searchId}` can re-fetch it without re-running the query. Real, disclosed: this
 // project's own SearchNFInstances has no partial-vs-complete-profile distinction (no field
 // filtering is implemented), so "stored" and "complete" results are the same real data -- see
-// docs/DECISIONS.md. In-memory only, no TTL eviction, same disclosed simplification as
-// NfRegistry/SubscriptionRegistry above.
+// docs/DECISIONS.md. In-memory only. A result is kept as
+// long as it is valid (`validityPeriod`); of more than `most`, the oldest go first.
+inline constexpr std::chrono::seconds kSearchValidity{60};
+
 class StoredSearchStore {
 public:
-    // Assigns and returns a new searchId for this real nfInstances result.
-    std::string put(nlohmann::json nf_instances);
+    using Clock = std::chrono::steady_clock;
+    explicit StoredSearchStore(std::size_t most = 10000) : most_(most) {}
 
-    std::optional<nlohmann::json> get(const std::string& search_id);
+    // Assigns and returns a new searchId for this real nfInstances result.
+    std::string put(nlohmann::json nf_instances, Clock::time_point now = Clock::now());
+
+    std::optional<nlohmann::json> get(const std::string& search_id,
+                                      Clock::time_point now = Clock::now());
+    std::size_t size();
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> results_;
+    void forget(Clock::time_point now);
+
+    struct Result {
+        nlohmann::json nf_instances;
+        Clock::time_point until;
+    };
+    const std::size_t most_;
+    std::map<std::uint64_t, Result> results_; // by number: the oldest first
     std::uint64_t next_id_ = 1;
 };
 
