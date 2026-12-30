@@ -265,6 +265,10 @@
       },
       "x-parsed-by": "nfs/uae/src/routes.cpp"
     },
+    "arrival_range_metres": {
+      "type": "integer",
+      "x-cpp-type": "double"
+    },
     "drone_link": {
       "type": "object",
       "additionalProperties": false,
@@ -488,6 +492,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "arrival_range_metres",
     "cells",
     "drone_link",
     "drone_messages",

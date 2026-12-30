@@ -156,8 +156,12 @@ public:
             const std::string& instance_id,
             const std::string& callback_base,
             nf_config::StateMap& uavs,
+            nf_config::StateMap& flights,
+            double arrival_range,
+            std::size_t most_flights,
             std::chrono::milliseconds answer)
         : status_(status), dynamic_info_(dynamic_info), cells_(std::move(cells)),
+          kept_flights_(flights), arrival_range_(arrival_range), most_flights_(most_flights),
           tracker_(nef_client_,
                    nef_base,
                    nrf_base,
@@ -166,6 +170,9 @@ public:
                    uavs,
                    [this](const std::string& gpsi) { changed(gpsi); }) {
         asking_.set_timeouts(answer, answer);
+        for (const auto& [gpsi, flight] : flights.load()) {
+            flights_[gpsi] = json::parse(flight);
+        }
     }
 
     // ADR-1004, before the server runs: whom to tell what a price can depend on.
@@ -193,7 +200,45 @@ public:
         if (management_ != nullptr) {
             out.merge(management_->wanted());
         }
+        const auto now = unix_seconds();
+        const std::lock_guard lock(mutex_);
+        for (const auto& [gpsi, flight] : flights_) {
+            if (flight.at("until").get<double>() > now) {
+                out.insert(gpsi);
+            }
+        }
         return out;
+    }
+    // ADR-1009: a route was asked for. With `end` the drone is followed until it is there, a day
+    // after the planned time at most; without, no route is allowed.
+    void flight(const std::string& gpsi, const std::optional<uae::Place>& end) {
+        if (facts_ == nullptr) {
+            return;
+        }
+        {
+            const std::lock_guard lock(mutex_);
+            std::erase_if(flights_, [&](const auto& one) {
+                const bool over = one.first == gpsi ||
+                                  one.second.at("until").template get<double>() < unix_seconds();
+                if (over) {
+                    kept_flights_.remove(one.first);
+                }
+                return over;
+            });
+            if (end.has_value() && flights_.size() >= most_flights_) {
+                spdlog::warn("uae: too many flights, the arrival of one is not looked for");
+            } else if (end.has_value()) {
+                constexpr double kDay = 86400;
+                const json kept{{"lat", end->at.latitude},
+                                {"lon", end->at.longitude},
+                                {"until", end->time + kDay}};
+                flights_[gpsi] = kept;
+                kept_flights_.put(gpsi, kept.dump());
+            }
+        }
+        facts_->tell(gpsi, "flight-refused", !end.has_value());
+        facts_->tell(gpsi, "arrived", false);
+        follow_soon();
     }
     void follow_soon() {
         if (!nef_.try_post([this] { tracker_.follow(wanted()); })) {
@@ -201,7 +246,35 @@ public:
         }
     }
 
+    static double unix_seconds() {
+        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    }
+    void look_for_arrival(const std::string& gpsi) {
+        const auto state = tracker_.state_of(gpsi);
+        const auto at =
+            state.has_value() ? ue_tracking::coordinates_of(state->location, cells_) : std::nullopt;
+        if (!at.has_value()) {
+            return;
+        }
+        {
+            const std::lock_guard lock(mutex_);
+            const auto flight = flights_.find(gpsi);
+            if (flight == flights_.end() ||
+                ue_tracking::metres_between(
+                    *at, {flight->second.at("lat"), flight->second.at("lon")}) > arrival_range_) {
+                return;
+            }
+            flights_.erase(flight);
+            kept_flights_.remove(gpsi);
+        }
+        if (facts_ != nullptr) {
+            facts_->tell(gpsi, "arrived", true);
+        }
+        follow_soon();
+    }
     void changed(const std::string& gpsi) {
+        look_for_arrival(gpsi);
         for (const auto& [id, kept] : status_.all()) {
             tell_status(id, kept, gpsi);
         }
@@ -298,10 +371,14 @@ private:
 
     ue_tracking::Resources& status_;
     ue_tracking::Resources& dynamic_info_;
+    nf_config::StateMap& kept_flights_;
+    const double arrival_range_; // metres
+    const std::size_t most_flights_;
+    std::map<std::string, json> flights_; // by GPSI: where a drone is expected, until when
     const ue_tracking::Cells cells_;
     sbi_core::http2::Client nef_client_{uae_tls()};
     ue_tracking::Tracker tracker_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::map<std::string, json> told_; // by subscription
     sbi_core::ChargingFacts* facts_ = nullptr;
     uae::Management* management_ = nullptr;
@@ -392,6 +469,9 @@ int main() {
                         instance_id,
                         self_base + kCallback,
                         *state.map("uavs"),
+                        *state.map("flights"),
+                        nf_config::require<double>(config, "arrival_range_metres"),
+                        most,
                         device_timeout);
         service->tell_facts(charging_facts.get());
         c2.emplace(*state.map("c2"), most);
@@ -712,6 +792,7 @@ int main() {
             return uae::good_enough(cell, quality, available);
         });
         const auto route = uae::plan(*start, *end, *sky, usable);
+        service->flight(gpsi_of(wanted.at("uavId")), route.has_value() ? end : std::nullopt);
         if (!route.has_value()) { // the API has no answer of its own for this
             return problem_response(403, "Forbidden", route.error(), std::nullopt);
         }

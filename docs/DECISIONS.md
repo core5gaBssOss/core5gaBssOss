@@ -900,6 +900,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1006](decisions/ADR-1006-a-product-includes-amounts-that-run-out.md) A product includes amounts that run out
 - [1007](decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md) The balance writes the answer to a request once
 - [1008](decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md) The SMF and the NWDAF tell two more facts to the CHF
+- [1009](decisions/ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md) The UAE server tells whether a drone arrived or may not fly
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

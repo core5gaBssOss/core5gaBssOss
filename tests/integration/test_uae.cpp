@@ -486,6 +486,11 @@ protected:
         json cfg = json::parse(in);
         cfg["state_name"] = "uae-test";
         cfg["cells"] = kCells;
+        for (const auto& [cell, longitude] :
+             {std::pair{"0000000A1", 55.26}, {"0000000A2", 55.281}}) {
+            cfg["cells"].push_back( // 2 km and 100 m from the end of the flight below
+                {{"nr_cell_id", cell}, {"latitude", 25.2}, {"longitude", longitude}});
+        }
         cfg["flight_routes"] = sky_setting();
         cfg["uav_ids"] = {{"caa-2", kSecond}};
         cfg["consumers"] = consumers;
@@ -1210,6 +1215,7 @@ TEST_F(UaeDroneMessages, DronesHearOfAndFromTheirNeighbours) {
 
 // TS 23.255 7.10.2.1.
 TEST_F(UaeServer, PlansAFlightRoute) {
+    ASSERT_TRUE(nf_test::register_chf());
     constexpr const char* kRoute = "/uae-frs/v1/fr-request";
     const auto waypoint = [](double longitude, const char* time) {
         return json{{"location",
@@ -1221,8 +1227,8 @@ TEST_F(UaeServer, PlansAFlightRoute) {
     json wanted{{"requestorId", peers.base() + "/uss"},
                 {"uavId", {{"gpsi", kFirst}}},
                 {"flightChars",
-                 {{"flightStart", waypoint(55.22, "2026-12-30T08:00:00Z")},
-                  {"flightEnd", waypoint(55.28, "2026-12-30T08:20:00Z")},
+                 {{"flightStart", waypoint(55.22, "2099-12-30T08:00:00Z")},
+                  {"flightEnd", waypoint(55.28, "2099-12-30T08:20:00Z")},
                   {"reqMinQos", {{"nrRsrpThrldLow", 50}, {"nrRsrpThrldHigh", 90}}},
                   {"servAvail", 95}}}};
     const auto planned = call("POST", kRoute, wanted);
@@ -1232,17 +1238,34 @@ TEST_F(UaeServer, PlansAFlightRoute) {
     for (const auto& place : places) {
         EXPECT_EQ(place.at("location").at("shape"), "POINT_ALTITUDE");
         EXPECT_NEAR(place.at("location").at("altitude").get<double>(), 80, 1e-6);
-        EXPECT_GT(place.at("time").get<std::string>(), "2026-12-30T08:00:00");
-        EXPECT_LT(place.at("time").get<std::string>(), "2026-12-30T08:20:00");
+        EXPECT_GT(place.at("time").get<std::string>(), "2099-12-30T08:00:00");
+        EXPECT_LT(place.at("time").get<std::string>(), "2099-12-30T08:20:00");
         EXPECT_GT(std::abs(place.at("location").at("point").at("lat").get<double>() - 25.2), 0.008)
             << "round the closed area";
     }
 
+    // ADR-1009: the drone is followed until it is where the route ends.
+    const auto fact = [&](const char* name) { return peers.facts(kFirst, name); };
+    const auto arrived = "/chf-admin/v1/facts/" + std::string(kFirst) + "/arrived";
+    ASSERT_TRUE(told(arrived, 1));
+    EXPECT_TRUE(follows(3));
+    ASSERT_EQ(moves(kFirst, "0000000A1"), 204);
+    start_uae(); // it is still expected
+    ASSERT_EQ(moves(kFirst, "0000000A2"), 204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return fact("arrived").back() == true; }, 10s))
+        << fact("arrived");
+    EXPECT_EQ(fact("arrived"), json::array({false, true}));
+    EXPECT_EQ(fact("flight-refused"), json::array({false}));
+    EXPECT_TRUE(follows(0));
+
     auto better = wanted;
     better["flightChars"]["reqMinQos"]["nrRsrpThrldLow"] = 61;
     EXPECT_EQ(call("POST", kRoute, better).status, 403);
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([&] { return fact("flight-refused").back() == true; }, 10s))
+        << fact("flight-refused");
     auto back = wanted;
-    back["flightChars"]["flightEnd"]["time"] = "2026-12-30T07:00:00Z";
+    back["flightChars"]["flightEnd"]["time"] = "2099-12-30T07:00:00Z";
     EXPECT_EQ(call("POST", kRoute, back).status, 400);
     auto nobody = wanted;
     nobody["uavId"] = {{"caaId", "nobody"}};

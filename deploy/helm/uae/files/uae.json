@@ -25,6 +25,7 @@
     "closed_areas": [],
     "coverage": []
   },
+  "arrival_range_metres": 500,
   "drone_link": {
     "enabled": false,
     "bind_address": "0.0.0.0",
