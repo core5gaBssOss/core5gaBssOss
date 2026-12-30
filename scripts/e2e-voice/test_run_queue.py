@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """ADR-1020: the queue deletes only after every check passed and the evidence is saved."""
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import run_queue
 
@@ -81,6 +84,15 @@ class RunQueue(unittest.TestCase):
     def test_a_full_disk_starts_nothing(self):
         self.assertEqual(self.play([self.run_of("one")], min_free_gb=10**9), 1)
         self.assertFalse((self.folder / "runs/one").exists())
+
+    def test_check_shows_the_real_paths_and_runs_nothing(self):
+        file, out = self.folder / "queue.json", io.StringIO()
+        file.write_text(json.dumps({"folder": str(self.folder / "runs"), "min_free_gb": 7, "runs": [self.run_of("one")]}))
+        with mock.patch("sys.argv", ["run_queue.py", "check", str(file)]), contextlib.redirect_stdout(out):
+            self.assertEqual(run_queue.main(), 0)
+        self.assertIn(f"rm {self.folder}/runs/one/data", out.getvalue())
+        self.assertIn("7 GB", out.getvalue())
+        self.assertFalse((self.folder / "runs").exists())
 
     def test_names_that_leave_the_folder_are_refused(self):
         for name in ("../one", "..", "a/b"):

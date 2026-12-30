@@ -7,6 +7,9 @@ product_round.py has the cases and sends what a customer does.
 
 A stopped run goes on with the same command: the state file has the rounds that are finished. The round that was cut is sent
 again in full, so its CDRs are more than planned, and `check` says so.
+A customer whose request gets no answer, or a 5xx, over HTTP is set aside: no more visits, and no number of CDRs to compare.
+What the CDRs say was charged must still be what left the balance. `run` ends when more than --most-failed of the requests failed.
+A wrong answer ends the run at once, and so does a failure over Diameter or CAP, whose connection many customers share.
 
     equal_traffic.py run --total 2000000 --customers 100000 --first-imsi 999700800000001 --first-msisdn 99970800000001 \\
         --state state.json [--rate 300]
@@ -110,30 +113,36 @@ def cmd_run(args):
     rounds = max(c["visits"] for c in state["customers"])
     began, sent = time.time(), 0
     while state["rounds"] < rounds:
-        uses = uses_of(state["customers"], state["rounds"])
+        failed = state.setdefault("failed", [])
+        aside = set(failed)
+        uses = [use for use in uses_of(state["customers"], state["rounds"]) if use[0] not in aside]
         again, state["cut"] = state["cut"], True
         if again:
             state["repeated"] = state.get("repeated", []) + [state["rounds"]]
         save(args.state, state)
         for start in range(0, len(uses), args.together):
-            n = pr.charge(uses[start:start + args.together], str(state["rounds"]), say=lambda _: None)
+            n = pr.charge(uses[start:start + args.together], str(state["rounds"]), say=lambda _: None, failed=failed)
             sent, state["requests"] = sent + n, state["requests"] + n
+            if len(failed) > max(20, args.most_failed * state["requests"]):
+                save(args.state, state)
+                raise SystemExit("%d of %d requests failed" % (len(failed), state["requests"]))
             if args.rate:
                 time.sleep(max(0.0, sent / args.rate - (time.time() - began)))
         state["rounds"], state["cut"] = state["rounds"] + 1, False
         save(args.state, state)
-        print("%s round %d of %d: %d CDRs, %.0f a second" % (pr.now(), state["rounds"], rounds, state["requests"],
+        print("%s round %d of %d: %d requests, %d failed, %.0f a second" % (pr.now(), state["rounds"], rounds, state["requests"], len(failed),
                                                              sent / (time.time() - began)), flush=True)
     if state.get("month") == pr.now()[:7]:
         pr.check_speeds([(c["supi"], c["visits"] * c["eur"]) for c in state["customers"]
-                         if pr.CASES[c["case"]][1] == pr.SPEED])
+                         if c["supi"] not in state["failed"] and pr.CASES[c["case"]][1] == pr.SPEED])
     else:
         print("speeds not checked: the month has changed, so what was spent counts from zero")
     return 0
 
 
-def check(customers, cdrs, balances):
+def check(customers, cdrs, balances, failed=()):
     """[(case, segment, customers, rows planned, rows, charges wrong)], the wrong balances. Names no customer."""
+    aside = set(failed)
     cells = collections.OrderedDict()
     spent, start, shared = collections.Counter(), collections.Counter(), set()
     for c in customers:
@@ -141,11 +150,14 @@ def check(customers, cdrs, balances):
         cell = cells.setdefault((c["case"], c["segment"]), [0, 0, 0, 0])
         rows, finals, cost = cdrs.get(c["supi"], (0, 0, 0.0))
         cell[0] += 1
-        cell[1] += c["visits"] * ep.rows_of_visit(offering, act) + c["more"]
-        cell[2] += rows
-        cell[3] += finals != c["visits"] or abs(cost - c["visits"] * c["eur"]) > pr.TOLERANCE * c["visits"]
+        if c["supi"] in aside:
+            cell[3] += cost > c["visits"] * c["eur"] + pr.TOLERANCE * c["visits"]
+        else:
+            cell[1] += c["visits"] * ep.rows_of_visit(offering, act) + c["more"]
+            cell[2] += rows
+            cell[3] += finals != c["visits"] or abs(cost - c["visits"] * c["eur"]) > pr.TOLERANCE * c["visits"]
         if c["prepaid"]:
-            spent[c["bucket"]] += c["visits"] * c["eur"] + c.get("once", 0.0)
+            spent[c["bucket"]] += (cost if c["supi"] in aside else c["visits"] * c["eur"]) + c.get("once", 0.0)
             start[c["bucket"]] += c["start"]
             shared |= {c["bucket"]} if c["shared"] else set()
     wrong = 0
@@ -162,7 +174,7 @@ def cmd_check(args):
         cdrs = {s: (int(n), int(m), float(eur)) for s, n, m, eur in (line.rstrip("\n").split("\t") for line in f)}
     with open(args.balances) as f:
         balances = {b: (float(left), float(held or 0)) for b, left, held in (line.rstrip("\n").split("\t") for line in f)}
-    cells, balances_wrong = check(state["customers"], cdrs, balances)
+    cells, balances_wrong = check(state["customers"], cdrs, balances, state.get("failed", ()))
     bad = 0
     for number, segment, people, plan, rows, charges in cells:
         good = rows == plan and not charges
@@ -172,6 +184,9 @@ def cmd_check(args):
                  plan, charges))
     if state.get("repeated"):
         print("rounds sent again after a stop: %s" % ", ".join(str(n + 1) for n in state["repeated"]))
+    if state.get("failed"):
+        print("%d customers set aside after a failed request, %.4f %% of the requests"
+              % (len(state["failed"]), 100 * len(state["failed"]) / state["requests"]))
     print("%d cases and segments, %d customers, %d of %d CDRs; %d cases wrong, %d balances wrong"
           % (len(cells), len(state["customers"]), sum(c[4] for c in cells), sum(c[3] for c in cells), bad, balances_wrong))
     return 1 if bad or balances_wrong else 0
@@ -191,6 +206,7 @@ def main():
             c.add_argument("--state", required=True)
             c.add_argument("--rate", type=float, default=0, help="CDRs a second at most; 0: as fast as it goes")
             c.add_argument("--together", type=int, default=2000, help="customers who are active at the same time")
+            c.add_argument("--most-failed", type=float, default=0.001, help="share of the requests, from 20 failures on")
             c.add_argument("--wait", type=float, default=35, help="seconds for the CHF to read the catalogue")
     c = commands.add_parser("check")
     c.set_defaults(run=cmd_check)

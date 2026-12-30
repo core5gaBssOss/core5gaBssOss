@@ -615,8 +615,9 @@ def token(scope, producer="CHF"):
                               % (rs.AF, producer, scope), rs.NRF + "/oauth2/token"))["access_token"]
 
 
-def post_many(requests, want, tls, scope=None, keep_body=False):
-    """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status."""
+def post_many(requests, want, tls, scope=None, keep_body=False, failed=None):
+    """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status.
+    With `failed`, a list: a key without an answer, or with a 5xx, is added there and is not in the result."""
     done, items = {}, list(requests.items())
     for start in range(0, len(items), BATCH):
         part = items[start:start + BATCH]
@@ -642,6 +643,9 @@ def post_many(requests, want, tls, scope=None, keep_body=False):
                 body += line
         for n, (key, (url, _)) in enumerate(part):
             status, value = answers.get(n, ("none", ""))
+            if failed is not None and (status in ("none", "000") or status[0] == "5"):
+                failed.append(key)
+                continue
             if status != want:
                 raise SystemExit("%s: HTTP %s from %s, expected %s %s" % (key, status, url, want, out.stderr[:200]))
             done[key] = value
@@ -938,8 +942,9 @@ def order(customers, ids, first_msisdn):
         "sim": {"k": "0" * 32, "opc": "1" * 32}}) for i, c in enumerate(customers)}, "201", sb.curl_tls())
 
 
-def charge(uses, visit, say=print):
-    """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR."""
+def charge(uses, visit, say=print, failed=None):
+    """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR.
+    With `failed`, a list: who gets no answer over HTTP is added there, and sends nothing more in this visit."""
     of = collections.defaultdict(list)
     for supi, act, more in uses:
         of[act[0]].append((supi, act, more))
@@ -947,7 +952,8 @@ def charge(uses, visit, say=print):
     for want, text, events in (("201", "event create", [e for e in of["event"] if e[1][-1] != "refused"]),
                                ("403", "event refused, a limit is reached", [e for e in of["event"] if e[1][-1] == "refused"])):
         if events:
-            post_many({supi: (rs.SESSIONS, act[2](supi, 1)) for supi, act, _ in events}, want, rs.tls(), "nchf-convergedcharging")
+            post_many({supi: (rs.SESSIONS, act[2](supi, 1)) for supi, act, _ in events}, want, rs.tls(), "nchf-convergedcharging",
+                      failed=failed)
             done += len(events)
             say("%6d %s" % (len(events), text))
     refs, sessions = {}, [(supi, act[2], act[3] + more, more) for supi, act, more in of["session"]]
@@ -956,13 +962,13 @@ def charge(uses, visit, say=print):
         for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
             requests = {}
             for supi, body, last, more in sessions:
-                if action == step(sequence, last):
+                if action == step(sequence, last) and supi not in (failed or ()):
                     url = refs.get(supi, rs.SESSIONS)
                     requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
                                       + ("" if action == "create" else "/" + action), body(supi, sequence, more))
             if nothing and sequence == 1 and action == "create":
                 without = {supi: requests.pop(supi) for supi in nothing}
-                for supi, (location, text) in post_many(without, want, rs.tls(), "nchf-convergedcharging", "both").items():
+                for supi, (location, text) in post_many(without, want, rs.tls(), "nchf-convergedcharging", "both", failed).items():
                     information = json.loads(text)["multipleUnitInformation"][0]
                     if "grantedUnit" in information or information.get("resultCode") != "QUOTA_LIMIT_REACHED":
                         raise SystemExit("%s: its limit is reached, but the CHF answered %s" % (supi, information))
@@ -970,9 +976,9 @@ def charge(uses, visit, say=print):
                 done += len(without)
                 say("%6d session create refused, a limit is reached" % len(without))
             if requests:
-                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
+                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging", failed=failed)
                 refs.update(answers if action == "create" else {})
-                done += len(answers)
+                done += len(requests)
                 say("%6d session %s, request %d" % (len(answers), action, sequence))
     for kind, protocol in (("diameter", diameter), ("cap", cap)):
         if of[kind]:

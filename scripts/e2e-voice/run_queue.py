@@ -82,6 +82,10 @@ class Queue:
             except (OSError, subprocess.TimeoutExpired) as error:
                 print(f"report: {error}", flush=True)
 
+    def command(self, run, step):
+        folder = str(self.folder / run["name"])
+        return [p.replace("{run}", folder).replace("{name}", run["name"]) for p in step["command"]]
+
     def step(self, run, step, kind):
         state, key = self.of(run), f"{kind}:{step['name']}"
         if key in state["done"]:
@@ -91,7 +95,7 @@ class Queue:
         state["running"] = key
         self.save()
         folder = self.folder / run["name"]
-        command = [p.replace("{run}", str(folder)).replace("{name}", run["name"]) for p in step["command"]]
+        command = self.command(run, step)
         with (folder / f"{kind}-{step['name']}.log").open("ab") as log:
             before = log.tell()
             child = subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -186,13 +190,17 @@ def main():
     queue = Queue(load(args.queue))
     if args.action == "start":
         return queue.start()
+    if args.action == "check":
+        print(f"free space needed: {queue.queue['min_free_gb']} GB; report: {shlex.join(queue.queue.get('report') or ['none'])}")
     for run in queue.queue["runs"]:
         state = queue.state.get(run["name"], {"state": "waiting", "running": None})
         print(run["name"], state["state"], state["running"] or "")
         if args.action == "check":
             for kind in ("steps", "clean"):
                 for step in run.get(kind, []):
-                    print(f"  {kind}: {step['name']}, at most {step['hours']} h: {shlex.join(step['command'])}")
+                    print(f"  {kind}: {step['name']}, at most {step['hours']} h: {shlex.join(queue.command(run, step))}")
+                    if step.get("repeat"):
+                        print("    can be started again")
                     if "at_most" in step:
                         print(f"    its number: at most {step['at_most']}")
             print(f"  evidence: {', '.join(run['evidence'])}")
