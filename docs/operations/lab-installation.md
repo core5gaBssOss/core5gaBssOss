@@ -120,6 +120,14 @@ It needs the images of the new version. After a failure run it again: it goes on
 PostgreSQL database, the files of Doris and Valkey, and `SHA256SUMS`. The folder holds subscriber
 data and keys: it is readable by you only, and is never deleted by a script.
 
+The passwords and keys of the nodes are in `openbao.snap` (ADR-1025). It opens only with the key
+`/build/certs/openbao/seal.key` on the certificate volume, which is not in the backup: without it the SIM keys
+are lost. Keep a copy of it, and of `recovery.txt` next to it, somewhere else than the backup:
+
+```bash
+docker run --rm -v <project>_certs_data:/c:ro ubuntu:26.04 cat /c/openbao/seal.key
+```
+
 To restore one PostgreSQL database, into a new one next to the old:
 
 ```bash
@@ -144,6 +152,14 @@ docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compo
 
 `token` takes an hour: the old key goes when its last token has ended. Valkey, PostgreSQL, Keycloak and
 the operator GUI keep the certificate they started with.
+
+The new key for access tokens is a file until you move it into OpenBao, like every password or key that you
+put in place of its link:
+
+```bash
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml run --rm --no-deps secrets changed
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml restart nrf
+```
 
 ## Remove
 

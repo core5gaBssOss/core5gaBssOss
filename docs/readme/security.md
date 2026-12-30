@@ -15,7 +15,7 @@
 
 - The SIM keys (K and OPc) were in clear text in the UDR (ADR-0382); from v0.5.0 they are encrypted (ADR-1018).
 - A phone that encrypted its identity (SUCI) was refused; from v0.5.0 it is accepted (ADR-1017).
-- Passwords are in files; OpenBao is decided and not built (ADR-0560).
+- Passwords were in files (ADR-0560); from v0.5.0 the lab keeps them and the keys of the nodes in OpenBao, each node reading only its own (ADR-1025). The Helm charts use Kubernetes Secrets.
 - The SMF did not send the base station a security policy for user data (TS 33.501 6.6.1); from v0.5.0 it does (ADR-1019).
 - The capture of user data for lawful interception was never run on a machine with full rights (ADR-0484).
 - The container images ran as root, and CI did not scan them for known weaknesses; from v0.5.0, 62 of 63 run as an ordinary user and CI scans their packages (ADR-1021). The UPF still needs root.

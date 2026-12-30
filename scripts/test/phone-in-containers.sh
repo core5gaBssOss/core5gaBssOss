@@ -151,7 +151,7 @@ if [ "$charging" = 1 ]; then
     docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging \
         < "$out/charging.sql" > "$out/charging-db.log" 2>&1 || fail "charging database"
     docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d orchestration \
-        < "$src/deploy/db/orchestration/schema.sql" > "$out/orchestration-db.log" 2>&1 || fail "orchestration database"
+        < <(cat "$src/deploy/db/orchestration/schema.sql" "$src/deploy/db/orchestration/80-owner.sql") > "$out/orchestration-db.log" 2>&1 || fail "orchestration database"
     docker exec "$id-core" mkdir -p /tmp/cdr
     start_nf product-catalog bss; start_nf balance-management bss
     wait_for 20 "$out/product-catalog.log" 'listening'; wait_for 20 "$out/balance-management.log" 'listening'

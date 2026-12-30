@@ -180,7 +180,7 @@ jobs:
   # the BFF's CSP. Nothing else in CI compiles gui/web.
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25 # the first run of a runner downloads a browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the web app
@@ -512,6 +512,7 @@ jobs:
         run: |
           docker cp deploy/db ${{ job.services['postgres-chf'].id }}:/domain-ddl
           docker exec -e POSTGRES_USER=postgres ${{ job.services['postgres-chf'].id }} bash /domain-ddl/init-domain-dbs.sh
+          python3 scripts/db/check_rights.py docker exec ${{ job.services['postgres-chf'].id }} psql -U postgres -d charging
 
       - name: Apply CHF Doris schema (ADR-0058, migrated ADR-0192)
         # GitHub Actions service containers don't support the docker-compose-style

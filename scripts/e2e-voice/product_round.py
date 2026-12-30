@@ -47,6 +47,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -619,6 +620,14 @@ def post_many(requests, want, tls, scope=None, keep_body=False, failed=None):
     """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status.
     With `failed`, a list: a key without an answer, or with a 5xx, is added there and is not in the result."""
     done, items = {}, list(requests.items())
+    kept = tempfile.TemporaryDirectory()  # the answers, to show the one that is wrong
+
+    def answer_of(n):
+        try:
+            with open("%s/%d" % (kept.name, n), errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
     for start in range(0, len(items), BATCH):
         part = items[start:start + BATCH]
         bearer, blocks = token(scope, "PCF" if scope and scope.startswith("npcf") else "CHF") if scope else None, []
@@ -626,7 +635,7 @@ def post_many(requests, want, tls, scope=None, keep_body=False, failed=None):
             lines = ["url = " + sb.quoted(url), 'header = "content-type: application/json"',
                      "data-binary = " + sb.quoted(json.dumps(body)),
                      'write-out = "\\n%d %%{http_code} %%header{location}\\n"' % n]
-            lines += [] if keep_body else ['output = "/dev/null"']
+            lines += [] if keep_body else ["output = " + sb.quoted("%s/%d" % (kept.name, n))]
             lines += ["header = " + sb.quoted("authorization: Bearer " + bearer)] if bearer else []
             blocks.append("\n".join(lines + ["%s = %s" % (tls[k][2:], sb.quoted(tls[k + 1])) for k in (0, 2, 4)]))
         parallel = [] if keep_body else ["--parallel", "--parallel-max", "16"]
@@ -647,7 +656,7 @@ def post_many(requests, want, tls, scope=None, keep_body=False, failed=None):
                 failed.append(key)
                 continue
             if status != want:
-                raise SystemExit("%s: HTTP %s from %s, expected %s %s" % (key, status, url, want, out.stderr[:200]))
+                raise SystemExit("%s: HTTP %s from %s, expected %s %s" % (key, status, url, want, (out.stderr or answer_of(n))[:600]))
             done[key] = value
     return done
 

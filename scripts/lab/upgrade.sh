@@ -51,7 +51,7 @@ stop_writers() {
     local ids
     ids=$(docker ps --filter "label=com.docker.compose.project=$project" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
-        awk '$2 !~ /^(postgres-|doris$|valkey|etcd-|kafka-[0-9])/ {print $1}')
+        awk '$2 !~ /^(postgres-|doris$|valkey|etcd-|kafka-[0-9]|openbao-)/ {print $1}')
     [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null
 }
 
@@ -100,6 +100,9 @@ backup() {
             docker exec "$id" pg_dump -U "$user" -Fc -d "$db" > "$dir/$service.$db.dump"
         done
     done
+    if [ -n "$(container openbao-1)" ]; then # opens only with certs/openbao/seal.key, which is not in here
+        "${compose[@]}" run --rm --no-deps -T secrets snapshot > "$dir/openbao.snap"
+    fi
     docker stop -t 60 "$(container doris)" >/dev/null # its files are only consistent when it is down
     docker stop -t 60 "$(container valkey)" >/dev/null # writes its data when it stops
     docker cp "$(container valkey):/data" - | gzip -1 > "$dir/valkey.tar.gz"
@@ -294,6 +297,7 @@ rollback)
     cp -an "$root/certs/." "$old/certs/"
     cp -an "$root/deploy/keycloak/import/." "$old/deploy/keycloak/import/"
     first_servers_lead
+    step "passwords and keys back into files (ADR-1025)"; "${compose[@]}" run --rm --no-deps -T secrets back
     step "stopping what writes"; stop_writers
     step "backup"; backup
     override=$(mktemp --suffix=.yml)

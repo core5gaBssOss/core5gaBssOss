@@ -50,6 +50,10 @@ fi
 # `sepp-b` (the lab's partner) PLMN 001/02.
 LAB_SEPP_FQDNS="${LAB_SEPP_FQDNS:-sepp.5gc.mnc001.mcc001.3gppnetwork.org}"
 LAB_SEPP_B_FQDNS="${LAB_SEPP_B_FQDNS:-sepp.5gc.mnc002.mcc001.3gppnetwork.org}"
+# A secret is there as a file, or as the link that the lab leaves in its place once OpenBao has it
+# (ADR-1025): then it must not be made again.
+there() { [ -s "$1" ] || [ -L "$1" ]; }
+
 extra_sans() {
     local fqdns=""
     if [ "$1" = "sepp" ]; then fqdns="${LAB_SEPP_FQDNS}"; fi
@@ -94,6 +98,9 @@ extra_sans() {
     if [ "$1" = "postgres-chf" ]; then
         printf ',DNS:postgres-chf-2' # ADR-1023: its standby, with the same certificate
     fi
+    if [ "$1" = "openbao" ]; then
+        printf ',DNS:openbao-1,DNS:openbao-2,DNS:openbao-3' # ADR-1025
+    fi
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.
@@ -118,12 +125,12 @@ lacks_extra_sans() {
 for nf in "${NF_NAMES[@]}"; do
     nf_dir="${CERTS_DIR}/${nf}"
     mkdir -p "${nf_dir}"
-    if [ "${nf}" = "tngf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
+    if [ "${nf}" = "tngf" ] && ! there "${nf_dir}/radius-secret"; then
         # ADR-0887: what the TNGF and the Wi-Fi access points share (RFC 2865 3).
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
     fi
-    if [ "${nf}" = "adm" ] && [ ! -s "${nf_dir}/device-keys.json" ]; then
+    if [ "${nf}" = "adm" ] && ! there "${nf_dir}/device-keys.json"; then
         # ADR-0979: the root keys KAIOT_root of the four Ambient IoT devices that the lab's UDR
         # knows: 88 (PLMN ID, 32 bits unstructured), PLMN 999-70, 1 to 4 (TS 23.003 31.2).
         (
@@ -137,7 +144,7 @@ for nf in "${NF_NAMES[@]}"; do
         )
         echo "  generated ${nf_dir}/device-keys.json"
     fi
-    if [ "${nf}" = "nssaaf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
+    if [ "${nf}" = "nssaaf" ] && ! there "${nf_dir}/radius-secret"; then
         # ADR-0907: what the NSSAAF and the AAA server of a slice share.
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
@@ -201,7 +208,7 @@ echo "== NRF OAuth2 JWT signing key (ES256) =="
 # NRF issues (see sbi_core::jwt::Verifier). See docs/DECISIONS.md ADR-0012.
 JWT_KEY_DIR="${CERTS_DIR}/nrf-jwt"
 mkdir -p "${JWT_KEY_DIR}"
-if [ ! -f "${JWT_KEY_DIR}/private.pem" ]; then
+if ! there "${JWT_KEY_DIR}/private.pem"; then
     openssl ecparam -name prime256v1 -genkey -noout -out "${JWT_KEY_DIR}/private.pem"
     openssl ec -in "${JWT_KEY_DIR}/private.pem" -pubout -out "${JWT_KEY_DIR}/public.pem" 2>/dev/null
     echo "  generated ${JWT_KEY_DIR}/{private,public}.pem"
@@ -209,13 +216,13 @@ else
     echo "  ${JWT_KEY_DIR}/private.pem already exists, reusing"
 fi
 
-has_nf() { printf '%s\n' "${NF_NAMES[@]}" | grep -qx "$1"; }
+has_nf() { grep -qx "$1" <<< "$(printf '%s\n' "${NF_NAMES[@]}")"; }
 
 # ADR-0514 (REVIEW-5ae0ef1 SEC-04, TS 33.117 4.2.3.2.3): the AAnF seals every KAKMA it stores with
 # this AES-256 key-encryption key (64 hex digits). Only the AAnF reads it.
 if has_nf aanf; then
     echo "== AAnF KAKMA key-encryption key =="
-    if [ ! -f "${CERTS_DIR}/aanf/kakma.kek" ]; then
+    if ! there "${CERTS_DIR}/aanf/kakma.kek"; then
         (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/aanf/kakma.kek")
         echo "  generated ${CERTS_DIR}/aanf/kakma.kek"
     else
@@ -227,7 +234,7 @@ fi
 # for profile B (P-256), as hex digits. The UDM reads the .key; the .pub goes on the SIM of a phone.
 if has_nf udm; then
     echo "== UDM home network keys for the SUCI =="
-    if [ ! -f "${CERTS_DIR}/udm/suci-1.key" ]; then
+    if ! there "${CERTS_DIR}/udm/suci-1.key"; then
         tmp_key="$(mktemp)"
         openssl genpkey -algorithm X25519 -outform DER -out "${tmp_key}" 2>/dev/null
         (umask 027 && tail -c 32 "${tmp_key}" | od -An -v -tx1 | tr -d ' \n' > "${CERTS_DIR}/udm/suci-1.key")
@@ -251,7 +258,7 @@ for nf in udr udm; do
     if has_nf "${nf}"; then
         echo "== ${nf} key for the SIM keys at rest =="
         other="$([ "${nf}" = udr ] && echo udm || echo udr)"
-        if [ -f "${CERTS_DIR}/${nf}/sim-keys" ]; then
+        if there "${CERTS_DIR}/${nf}/sim-keys"; then
             echo "  ${CERTS_DIR}/${nf}/sim-keys already exists, reusing"
         elif [ -f "${CERTS_DIR}/${other}/sim-keys" ]; then
             (umask 027 && cat "${CERTS_DIR}/${other}/sim-keys" > "${CERTS_DIR}/${nf}/sim-keys")
@@ -265,9 +272,15 @@ done
 
 # ADR-1022: the settings of the nodes have passwords in them, so node-config seals them at rest.
 # "<id> <64 hex digits>", a new key on top.
-if has_nf node-config && [ ! -f "${CERTS_DIR}/node-config/settings-keys" ]; then
+if has_nf node-config && ! there "${CERTS_DIR}/node-config/settings-keys"; then
     (umask 027 && echo "1 $(openssl rand -hex 32)" > "${CERTS_DIR}/node-config/settings-keys")
     echo "  generated ${CERTS_DIR}/node-config/settings-keys"
+fi
+
+# ADR-1025: OpenBao opens its storage with this key.
+if has_nf openbao && [ ! -f "${CERTS_DIR}/openbao/seal.key" ]; then
+    (umask 027 && openssl rand -hex 32 | tr -d '\n' > "${CERTS_DIR}/openbao/seal.key")
+    echo "  generated ${CERTS_DIR}/openbao/seal.key"
 fi
 
 # ADR-1023: the PostgreSQL driver of Keycloak (Java) reads its key as PKCS#8 only.
@@ -318,7 +331,7 @@ fi
 # ADR-0905: the AMFs of a set encrypt the UE contexts they keep at the UDSF with this key.
 if has_nf amf; then
     echo "== AMF context backup key-encryption key =="
-    if [ ! -f "${CERTS_DIR}/amf/context-backup.kek" ]; then
+    if ! there "${CERTS_DIR}/amf/context-backup.kek"; then
         (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/amf/context-backup.kek")
         echo "  generated ${CERTS_DIR}/amf/context-backup.kek"
     else
@@ -329,7 +342,7 @@ fi
 # ADR-0928: the 5G DDNMF seals its discovery entries with this key and makes the codes from it.
 if has_nf ddnmf; then
     echo "== 5G DDNMF key =="
-    if [ ! -f "${CERTS_DIR}/ddnmf/entries.kek" ]; then
+    if ! there "${CERTS_DIR}/ddnmf/entries.kek"; then
         (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/ddnmf/entries.kek")
         echo "  generated ${CERTS_DIR}/ddnmf/entries.kek"
     else
@@ -360,7 +373,7 @@ if has_nf capif; then
         echo "  ${CCF_CA_DIR}/ca.key already exists, reusing"
     fi
     cat "${CERTS_DIR}/ca/ca.crt" "${CCF_CA_DIR}/ca.crt" > "${CERTS_DIR}/capif/trust-bundle.pem"
-    if [ ! -f "${CERTS_DIR}/capif/regsec.kek" ]; then
+    if ! there "${CERTS_DIR}/capif/regsec.kek"; then
         (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/capif/regsec.kek")
         echo "  generated ${CERTS_DIR}/capif/regsec.kek"
     fi
@@ -373,7 +386,7 @@ if has_nf capif; then
     fi
     # ADR-0993: the key the CCF signs the access tokens of the API invokers with, and its public
     # part, by which an API exposing function (the NEF) checks them.
-    if [ ! -f "${CERTS_DIR}/capif-token/private.pem" ]; then
+    if ! there "${CERTS_DIR}/capif-token/private.pem"; then
         mkdir -p "${CERTS_DIR}/capif-token"
         (umask 077 && openssl ecparam -name prime256v1 -genkey -noout \
             -out "${CERTS_DIR}/capif-token/private.pem")
@@ -420,7 +433,7 @@ VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf 
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
 for nf in "${VALKEY_NFS[@]}"; do
-    if has_nf "${nf}" || [ -f "${CERTS_DIR}/${nf}/valkey.password" ]; then
+    if has_nf "${nf}" || there "${CERTS_DIR}/${nf}/valkey.password"; then
         valkey_users+=("${nf}")
     fi
 done
@@ -431,16 +444,20 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
     watcher_acl="${acl}"
     for nf in "${valkey_users[@]}"; do
         pw_file="${CERTS_DIR}/${nf}/valkey.password"
-        if [ ! -f "${pw_file}" ]; then
+        if ! there "${pw_file}"; then
             (umask 027 && openssl rand -hex 32 > "${pw_file}")
         fi
-        hash="$(tr -d '\n' < "${pw_file}" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+        # The hash stays here when the password moves to OpenBao.
+        if [ ! -L "${pw_file}" ]; then
+            tr -d '\n' < "${pw_file}" | openssl dgst -sha256 -r | cut -d' ' -f1 > "${CERTS_DIR}/${nf}/valkey.sha256"
+        fi
+        hash="$(cat "${CERTS_DIR}/${nf}/valkey.sha256")"
         # ADR-1023: each NF reaches only its own keys, "<nf>:...", those that keep a state under a
         # name of their own (ADR-0873) "<name>:...", which begins with the NF's. The AAnF's and the
         # CCF's are in a logical database of their own (ADR-0794), so these two may SELECT.
         case "${nf}" in
-            aanf | capif) rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous" ;;
-            *) rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy" ;;
+            aanf | capif) rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous +info" ;;
+            *) rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous +info -select -move -copy" ;;
         esac
         acl+=$'\n'"user ${nf} on #${hash} ${rules}"
         # The watchers know the NF too, and tell it which server is the primary.

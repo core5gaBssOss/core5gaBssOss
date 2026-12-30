@@ -62,9 +62,27 @@ END $$;
 -- An order: the customer, the subscription, the first balance.
 GRANT USAGE ON SCHEMA party, balance_mgmt TO provisioning;
 GRANT SELECT ON product_catalog.product_offering, product_catalog.offering_price_ref, product_catalog.offering_term,
-    product_catalog.product_offering_price TO provisioning;
-GRANT SELECT, INSERT ON party.individual, subscriber_mgmt.account, subscriber_mgmt.subscriber_lifecycle_event,
-    balance_mgmt.adjust_balance, balance_mgmt.bucket_logical_resource TO provisioning;
-GRANT SELECT, INSERT, UPDATE ON subscriber_mgmt.subscriber, subscriber_mgmt.product_subscription,
-    subscriber_mgmt.resource, balance_mgmt.bucket, balance_mgmt.purse TO provisioning;
-GRANT SELECT, INSERT, UPDATE, DELETE ON balance_mgmt.bucket_related_party, balance_mgmt.spending_limit TO provisioning;
+    product_catalog.product_offering_price, product_catalog.prod_spec_char_value_use,
+    product_catalog.char_value_specification TO provisioning;
+GRANT SELECT, INSERT ON party.individual, party.contact_medium, party.individual_identification,
+    subscriber_mgmt.subscriber_lifecycle_event, balance_mgmt.adjust_balance TO provisioning;
+GRANT SELECT, INSERT, UPDATE ON subscriber_mgmt.account, subscriber_mgmt.subscriber,
+    subscriber_mgmt.product_subscription, subscriber_mgmt.resource, balance_mgmt.bucket, balance_mgmt.purse TO provisioning;
+GRANT SELECT, INSERT, UPDATE, DELETE ON balance_mgmt.bucket_related_party, balance_mgmt.bucket_logical_resource,
+    balance_mgmt.spending_limit TO provisioning;
+
+-- Who may insert into a table may also take the numbers that its columns count with.
+DO $$
+DECLARE
+    needed RECORD;
+BEGIN
+    FOR needed IN
+        SELECT DISTINCT s.oid::regclass AS sequence, r.rolname AS login
+        FROM pg_class s
+        JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i') AND d.refclassid = 'pg_class'::regclass
+        JOIN pg_roles r ON r.rolname IN ('roaming_interconnect', 'provisioning')
+        WHERE s.relkind = 'S' AND has_table_privilege(r.oid, d.refobjid, 'INSERT')
+    LOOP
+        EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %s TO %I', needed.sequence, needed.login);
+    END LOOP;
+END $$;

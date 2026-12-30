@@ -5914,3 +5914,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1022 | Operator console: settings, state and databases of every node. Tests: `NodeConfig.*`, `NodeAgent.*`, `Databases.*`, `Console.*`, `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1023 | A database space of its own for each network function, and high availability. Tests: `scripts/test/postgres-failover.sh`, `scripts/test/valkey-failover.sh`, `ValkeyFailover.*`. Accepted. |
 | ADR-1024 | The scope of v0.6.0: 12 points. Accepted, nothing built. |
+| ADR-1025 | The passwords and keys of the nodes are in OpenBao; builds ADR-0560. Test: `scripts/test/openbao-secrets.sh`. Accepted. |

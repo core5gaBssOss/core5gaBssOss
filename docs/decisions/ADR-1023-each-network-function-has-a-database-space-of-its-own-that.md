@@ -31,6 +31,8 @@
 - One store for all data: sessions need memory, charging records need columns, settings need a majority vote.
 
 - The names of the Valkey servers for the watchers: looking up the name of a stopped container took five seconds, which kept the watchers from choosing a new primary. They use addresses.
+- The rights of an NF in Valkey did not include `INFO`, which its client asks for the role of a server. No NF would have started with the watchers.
+- `provisioning` lacked rights on six tables and two counters, so orders failed. `scripts/db/check_rights.py` compares the SQL of each program with its rights now, in CI too.
 
 **Limits.**
 
@@ -44,5 +46,6 @@
 
 **Verified.** 2026-12-30:
 
+- `scripts/test/packages-in-containers.sh` with the logins: 55 packages, 168 customers, 435 charges, none wrong.
 - `scripts/test/postgres-failover.sh`, 17 checks: refused logins and tables; the primary killed while a client wrote: 17 to 18 seconds without writes, and every confirmed row was there (114 and 145 rows).
-- `scripts/test/valkey-failover.sh`: refused keys and commands; the replica took over within 6 to 16 seconds.
+- `scripts/test/valkey-failover.sh`, 11 checks: refused keys and commands; the replica took over within 6 to 16 seconds. The client of the NFs found it by itself: nothing could be written for 4.4 seconds.
