@@ -98,14 +98,14 @@ Phones register, call, text and browse. Every second and every megabyte is price
 <h2 align="center">Architecture</h2>
 
 <p align="center">
-  <a href="docs/diagrams/web/readme-architecture-phone-v0.4.0.webp">
+  <a href="docs/diagrams/view/readme-architecture-v0.4.0.md">
     <img src="docs/diagrams/web/readme-architecture-v0.4.0.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
 
-<p align="center"><a href="docs/readme/architecture.md">All diagrams and every reference point</a> · <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.svg">this map as SVG</a> · <a href="docs/diagrams/web/the-road-to-6g-phone-v0.4.0.webp">The Road to 6G, for a phone</a> · <a href="docs/diagrams/the-road-to-6g-32k-v0.4.0.png">The Road to 6G: the 32K poster</a> (38 MB, for a computer)</p>
+<p align="center"><a href="docs/readme/architecture.md">All diagrams and every reference point</a> · <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.svg">this map as SVG</a> · <a href="docs/diagrams/view/the-road-to-6g-v0.4.0.md">The Road to 6G, for a phone</a> · <a href="docs/diagrams/the-road-to-6g-32k-v0.4.0.png">The Road to 6G: the 32K poster</a> (38 MB, for a computer)</p>
 
 <h2 align="center">Run it</h2>
 
