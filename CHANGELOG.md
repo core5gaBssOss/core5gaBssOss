@@ -85,7 +85,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Changed
 
-- CHF: calls of one IMS node no longer wait for each other, up to 8 sessions of a Diameter
+- CHF: calls of one IMS node no longer wait for each other, up to 32 sessions of a Diameter
   connection are served at a time (`diameter_lanes_per_connection`)
   ([ADR-0974](docs/decisions/ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md)).
 
