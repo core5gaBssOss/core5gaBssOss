@@ -89,8 +89,8 @@ struct RatingResult {
     // every existing offering's behaviour untouched.
     double poolOctetsPerSecond = 0.0;
     double poolOctetsPerServiceUnit = 0.0;
-    // ADR-0989: a price for a time (a minute of a call) can be granted several times at once, by its
-    // `unitsPerGrant` characteristic, so that a call does not come back every minute.
+    // ADR-0989: a price for a time (a minute of a call) can be granted several times at once, by
+    // its `unitsPerGrant` characteristic, so that a call does not come back every minute.
     int unitsPerGrant = 1;
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
