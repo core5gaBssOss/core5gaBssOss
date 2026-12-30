@@ -38,6 +38,17 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Analytics** (e.g. 1,000 requests about the load of the network) | **Supported from v0.5.0** | the analytics API of the NEF has its own price; every kind of analytics costs the same |
 | **Partner applications (CAPIF)** (e.g. 500 location requests for an app of a partner) | **Supported from v0.5.0** | the application is onboarded at the CAPIF core function, gets a token for the APIs it may use, and the NEF charges each call at its own price ([ADR-0994](../decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md)); set `capif` and `rating_groups` in `config/nef.json` |
 | **2G and 3G calls** (e.g. 0.08 EUR a minute on 2G) | **Supported from v0.5.0** | the exchange (MSC) asks the CHF over CAP before the call starts and reports how long it lasted; the CAMEL service key is the rating group. Tested with a simulated MSC ([ADR-0985](../decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)) |
+| **Drone operator package** (e.g. a drone or a fleet with one balance) | **Supported from v0.5.0** | flight information, traffic management, network forecasts, the control link on its slice and the video, each at its price ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Vehicle fleet package** (e.g. the cars of a company) | **Supported from v0.5.0** | settings, messages, vehicle data at home and abroad, internet for passengers and calls from the car ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Warehouse package** (e.g. tags, scanners and Wi-Fi of one site) | **Supported from v0.5.0** | requests for tags, RedCap scanners, Wi-Fi and the factory network, each at its price ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Partner package** (e.g. an application that uses five APIs) | **Supported from v0.5.0** | each API has its own price: quality, location, analytics, tags, vehicle settings ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Smart company** (e.g. people, drones, vehicles and tags on one bill) | **Supported from v0.5.0** | one balance pays for data, Wi-Fi, calls, drone requests, vehicle messages, tags and API calls ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Drone delivery** (e.g. 0.10 EUR for each minute of the control link) | **Supported from v0.5.0** | the link is charged by time on its slice, flight paths and parcel tags for each request ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Remote driving** (e.g. 0.20 EUR for each minute) | **Supported from v0.5.0** | time on the vehicle slice, and each request for a session or for quality ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Rescue team** (e.g. satellite, drone and vehicles together) | **Supported from v0.5.0** | satellite data, a low latency slice, drone requests and vehicle messages, one balance for the team ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Event pass** (e.g. one price for a day at a festival) | **Supported from v0.5.0** | the premium slice, nearby discovery and edge services cost nothing more ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Travel pass** (e.g. one price for a week abroad) | **Supported from v0.5.0** | data in every network abroad costs nothing more; at home the own product goes on ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
+| **Pocket money** (e.g. a child with a limit of 10 EUR) | **Supported from v0.5.0** | each person has a limit on the shared balance, for data, SMS, MMS, edge services, nearby discovery and API calls ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). Catalogue data; tested with requests of a script |
 
 **Every product is tested in every load run** ([ADR-0967](../decisions/ADR-0967-every-product-of-the-readme-is-charged-and-checked-in-every.md)). The main traffic has the bundles of
 [`bundles.json`](../../scripts/e2e-voice/bundles.json); [`product_round.py`](../../scripts/e2e-voice/product_round.py) orders, charges and bills every product, case by case, and compares
@@ -65,6 +76,7 @@ does not price is charged at the standard tariff.
 | Business with roaming | 7,000 | enterprise, postpaid | Data at home 0.90 per GB; Data abroad 2.00 per 100 MB |
 
 The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 144: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company, speed steps, partner applications, drone traffic management and connected vehicle services are new (cases 108 to 144).
+With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md) it has 250 (cases 145 to 250), which divide 100,000 customers evenly: 200 consumers and 200 enterprise customers each.
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -212,6 +224,115 @@ The product round has 107 cases, each for 100 consumers and 100 enterprise custo
 | 142 | connected vehicle services | 1 request | 0.04 | 0.02 |
 | 143 | connected vehicle services | 50 requests | 2 | 1 |
 | 144 | connected vehicle services | all 500 requests | 20 | 10 |
+| 145 | drone operator package | 10 flight information requests | 0.8 | 0.4 |
+| 146 | drone operator package | 10 traffic requests | 1 | 0.5 |
+| 147 | drone operator package | 5 network forecasts | 0.2 | 0.1 |
+| 148 | drone operator package | control link, 100 MB | 0.6 | 0.3 |
+| 149 | drone operator package | video, 2 GB | 3 | 1.5 |
+| 150 | drone operator package | shared: 10 flight information requests | 0.8 | 0.4 |
+| 151 | drone operator package | shared: 10 traffic requests | 1 | 0.5 |
+| 152 | drone operator package | shared: 5 network forecasts | 0.2 | 0.1 |
+| 153 | drone operator package | shared: control link, 100 MB | 0.6 | 0.3 |
+| 154 | drone operator package | shared: video, 2 GB | 3 | 1.5 |
+| 155 | vehicle fleet package | 10 settings | 0.5 | 0.25 |
+| 156 | vehicle fleet package | 100 messages | 3 | 1.5 |
+| 157 | vehicle fleet package | vehicle data, 500 MB | 2 | 1 |
+| 158 | vehicle fleet package | vehicle data abroad, 50 MB | 0.5 | 0.25 |
+| 159 | vehicle fleet package | internet for passengers, 2 GB | 2 | 1 |
+| 160 | vehicle fleet package | call from the car, 10 minutes | 0.5 | 0.25 |
+| 161 | vehicle fleet package | shared: 10 settings | 0.5 | 0.25 |
+| 162 | vehicle fleet package | shared: 100 messages | 3 | 1.5 |
+| 163 | vehicle fleet package | shared: vehicle data, 500 MB | 2 | 1 |
+| 164 | vehicle fleet package | shared: vehicle data abroad, 50 MB | 0.5 | 0.25 |
+| 165 | vehicle fleet package | shared: internet for passengers, 2 GB | 2 | 1 |
+| 166 | vehicle fleet package | shared: call from the car, 10 minutes | 0.5 | 0.25 |
+| 167 | warehouse package | 100 tag requests | 3 | 1.5 |
+| 168 | warehouse package | scanner, 100 MB | 0.1 | 0.05 |
+| 169 | warehouse package | Wi-Fi, 1 GB | 0.3 | 0.15 |
+| 170 | warehouse package | factory network, 500 MB | 0.25 | 0.125 |
+| 171 | warehouse package | other data, 100 MB | 0.2 | 0.1 |
+| 172 | warehouse package | shared: 100 tag requests | 3 | 1.5 |
+| 173 | warehouse package | shared: scanner, 100 MB | 0.1 | 0.05 |
+| 174 | warehouse package | shared: Wi-Fi, 1 GB | 0.3 | 0.15 |
+| 175 | warehouse package | shared: factory network, 500 MB | 0.25 | 0.125 |
+| 176 | warehouse package | shared: other data, 100 MB | 0.2 | 0.1 |
+| 177 | partner package, a price for each API | 10 calls, quality | 0.3 | 0.15 |
+| 178 | partner package, a price for each API | 10 calls, location | 0.5 | 0.25 |
+| 179 | partner package, a price for each API | 10 calls, analytics | 0.2 | 0.1 |
+| 180 | partner package, a price for each API | 10 calls, tags | 0.4 | 0.2 |
+| 181 | partner package, a price for each API | 10 calls, vehicle settings | 0.6 | 0.3 |
+| 182 | 7-day pass, one price | 1 MB | 10 | 5 |
+| 183 | 7-day pass, one price | 5 GB | 10 | 5 |
+| 184 | 30-day pass, one price | 1 MB | 30 | 15 |
+| 185 | 30-day pass, one price | 5 GB | 30 | 15 |
+| 186 | drone day pass, one price | 20 requests | 8 | 4 |
+| 187 | drone day pass, one price | control link, 1 GB | 8 | 4 |
+| 188 | drone day pass, one price | not in the pass: other data, 500 MB | 8.5 | 4.25 |
+| 189 | drone services | 10 requests | 1 | 0.5 |
+| 190 | vehicle services | 10 requests | 0.8 | 0.4 |
+| 191 | analytics | 100 requests | 5 | 2.5 |
+| 192 | partner applications | 10 calls | 0.3 | 0.15 |
+| 193 | 2G and 3G calls | 2G, 10 seconds | 0.013333 | 0.006667 |
+| 194 | 2G and 3G calls | 3G, 1 hour | 3 | 1.5 |
+| 195 | company limits | 5 drone requests within the limit of the company | 0.5 | 0.25 |
+| 196 | company limits | 20 drone requests over the limit of the company | 0 | 0 |
+| 197 | company limits | 10 vehicle messages within the limit of the department | 0.5 | 0.25 |
+| 198 | company limits | 40 vehicle messages over the limit of the department | 0 | 0 |
+| 199 | company limits | 25 tag requests within the limit of the employee | 0.5 | 0.25 |
+| 200 | company limits | 100 tag requests over the limit of the employee | 0 | 0 |
+| 201 | smart company | employee, data, 500 MB | 0.4 | 0.2 |
+| 202 | smart company | employee, Wi-Fi, 1 GB | 0.2 | 0.1 |
+| 203 | smart company | employee, call, 10 minutes | 0.2 | 0.1 |
+| 204 | smart company | drone, 10 requests | 0.9 | 0.45 |
+| 205 | smart company | vehicle, 20 messages | 0.5 | 0.25 |
+| 206 | smart company | tags, 50 requests | 1 | 0.5 |
+| 207 | smart company | application, 20 calls | 0.2 | 0.1 |
+| 208 | smart company | shared: employee, data, 500 MB | 0.4 | 0.2 |
+| 209 | smart company | shared: employee, Wi-Fi, 1 GB | 0.2 | 0.1 |
+| 210 | smart company | shared: employee, call, 10 minutes | 0.2 | 0.1 |
+| 211 | smart company | shared: drone, 10 requests | 0.9 | 0.45 |
+| 212 | smart company | shared: vehicle, 20 messages | 0.5 | 0.25 |
+| 213 | smart company | shared: tags, 50 requests | 1 | 0.5 |
+| 214 | smart company | shared: application, 20 calls | 0.2 | 0.1 |
+| 215 | drone delivery | control link, 30 minutes | 3 | 1.5 |
+| 216 | drone delivery | 4 flight path requests | 0.6 | 0.3 |
+| 217 | drone delivery | 10 parcel tags | 0.2 | 0.1 |
+| 218 | drone delivery | shared: control link, 30 minutes | 3 | 1.5 |
+| 219 | drone delivery | shared: 4 flight path requests | 0.6 | 0.3 |
+| 220 | drone delivery | shared: 10 parcel tags | 0.2 | 0.1 |
+| 221 | remote driving | driving, 10 minutes | 2 | 1 |
+| 222 | remote driving | 2 session requests | 0.4 | 0.2 |
+| 223 | remote driving | 1 quality request | 0.1 | 0.05 |
+| 224 | remote driving | shared: driving, 10 minutes | 2 | 1 |
+| 225 | remote driving | shared: 2 session requests | 0.4 | 0.2 |
+| 226 | remote driving | shared: 1 quality request | 0.1 | 0.05 |
+| 227 | rescue team | satellite, 100 MB | 0.8 | 0.4 |
+| 228 | rescue team | drone video, low latency, 200 MB | 1 | 0.5 |
+| 229 | rescue team | 10 drone requests | 0.5 | 0.25 |
+| 230 | rescue team | 50 vehicle messages | 0.5 | 0.25 |
+| 231 | rescue team | shared: satellite, 100 MB | 0.8 | 0.4 |
+| 232 | rescue team | shared: drone video, low latency, 200 MB | 1 | 0.5 |
+| 233 | rescue team | shared: 10 drone requests | 0.5 | 0.25 |
+| 234 | rescue team | shared: 50 vehicle messages | 0.5 | 0.25 |
+| 235 | event pass, one price | premium slice, 5 GB | 6 | 3 |
+| 236 | event pass, one price | 10 nearby matches | 6 | 3 |
+| 237 | event pass, one price | 20 edge requests | 6 | 3 |
+| 238 | travel pass, one price | abroad, 2 GB | 15 | 7.5 |
+| 239 | travel pass, one price | another network abroad, 500 MB | 15 | 7.5 |
+| 240 | travel pass, one price | not in the pass: at home, 500 MB | 15.5 | 7.75 |
+| 241 | company limits | 10 SMS within the limit of the employee | 0.5 | 0.25 |
+| 242 | company limits | 50 SMS over the limit of the employee | 0 | 0 |
+| 243 | company limits | 5 MMS within the limit of the employee | 0.5 | 0.25 |
+| 244 | company limits | 20 MMS over the limit of the employee | 0 | 0 |
+| 245 | company limits | 25 edge requests within the limit of the employee | 0.5 | 0.25 |
+| 246 | company limits | 100 edge requests over the limit of the employee | 0 | 0 |
+| 247 | company limits | 10 nearby matches within the limit of the employee | 0.4 | 0.2 |
+| 248 | company limits | 50 nearby matches over the limit of the employee | 0 | 0 |
+| 249 | company limits | 50 API calls within the limit of the employee | 0.5 | 0.25 |
+| 250 | company limits | 200 API calls over the limit of the employee | 0 | 0 |
+
+**Patterns of use** ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): beside one charge for each customer, [`usage_patterns.py`](../../scripts/e2e-voice/usage_patterns.py) tries a whole day on one bill, random use against a model, each request sent twice,
+a balance used to the last cent, ten people at once on one balance or one limit, a changed product, a pause, and a CHF that is killed while sessions are open.
 
 **The test of each release** ([ADR-0968](../decisions/ADR-0968-each-release-is-tested-with-half-enterprise-customers-slice.md)): first 100,000 customers, 50,000 consumer and 50,000 enterprise, with 2 million CDRs, and at least 100 product cases for 100 consumers and 100 enterprise customers each. No release is published
 without it. Then, if there is time before the next release, 8 million more, 10 million in all. From v0.5.0 every one of the 100,000 customers
@@ -232,6 +353,7 @@ and 20,000 enterprise customers.
 | v0.5.0, planned | Partner applications (CAPIF): an app of a partner is onboarded, gets a token for the APIs it may use, and pays for each call | built for v0.5.0 ([ADR-0993](../decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md), [ADR-0994](../decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md)) |
 | v0.5.0, planned | Drone traffic management: a price for each request of a drone system about control modes, no-transmit zones, collision warnings and flight paths | built for v0.5.0 ([ADR-0996](../decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)) |
 | v0.5.0, planned | Connected vehicle services: a price for each request of a vehicle application about messages, groups, sessions, radio settings and quality | built for v0.5.0 ([ADR-0997](../decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md)) |
+| v0.5.0, planned | Packages for drone operators, vehicle fleets, warehouses, partners, a whole company, drone delivery, remote driving and rescue teams; passes for a week, a month, a drone, an event and a journey; pocket money | built for v0.5.0 ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)) |
 | v0.5.0, planned | Analytics for business customers: a price for each request about data network performance, Wi-Fi performance or how users spread | NWDAF analytics, sold through the NEF's API calls; not built as a product yet |
 
 **Which product applies to which customer** ([ADR-0850](../decisions/ADR-0850-the-chf-rates-each-customer-from-the-products-they-bought.md)): with

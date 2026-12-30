@@ -38,7 +38,7 @@ def customers_of(cells, first_imsi):
             out.append({"supi": supi, "case": cell["case"], "segment": cell["segment"], "visits": visits, "more": 0, "eur": eur,
                         "shared": shared, "prepaid": shared or limited or cell["segment"] == pr.CONSUMER,
                         "bucket": ("limited-" + supi if limited else
-                                   "equal-%s-%015d-%d" % (name, first_imsi, k) if shared else supi),
+                                   "equal-%s-%015d-%d" % (name + pr.SHARED_CASES[cell["case"]], first_imsi, k) if shared else supi),
                         "once": pr.PASSES.get(pr.CASES[cell["case"]][1], (0, 0.0))[1] * pr.FACTOR[cell["segment"]],
                         "limited": limited, "start": math.ceil(visits * eur) + 100})
             if limited:  # what the balance of the company has

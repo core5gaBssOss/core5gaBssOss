@@ -822,10 +822,12 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     struct Answer {
         std::string status;
         bool replayed = false;
+        std::string debited; // ADR-1000: the status of the debit made with it
     };
     const auto post = [&](const char* resource,
                           const std::string& step,
-                          const std::string& body) -> std::optional<Answer> {
+                          const std::string& body,
+                          double debit = 0.0) -> std::optional<Answer> {
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = balance_management_base() + kBalanceManagementApiRoot + resource;
@@ -834,6 +836,9 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         req.headers.emplace("x-chf-charging-data-ref", settlement.charging_data_ref);
         if (!settlement.key.empty()) {
             req.headers.emplace("idempotency-key", settlement.key + step);
+        }
+        if (debit > 0.0) {
+            req.headers.emplace("x-chf-debit", fmt::format("{}", debit));
         }
         req.body = body;
         const auto resp = balance_client.send(req);
@@ -849,6 +854,9 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
             answer.status = parsed.value("status", "");
         }
         answer.replayed = resp->headers.find("x-idempotent-replay") != resp->headers.end();
+        if (const auto it = resp->headers.find("x-debit-status"); it != resp->headers.end()) {
+            answer.debited = it->second;
+        }
         return answer;
     };
 
@@ -883,7 +891,10 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
     unreserve_req.description = settlement.description + " (unreserve before commit)";
     unreserve_req.usageType = "monetary";
     unreserve_req.relatedParty = the_user(settlement.supi);
-    const auto unreserved = post("/reserveBalance", ":unreserve", json(unreserve_req).dump());
+    // ADR-1000: the balance debits in the same step. Between two steps another member of a shared
+    // balance could spend the money, and this use would have been for nothing.
+    const auto unreserved = post(
+        "/reserveBalance", ":unreserve", json(unreserve_req).dump(), undo ? 0.0 : settlement.debit);
     if (!unreserved.has_value()) {
         return false;
     }
@@ -909,6 +920,19 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
                      settlement.supi);
         return true;
     }
+    const auto not_covered = [&settlement] {
+        spdlog::error("chf: the balance of {} does not cover the debit of {} for {}",
+                      settlement.supi,
+                      settlement.debit,
+                      settlement.charging_data_ref);
+    };
+    if (!unreserved->debited.empty()) {
+        if (unreserved->debited == "failed") {
+            not_covered();
+        }
+        return true;
+    }
+    // A balance system without that step.
     bss_sid::AdjustBalance adjust_req{};
     bss_sid::Quantity debit{};
     debit.amount = -settlement.debit;
@@ -923,10 +947,7 @@ bool send_settlement(sbi_core::http2::Client& balance_client, const Settlement& 
         return false;
     }
     if (debited->status == "failed") {
-        spdlog::error("chf: the balance of {} does not cover the debit of {} for {}",
-                      settlement.supi,
-                      settlement.debit,
-                      settlement.charging_data_ref);
+        not_covered();
     }
     return true;
 }

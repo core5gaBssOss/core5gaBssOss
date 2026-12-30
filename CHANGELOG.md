@@ -31,6 +31,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-0998](docs/decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md)).
 - **Ambient IoT:** running inventories and commands go on after a restart of the AIOTF
   ([ADR-0999](docs/decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md)).
+- **Shared balances under a rush:** when many people used one nearly empty balance at the same moment, some uses were not paid. The balance now settles a use in one step
+  ([ADR-1000](docs/decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). With it come 106 new product cases (250 in all) and nine patterns of use as tests.
 - **NRF memory:** the NRF kept the result of every discovery for ever and grew by about 2 MB an hour in the 8 million run.
   A result is now kept for its validity period, and at most 10,000 of them.
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):

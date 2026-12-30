@@ -889,7 +889,8 @@
   "ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md",
   "ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md",
   "ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md",
-  "ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md"
+  "ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md",
+  "ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md"
  ],
  "split_commit": "0530e4f"
 }

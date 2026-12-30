@@ -891,6 +891,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0997](decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md) The VAE server sends messages to vehicles and serves ten of its APIs
 - [0998](decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md) A vehicle keeps its V2X authorization at a new AMF and is paged for its policy
 - [0999](decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md) Ambient IoT operations go on after a restart of the AIOTF
+- [1000](decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md) A settlement debits in one step, and patterns of use find what single charges do not
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

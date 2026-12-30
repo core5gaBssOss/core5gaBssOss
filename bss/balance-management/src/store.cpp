@@ -528,16 +528,9 @@ bool count_for_party(pqxx::work& txn,
 
 } // namespace
 
-MutationResult<bss_sid::AdjustBalance>
-BalanceStore::adjust(bss_sid::AdjustBalance request,
-                     const std::optional<std::string>& idempotency_key) {
-    auto lease = pool_.acquire();
-    pqxx::work txn(lease.conn());
-    if (const auto first = first_answer(txn, idempotency_key)) {
-        const auto record = first->get<bss_sid::AdjustBalance>();
-        return {record, record.status == "completed", true};
-    }
+namespace {
 
+bool adjust_in(pqxx::work& txn, const std::string& base_url, bss_sid::AdjustBalance& request) {
     const std::string bucket_id = request.bucket->id;
     const double amount = amount_value_of(request.amount);
     const auto units = amount_units_of(request.amount);
@@ -555,7 +548,7 @@ BalanceStore::adjust(bss_sid::AdjustBalance request,
 
     const auto adjust_id = next_id(txn, "adjust_balance_id_seq");
     request.id = adjust_id;
-    request.href = resource_base_url_ + "/adjustBalance/" + adjust_id;
+    request.href = base_url + "/adjustBalance/" + adjust_id;
     request.status = succeeded ? "completed" : "failed";
     txn.exec("INSERT INTO balance_mgmt.adjust_balance (id, href, description, bucket_id, "
              "party_account_id, party_account, reason, adjust_type, amount_value, amount_units, "
@@ -585,6 +578,44 @@ BalanceStore::adjust(bss_sid::AdjustBalance request,
                           vf_start(request.validFor),
                           vf_end(request.validFor)});
     write_audit(txn, "ADJUST_BALANCE", adjust_id, "balance.adjust", json(request).dump());
+    return succeeded;
+}
+
+// ADR-1000: the debit that settles a reservation, recorded as the CHF's own adjustBalance would be.
+std::string debit_in(pqxx::work& txn,
+                     const std::string& base_url,
+                     const bss_sid::ReserveBalance& unreserve,
+                     double amount) {
+    static constexpr std::string_view kStep = " (unreserve before commit)";
+    bss_sid::AdjustBalance debit{};
+    bss_sid::Quantity quantity{};
+    quantity.amount = -amount;
+    debit.amount = quantity;
+    debit.bucket = unreserve.bucket;
+    debit.adjustType = "oneTime";
+    auto description = unreserve.description.value_or("");
+    if (description.ends_with(kStep)) {
+        description.resize(description.size() - kStep.size());
+    }
+    debit.description = description + " (commit)";
+    debit.usageType = unreserve.usageType;
+    debit.relatedParty = unreserve.relatedParty;
+    return adjust_in(txn, base_url, debit) ? "completed" : "failed";
+}
+
+} // namespace
+
+MutationResult<bss_sid::AdjustBalance>
+BalanceStore::adjust(bss_sid::AdjustBalance request,
+                     const std::optional<std::string>& idempotency_key) {
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    if (const auto first = first_answer(txn, idempotency_key)) {
+        const auto record = first->get<bss_sid::AdjustBalance>();
+        return {record, record.status == "completed", true};
+    }
+
+    const bool succeeded = adjust_in(txn, resource_base_url_, request);
     keep_answer(txn, idempotency_key, json(request));
     txn.commit();
     return {request, succeeded};
@@ -611,12 +642,17 @@ std::optional<bss_sid::AdjustBalance> BalanceStore::get_adjust(const std::string
 MutationResult<bss_sid::ReserveBalance>
 BalanceStore::reserve(bss_sid::ReserveBalance request,
                       std::optional<std::string> charging_data_ref,
-                      const std::optional<std::string>& idempotency_key) {
+                      const std::optional<std::string>& idempotency_key,
+                      std::optional<double> debit) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
     if (const auto first = first_answer(txn, idempotency_key)) {
         const auto record = first->get<bss_sid::ReserveBalance>();
-        return {record, record.status == "completed", true};
+        return {record,
+                record.status == "completed",
+                true,
+                first->contains("debited") ? std::make_optional(first->at("debited"))
+                                           : std::nullopt};
     }
 
     const std::string bucket_id = request.bucket->id;
@@ -686,9 +722,15 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                           vf_end(request.validFor),
                           charging_data_ref});
     write_audit(txn, "RESERVE_BALANCE", reserve_id, "balance.reserve", json(request).dump());
-    keep_answer(txn, idempotency_key, json(request));
+    json answer = request;
+    std::optional<std::string> debited;
+    if (debit.has_value()) {
+        debited = debit_in(txn, resource_base_url_, request, *debit);
+        answer["debited"] = *debited; // for a repeat of this request; not a TMF654 field
+    }
+    keep_answer(txn, idempotency_key, answer);
     txn.commit();
-    return {request, succeeded};
+    return {request, succeeded, false, debited};
 }
 
 std::optional<bss_sid::ReserveBalance> BalanceStore::get_reserve(const std::string& id) {

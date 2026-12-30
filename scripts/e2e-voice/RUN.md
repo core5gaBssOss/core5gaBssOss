@@ -128,7 +128,7 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    and compare each with its CDRs. Keep the evidence.
 8. **Product round**, in every run, also at a stop in between, with the traffic stopped and the same programs. All roaming customers
    (`roaming_sessions.py --limit 5000`), the three speed steps on a customer who has used nothing yet, and all product cases, each for 100 consumers and 100 enterprise customers
-   (IMSIs 999700900000001 to 999700900021400, about 4 minutes, measured on another machine):
+   (IMSIs 999700900000001 to 999700900050000 with 250 cases, about 4 minutes, measured on another machine):
 
    ```sh
    python3 scripts/e2e-voice/product_round.py shared-balances --first-imsi 999700900000001 | psql <charging database> -q -v ON_ERROR_STOP=1
@@ -136,6 +136,15 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    python3 scripts/e2e-voice/product_round.py check --expected $RUN/expected.json --cdrs $RUN/round-cdrs.tsv --balances $RUN/balances.tsv
    python3 scripts/e2e-voice/product_round.py bills $ARGS --cdrs $RUN/bills.tsv --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
    python3 scripts/e2e-voice/product_round.py shared-bills --expected $RUN/expected.json --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
+   ```
+
+   Then the patterns of use, on other customers (ADR-1000). Between `run` and `resume` kill the CHF (`SIGKILL`) and start it again:
+
+   ```sh
+   python3 scripts/e2e-voice/usage_patterns.py shared-balances --first-imsi 999700960000001 | psql <charging database> -q -v ON_ERROR_STOP=1
+   python3 scripts/e2e-voice/usage_patterns.py run --first-imsi 999700960000001 --first-msisdn 99971600000001 --state $RUN/patterns.json
+   python3 scripts/e2e-voice/usage_patterns.py resume --state $RUN/patterns.json
+   python3 scripts/e2e-voice/usage_patterns.py check --state $RUN/patterns.json --cdrs $RUN/pattern-cdrs.tsv --balances $RUN/balances.tsv
    ```
 
    `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.

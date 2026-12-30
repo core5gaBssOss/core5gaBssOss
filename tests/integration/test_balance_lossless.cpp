@@ -256,6 +256,61 @@ TEST_F(BalanceLossless, ParallelReservesNeverOverdraw) {
     EXPECT_DOUBLE_EQ(*b->reservedValue->value, 100.0);
 }
 
+// ADR-1000: the settlement of one member gave the money back and took it again in two steps.
+// Another member could spend it in between, and the first one's use was for nothing.
+TEST_F(BalanceLossless, WhatWasUsedIsPaidThoughOthersWantTheSameMoney) {
+    provisioned_bucket("test-bal-rush", 3.0);
+    const auto request = [](double amount) {
+        bss_sid::ReserveBalance r;
+        r.bucket = bss_sid::BucketRef{"test-bal-rush", std::nullopt, std::nullopt};
+        r.amount = bss_sid::Quantity{amount, "USD"};
+        r.description = "use (unreserve before commit)";
+        return r;
+    };
+    std::atomic<int> served{0};
+    std::atomic<int> unpaid{0};
+    {
+        std::vector<std::jthread> people;
+        for (int i = 0; i < 16; ++i) {
+            people.emplace_back([&] {
+                for (int j = 0; j < 4; ++j) {
+                    if (store.reserve(request(0.5)).succeeded) {
+                        ++served;
+                        const auto settled =
+                            store.reserve(request(-0.5), std::nullopt, std::nullopt, /*debit=*/0.5);
+                        unpaid += settled.debited == "completed" ? 0 : 1;
+                    }
+                }
+            });
+        }
+    }
+    EXPECT_EQ(served, 6) << "3 pays for six uses of 0.5";
+    EXPECT_EQ(unpaid, 0);
+    const auto left = store.get_bucket("test-bal-rush");
+    EXPECT_DOUBLE_EQ(*left->remainingValue->value, 0.0);
+    EXPECT_DOUBLE_EQ(*left->reservedValue->value, 0.0);
+}
+
+TEST_F(BalanceLossless, ASettlementGivesBackTheRestAndIsDoneOnce) {
+    provisioned_bucket("test-bal-settle", 10.0);
+    const std::string key =
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ":settle";
+    bss_sid::ReserveBalance r;
+    r.bucket = bss_sid::BucketRef{"test-bal-settle", std::nullopt, std::nullopt};
+    r.amount = bss_sid::Quantity{4.0, "USD"};
+    ASSERT_TRUE(store.reserve(r).succeeded);
+    r.amount = bss_sid::Quantity{-4.0, "USD"};
+    for (const bool again : {false, true}) {
+        const auto settled = store.reserve(r, "chg-1", key, 1.5);
+        EXPECT_TRUE(settled.succeeded);
+        EXPECT_EQ(settled.replayed, again);
+        EXPECT_EQ(settled.debited, "completed");
+        const auto left = store.get_bucket("test-bal-settle");
+        EXPECT_DOUBLE_EQ(*left->remainingValue->value, 8.5);
+        EXPECT_DOUBLE_EQ(*left->reservedValue->value, 0.0);
+    }
+}
+
 TEST_F(BalanceLossless, ToppingUpForAnUnknownAccountIsA400) {
     bss_sid::TopupBalance t;
     t.bucket = bss_sid::BucketRef{"test-bal-noacct", std::nullopt, std::nullopt};

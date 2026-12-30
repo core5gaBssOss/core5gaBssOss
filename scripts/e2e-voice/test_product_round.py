@@ -43,9 +43,12 @@ class Products(unittest.TestCase):
         for c in pr.customers_of(1, 100):
             if c["shared"]:
                 groups.setdefault(c["bucket"], []).append((c["case"], c["segment"]))
-        self.assertEqual(len(groups), 200)
+        kinds = set(pr.SHARED_CASES.values())
+        self.assertEqual(len(kinds), 1 + len(pr.PACKAGES) + len(pr.MORE_PACKAGES))
+        self.assertEqual(len(groups), 200 * len(kinds))
         for members in groups.values():
-            self.assertEqual([n for n, _ in members], list(pr.SHARED_CASES))
+            self.assertEqual([n for n, _ in members], [n for n, kind in pr.SHARED_CASES.items()
+                                                       if kind == pr.SHARED_CASES[members[0][0]]])
             self.assertEqual(len({s for _, s in members}), 1)
 
     def test_a_session_reports_at_each_grant_and_uses_no_more(self):
@@ -66,7 +69,27 @@ class Products(unittest.TestCase):
                 least = min(pr.limits_of(number, pr.CONSUMER, visits).values())
                 fits = pr.CASES[number][3] > 0
                 self.assertTrue(least >= 0.5 * (visits - 1) + 0.2 + grant if fits else least < grant, pr.CASES[number][0])
-        self.assertEqual(len(pr.LIMIT_CASES), 6)
+        self.assertEqual(len(pr.LIMIT_CASES), 22)
+
+    def test_a_refused_request_costs_more_than_its_limit_and_less_than_the_others(self):
+        found = 0
+        for number, limits in pr.LIMIT_CASES.items():
+            act = pr.CASES[number][2]
+            if act[0] == "event" and act[-1] == "refused":
+                body = act[2]("imsi-1", 1)
+                asked = body["multipleUnitUsage"][0]
+                price, = [x for x in pr.OFFERINGS[pr.LIMITED] if x["rating_group"] == asked["ratingGroup"]]
+                eur = price["eur"] / price["per"][0] * asked["requestedUnit"]["serviceSpecificUnits"]
+                self.assertEqual(body["oneTimeEventType"], "IEC")
+                self.assertEqual([level for level, limit in limits.items() if limit < eur], [min(limits, key=limits.get)])
+                found += 1
+        self.assertEqual(found, 8)
+
+    def test_a_package_costs_the_same_alone_and_from_a_shared_balance(self):
+        for name in (*pr.PACKAGES, *pr.MORE_PACKAGES):
+            cases = {case: eur for case, offering, _, eur in pr.CASES if offering == name}
+            alone = {case: eur for case, eur in cases.items() if not case.startswith("shared: ")}
+            self.assertEqual({"shared: " + case: eur for case, eur in alone.items()}, {c: e for c, e in cases.items() if c not in alone})
 
     def test_a_session_ends_once(self):
         self.assertEqual([pr.step(n, 3) for n in range(1, 6)], ["create", "update", "release", None, None])

@@ -660,3 +660,5 @@ Update 2026-12-30: ADR-0996 (all APIs of the UAE server, messages to drones, the
 Update 2026-12-30: ADR-0997 (ten APIs of the VAE server, messages to vehicles, QoS by reference, the product connected vehicle services) goes into v0.5.0.
 
 Update 2026-12-30: ADR-0998 (V2X at a new AMF, paging for a UE policy) and ADR-0999 (Ambient IoT operations outlast a restart) go into v0.5.0. With them the list of 2026-12-30 (CAPIF, drones, vehicles, gaps) is built.
+
+Update 2026-12-30: ADR-1000 goes into v0.5.0: a settlement debits in one step (a rush on a shared balance served more than it pays for), 250 product cases and nine patterns of use.

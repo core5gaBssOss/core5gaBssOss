@@ -37,6 +37,7 @@ template <typename T> struct MutationResult {
     T record;
     bool succeeded;
     bool replayed = false; // ADR-0862: a repeated request; no money moved this time
+    std::optional<std::string> debited = {}; // ADR-1000: status of a debit made with it
 };
 
 class BalanceStore {
@@ -106,7 +107,10 @@ public:
     MutationResult<bss_sid::ReserveBalance>
     reserve(bss_sid::ReserveBalance request,
             std::optional<std::string> charging_data_ref = std::nullopt,
-            const std::optional<std::string>& idempotency_key = std::nullopt);
+            const std::optional<std::string>& idempotency_key = std::nullopt,
+            // ADR-1000: with an unreserve, what the use cost. It is debited in the same
+            // transaction, so nobody else can spend the money in between.
+            std::optional<double> debit = std::nullopt);
     std::optional<bss_sid::ReserveBalance> get_reserve(const std::string& id);
 
     // ADR-0450: real observability for ADR-0449's pool hardening.
