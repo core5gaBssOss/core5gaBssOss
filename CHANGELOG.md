@@ -152,6 +152,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- A Valkey server that starts again waits until the watchers have decided which one is the primary; two at once were possible when it had a new address (ADR-1023).
+- The services that a partner network may call (`allowed_services` of the SEPP) can be set in the console (ADR-1026).
 - The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,
   calls from mobiles, and several calls at once on an association. It had worked only with our own
   test client ([ADR-0985](docs/decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)).

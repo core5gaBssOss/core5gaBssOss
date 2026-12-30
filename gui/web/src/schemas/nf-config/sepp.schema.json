@@ -317,6 +317,14 @@
           },
           "initiate": {
             "type": "boolean"
+          },
+          "allowed_services": {
+            "type": "array",
+            "title": "Services (API names) that this partner may call; without it, all",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },

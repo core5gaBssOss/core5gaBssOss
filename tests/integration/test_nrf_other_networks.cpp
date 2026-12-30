@@ -247,9 +247,13 @@ TEST_F(NrfOtherNetworks, AnAmfFindsTheUdmOfAnotherNetworkByItsNameAndNoAddress) 
     ASSERT_EQ(found.at("nfInstances").size(), 1U) << "the other UDM is for its own network";
     const auto& udm = found.at("nfInstances").at(0);
     EXPECT_EQ(udm.at("nfInstanceId"), kUdm);
-    EXPECT_EQ(udm.at("fqdn"), "udm.5gc.mnc002.mcc001.3gppnetwork.org");
-    EXPECT_EQ(udm.dump().find("10.2.0.1"), std::string::npos) << udm;
-    EXPECT_EQ(udm.at("nfServices").at(0).at("ipEndPoints").at(0).at("port"), 7781);
+    // ADR-1026: a name that only the other network's SEPP can read.
+    const std::string hidden = ".hidden.5gc.mnc002.mcc001.3gppnetwork.org";
+    EXPECT_TRUE(udm.at("fqdn").get<std::string>().ends_with(hidden)) << udm;
+    EXPECT_TRUE(udm.at("nfServices").at(0).at("fqdn").get<std::string>().ends_with(hidden)) << udm;
+    for (const char* inside : {"10.2.0.1", "udm.5gc", "7781", "ipEndPoints"}) {
+        EXPECT_EQ(udm.dump().find(inside), std::string::npos) << inside << " in " << udm;
+    }
     // The result is kept here, under an ID of this NRF.
     const auto kept =
         send("GET", kNrf01 + "/nnrf-disc/v1/searches/" + found.at("searchId").get<std::string>());
@@ -412,8 +416,12 @@ TEST_F(NrfOtherNetworks, TheVisitedNssfGetsTheSliceOfAHomeRoutedSessionFromTheHo
     http2::ClientResponse answer;
     nf_test::wait_until_ready([&] { return (answer = ask(roaming, of("02"))).status == 200; }, 10s);
     ASSERT_EQ(answer.status, 200) << answer.body;
-    EXPECT_EQ(json::parse(answer.body).at("nsiInformation"),
-              (json{{"nrfId", std::string(kNrfOf02) + "/nnrf-disc/v1"}, {"nsiId", "home-7"}}));
+    const auto nsi = json::parse(answer.body).at("nsiInformation");
+    EXPECT_EQ(nsi.at("nsiId"), "home-7");
+    // ADR-1026: the home network's NRF, under a name that only its SEPP can read.
+    EXPECT_TRUE(nsi.at("nrfId").get<std::string>().ends_with(
+        ".hidden.5gc.mnc002.mcc001.3gppnetwork.org/nnrf-disc/v1"))
+        << nsi;
 
     // A session with local breakout uses the visited network's slice.
     auto local = roaming;
