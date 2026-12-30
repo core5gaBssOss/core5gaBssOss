@@ -121,7 +121,7 @@ All 250 were tried on 2026-12-30 with 3 customers for each case and segment on t
 
 **Patterns of use**, in each release after the cases ([ADR-1000](decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): `scripts/test/patterns-in-containers.sh`, and on the test machine `usage_patterns.py` as in RUN.md. Nine patterns: day, random, twice, last cent, rush, limit, product, pause, crash.
 
-**The 53 products of [`PRODUCT_IDEAS.md`](PRODUCT_IDEAS.md)**, in each release after the patterns: `scripts/test/ideas-in-containers.sh` plays each for a consumer and an enterprise and compares every charge, share, purse and balance (ADR-1001 to ADR-1003). They are not in the big load yet: `product_round.py` needs cases for them first.
+**The 53 products of [`PRODUCT_IDEAS.md`](PRODUCT_IDEAS.md)**, in each release after the patterns: `scripts/test/ideas-in-containers.sh` plays each for a consumer and an enterprise and compares every charge, share, purse and balance (ADR-1001 to ADR-1004). On the test machine `idea_products.py run --times 100` as in RUN.md: 100 consumers and 100 enterprises for each product, 17,000 customers in all.
 Tried on 2026-12-30: 180 customers, 727 charges, 0 wrong, after the fault that the rush had found was repaired.
 
 Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that

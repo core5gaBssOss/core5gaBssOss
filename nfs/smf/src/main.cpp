@@ -8188,6 +8188,9 @@ int main() {
             if (body->ratType.has_value()) {
                 charging_context["ratType"] = json(*body->ratType);
             }
+            if (body->gpsi.has_value()) {
+                charging_context["gpsi"] = *body->gpsi; // ADR-1004
+            }
             const auto* visitor_of = home_chfs.home_of(*body->supi); // ADR-0919
             if (visitor_of != nullptr) {
                 charging_context["hPlmnId"] = visitor_of->plmn_id;

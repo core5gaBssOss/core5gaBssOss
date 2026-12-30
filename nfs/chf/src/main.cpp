@@ -830,6 +830,16 @@ int main() {
             try {
                 if (spending_counters.add(supi, amount)) {
                     spending_limit_notifier.status_changed(supi);
+                    // ADR-1004: a price can depend on it, as "counter.<policyCounterId>".
+                    for (const auto& counter : spending_counters.counters()) {
+                        const auto end = chf::counter_period_end(counter, std::time(nullptr));
+                        charging_data_store.facts().set(
+                            supi,
+                            "counter." + counter.id,
+                            spending_counters.status(supi, counter.id).value_or(""),
+                            end.has_value() ? std::optional(static_cast<std::int64_t>(*end) * 1000)
+                                            : std::nullopt);
+                    }
                 }
             } catch (const std::exception& e) {
                 spdlog::error("chf: policy counters of {} not updated: {}", supi, e.what());
@@ -2362,8 +2372,8 @@ int main() {
             return resp;
         });
 
-    // ADR-1003: a fact that prices depend on. {"value": true|false|number|string|null, "until"?}.
-    // Not a 3GPP resource, as the routes above.
+    // ADR-1003: a fact that prices depend on. {"value": true|false|number|string|null, "until"?,
+    // "since"?}. Not a 3GPP resource, as the routes above.
     server.add_route(
         "PUT",
         "/chf-admin/v1/facts/{subject}/{fact}",
@@ -2379,8 +2389,21 @@ int main() {
             }
             if (!body.is_object() || !body.contains("value") || body.at("value").is_structured() ||
                 body.at("value").dump().size() > 256 ||
-                body.size() != (body.contains("until") ? 2U : 1U)) {
-                return refuse(R"(body must be {"value": one value, "until"?: a time})");
+                body.size() != 1U + body.count("until") + body.count("since")) {
+                return refuse(
+                    R"(body must be {"value": one value, "until"?: a time, "since"?: a time})");
+            }
+            std::optional<std::int64_t> since;
+            if (body.contains("since")) {
+                const auto time = body.at("since").is_string()
+                                      ? sbi_core::parse_rfc3339(body.at("since").get<std::string>())
+                                      : std::nullopt;
+                if (!time.has_value()) {
+                    return refuse("since must be a time");
+                }
+                since =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(time->time_since_epoch())
+                        .count();
             }
             std::optional<std::int64_t> until;
             if (body.contains("until")) {
@@ -2393,7 +2416,7 @@ int main() {
                 }
                 until = static_cast<std::int64_t>(*time) * 1000;
             }
-            charging_data_store.facts().set(subject, fact, body.at("value"), until);
+            charging_data_store.facts().set(subject, fact, body.at("value"), until, since);
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;

@@ -87,5 +87,12 @@
     "refresh_seconds": 60,
     "log_interval_ms": 5000,
     "max_logs": 100000
+  },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
   }
 }

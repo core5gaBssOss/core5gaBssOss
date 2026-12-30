@@ -4,7 +4,7 @@
   idea_products.py run   --first-imsi N --first-msisdn N --state state.json
   idea_products.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
 
-Each product is played once for a consumer and once for an enterprise, who pays half. Its amounts are worked out by hand.
+Each product is played for a consumer and for an enterprise, who pays half, with --times more than once. Its amounts are worked out by hand.
 `run` stops at a wrong answer; `check` compares every charge and every balance. What another part of the network would tell the
 CHF (a car moves, a drone arrived, a slice is busy) is told by this script here: that part is simulated.
 """
@@ -47,6 +47,19 @@ def not_(fact, value=True):
     return {"fact": fact, "isNot": value}
 
 
+TOKENS, TOKENS_LOCK = {}, threading.Lock()
+
+
+def token(scope):
+    """One for all, a new one each five minutes."""
+    with TOKENS_LOCK:
+        got, at = TOKENS.get(scope, (None, 0))
+        if time.time() - at > 300:
+            got, at = pr.token(scope), time.time()
+            TOKENS[scope] = (got, at)
+        return got
+
+
 def http(method, url, body=None, bearer=None, key=None):
     tls = sb.curl_tls() if bearer is None else rs.tls()
     lines = ["url = " + sb.quoted(url), "request = " + method, 'write-out = "\\n%{http_code} %header{location}"', "silent", "max-time = 30"]
@@ -73,9 +86,11 @@ class Play:
         self.slack = dict.fromkeys(people, 0.0)
         self.charges = []  # [role, rating group, EUR, slack]
         self.purse = "purse-%d" % first_imsi
+        self.fault = False
 
     def call(self, method, url, body, want, chf=False, key=None):
-        status, where, text = http(method, url, body, pr.token("chf-admin" if "/chf-admin/" in url else "nchf-convergedcharging") if chf else None, key)
+        scope = "chf-admin" if "/chf-admin/" in url else "nchf-convergedcharging"
+        status, where, text = http(method, url, body, token(scope) if chf else None, key)
         if status != want:
             raise Wrong("HTTP %s, expected %s: %s %s: %s" % (status, want, method, url, text[:200]))
         return where, text
@@ -108,7 +123,7 @@ class Play:
         self.paid(role, act[1], eur, by)
 
     def refused(self, role, act):
-        status, _, text = http("POST", rs.SESSIONS, pr.before_served(act)[2](self.who[role], 1), pr.token("nchf-convergedcharging"))
+        status, _, text = http("POST", rs.SESSIONS, pr.before_served(act)[2](self.who[role], 1), token("nchf-convergedcharging"))
         if status not in ("402", "403"):
             raise Wrong("HTTP %s, expected a refusal: %s" % (status, text[:200]))
         self.charges.append([role, act[1], 0.0, 0.0])
@@ -267,7 +282,10 @@ def deadline(w):
 
 
 def slow_free(w):
-    w.part_of_time("user", minutes(10), 1.0, "user", "slowest-step", (False, True), (1, 0))
+    """The CHF's own counter `speed-limit` of config/chf.json has its last step at EUR 30 a month."""
+    w.use("user", minutes(10), 1.0)
+    w.event("user", api(1, L), 70.0)
+    w.use("user", minutes(10), 0.0)
 
 
 # --- Pay for the result -----------------------------------------------------------------------------------------------------
@@ -453,6 +471,11 @@ def while_true(role, act, eur, fact, otherwise=0.0):
     return play
 
 
+def second_pilot(w):
+    w.part_of_time("drone", minutes(10), 2.0, "drone", "c2-mode",
+                   ("NETWORK_ASSISTED_C2_COMMUNICATION", "DIRECT_C2_COMMUNICATION"), (1, 0.1))
+
+
 def cheapest_door(w):
     """Two products; the session takes the one that is cheaper where it is."""
     w.call("POST", pr.CHANGES, {"idempotencyKey": "second-" + w.who["user"], "supi": w.who["user"], "action": "buy",
@@ -531,7 +554,8 @@ PRODUCTS = {
     "deadline": [price("an hour, in time", pr.DATA, 60, "MIN", 10.0, {"fact.hours-late": [None, {"max": 0}]}),
                  price("up to 8 hours late", pr.DATA, 60, "MIN", 6.0, {"fact.hours-late": {"max": 8}}),
                  price("later", pr.DATA, 60, "MIN", 0.0)],
-    "slow": [price("minutes", pr.DATA, 60, "MIN", 6.0, chargedWhile=not_("slowest-step"))],
+    "slow": [price("minutes", pr.DATA, 60, "MIN", 6.0, chargedWhile=not_("counter.speed-limit", "1-mbps")),
+             p("a large purchase", L, 1, "unit", 70.0)],
     "arrival": [price("delivery flight", D, 1, "unit", 5.0, chargedIf=is_("arrived"))],
     "no flight": [price("preparation", D, 100, "unit", 10.0, chargedIf=not_("flight-refused"))],
     "found": [price("search", T, 1, "unit", 0.5, chargedIf=is_("tag-answered"))],
@@ -553,7 +577,7 @@ PRODUCTS = {
     "patient": [gb("when the network likes", 0.2, {"ratType": "NR_REDCAP", "fact.window": True}), gb("at once", 2.0)],
     "convoy": [p("10 or more", V, 100, "unit", 1.0, {"fact.vehicles": {"min": 10}}),
                p("5 or more", V, 100, "unit", 2.0, {"fact.vehicles": {"min": 5}}), p("alone", V, 100, "unit", 4.0)],
-    "stadium": [gb("1,000 fans", 1.0, {"fact.fans": {"min": 1000}}), gb("100 fans", 2.0, {"fact.fans": {"min": 100}}),
+    "stadium": [gb("1,000 fans", 1.0, {"fact.slice-ues": {"min": 1000}}), gb("100 fans", 2.0, {"fact.slice-ues": {"min": 100}}),
                 gb("first fans", 4.0)],
     "side by side": [gb("near a friend", 1.0, {"fact.friend-near": True}), gb("alone", 2.0)],
     "swarm": [p("ten drones", D, 100, "unit", 4.0, {"fact.drones": {"min": 10}}), p("one drone", D, 100, "unit", 10.0)],
@@ -561,11 +585,13 @@ PRODUCTS = {
     "moves": [price("driving", pr.DATA, 60, "MIN", 6.0, chargedWhile=is_("moves"))],
     "guard": [price("outside its area", pr.DATA, 60, "MIN", 3.0, chargedWhile=is_("outside"))],
     "hands": [price("a person steers", pr.DATA, 60, "MIN", 12.0, chargedWhile=is_("person-steers"))],
-    "second": [price("standby system", pr.DATA, 60, "MIN", 12.0, chargedWhile=is_("in-command", otherwise=10))],
+    "second": [price("standby system", pr.DATA, 60, "MIN", 12.0,
+                     chargedWhile=is_("c2-mode", "NETWORK_ASSISTED_C2_COMMUNICATION", otherwise=10))],
     "home door": [price("home", pr.DATA, 1, "GB", 1.0, {"roaming": False}, cheapest=True),
                   price("abroad", pr.DATA, 1, "GB", 9.0, cheapest=True)],
     "travel door": [price("everywhere", pr.DATA, 1, "GB", 2.0, cheapest=True)],
-    "guarded": [price("request", L, 100, "unit", 10.0, refuseIf=is_("strange")), price("data", pr.DATA, 1, "GB", 2.0, refuseIf=is_("strange"))],
+    "guarded": [price("request", L, 100, "unit", 10.0, refuseIf=is_("strange")),
+                price("data", pr.DATA, 1, "GB", 2.0, refuseIf=is_("strange"))],
 }
 G = "general"
 IDEAS = [  # (name as in docs/PRODUCT_IDEAS.md, {role: product}, what happens)
@@ -601,14 +627,14 @@ IDEAS = [  # (name as in docs/PRODUCT_IDEAS.md, {role: product}, what happens)
     ("Patient machines", {"meter": "patient"},
      by_load("meter", "meter", "window", ((True, 0.1), (False, 1.0)), vol(500, rat="NR_REDCAP"))),
     ("Convoy price", {"truck": "convoy"}, in_a_group("truck", api(10, V), "vehicles", ((1, 0.4), (6, 0.2), (12, 0.1)))),
-    ("Full stadium price", {"fan": "stadium"}, by_load("fan", "fan", "fans", ((50, 2.0), (400, 1.0), (5000, 0.5)), vol(500))),
+    ("Full stadium price", {"fan": "stadium"}, by_load("fan", "fan", "slice-ues", ((50, 2.0), (400, 1.0), (5000, 0.5)), vol(500))),
     ("Side by side", {"friend": "side by side"}, by_load("friend", "friend", "friend-near", ((True, 0.5), (False, 1.0)), vol(500))),
     ("Swarm price", {"drone": "swarm"}, in_a_group("drone", api(10, D), "drones", ((1, 1.0), (10, 0.4)))),
     ("Shared ride", {"car": "ride", "a": G, "b": G, "c": G}, shared_ride),
     ("Pay while it moves", {"car": "moves"}, while_true("car", minutes(10), 1.0, "moves")),
     ("Silent guard", {"tracker": "guard"}, while_true("tracker", minutes(10), 0.5, "outside")),
     ("Hands on the wheel", {"car": "hands"}, while_true("car", minutes(10), 2.0, "person-steers")),
-    ("Second pilot", {"drone": "second"}, while_true("drone", minutes(10), 2.0, "in-command", 0.1)),
+    ("Second pilot", {"drone": "second"}, second_pilot),
     ("Cheapest door", {"user": "home door"}, cheapest_door), ("Give a kilometre", {"owner": G, "friend": G}, give),
     ("Leftovers that help", {"user": G, "school": G}, leftovers), ("Neighbour's loan", {"owner": G, "neighbour": G}, loan),
     ("Strange use stops", {"user": "guarded"}, strange), ("Bill you can check", {"user": G}, can_check),
@@ -616,11 +642,19 @@ IDEAS = [  # (name as in docs/PRODUCT_IDEAS.md, {role: product}, what happens)
 PRODUCTS["site"] = [gb("control of the crane", 4.0, {"sNSSAI": pr.URLLC}), *GENERAL]
 
 
+OFFERINGS = {}  # (offering, product, segment): its ID
+
+
 def make_offerings(play):
-    """The prices of one play: a share names a balance of that play."""
+    """The offerings of one play. Only one whose share names a balance of that play is not the same for all."""
     out = {}
     names = set(play.product.values()) | ({"travel door"} if "home door" in play.product.values() else set())
     for name in names:
+        own = any("share" in item.get("rules", {}) for item in PRODUCTS[name])
+        key = (name, play.name, play.segment)
+        if not own and key in OFFERINGS:
+            out[name] = OFFERINGS[key]
+            continue
         made = []
         for item in PRODUCTS[name]:
             body = sb.price_body("LAB idea", {**item, "eur": item["eur"] * play.factor})
@@ -638,19 +672,21 @@ def make_offerings(play):
         out[name] = sb.post(sb.CATALOG + "/productOffering", {
             **more, "name": "LAB idea: %s, %s" % (play.name, play.segment.lower()), "lifecycleStatus": "Active", "isSellable": True,
             "productOfferingPrice": made})["id"]
+        OFFERINGS[key] = out[name]
     return out
 
 
-def plays_of(first_imsi):
+def plays_of(first_imsi, times):
     out = []
-    for segment in pr.SEGMENTS:
-        for name, people, script in IDEAS:
-            out.append(Play(name, segment, people, script, first_imsi))
-            first_imsi += len(people)
+    for _ in range(times):
+        for segment in pr.SEGMENTS:
+            for name, people, script in IDEAS:
+                out.append(Play(name, segment, people, script, first_imsi))
+                first_imsi += len(people)
     return out
 
 
-def in_threads(work, items, threads=12):
+def in_threads(work, items, threads):
     """work(item) for each, in the order of the items."""
     out, todo = [None] * len(items), list(enumerate(items))[::-1]
 
@@ -669,9 +705,15 @@ def in_threads(work, items, threads=12):
     return out
 
 
+def each_offering(plays, threads):
+    """The first play of each product makes what the others share."""
+    first = 2 * len(IDEAS)
+    return in_threads(make_offerings, plays[:first], threads) + in_threads(make_offerings, plays[first:], threads)
+
+
 def cmd_run(args):
-    plays, number, orders = plays_of(args.first_imsi), args.first_msisdn, {}
-    for play, ids in zip(plays, in_threads(make_offerings, plays)):
+    plays, number, orders = plays_of(args.first_imsi, args.times), args.first_msisdn, {}
+    for play, ids in zip(plays, each_offering(plays, args.threads)):
         play.ids, play.msisdn = ids, {}
         for role, supi in play.who.items():
             play.msisdn[role] = str(number)
@@ -690,13 +732,14 @@ def cmd_run(args):
         try:
             play.script(play)
         except (Wrong, KeyError, ValueError) as e:
+            play.fault = True
             return "WRONG %s, %s: %r" % (play.name, play.segment.lower(), e)
         return None
-    faults = [fault for fault in in_threads(one, plays) if fault]
+    faults = [fault for fault in in_threads(one, plays, args.threads) if fault]
     with open(args.state, "w") as f:
         json.dump([{"name": x.name, "segment": x.segment, "who": x.who, "money": x.money, "slack": x.slack, "charges": x.charges,
-                    "purse": x.purse, "fault": any(x.name in f and x.segment.lower() in f for f in faults)} for x in plays], f)
-    print("\n".join(faults))
+                    "purse": x.purse, "fault": x.fault} for x in plays], f)
+    print("\n".join(faults[:40]))
     print("%d plays, %d stopped" % (len(plays), len(faults)))
     return 1 if faults else 0
 
@@ -729,10 +772,12 @@ def cmd_check(args):
             faults.append("the purse still has %s" % (have[play["purse"]],))
         good[play["name"]] += not faults
         wrong += ["WRONG %s, %s: %s" % (play["name"], play["segment"].lower(), fault) for fault in faults]
+    times = len(plays) // len(IDEAS)
     for n, (name, _, _) in enumerate(IDEAS, 1):
-        print("%s %2d %s" % ("ok   " if good[name] == len(pr.SEGMENTS) else "WRONG", n, name))
+        print("%s %2d %s" % ("ok   " if good[name] == times else "WRONG", n, name))
     print("\n".join(wrong[:40]))
-    print("%d products, %d charges, %d wrong" % (len(IDEAS), count, sum(good[n] != 2 for n, _, _ in IDEAS)))
+    print("%d products, %d customers, %d charges, %d wrong" % (
+        len(IDEAS), sum(len(x["who"]) for x in plays), count, sum(good[n] != times for n, _, _ in IDEAS)))
     return 1 if wrong else 0
 
 
@@ -745,6 +790,8 @@ def main():
     run.add_argument("--first-msisdn", type=int, required=True)
     run.add_argument("--state", required=True)
     run.add_argument("--wait", type=float, default=35, help="seconds until the CHF has read the catalogue")
+    run.add_argument("--times", type=int, default=1, help="plays of each product for each segment")
+    run.add_argument("--threads", type=int, default=12)
     check = commands.add_parser("check")
     check.set_defaults(function=cmd_check)
     for name in ("--state", "--cdrs", "--balances"):

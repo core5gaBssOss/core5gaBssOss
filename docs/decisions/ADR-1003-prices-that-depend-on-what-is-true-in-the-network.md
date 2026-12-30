@@ -18,7 +18,7 @@ not say so, and TS 32.291 has no field for it.
 
 **Limits.**
 
-- **No network function tells facts yet.** The test does. This is the next step.
+- **Few facts are told by network functions:** ADR-1004 has the first ones. The test tells the others.
 - `chargedWhile` counts from the first grant to the end by the clock of the CHF. It is a part of the time, also for a price per GB: what was used in which minute is not known. A fact that comes late counts late.
 - `cheapest` compares the price of a unit; prices per GB and per hour cannot be compared.
 - A session holds its full price until it ends, also when it will cost nothing.

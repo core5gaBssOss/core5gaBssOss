@@ -81,6 +81,13 @@
     "log_interval_ms": 5000,
     "max_logs": 100000
   },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "redis_user": "uae",
   "redis_password_file": "/build/certs/uae/valkey.password"
 }

@@ -5,8 +5,8 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 21 of them everything the CHF has to know is in the charging request or in the catalogue. For the other 32 somebody has to tell the CHF what happens in the network. The last column names it. Today the test does that
-over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003); the network functions do not do it yet. Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
+**What does not work yet:** for 21 of them everything the CHF has to know is in the charging request or in the catalogue. For 7 more a network function tells it (ADR-1004), which is tested at both ends but not yet in one run. For the other 25
+somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
 
@@ -30,14 +30,14 @@ A price is given back when a promise is broken.
 
 | # | Product | Idea | Uses | Rule | Told by the test, not yet by the network |
 |---|---|---|---|---|---|
-| 8 | **Quality or free** | Remote driving and gaming cost nothing for the minutes in which the network misses the promised quality | PCF, NEF, VAE server | `chargedWhile`, `chargedIf` | quality is missed |
+| 8 | **Quality or free** | Remote driving and gaming cost nothing for the minutes in which the network misses the promised quality | PCF, NEF, VAE server | `chargedWhile`, `chargedIf` | - (VAE server) |
 | 9 | **No-wait promise** | A phone that the network told to wait gets a credit for each minute | SMF congestion control, NWDAF | `chargedWhile`, `chargedIf` | the phone was told to wait |
 | 10 | **Rain check** | A day pass gets longer by the minutes in which the cell was congested | NWDAF congestion, passes | a fact with an end in `chargingScope` | the time to give back |
 | 11 | **Forecast or free** | A company pays for a forecast only when it comes true | NWDAF accuracy check | `chargedWhile`, `chargedIf` | the forecast came true |
 | 12 | **Message on time** | An SMS that arrives later than promised costs nothing | SMSC, SMSF | `chargedWhile`, `chargedIf` | the SMS was late |
 | 13 | **Exact time or free** | A factory pays for network time only while it is within the promised accuracy | TSCTSF | `chargedWhile`, `chargedIf` | the clock is exact |
 | 14 | **Slice by the deadline** | A slice ordered for Monday 8:00 costs less with each hour it is late | slice management, TMF640 | a fact in `chargingScope` | hours late |
-| 15 | **Slow is free** | When your speed falls to the last step, further data costs nothing | speed steps | `chargedWhile`, `chargedIf` | the last speed step is reached |
+| 15 | **Slow is free** | When your speed falls to the last step, further data costs nothing | speed steps | `chargedWhile`, `chargedIf` | - (CHF) |
 
 ## You pay for the result, not for the attempt
 
@@ -75,10 +75,10 @@ The price depends on how busy or how green the network is, and is fixed when you
 
 | # | Product | Idea | Uses | Rule | Told by the test, not yet by the network |
 |---|---|---|---|---|---|
-| 32 | **Quiet network price** | Data is cheaper where and when the network is empty | NWDAF slice load, data network performance | a fact in `chargingScope` | load of the slice |
+| 32 | **Quiet network price** | Data is cheaper where and when the network is empty | NWDAF slice load, data network performance | a fact in `chargingScope` | - (NWDAF) |
 | 33 | **It can wait** | You ask for a big download, the network does it in a quiet hour and tells you the price before | background data policy (PCF, NWDAF) | a fact in `chargingScope` | the quiet window |
 | 34 | **Move over and earn** | In a crowded place you get a credit for going to Wi-Fi | NWDAF congestion, TNGF | `personSharePercent`, paid by the operator | the phone went to Wi-Fi |
-| 35 | **Last-minute slice** | An empty slice is sold by the hour, cheaper the emptier it is | NSI load, slice prices | a fact in `chargingScope` | load of the slice |
+| 35 | **Last-minute slice** | An empty slice is sold by the hour, cheaper the emptier it is | NSI load, slice prices | a fact in `chargingScope` | - (NWDAF) |
 | 36 | **Green data** | The price falls when the slice needs little energy for each GB | NWDAF energy estimate | a fact in `chargingScope` | energy for a GB, an estimate |
 | 37 | **Energy budget** | A company's limit is in kWh in place of EUR | NWDAF energy estimate, company limits | `refuseIf` | the energy used, an estimate; prices are in EUR, not kWh |
 | 38 | **Patient machines** | Meters and sensors that let the network choose the time pay almost nothing | RedCap, background data policy | a fact in `chargingScope` | the quiet window |
@@ -89,8 +89,8 @@ The price depends on how many take part.
 
 | # | Product | Idea | Uses | Rule | Told by the test, not yet by the network |
 |---|---|---|---|---|---|
-| 39 | **Convoy price** | The more vehicles drive together, the cheaper each message | VAE groups | a fact in `chargingScope` | vehicles in the convoy |
-| 40 | **Full stadium price** | Each fan who joins the premium slice makes it cheaper for all | NSACF, slices | a fact in `chargingScope` | phones on the slice |
+| 39 | **Convoy price** | The more vehicles drive together, the cheaper each message | VAE groups | a fact in `chargingScope` | - (VAE server) |
+| 40 | **Full stadium price** | Each fan who joins the premium slice makes it cheaper for all | NSACF, slices | a fact in `chargingScope` | - (NWDAF) |
 | 41 | **Side by side** | Two friends have cheaper data while they are near each other | 5G DDNMF | a fact in `chargingScope` | friends are near |
 | 42 | **Swarm price** | Ten drones in one corridor pay less for each control link | UAE server, slices | a fact in `chargingScope` | drones in the corridor |
 | 43 | **Shared ride** | Everybody in the car pays an equal part of its data | shared balance, V2X slice | purse of several owners | - |
@@ -104,7 +104,7 @@ An event in the network starts and stops the charge.
 | 44 | **Pay while it moves** | A rental car costs nothing on the days it stands still | AMF location events, NWDAF movement | `chargedWhile` | the car moves |
 | 45 | **Silent guard** | A tracker is free inside its area and costs only after it leaves | AMF area of interest, GMLC | `chargedWhile` | the tracker left its area |
 | 46 | **Hands on the wheel** | Remote help is paid only for the minutes in which a person steers | UAE control modes, VAE sessions | `chargedWhile` | a person steers |
-| 47 | **Second pilot** | A standby drone system costs little, and its full price only when it takes over | UAE change of drone system | `chargedWhile` | which system is in command |
+| 47 | **Second pilot** | A standby drone system costs little, and its full price only when it takes over | UAE change of drone system | `chargedWhile` | - (UAE server) |
 | 48 | **Cheapest door** | At a border or a doorway the session takes the cheapest of your balances, abroad, at home or on Wi-Fi | RAT type, roaming scope | `cheapest` | - |
 
 ## Giving and protecting

@@ -52,6 +52,9 @@ public:
             ask;
         std::function<std::map<std::string, ue_tracking::UeState>()> places;
         std::function<std::string(const nlohmann::json& uav_id)> gpsi_of; // empty: not known
+        // ADR-1004: tells the CHF what prices can depend on. Empty when it is not enabled.
+        std::function<void(const std::string& subject, const std::string& fact, nlohmann::json)>
+            fact;
     };
     struct Stores {
         ue_tracking::Resources& c2;
@@ -130,6 +133,7 @@ private:
     Answer selected_c2(const std::string& gpsi, const Element& message);
     Answer switch_c2(const std::string& gpsi);
     Answer switched_c2(const std::string& gpsi, const Element& message);
+    void tell_mode(const std::string& gpsi, const nlohmann::json& mode) const;
     Answer daa_event(const std::string& gpsi, const Element& message);
     Answer path_report(const std::string& gpsi, const Element& message);
     Answer uss_changed(const std::string& gpsi, const Element& message);

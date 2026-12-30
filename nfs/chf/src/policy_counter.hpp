@@ -36,4 +36,7 @@ std::int64_t to_micro(double amount);
 // "" for a counter that never restarts, "2026-12" for a monthly one.
 std::string counter_period(const PolicyCounter& counter, std::time_t now);
 
+// When that period ends; std::nullopt for a counter that never restarts.
+std::optional<std::time_t> counter_period_end(const PolicyCounter& counter, std::time_t now);
+
 } // namespace chf

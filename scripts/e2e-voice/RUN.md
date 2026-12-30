@@ -147,6 +147,15 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    python3 scripts/e2e-voice/usage_patterns.py check --state $RUN/patterns.json --cdrs $RUN/pattern-cdrs.tsv --balances $RUN/balances.tsv
    ```
 
+   Then the 53 products of `docs/PRODUCT_IDEAS.md`, 100 times for each segment. They need 17,000 free IMSIs and MSISDNs:
+
+   ```sh
+   python3 scripts/e2e-voice/idea_products.py run --first-imsi 999703000000001 --first-msisdn 99973000000001 --times 100 --threads 48 --state $RUN/ideas.json
+   python3 scripts/e2e-voice/idea_products.py check --state $RUN/ideas.json --cdrs $RUN/idea-cdrs.tsv --balances $RUN/balances.tsv
+   ```
+
+   Its CDRs are those of `operation IN ('Release', 'Event')`, as in `scripts/test/ideas-in-containers.sh`.
+
    `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.
 
 **Check the charges** (steps 4 and 7): `check_charges.py --help` has the two queries.

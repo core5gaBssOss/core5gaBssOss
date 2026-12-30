@@ -1,6 +1,7 @@
 #include "facts.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <regex>
 #include <unordered_map>
 
@@ -47,7 +48,8 @@ bool Facts::is_fact(const std::string& name) {
 void Facts::set(const std::string& subject,
                 const std::string& fact,
                 const json& value,
-                std::optional<std::int64_t> until) {
+                std::optional<std::int64_t> until,
+                std::optional<std::int64_t> since) {
     // The entries stay text here: Lua would turn an empty list or a large number into another one.
     static const std::string kSwap = R"(
 local before = redis.call('HGET', KEYS[1], ARGV[1]) or ''
@@ -61,8 +63,12 @@ return 1)";
         auto history = stored ? parse(*stored) : FactHistory{};
         const auto now = unix_ms();
         std::erase_if(history, [now](const auto& entry) { return entry.first > now; });
+        auto from = std::min(since.value_or(now), now);
+        if (!history.empty()) {
+            from = std::max(from, history.back().first);
+        }
         if (value_at(history, now) != value) {
-            history.emplace_back(now, value);
+            history.emplace_back(from, value);
         }
         // Of what is older than eight days only the last value is needed.
         while (history.size() > 1 && (history[1].first <= now - kKeepMs || history.size() > 5000)) {
@@ -131,7 +137,9 @@ std::vector<std::string> fact_subjects(const std::string& supi, const json& attr
         }
     };
     add(supi);
-    for (const auto* id : {"NEF.externalIndividualIdentifier", "NEF.externalGroupIdentifier"}) {
+    for (const auto* id : {"servedGPSI", // the same subscriber, by the name that servers know
+                           "NEF.externalIndividualIdentifier",
+                           "NEF.externalGroupIdentifier"}) {
         if (const auto it = attributes.find(id); it != attributes.end() && it->is_string()) {
             add(it->get<std::string>());
         }
@@ -140,7 +148,9 @@ std::vector<std::string> fact_subjects(const std::string& supi, const json& attr
         slice != attributes.end() && slice->is_object() && slice->contains("sst")) {
         const auto sst = "slice-" + slice->at("sst").dump();
         if (slice->contains("sd") && slice->at("sd").is_string()) {
-            add(sst + "-" + slice->at("sd").get<std::string>());
+            auto sd = slice->at("sd").get<std::string>(); // hex digits, in either case
+            std::ranges::transform(sd, sd.begin(), [](unsigned char c) { return std::tolower(c); });
+            add(sst + "-" + sd);
         }
         add(sst);
     }

@@ -516,8 +516,13 @@ Services::Removed Services::remove(Api api, const std::string& id) {
                 return std::vector{messages::v2v(settings_.server_id, data, nullptr, {}, {})};
             },
             [](const auto&) {});
+    } else if (api == Api::Groups && peers_.fact) {
+        peers_.fact(data.at("groupId").get<std::string>(), "vehicles", nullptr);
     } else if (api == Api::Requirements) {
         for (const auto& [ue, uri] : last.at("sessions").items()) {
+            if (peers_.fact) { // nobody watches it any more
+                peers_.fact(peers_.gpsi_of(ue), "quality-missed", nullptr);
+            }
             peers_.later([this, uri = uri.get<std::string>()] { peers_.release(uri); });
         }
     }
@@ -700,6 +705,9 @@ bool Services::qos_event(const std::string& id, const std::string& ue, const jso
         } else if (event == "FAILED_RESOURCES_ALLOCATION") {
             reserved(id, ue, false);
         } else if (event.starts_with("QOS_NOT_GUARANTEED") || event == "QOS_GUARANTEED") {
+            if (peers_.fact) {
+                peers_.fact(peers_.gpsi_of(ue), "quality-missed", event != "QOS_GUARANTEED");
+            }
             // TS 23.286 9.20.3 step 4: what the network says becomes a level of automation.
             peers_.later([this,
                           ue,
@@ -922,6 +930,9 @@ Services::Answer Services::group_changed(const std::string& ue, const Element& m
         }
         kept["members"] = members;
         stores_.groups.replace(it->first, kept);
+        if (peers_.fact) {
+            peers_.fact(wanted, "vehicles", members.size());
+        }
         uri = data_of(kept).at("notifUri").get<std::string>();
         notice = {{"resourceUri", uri_of(Api::Groups, it->first)}};
     }

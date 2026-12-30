@@ -197,6 +197,12 @@ collect_charging_attributes(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCha
         flatten_attributes(detected.payload, std::string{}, attributes);
     }
     if (request.pDUSessionChargingInformation.has_value() &&
+        request.pDUSessionChargingInformation->userInformation.has_value() &&
+        request.pDUSessionChargingInformation->userInformation->servedGPSI.has_value()) {
+        attributes["servedGPSI"] =
+            *request.pDUSessionChargingInformation->userInformation->servedGPSI;
+    }
+    if (request.pDUSessionChargingInformation.has_value() &&
         request.pDUSessionChargingInformation->pduSessionInformation.has_value()) {
         const auto& pdu = *request.pDUSessionChargingInformation->pduSessionInformation;
         attributes["dnnId"] = pdu.dnnId;

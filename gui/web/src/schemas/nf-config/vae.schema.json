@@ -369,6 +369,27 @@
           "type": "integer"
         }
       }
+    },
+    "charging_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "chf_base_url": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "retry_interval_ms": {
+          "type": "integer"
+        },
+        "max_queued": {
+          "type": "integer"
+        }
+      }
     }
   },
   "required": [
@@ -408,6 +429,8 @@
     "capif.categories: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "capif.share_with: empty array, item type unknown",
     "capif: present in the file but no source line visibly reads it",
+    "charging_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: present in the file but no source line visibly reads it",
     "aanf_base_url: read with require<> but absent from the file (env-only?)",
     "at_a_time: read with require<> but absent from the file (env-only?)",
     "bind_address: read with require<> but absent from the file (env-only?)",

@@ -35,6 +35,9 @@ pdu_session_charging_information_from(const nlohmann::json& sm_context) {
 
     sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging info{};
     info.pduSessionInformation = pdu;
+    if (const auto v = sm_context.find("gpsi"); v != sm_context.end() && v->is_string()) {
+        info.userInformation.emplace().servedGPSI = v->get<std::string>();
+    }
     return info;
 }
 

@@ -64,6 +64,9 @@ public:
         std::function<std::optional<std::string>(const nlohmann::json& body)> reserve;
         std::function<void(const std::string& uri)> release;
         std::function<void(std::function<void()>)> later; // what waits for other servers
+        // ADR-1004: tells the CHF what prices can depend on. Empty when it is not enabled.
+        std::function<void(const std::string& subject, const std::string& fact, nlohmann::json)>
+            fact;
     };
     struct Stores {
         ue_tracking::Resources& messages;

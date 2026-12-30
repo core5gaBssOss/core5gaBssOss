@@ -258,6 +258,13 @@
     "x1_allow_deactivate_all": true
   },
   "oauth2_required": true,
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "redis_user": "nwdaf",
   "redis_password_file": "/build/certs/nwdaf/valkey.password"
 }

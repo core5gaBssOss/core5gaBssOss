@@ -80,6 +80,7 @@
 
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/background.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -1433,6 +1434,9 @@ int main() {
         .key_path = CERTS_DIR "/nwdaf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
+    // ADR-1004: the load of the slices, for prices that depend on it.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "nwdaf", instance_id, nrf_base, client_tls);
     sbi_core::http2::Client client(std::move(client_tls));
     sbi_core::OAuth2Client oauth(
         client, nrf_base + "/oauth2/token", instance_id, "nnrf-disc", "NRF");
@@ -2469,6 +2473,28 @@ int main() {
                         for (const auto& r : dn.at("nsacfEventNotifs")) {
                             collected.append(kNsacfSource, r);
                             ++n;
+                        }
+                        if (charging_facts != nullptr) { // ADR-1004: of the last few periods
+                            const auto now = std::chrono::system_clock::now();
+                            std::vector<json> reports;
+                            for (const auto& e : collected.events(
+                                     kNsacfSource,
+                                     now - std::chrono::seconds(
+                                               3 * analytics.nsacf_report_period_seconds),
+                                     now)) {
+                                reports.push_back(e.event);
+                            }
+                            for (const auto& load :
+                                 nwdaf::slice_loads(reports, analytics.slice_quotas, {})) {
+                                const auto subject = "slice-" + nwdaf::slice_key(load.snssai);
+                                charging_facts->tell(subject, "slice-load", load.level);
+                                if (!load.ues.empty()) {
+                                    charging_facts->tell(
+                                        subject,
+                                        "slice-ues",
+                                        static_cast<std::int64_t>(load.ues.back()));
+                                }
+                            }
                         }
                     } catch (const std::exception& e) {
                         return sbi_core::http2::problem_response(

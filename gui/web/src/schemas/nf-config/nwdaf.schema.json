@@ -810,6 +810,27 @@
       "type": "boolean",
       "x-env-override": "NWDAF_OAUTH2_REQUIRED",
       "x-cpp-type": "bool"
+    },
+    "charging_facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "chf_base_url": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "retry_interval_ms": {
+          "type": "integer"
+        },
+        "max_queued": {
+          "type": "integer"
+        }
+      }
     }
   },
   "required": [
@@ -869,6 +890,8 @@
     "user_data_congestion: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "user_data_congestion.levels[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "charging_facts: present in the file but no source line visibly reads it",
     "accuracy_threshold: read with require<> but absent from the file (env-only?)",
     "accuracy_tolerance: read with require<> but absent from the file (env-only?)",
     "aggregate_script: read with require<> but absent from the file (env-only?)",

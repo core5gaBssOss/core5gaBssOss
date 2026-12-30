@@ -19,6 +19,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -451,6 +452,9 @@ int main() {
             key->address = drone->address;
             return *key;
         });
+    // ADR-1004: declared before what tells it something.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "uae", instance_id, nrf_base, uae_tls());
     uae::Management management(
         {.server_id = self_base,
          .groups = nf_config::require<std::map<std::string, std::vector<std::string>>>(
@@ -465,7 +469,12 @@ int main() {
          .notify = [&](const std::string& uri, json body) { service->send(uri, std::move(body)); },
          .ask = [&](const std::string& uri, const json& body) { return service->ask(uri, body); },
          .places = [&] { return service->places(); },
-         .gpsi_of = gpsi_of},
+         .gpsi_of = gpsi_of,
+         .fact = charging_facts == nullptr
+                     ? decltype(uae::Management::Peers::fact){}
+                     : [&](const std::string& subject,
+                           const std::string& fact,
+                           json value) { charging_facts->tell(subject, fact, std::move(value)); }},
         {.c2 = *c2, .uss = *uss, .daa = *daa, .paths = *paths, .zones = *zones, .hosts = *hosts},
         *drones,
         *cells);

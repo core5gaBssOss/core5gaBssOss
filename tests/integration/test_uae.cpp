@@ -491,6 +491,8 @@ protected:
         cfg["consumers"] = consumers;
         cfg["drone_link"]["enabled"] = with_drones;
         cfg["drone_link"]["bind_address"] = "127.0.0.1";
+        cfg["charging_facts"]["enabled"] = with_drones;
+        cfg["charging_facts"]["chf_base_url"] = peers.base();
         cfg["uas_groups"] = {{"uas-1@operator.test", {kFirst, kSecond}}};
         cfg["drone_messages"]["timeout_ms"] = 2000;
         cfg["drone_messages"]["follow_registered_drones"] = follow_drones;
@@ -817,6 +819,7 @@ TEST_F(UaeServer, EachRequestIsCharged) {
 
 // TS 23.255 7.4.2.1 to 7.4.2.4.
 TEST_F(UaeDroneMessages, TheC2ModeIsConfiguredSelectedAndSwitched) {
+    ASSERT_TRUE(nf_test::register_chf());
     register_both();
     json data{{"uassId", uss()},
               {"uasId", both()},
@@ -881,6 +884,9 @@ TEST_F(UaeDroneMessages, TheC2ModeIsConfiguredSelectedAndSwitched) {
     const auto again = first.client->send(7850, trouble);
     EXPECT_NE(again.body.find(">network-assisted to USS/UTM navigated<"), std::string::npos)
         << again.body;
+    // ADR-1004: the CHF knows which link steers it.
+    ASSERT_TRUE(told("/chf-admin/v1/facts/" + std::string(kFirst) + "/c2-mode", 3));
+    EXPECT_EQ(peers.facts(kFirst, "c2-mode")[0], "DIRECT_C2_COMMUNICATION");
     // It could not: it is still network assisted. Now both are in one cell.
     EXPECT_EQ(first.client
                   ->send(7850,

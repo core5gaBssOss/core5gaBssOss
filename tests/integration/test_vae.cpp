@@ -110,6 +110,8 @@ protected:
         cfg["vehicle_messages"]["timeout_ms"] = 2000;
         cfg["vehicle_messages"]["report_seconds"] = 3;
         cfg["qos_allocation_seconds"] = 2;
+        cfg["charging_facts"]["enabled"] = with_vehicles;
+        cfg["charging_facts"]["chf_base_url"] = peers.base();
         cfg["layer2_groups"] = {{"first", 0xF00001}, {"last", 0xF00002}};
         cfg["service_levels"] = {{"HIGH", "v2x-high"}};
         cfg["pc5_parameters"] = {{"platooning",
@@ -543,6 +545,7 @@ TEST_F(VaeVehicles, MessagesGoBothWays) {
 
 // TS 23.286 9.11, TS 24.486 6.8.1 and 6.8.2.
 TEST_F(VaeVehicles, AGroupIsFormedAndAMessageReachesItsMembers) {
+    ASSERT_TRUE(nf_test::register_chf());
     enrol_both();
     const json wanted{{"groupId", "convoy"},
                       {"definition", "to the harbour"},
@@ -587,6 +590,11 @@ TEST_F(VaeVehicles, AGroupIsFormedAndAMessageReachesItsMembers) {
     EXPECT_EQ(call("DELETE", group).status, 204);
     say(car, change("bus-7", "joined"));
     EXPECT_EQ(status, 404);
+    // ADR-1004: the CHF knows how many they are, until there is no group any more.
+    ASSERT_TRUE(told(3, "/chf-admin/v1/facts/convoy/vehicles"));
+    const auto sizes = peers.facts("convoy", "vehicles");
+    EXPECT_EQ(sizes[0].get<int>(), sizes[1].get<int>() + 1);
+    EXPECT_TRUE(sizes[2].is_null());
 }
 
 // TS 23.286 9.19, TS 24.486 6.13.2.4 to 6.13.2.6.
@@ -693,6 +701,7 @@ TEST_F(VaeVehicles, HowVehiclesSpeakToEachOther) {
 
 // TS 23.286 9.12 and 9.20. The QoS of the network comes through the NEF.
 TEST_F(VaeVehicles, TheNetworkGivesQosAndSaysWhenItCannot) {
+    ASSERT_TRUE(nf_test::register_chf());
     enrol_both();
     const auto control =
         made(kControl, {{"subscTarget", {{"ueId", "car-1"}}}, {"notifUri", v2x("control")}});
@@ -750,8 +759,20 @@ TEST_F(VaeVehicles, TheNetworkGivesQosAndSaysWhenItCannot) {
     EXPECT_EQ(patched.status, 200) << patched.body;
     EXPECT_EQ(json::parse(patched.body).at("subscTarget"), (json{{"serviceId", "platooning"}}));
 
+    // ADR-1004: the CHF hears it once, also when the network says it twice.
+    const auto missed = "/chf-admin/v1/facts/" + std::string(kCar) + "/quality-missed";
+    ASSERT_TRUE(told(1, missed));
+    EXPECT_EQ(says({{"evSubsUri", "https://pcf.test/1"},
+                    {"evNotifs", {{{"event", "QOS_NOTIF"}}}},
+                    {"qncReports", {{{"notifType", "GUARANTEED"}}}}}),
+              204);
+    ASSERT_TRUE(told(2, missed));
+
     EXPECT_EQ(call("DELETE", need).status, 204);
     ASSERT_TRUE(told(1, "/deleted"));
+    ASSERT_TRUE(told(3, missed));
+    EXPECT_EQ(peers.facts(kCar, "quality-missed"), json::array({true, false, nullptr}));
+    EXPECT_TRUE(peers.told(missed)[0].contains("since"));
     EXPECT_EQ(peers.told("/deleted")[0], "1");
 
     // The PCF refuses: the NEF says so, and it is a failure at once.

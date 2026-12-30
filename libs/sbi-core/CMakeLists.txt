@@ -25,6 +25,7 @@ add_library(sbi_core STATIC
     src/io_context_pool.cpp
     src/oauth2_client.cpp
     src/charging_events.cpp
+    src/charging_facts.cpp
     src/nrf_heartbeat.cpp
     src/jwt.cpp
     src/multipart.cpp

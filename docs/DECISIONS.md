@@ -895,6 +895,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1001](decisions/ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md) The person whom a request is about gets a share of its price
 - [1002](decisions/ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md) A purse pays for a purpose and gives back the rest
 - [1003](decisions/ADR-1003-prices-that-depend-on-what-is-true-in-the-network.md) Prices that depend on what is true in the network
+- [1004](decisions/ADR-1004-network-functions-tell-the-chf-what-prices-depend-on.md) Network functions tell the CHF what prices depend on
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -492,6 +492,7 @@ Management::Answer Management::selected_c2(const std::string& gpsi, const Elemen
         if (auto current = stores_.c2.get(id); current.has_value()) {
             (*current)["mode"] = primary;
             stores_.c2.replace(id, *current);
+            tell_mode(gpsi, primary);
         }
     }
     const auto taken = peers_.ask(
@@ -577,6 +578,7 @@ Management::Answer Management::switch_c2(const std::string& gpsi) {
         (*current)["before"] = mode;
         (*current)["mode"] = next;
         stores_.c2.replace(id, *current);
+        tell_mode(gpsi, next);
     }
     return {.message = messages::c2_switching(settings_.server_id, type)};
 }
@@ -588,10 +590,18 @@ Management::Answer Management::switched_c2(const std::string& gpsi, const Elemen
             if (kept.contains("before")) {
                 kept["mode"] = kept.at("before");
                 stores_.c2.replace(id, kept);
+                tell_mode(gpsi, kept.at("before"));
             }
         }
     }
     return {};
+}
+
+// ADR-1004: over which link a drone is flown now, for prices that depend on it.
+void Management::tell_mode(const std::string& gpsi, const json& mode) const {
+    if (peers_.fact) {
+        peers_.fact(gpsi, "c2-mode", mode);
+    }
 }
 
 // 7.7.2.2.1.

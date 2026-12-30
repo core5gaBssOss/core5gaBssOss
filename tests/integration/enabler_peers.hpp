@@ -104,6 +104,16 @@ public:
                               resp.status = 204;
                               return resp;
                           });
+        // The CHF hears what prices can depend on (ADR-1004): [value, since] by subject and fact.
+        server_.add_route("PUT",
+                          "/chf-admin/v1/facts/{subject}/{fact}",
+                          [this](const sbi_core::http2::Request& req) {
+                              const std::lock_guard lock(mutex_);
+                              told_[req.path].push_back(nlohmann::json::parse(req.body));
+                              sbi_core::http2::Response resp;
+                              resp.status = 204;
+                              return resp;
+                          });
         for (const std::string path : {"/v2x/messages",
                                        "/v2x/reports",
                                        "/v2x/groups",
@@ -163,6 +173,14 @@ public:
         const std::lock_guard lock(mutex_);
         return told_[path];
     }
+    // The values that the CHF was told, in their order.
+    nlohmann::json facts(const std::string& subject, const std::string& fact) {
+        auto out = nlohmann::json::array();
+        for (const auto& body : told("/chf-admin/v1/facts/" + subject + "/" + fact)) {
+            out.push_back(body.at("value"));
+        }
+        return out;
+    }
     // From now on 200 with this, not 204.
     void answer(const std::string& path, nlohmann::json body) {
         const std::lock_guard lock(mutex_);
@@ -190,14 +208,18 @@ inline bool register_chf() {
     put.url = std::string(kTestNrfBase) +
               "/nnrf-nfm/v1/nf-instances/00000000-0000-4000-8000-0000000000cf";
     put.headers.emplace("content-type", "application/json");
-    put.body = nlohmann::json{{"nfInstanceId", "00000000-0000-4000-8000-0000000000cf"},
-                              {"nfType", "CHF"},
-                              {"nfStatus", "REGISTERED"},
-                              {"ipv4Addresses", {"127.0.0.1"}},
-                              {"nfServices",
-                               nlohmann::json::array({sbi_core::nrf::service_entry(
-                                   "nchf-convergedcharging", "v3", "3.2.0", "127.0.0.1", 443)})}}
-                   .dump();
+    put.body =
+        nlohmann::json{
+            {"nfInstanceId", "00000000-0000-4000-8000-0000000000cf"},
+            {"nfType", "CHF"},
+            {"nfStatus", "REGISTERED"},
+            {"ipv4Addresses", {"127.0.0.1"}},
+            {"nfServices",
+             nlohmann::json::array(
+                 {sbi_core::nrf::service_entry(
+                      "nchf-convergedcharging", "v3", "3.2.0", "127.0.0.1", 443),
+                  sbi_core::nrf::service_entry("chf-admin", "v1", "1.0.0", "127.0.0.1", 443)})}}
+            .dump();
     const auto resp = test_af_client().send(put);
     return resp.has_value() && resp->status / 100 == 2;
 }

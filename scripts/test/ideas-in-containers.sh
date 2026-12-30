@@ -2,7 +2,7 @@
 # ADR-1003: every product of docs/PRODUCT_IDEAS.md on the real CHF, product catalogue, provisioning, balances and Doris, once for
 # a consumer and once for an enterprise: its price, who pays, who gets a share, and what is left of a purse.
 #
-#   scripts/test/ideas-in-containers.sh <build directory> <UERANSIM build directory> [output dir]
+#   [TIMES=1] scripts/test/ideas-in-containers.sh <build directory> <UERANSIM build directory> [output dir]
 set -euo pipefail
 charging=1 bss=1 phone=0
 # shellcheck source=scripts/test/phone-in-containers.sh
@@ -13,7 +13,7 @@ now=$(($(date +%s) % 10000 * 50000)) # other customers in each run, when Doris i
 first=$((999703000000000 + now))
 code=0
 docker exec -e CERT_DIR="$home/certs" "$id-core" python3 /tmp/tools/idea_products.py run --first-imsi "$first" \
-    --first-msisdn $((99973000000000 + now)) --state /out/state.json --wait 4 2>&1 | tee "$out/result.txt" || code=1
+    --first-msisdn $((99973000000000 + now)) --state /out/state.json --wait 4 --times "${TIMES:-1}" --threads "${THREADS:-12}" 2>&1 | tee "$out/result.txt" || code=1
 [ -s "$out/state.json" ] || exit 1
 
 charges=$(python3 -c 'import json, sys

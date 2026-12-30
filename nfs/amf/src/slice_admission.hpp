@@ -5,9 +5,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <tl/expected.hpp>
+#include <unordered_map>
 
 #include "nssai.hpp"
 
@@ -83,6 +86,8 @@ public:
 
     // ADR-0907: a GPSI of the UE, for the AAA server of a slice; nullopt when it has none.
     tl::expected<std::optional<std::string>, std::string> gpsi(const std::string& supi);
+    // The same, asked for once in ten minutes for each UE; no answer is remembered for one minute.
+    tl::expected<std::optional<std::string>, std::string> known_gpsi(const std::string& supi);
     // The Aerial UE Indication (TS 29.503 6.1.6.2.4, aerialUeSubInfo) and a GPSI, empty without
     // one.
     struct Aerial {
@@ -101,6 +106,12 @@ private:
     const std::string udm_base_;
     sbi_core::http2::Client client_;
     sbi_core::OAuth2Client oauth_;
+    struct Known {
+        tl::expected<std::optional<std::string>, std::string> gpsi;
+        std::chrono::steady_clock::time_point until;
+    };
+    std::mutex mutex_;
+    std::unordered_map<std::string, Known> gpsis_; // by SUPI
 };
 
 } // namespace amf

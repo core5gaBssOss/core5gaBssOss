@@ -5350,10 +5350,10 @@ void handle_uplink_nas_transport_pdu_session_establishment(const PeerEndpoints& 
         peers.self_base, auth_state.supi, outcome->pdu_session_id);
     create_data.supi = auth_state.supi;
     create_data.pei = auth_state.pei;
-    // For its USS, which knows a UE by its GPSI (TS 23.256 5.2.3.2).
-    if (peers.slice_subscriptions != nullptr &&
-        is_aerial_service(peers.uuaa, *outcome->dnn, *slice)) {
-        if (const auto known = peers.slice_subscriptions->gpsi(auth_state.supi);
+    // TS 23.502 4.3.2.2.1 step 3: the GPSI if it is known. By it the USS knows a UE (TS 23.256
+    // 5.2.3.2), and the CHF what other servers tell it about the UE (ADR-1004).
+    if (peers.slice_subscriptions != nullptr) {
+        if (const auto known = peers.slice_subscriptions->known_gpsi(auth_state.supi);
             known.has_value()) {
             create_data.gpsi = *known;
         }

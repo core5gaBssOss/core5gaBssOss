@@ -17,6 +17,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -471,6 +472,9 @@ int main() {
             key->path = vehicle->reception.path;
             return *key;
         });
+    // ADR-1004: declared before what tells it something.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "vae", instance_id, nrf_base, vae_tls());
     vae::Services services(
         std::move(*settings),
         {.send =
@@ -490,7 +494,12 @@ int main() {
          },
          .reserve = [&](const json& body) { return network.reserve(body); },
          .release = [&](const std::string& uri) { network.release(uri); },
-         .later = [&](std::function<void()> work) { network.later(std::move(work)); }},
+         .later = [&](std::function<void()> work) { network.later(std::move(work)); },
+         .fact = charging_facts == nullptr
+                     ? decltype(vae::Services::Peers::fact){}
+                     : [&](const std::string& subject,
+                           const std::string& fact,
+                           json value) { charging_facts->tell(subject, fact, std::move(value)); }},
         {.messages = *kept.at("messages"),
          .deliveries = *kept.at("deliveries"),
          .groups = *kept.at("groups"),

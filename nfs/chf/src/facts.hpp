@@ -24,11 +24,13 @@ public:
     static bool is_subject(const std::string& name);
     static bool is_fact(const std::string& name);
 
-    // From now on; null: no longer known. With `until` (Unix ms) it is forgotten by itself then.
+    // From now on, or from `since`, but never from before the last change; null: no longer known.
+    // With `until` (Unix ms) it is forgotten by itself then.
     void set(const std::string& subject,
              const std::string& fact,
              const nlohmann::json& value,
-             std::optional<std::int64_t> until = std::nullopt);
+             std::optional<std::int64_t> until = std::nullopt,
+             std::optional<std::int64_t> since = std::nullopt);
     // Everything of the last eight days, and the value before that.
     FactHistory history(const std::string& subject, const std::string& fact) const;
     // The first of them who was ever told about.
