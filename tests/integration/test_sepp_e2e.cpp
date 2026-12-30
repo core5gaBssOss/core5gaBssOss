@@ -6,7 +6,9 @@
 // client used to show a request without an N32-c context is refused.
 
 #include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
 
+#include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
 #include <chrono>
@@ -195,6 +197,136 @@ TEST(SeppEndToEnd, AnN32fRequestFromAPeerWithoutAContextIsRefused) {
     ASSERT_TRUE(n.has_value());
     EXPECT_EQ(n->status, 403);
     EXPECT_EQ(json::parse(n->body).value("cause", ""), "NEGOTIATION_NOT_ALLOWED");
+}
+
+// ADR-1026 (TS 33.501 5.9.3.2): PLMN A sees no address of PLMN B, can use what it was given, and
+// nothing else.
+TEST(SeppEndToEnd, ThePartnerSeesNoInternalAddressAndIsLimited) {
+    nf_test::SpawnedProcess nrf{NRF_PATH};
+    ::setenv("SEPP_CONFIG_FILE", SEPP_CONFIG_TEMPLATE, 1);
+    nf_test::SpawnedProcess sepp_a{SEPP_PATH};
+    const auto cfg_b = write_config_b();
+    std::ifstream in(cfg_b);
+    auto cfg = json::parse(in);
+    cfg["peers"][0]["allowed_services"] = {"bootstrapping", "nnrf-nfm"};
+    cfg["peers"][0]["allowed_services"].push_back("nsmf-pdusession");
+    cfg["local_nf_routes"]["smf.5gc.mnc002.mcc001.3gppnetwork.org"] = "https://127.0.0.1:7799";
+    cfg["partner_requests_per_second"] = 15;
+    std::ofstream(cfg_b) << cfg.dump();
+    ::setenv("SEPP_CONFIG_FILE", cfg_b.c_str(), 1);
+    nf_test::SpawnedProcess sepp_b{SEPP_PATH};
+    ::unsetenv("SEPP_CONFIG_FILE");
+
+    sbi_core::http2::Client consumer(tls("hello-nf"));
+    const auto request = [](const std::string& method,
+                            const std::string& target,
+                            const std::string& path,
+                            const std::string& body = "") {
+        sbi_core::http2::ClientRequest r;
+        r.method = method;
+        r.url = "https://127.0.0.1:7820" + path;
+        r.headers.emplace("3gpp-sbi-target-apiroot", target);
+        if (!body.empty()) {
+            r.headers.emplace("content-type", "application/json");
+            r.body = body;
+        }
+        return r;
+    };
+    // An SMF of PLMN B that answers with its own address, as an SMF does.
+    boost::asio::io_context ioc;
+    sbi_core::http2::Server smf(ioc, "127.0.0.1", 7799, tls("smf"));
+    smf.add_route(
+        "POST",
+        "/nsmf-pdusession/v1/pdu-sessions",
+        [](const sbi_core::http2::Request&) {
+            auto a = sbi_core::http2::Response::json(
+                201, json{{"hsmfPduSessionUri", "https://127.0.0.1:7799/cb/1"}}.dump());
+            a.headers.emplace("location",
+                              "https://127.0.0.1:7799/nsmf-pdusession/v1/pdu-sessions/1");
+            return a;
+        },
+        sbi_core::http2::RouteAuth::None);
+    std::string notified;
+    smf.add_route(
+        "POST",
+        "/cb/1",
+        [&](const sbi_core::http2::Request& q) {
+            notified = q.body;
+            return sbi_core::http2::Response::json(200, "{}");
+        },
+        sbi_core::http2::RouteAuth::None);
+    smf.start();
+    std::jthread smf_thread([&] { ioc.run(); });
+    struct Stop {
+        boost::asio::io_context& ioc;
+        ~Stop() { ioc.stop(); }
+    } const stop{ioc};
+
+    ASSERT_EQ(send_retrying(consumer, request("GET", kNrfB, "/bootstrapping"), 200, 30s).status,
+              200);
+    const auto created = consumer.send(request("POST",
+                                               "https://smf.5gc.mnc002.mcc001.3gppnetwork.org",
+                                               "/nsmf-pdusession/v1/pdu-sessions",
+                                               "{}"));
+    ASSERT_TRUE(created.has_value());
+    const auto& first = *created;
+    ASSERT_EQ(first.status, 201) << first.body;
+    const auto location = first.headers.find("location");
+    ASSERT_NE(location, first.headers.end());
+    EXPECT_FALSE(location->second.contains("127.0.0.1")) << location->second;
+    EXPECT_TRUE(location->second.ends_with("/nsmf-pdusession/v1/pdu-sessions/1"));
+    EXPECT_FALSE(first.body.contains("127.0.0.1")) << first.body;
+    std::smatch link;
+    ASSERT_TRUE(std::regex_search(
+        first.body,
+        link,
+        std::regex(
+            R"((https://[a-z2-7.]+\.hidden\.5gc\.mnc002\.mcc001\.3gppnetwork\.org)(/[^"]+))")))
+        << first.body;
+
+    // The callback works, and the SMF reads its own address again.
+    const auto followed =
+        consumer.send(request("POST", link[1], link[2], json{{"for", link[0].str()}}.dump()));
+    ASSERT_TRUE(followed.has_value());
+    EXPECT_EQ(followed->status, 200) << followed->body;
+    EXPECT_EQ(json::parse(notified)["for"], "https://127.0.0.1:7799/cb/1");
+
+    // A name that PLMN B did not make leads nowhere.
+    auto forged = link[1].str();
+    forged[10] = forged[10] == 'a' ? 'b' : 'a';
+    const auto nowhere =
+        consumer.send(request("POST", forged, "/nsmf-pdusession/v1/pdu-sessions", "{}"));
+    ASSERT_TRUE(nowhere.has_value());
+    EXPECT_EQ(nowhere->status, 504) << nowhere->body;
+
+    for (const auto& target : {std::string(kNrfB), link[1].str()}) {
+        const auto closed = consumer.send(request("GET", target, "/nudm-sdm/v2/imsi-001"));
+        ASSERT_TRUE(closed.has_value());
+        EXPECT_EQ(closed->status, 403) << closed->body;
+        EXPECT_EQ(closed->headers.find("server")->second, std::string("SEPP-") + kSeppB);
+    }
+
+    const auto block = consumer.send(
+        request("POST", kNrfB, "/nnrf-nfm/v1/subscriptions", R"({"a":{"\u0065ncBlockIndex":1}})"));
+    ASSERT_TRUE(block.has_value());
+    EXPECT_EQ(block->status, 400) << block->body;
+    EXPECT_EQ(block->headers.find("server")->second, std::string("SEPP-") + kSeppA);
+
+    int refused = 0;
+    for (int i = 0; i < 60; ++i) {
+        const auto r = consumer.send(request("GET", kNrfB, "/bootstrapping"));
+        ASSERT_TRUE(r.has_value());
+        if (r->status == 429) {
+            ++refused;
+            EXPECT_EQ(json::parse(r->body).value("cause", ""), "NF_CONGESTION_RISK");
+            EXPECT_TRUE(r->headers.contains("retry-after"));
+        }
+    }
+    EXPECT_GT(refused, 0);
+    std::this_thread::sleep_for(1s);
+    const auto again = consumer.send(request("GET", kNrfB, "/bootstrapping"));
+    ASSERT_TRUE(again.has_value());
+    EXPECT_EQ(again->status, 200) << again->body;
 }
 
 // ADR-0492: the NF asks its SEPP for the telescopic form of PLMN B's NRF (TS 29.573 5.4.2), then

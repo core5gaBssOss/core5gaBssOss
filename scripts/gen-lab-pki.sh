@@ -277,6 +277,14 @@ if has_nf node-config && ! there "${CERTS_DIR}/node-config/settings-keys"; then
     echo "  generated ${CERTS_DIR}/node-config/settings-keys"
 fi
 
+# ADR-1026: with this key the SEPPs of a PLMN hide its addresses from partners.
+for nf in sepp sepp-b; do
+    if has_nf "${nf}" && ! there "${CERTS_DIR}/${nf}/topology.key"; then
+        (umask 027 && openssl rand -hex 64 > "${CERTS_DIR}/${nf}/topology.key")
+        echo "  generated ${CERTS_DIR}/${nf}/topology.key"
+    fi
+done
+
 # ADR-1025: OpenBao opens its storage with this key.
 if has_nf openbao && [ ! -f "${CERTS_DIR}/openbao/seal.key" ]; then
     (umask 027 && openssl rand -hex 32 | tr -d '\n' > "${CERTS_DIR}/openbao/seal.key")

@@ -917,6 +917,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1023](decisions/ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md) Each network function has a database space of its own that survives a failure
 - [1024](decisions/ADR-1024-the-scope-of-version-0-6-0.md) The scope of version 0.6.0
 - [1025](decisions/ADR-1025-the-passwords-and-keys-of-the-nodes-are-in-openbao.md) The passwords and keys of the nodes are in OpenBao
+- [1026](decisions/ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md) The SEPP hides the topology and limits what a partner may do
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

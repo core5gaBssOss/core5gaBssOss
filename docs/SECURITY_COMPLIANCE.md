@@ -163,6 +163,7 @@ set. **Not assessed** -- recorded as the next document to fetch.
 
 ### F8. SEPP / N32 not implemented -- TS 33.501 §5.9.3, §13.2, §13.5
 
+**Topology hiding, rate limiting, allowed services and the `encBlockIndex` check of 5.9.3.2 are built since 2026-12-30 (ADR-1026).**
 **Partly closed (noted 2026-12-24):** `nfs/sepp` exists: N32 with TLS security or PRINS and telescopic FQDN (ADR-0491 to
 ADR-0494), no roaming intermediaries. What follows is the finding as it was.
 

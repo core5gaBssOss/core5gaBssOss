@@ -104,6 +104,10 @@ EOF
             echo "  ${f}: $(b64 "${CERTS_DIR}/udm/${f}")"
         done
     fi
+    if [ "${nf}" = "sepp" ]; then
+        need "${CERTS_DIR}/sepp/topology.key"
+        echo "  topology.key: $(b64 "${CERTS_DIR}/sepp/topology.key")"
+    fi
     if [ "${nf}" = "ddnmf" ]; then
         need "${CERTS_DIR}/ddnmf/entries.kek"
         echo "  entries.kek: $(b64 "${CERTS_DIR}/ddnmf/entries.kek")"

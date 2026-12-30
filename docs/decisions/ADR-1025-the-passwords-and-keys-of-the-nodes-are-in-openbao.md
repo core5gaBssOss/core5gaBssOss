@@ -7,7 +7,7 @@
 **Decision:**
 
 - **Three OpenBao servers** (MPL-2.0) hold the secrets, encrypted, and copy them to each other (Raft). One can fail.
-- **`secrets.txt`** in `deploy/docker/openbao/` lists the files of each node: the Valkey passwords, the keys that encrypt SIM keys, contexts and settings, the private keys that sign tokens and open a SUCI, the RADIUS secrets and the keys of the Ambient IoT devices.
+- **`secrets.txt`** in `deploy/docker/openbao/` lists the files of each node: the Valkey passwords, the keys that encrypt SIM keys, contexts and settings, the private keys that sign tokens and open a SUCI, the RADIUS secrets, the key of the SEPP that hides addresses, and the keys of the Ambient IoT devices.
 - **`setup.sh`** runs before the nodes. It prepares OpenBao the first time, moves each listed file into it, compares it there, and only then leaves a link in its place. An upgraded lab moves its existing files the same way.
 - **`with-secrets.sh`** starts a node: it logs in with the certificate of the node, writes the secrets of that node into memory (a tmpfs), gives the login back and becomes the program. The programs did not change: they read the same paths.
 - **One policy for each node:** it can read its own secrets, and write none.

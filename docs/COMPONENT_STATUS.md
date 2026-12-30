@@ -52,7 +52,7 @@ Last updated: 2026-12-30 (products that include amounts, 55 packages, ADR-1006; 
 | 27a | AKMA-AF (`nfs/akma-af`) | ⚠️ Partial: the operator's own application signs phones in with AKMA keys (N62) and shows the customer the balance (ADR-0906); told when AKMA is withdrawn, and pre-shared key TLS, in pipeline. 2026-12-26 (ADR-0911): also with GBA (N66), and pushes keys to phones (N67) |
 | 27b | NSSAAF (`nfs/nssaaf`) | ⚠️ Partial: Nnssaaf_NSSAA, phones are authenticated for a slice by the AAA server of its owner over RADIUS, who can take the slice back (N58, N59, ADR-0907); Nnssaaf_AIW, phones log in at the AAA server of their company (N83, ADR-0908); Diameter and re-authentication started by the AAA server in pipeline |
 | 28 | UDSF | ✅ Built (2026-11-27: NOTE 1 answers carry `invalidParams`, ADR-0608; 2026-12-13: the NRF lifecycle thread is stopped and joined before exit, as the UDR's, ADR-0773, open PR) |
-| 29 | SEPP (vSEPP / hSEPP, N32) | ⚠️ Partial: N32-c + N32-f with TLS security (ADR-0491), telescopic FQDN (ADR-0492), PRINS with JOSE-protected forwarding (ADR-0493/0494), certificate-bound N32-c sender and N32-f correlation (ADR-0491), per-PLMN trust anchors (ADR-0529); not built: roaming intermediaries, N32-f keepalive PINGs, TLSCOR OPTIONS, SNDN32F, topology hiding, message filtering, URI_PARAM and multipart protection, replay detection, renegotiation, the N32-f/N32-c certificate PLMN subset check; 2026-11-23: NOTE 1 answers carry `invalidParams` (ADR-0610) |
+| 29 | SEPP (vSEPP / hSEPP, N32) | ⚠️ Partial: N32-c + N32-f with TLS security (ADR-0491), telescopic FQDN (ADR-0492), PRINS with JOSE-protected forwarding (ADR-0493/0494), certificate-bound N32-c sender and N32-f correlation (ADR-0491), per-PLMN trust anchors (ADR-0529); not built: roaming intermediaries, N32-f keepalive PINGs, TLSCOR OPTIONS, SNDN32F; topology hiding, request limit and allowed services since 2026-12-30 (ADR-1026); URI_PARAM and multipart protection, replay detection, renegotiation, the N32-f/N32-c certificate PLMN subset check; 2026-11-23: NOTE 1 answers carry `invalidParams` (ADR-0610) |
 
 ## 5G Core, Tier 3: all 18 already in pipeline
 
@@ -180,7 +180,7 @@ implementation.
 | 106 | Open Policy Agent, northbound and MCP tool authorisation | 🕒 Already in Pipeline, ADR-0557 |
 | 107 | TMF640 Service Activation and TMF664 Resource Function Activation | ⚠️ Partial, ADR-0558. Mapping approved (docs/PROVISIONING_MAPPING.md); TMF640 DTOs generated (ADR-0568); TMF640 `POST /service`, `GET /service`, `GET /service/{id}` built (ADR-0569); `PATCH /service/{id}` built, `inactive` bars packet services at the UDR (ADR-0576); `DELETE /service/{id}` bars an active or inactive Service at the UDR, then removes it (ADR-0585); `/hub` listeners and Service Create/AttributeValueChange/StateChange/Delete events, best effort (ADR-0586). TMF664 is deferred for future implementation (ADR-0572, v0.2.0 item 3) |
 | 108 | Debezium change data capture, PostgreSQL to Kafka, for BSS and analytics consumers | 🕒 Already in Pipeline, ADR-0559 |
-| 109 | OpenBao for secrets | ⚠️ Partial (2026-12-30): three servers in the lab, 30 services; not in the Helm charts (ADR-1025) |
+| 109 | OpenBao for secrets | ⚠️ Partial (2026-12-30): three servers in the lab, 31 services; not in the Helm charts (ADR-1025) |
 | 110 | Feast feature store for the NWDAF and CHF training sidecars | 🕒 Already in Pipeline, ADR-0561 |
 | 111 | MCP server over Streamable HTTP with Keycloak-issued tokens | 🕒 Already in Pipeline, ADR-0562 |
 

@@ -275,6 +275,18 @@
     "telescopic_table_max": {
       "type": "integer"
     },
+    "topology_key_file": {
+      "type": "string"
+    },
+    "internal_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "partner_requests_per_second": {
+      "type": "integer"
+    },
     "peers": {
       "type": "array",
       "items": {

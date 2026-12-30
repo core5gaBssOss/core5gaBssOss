@@ -59,13 +59,46 @@
   },
   "handshake_retry_seconds": 2,
   "telescopic_table_max": 10000,
+  "topology_key_file": "sepp/topology.key",
+  "internal_domains": [
+    "svc.cluster.local"
+  ],
+  "partner_requests_per_second": 1000,
   "peers": [
     {
       "fqdn": "sepp.5gc.mnc002.mcc001.3gppnetwork.org",
       "mcc": "001",
       "mnc": "02",
       "n32_api_root": "https://127.0.0.1:7823",
-      "initiate": true
+      "initiate": true,
+      "allowed_services": [
+        "bootstrapping",
+        "nnrf-disc",
+        "nnrf-nfm",
+        "oauth2",
+        "nausf-auth",
+        "nausf-upuprotection",
+        "nausf-sorprotection",
+        "nudm-uecm",
+        "nudm-sdm",
+        "nudm-ueau",
+        "nudm-ee",
+        "namf-comm",
+        "namf-mt",
+        "namf-loc",
+        "namf-evts",
+        "nsmf-pdusession",
+        "npcf-ue-policy-control",
+        "npcf-am-policy-control",
+        "npcf-smpolicycontrol",
+        "nnssf-nsselection",
+        "nsmsf-sms",
+        "nchf-convergedcharging",
+        "nchf-spendinglimitcontrol",
+        "nnssaaf-nssaa",
+        "nlmf-loc",
+        "ngmlc-loc"
+      ]
     }
   ],
   "local_nf_routes": {
