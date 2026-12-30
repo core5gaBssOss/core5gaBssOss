@@ -37,6 +37,13 @@ spec:
             - name: li-x1
               containerPort: 7815
               protocol: TCP
+          {{- if .Values.capif.enabled }}
+          env:
+            - name: CAPIF_ENABLED
+              value: "true"
+            - name: CAPIF_STATE_DIR
+              value: /build/capif-state
+          {{- end }}
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.
             - name: config
@@ -46,9 +53,18 @@ spec:
             - name: certs
               mountPath: /build/certs
               readOnly: true
+            {{- if .Values.capif.enabled }}
+            - name: capif-state
+              mountPath: /build/capif-state
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        {{- if .Values.capif.enabled }}
+        - name: capif-state
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-nef-capif
+        {{- end }}
         - name: config
           configMap:
             name: {{ .Release.Name }}-nef-config
@@ -67,3 +83,14 @@ spec:
                 path: nef/key.pem
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem
+              {{- if .Values.capif.enabled }}
+              # ADR-0994: from the operator of the CAPIF core function.
+              - key: capif-provider-ccf-ca.crt
+                path: capif-provider/ccf-ca.crt
+              - key: capif-provider-trust-bundle.pem
+                path: capif-provider/trust-bundle.pem
+              - key: capif-provider-token-public.pem
+                path: capif-provider/token-public.pem
+              - key: capif-provider-credential.jwt
+                path: capif-provider/credential.jwt
+              {{- end }}

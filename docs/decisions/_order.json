@@ -882,7 +882,10 @@
   "ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md",
   "ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md",
   "ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md",
-  "ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md"
+  "ADR-0992-the-readme-is-a-short-front-page-and-its-details-are-pages.md",
+  "ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md",
+  "ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md",
+  "ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md"
  ],
  "split_commit": "0530e4f"
 }

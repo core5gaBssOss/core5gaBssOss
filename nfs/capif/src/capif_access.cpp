@@ -85,8 +85,7 @@ SecurityChoice choose(const sbi_gen::SecurityInformation& info,
                 continue;
             }
             out.api_ids.insert(*api.apiId);
-            const auto here =
-                values(offered.value_or(std::vector<sbi_gen::SecurityMethod>{}));
+            const auto here = values(offered.value_or(std::vector<sbi_gen::SecurityMethod>{}));
             if (!common) {
                 common = here;
             } else {
@@ -201,7 +200,8 @@ std::optional<std::string> aef_root(const sbi_gen::ServiceAPIDescription& api,
 
 std::optional<std::string> check(const PolicyRule& rule) {
     const auto& p = rule.policy;
-    if (p.allowedTotalInvocations.value_or(0) < 0 || p.allowedInvocationsPerSecond.value_or(0) < 0) {
+    if (p.allowedTotalInvocations.value_or(0) < 0 ||
+        p.allowedInvocationsPerSecond.value_or(0) < 0) {
         return "a number of invocations is negative";
     }
     for (const auto& r :

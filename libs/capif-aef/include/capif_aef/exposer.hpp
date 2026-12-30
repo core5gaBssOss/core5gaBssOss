@@ -4,6 +4,8 @@
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/jwt.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -11,7 +13,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
 #include <string>
@@ -98,6 +99,7 @@ private:
     struct Known {
         bool good = false;
         std::map<std::string, Levels> apis;
+        std::set<std::string> by_certificate; // PKI was selected: no token
         std::chrono::steady_clock::time_point until;
     };
 
@@ -106,8 +108,8 @@ private:
     std::optional<Known> known(const std::string& invoker_id);
     std::optional<sbi_core::http2::Response> refused_by_policy(const sbi_core::http2::Request& req,
                                                                const std::string& api_name);
-    std::optional<sbi_core::http2::Response>
-    refused_by_owner(const sbi_core::http2::Request& req, const std::string& api_name) const;
+    std::optional<sbi_core::http2::Response> refused_by_owner(const sbi_core::http2::Request& req,
+                                                              const std::string& api_name) const;
     void log(const sbi_core::http2::Request& req,
              const std::string& route,
              int status,
@@ -141,7 +143,7 @@ private:
     // Tokens of a resource owner who took the authorization back (TS 33.122 6.5.3.4 step 4), by
     // their SHA-256, until they end.
     std::map<std::string, std::int64_t> revoked_tokens_;
-    std::set<std::pair<std::string, std::string>> overused_;  // API invoker, API name
+    std::set<std::pair<std::string, std::string>> overused_; // API invoker, API name
     bool policies_changed_ = false;
     bool log_dropped_ = false;
     std::string subscription_; // its URL path

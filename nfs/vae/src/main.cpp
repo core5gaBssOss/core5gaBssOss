@@ -12,7 +12,6 @@
 // of the NEF (TS 29.122) in place of the SEAL servers: a cell, with the coordinates that the
 // operator gives for it. This is no protection from collisions.
 
-#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
@@ -48,6 +47,7 @@
 
 #include "TS29486_VAE_HDMapDynamicInfo.hpp"
 #include "TS29486_VAE_ServiceContinuity.hpp"
+#include "capif_aef/exposer.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "ue_tracking/positions.hpp"

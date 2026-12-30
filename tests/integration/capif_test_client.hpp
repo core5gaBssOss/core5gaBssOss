@@ -1,6 +1,6 @@
 #pragma once
-// A provider domain's functions and an API invoker as clients of a real CCF: keys, certificates the CCF
-// issues, credentials of the lab issuer.
+// A provider domain's functions and an API invoker as clients of a real CCF: keys, certificates the
+// CCF issues, credentials of the lab issuer.
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/jwt.hpp"
 
@@ -109,11 +109,11 @@ inline std::string credential(const std::string& aud = kCcfId) {
 }
 
 inline http2::ClientResponse send(http2::Client& c,
-                           const std::string& method,
-                           const std::string& url,
-                           const std::string& body = {},
-                           const std::string& content_type = "application/json",
-                           const std::string& bearer = {}) {
+                                  const std::string& method,
+                                  const std::string& url,
+                                  const std::string& body = {},
+                                  const std::string& content_type = "application/json",
+                                  const std::string& bearer = {}) {
     http2::ClientRequest req;
     req.method = method;
     req.url = url;

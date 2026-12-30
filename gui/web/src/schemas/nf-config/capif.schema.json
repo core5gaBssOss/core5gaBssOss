@@ -79,6 +79,14 @@
       "type": "integer",
       "x-cpp-type": "int"
     },
+    "token_private_key_path": {
+      "type": "string",
+      "x-cpp-type": "std::string"
+    },
+    "token_validity_seconds": {
+      "type": "integer",
+      "x-cpp-type": "int"
+    },
     "supported_security_methods": {
       "type": "array",
       "items": {
@@ -93,6 +101,42 @@
     },
     "max_service_apis": {
       "type": "integer"
+    },
+    "max_event_subscriptions": {
+      "type": "integer"
+    },
+    "max_invocation_logs": {
+      "type": "integer"
+    },
+    "resource_owner_functions": {
+      "type": "array"
+    },
+    "operators": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "peers": {
+      "type": "array"
+    },
+    "access_control_policies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "apiName": {
+            "type": "string"
+          },
+          "apiInvokerId": {
+            "type": "string"
+          },
+          "allowedInvocationsPerSecond": {
+            "type": "integer"
+          }
+        }
+      }
     }
   },
   "required": [
@@ -108,6 +152,8 @@
     "redis_url",
     "regsec_kek_file",
     "sbi_bind_address",
+    "token_private_key_path",
+    "token_validity_seconds",
     "trust_bundle_path"
   ],
   "x-config-file": "config/capif.json",
@@ -117,6 +163,9 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "credential_issuers[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "credential_issuers[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "resource_owner_functions: empty array, item type unknown",
+    "peers: empty array, item type unknown",
+    "access_control_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

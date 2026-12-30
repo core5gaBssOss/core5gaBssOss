@@ -104,8 +104,8 @@ struct Domain {
         json funcs = json::array();
         for (const auto& [f, role] :
              {std::pair{&amf, "AMF"}, std::pair{&apf, "APF"}, std::pair{&aef, "AEF"}}) {
-            funcs.push_back({{"regInfo", {{"apiProvPubKey", f->key.public_pem()}}},
-                             {"apiProvFuncRole", role}});
+            funcs.push_back(
+                {{"regInfo", {{"apiProvPubKey", f->key.public_pem()}}}, {"apiProvFuncRole", role}});
         }
         const auto created = send(bootstrap,
                                   "POST",
@@ -136,17 +136,17 @@ struct Domain {
                         const json& methods = {"OAUTH", "PKI"},
                         const json& grants = json::array(),
                         const std::vector<std::string>& share_with = {}) const {
-        json api{
-            {"apiName", name},
-            {"serviceAPICategory", "monitoring"},
-            {"aefProfiles",
-             json::array({{{"aefId", aef.id},
-                           {"versions", json::array({{{"apiVersion", "v1"}}})},
-                           {"protocol", "HTTP_2"},
-                           {"dataFormat", "JSON"},
-                           {"securityMethods", methods},
-                           {"interfaceDescriptions",
-                            json::array({{{"ipv4Addr", "127.0.0.1"}, {"port", kReceiverPort}}})}}})}};
+        json api{{"apiName", name},
+                 {"serviceAPICategory", "monitoring"},
+                 {"aefProfiles",
+                  json::array(
+                      {{{"aefId", aef.id},
+                        {"versions", json::array({{{"apiVersion", "v1"}}})},
+                        {"protocol", "HTTP_2"},
+                        {"dataFormat", "JSON"},
+                        {"securityMethods", methods},
+                        {"interfaceDescriptions",
+                         json::array({{{"ipv4Addr", "127.0.0.1"}, {"port", kReceiverPort}}})}}})}};
         if (!grants.empty()) {
             api["aefProfiles"][0]["grantTypes"] = grants;
             api["supportedFeatures"] = "80"; // RNAA
@@ -198,9 +198,7 @@ struct Invoker {
             .verify = {},
         });
     }
-    std::string context_url() const {
-        return ccf + "/capif-security/v1/trustedInvokers/" + id;
-    }
+    std::string context_url() const { return ccf + "/capif-security/v1/trustedInvokers/" + id; }
     http2::ClientResponse negotiate(const std::string& aef_id, const json& methods) {
         return send(*client,
                     "PUT",

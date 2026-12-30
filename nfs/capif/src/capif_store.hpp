@@ -1,10 +1,10 @@
 #pragma once
 
-#include <map>
-#include <chrono>
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -107,12 +107,12 @@ public:
     std::vector<nlohmann::json> foreign_invokers();
 
     // ADR-0995. What resource owners allow (RNAA): by GPSI, then by API invoker.
-    void set_consent(const std::string& gpsi, const std::string& invoker_id, const std::string& doc);
+    void
+    set_consent(const std::string& gpsi, const std::string& invoker_id, const std::string& doc);
     std::map<std::string, std::string> consents(const std::string& gpsi);
     bool delete_consent(const std::string& gpsi, const std::string& invoker_id);
     // An authorization code: good once, for `ttl`.
-    void
-    set_code(const std::string& code, const nlohmann::json& doc, std::chrono::seconds ttl);
+    void set_code(const std::string& code, const nlohmann::json& doc, std::chrono::seconds ttl);
     std::optional<nlohmann::json> take_code(const std::string& code);
     // The access tokens a resource owner stands behind, so that they can be revoked.
     void add_owner_token(const std::string& gpsi,
@@ -123,9 +123,8 @@ public:
                                                const std::string& invoker_id);
 
     // Event subscriptions. create: false at `limit`.
-    bool create_event_subscription(const std::string& id,
-                                   const nlohmann::json& doc,
-                                   std::size_t limit);
+    bool
+    create_event_subscription(const std::string& id, const nlohmann::json& doc, std::size_t limit);
     std::optional<nlohmann::json> event_subscription(const std::string& id);
     bool replace_event_subscription(const std::string& id, const nlohmann::json& doc);
     bool delete_event_subscription(const std::string& id);

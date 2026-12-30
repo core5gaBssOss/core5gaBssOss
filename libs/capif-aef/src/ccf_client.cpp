@@ -1,19 +1,19 @@
 #include "capif_aef/ccf_client.hpp"
 
-#include <fcntl.h>
 #include <openssl/bio.h>
 #include <openssl/ec.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <spdlog/spdlog.h>
-#include <unistd.h>
 
 #include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#include <unistd.h>
 #include <utility>
 
 namespace capif {
@@ -226,8 +226,8 @@ tl::expected<void, std::string> ProviderDomain::take(const json& domain) {
             found = true;
         }
         if (!found) {
-            return tl::unexpected(std::string("the ") + name + " was not registered: " +
-                                  domain.value("failReason", ""));
+            return tl::unexpected(std::string("the ") + name +
+                                  " was not registered: " + domain.value("failReason", ""));
         }
     }
     domain_ = kept;
@@ -272,11 +272,13 @@ void ProviderDomain::forget() {
 tl::expected<void, std::string> ProviderDomain::ensure() {
     try {
         if (!domain_.is_null()) {
-            return wears_out(read_file(file(Role::Exposing, ".pem"))) ? renew()
-                                                                      : tl::expected<void, std::string>{};
+            return wears_out(read_file(file(Role::Exposing, ".pem")))
+                       ? renew()
+                       : tl::expected<void, std::string>{};
         }
         auto credential = read_file(credential_file_);
-        while (!credential.empty() && std::isspace(static_cast<unsigned char>(credential.back())) != 0) {
+        while (!credential.empty() &&
+               std::isspace(static_cast<unsigned char>(credential.back())) != 0) {
             credential.pop_back();
         }
         if (credential.empty()) {
@@ -292,10 +294,11 @@ tl::expected<void, std::string> ProviderDomain::ensure() {
         req.method = "POST";
         req.url = base_ + kRegistrations;
         req.headers.emplace("content-type", "application/json");
-        req.body = json{{"regSec", credential},
-                        {"apiProvFuncs", functions(".key")},
-                        {"apiProvDomInfo", name_}}
-                       .dump();
+        req.body = json{
+            {"regSec", credential},
+            {"apiProvFuncs", functions(".key")},
+            {"apiProvDomInfo",
+             name_}}.dump();
         const auto answer = client.send(req);
         if (!answer || answer->status != 201) {
             return tl::unexpected("the registration failed: " + why(answer));
@@ -311,9 +314,11 @@ tl::expected<void, std::string> ProviderDomain::renew() {
     if (auto done = make_keys(".next"); !done) {
         return done;
     }
-    const auto path = std::string(kRegistrations) + "/" + domain_.at("apiProvDomId").get<std::string>();
+    const auto path =
+        std::string(kRegistrations) + "/" + domain_.at("apiProvDomId").get<std::string>();
     auto credential = read_file(credential_file_);
-    while (!credential.empty() && std::isspace(static_cast<unsigned char>(credential.back())) != 0) {
+    while (!credential.empty() &&
+           std::isspace(static_cast<unsigned char>(credential.back())) != 0) {
         credential.pop_back();
     }
     const auto answer = send(Role::Management,

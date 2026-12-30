@@ -217,3 +217,9 @@ add_executable(alternatives_tests test_alternatives.cpp)
 target_link_libraries(alternatives_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(alternatives_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(alternatives_tests PROPERTIES TIMEOUT 60)
+
+# ADR-0993 to ADR-0995: the decisions of CAPIF. Its own small target, so it builds without
+# conformance_tests.
+add_executable(capif_access_tests test_capif_access.cpp)
+target_link_libraries(capif_access_tests PRIVATE capif_core GTest::gtest GTest::gtest_main)
+gtest_discover_tests(capif_access_tests)

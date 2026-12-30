@@ -5882,3 +5882,6 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0990 | TS 23.288 6.7.5: training data are series long enough for the model (`NwdafUsageModel.*`) |
 | ADR-0991 | n/a: deployment |
 | ADR-0817 | No 3GPP clause (PostgreSQL storage for TMF654 balance events; extends ADR-0392, keeps ADR-0060) | `balance_mgmt.audit_record` partitioned by day under pg_partman; `postgres-chf` autovacuum, shared_buffers and max_wal_size set for append-heavy tables (candidate values, A/B run pending) | `deploy/db/charging/41-balance-lossless.sql`, `deploy/db/charging/70-partition-management.sql`, `deploy/docker/docker-compose.yml` |
+| ADR-0993 | TS 29.222 5.3 to 5.12 and 8.2 to 8.11, TS 33.122 6.3 to 6.6. `nfs/capif/src/capif_access.cpp`, `capif_access_routes.cpp`, `capif_token_routes.cpp`, `outbox.cpp`; tests: `CapifAccess*` and `CapifCcf.*` in `capif_integration_tests`, `capif_access_tests` |
+| ADR-0994 | TS 23.222 6.3.4 to 6.3.6, TS 29.222 clause 9, TS 33.122 6.5.2. `libs/capif-aef`; tests: `CapifNef.*`, `All/CapifServers.*`, `NefCharging.AnApiInvokerOfCapifPaysForItsCalls`, product cases 136 to 138 |
+| ADR-0995 | TS 23.222 8.25, TS 33.122 6.5.3 and 6.13. `nfs/capif/src/interconnect.cpp`, `capif_token_routes.cpp`; tests: `CapifResourceOwner.*`, `CapifInterconnection.*` |

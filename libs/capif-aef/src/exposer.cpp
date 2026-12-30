@@ -246,15 +246,12 @@ Exposer::Exposer(ExposerSettings settings,
                  std::string nf_name,
                  std::vector<std::string> prefixes,
                  const http2::TlsConfig& nf_tls)
-    : settings_(std::move(settings)), nf_name_(std::move(nf_name)),
-      prefixes_(std::move(prefixes)), ccf_ca_names_(common_names_of(settings_.ccf_ca_cert_file)),
+    : settings_(std::move(settings)), nf_name_(std::move(nf_name)), prefixes_(std::move(prefixes)),
+      ccf_ca_names_(common_names_of(settings_.ccf_ca_cert_file)),
       // Not to be guessed: a notification carries no token (TS 29.222 table 7.6-1).
       callback_path_("/capif-callback/" + random_name()),
-      domain_(settings_.ccf_base_url,
-              settings_.credential_file,
-              settings_.state_dir,
-              nf_name_,
-              nf_tls),
+      domain_(
+          settings_.ccf_base_url, settings_.credential_file, settings_.state_dir, nf_name_, nf_tls),
       tokens_(settings_.token_public_key, sbi_core::jwt::Verifier::kAnyIssuer) {
     if (ccf_ca_names_.empty()) {
         throw std::runtime_error("capif: no certificate with a common name in " +
@@ -316,6 +313,11 @@ std::optional<Exposer::Known> Exposer::known(const std::string& invoker_id) {
             const auto mine = scope ? scope->find(aef) : Scope::const_iterator{};
             if (scope && mine != scope->end()) {
                 fresh.apis.insert(mine->second.begin(), mine->second.end());
+                if (info.value("selSecurityMethod", "") == "PKI") {
+                    for (const auto& [name, levels] : mine->second) {
+                        fresh.by_certificate.insert(name);
+                    }
+                }
             }
         }
         fresh.good = true;
@@ -400,6 +402,10 @@ std::optional<http2::Authorization> Exposer::authorize(const http2::Request& req
                       levels ? "invalid_token" : "insufficient_scope",
                       "the API invoker is not authorized for this service API, or not any more");
     }
+    // The method selected in the negotiation is the one to use (TS 33.122 6.5.2.1).
+    if (!levels && !who->by_certificate.contains(api)) {
+        return reject(401, "invalid_token", "an access token of the CAPIF core function is needed");
+    }
     if (!level_allows(levels.value_or(Levels{}), req.method, req.path) ||
         !level_allows(now->second, req.method, req.path)) {
         return reject(403, "insufficient_scope", "not this resource or this operation");
@@ -433,10 +439,8 @@ std::optional<http2::Response> Exposer::refused_by_policy(const http2::Request& 
         mine = policy();
     }
     if (!mine) {
-        auto r = problem_response(503,
-                                  "Service Unavailable",
-                                  "the access control policy is not known",
-                                  "NF_CONGESTION");
+        auto r = problem_response(
+            503, "Service Unavailable", "the access control policy is not known", "NF_CONGESTION");
         r.headers.emplace("retry-after", "5");
         return r;
     }
@@ -449,21 +453,21 @@ std::optional<http2::Response> Exposer::refused_by_policy(const http2::Request& 
     }
     // TS 29.222 gives no cause for these; the statuses are of TS 29.122 table 5.2.6-1.
     switch (*why) {
-    case Refusal::TooFast: {
-        auto r = problem_response(
-            429, "Too Many Requests", "more calls a second than are allowed", std::nullopt);
-        r.headers.emplace("retry-after", "1");
-        return r;
-    }
-    case Refusal::TooMany: {
-        const std::lock_guard lock(mutex_);
-        overused_.emplace(invoker, api_name);
-        more_.notify_all();
-        return problem_response(
-            403, "Forbidden", "all calls that were allowed are made", std::nullopt);
-    }
-    case Refusal::NotNow:
-        break;
+        case Refusal::TooFast: {
+            auto r = problem_response(
+                429, "Too Many Requests", "more calls a second than are allowed", std::nullopt);
+            r.headers.emplace("retry-after", "1");
+            return r;
+        }
+        case Refusal::TooMany: {
+            const std::lock_guard lock(mutex_);
+            overused_.emplace(invoker, api_name);
+            more_.notify_all();
+            return problem_response(
+                403, "Forbidden", "all calls that were allowed are made", std::nullopt);
+        }
+        case Refusal::NotNow:
+            break;
     }
     return problem_response(403, "Forbidden", "not at this time", std::nullopt);
 }
@@ -673,11 +677,10 @@ void Exposer::start(http2::Server& server) {
         },
         http2::RouteAuth::None);
 
-    server.set_interceptor([this](const http2::Request& req,
-                                  const std::string& route,
-                                  const http2::Handler& handler) {
-        return on_request(req, route, handler);
-    });
+    server.set_interceptor(
+        [this](const http2::Request& req, const std::string& route, const http2::Handler& handler) {
+            return on_request(req, route, handler);
+        });
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
@@ -719,13 +722,13 @@ json Exposer::description(const Api& api) const {
                              {"uri", uri},
                              {"operations", methods}});
     }
-    json profile{{"aefId", domain_.id(Role::Exposing)},
-                 {"versions",
-                  json::array({{{"apiVersion", api.version}, {"resources", resources}}})},
-                 {"protocol", "HTTP_2"},
-                 {"dataFormat", "JSON"},
-                 {"securityMethods", {"OAUTH", "PKI"}},
-                 {"interfaceDescriptions", json::array({at})}};
+    json profile{
+        {"aefId", domain_.id(Role::Exposing)},
+        {"versions", json::array({{{"apiVersion", api.version}, {"resources", resources}}})},
+        {"protocol", "HTTP_2"},
+        {"dataFormat", "JSON"},
+        {"securityMethods", {"OAUTH", "PKI"}},
+        {"interfaceDescriptions", json::array({at})}};
     if (settings_.resource_owner_apis.contains(api.name)) {
         profile["grantTypes"] = {
             "CLIENT_CREDENTIALS", "AUTHORIZATION_CODE", "AUTHORIZATION_CODE_WITH_PKCE"};
@@ -819,16 +822,16 @@ tl::expected<void, std::string> Exposer::subscribe() {
     if (last.starts_with(path + "/")) {
         static_cast<void>(domain_.send(Role::Exposing, "DELETE", last));
     }
-    const auto r = domain_.send(
-        Role::Exposing,
-        "POST",
-        path,
-        json{{"events",
-              {"ACCESS_CONTROL_POLICY_UPDATE",
-               "API_INVOKER_OFFBOARDED",
-               "API_INVOKER_AUTHORIZATION_REVOKED"}},
-             {"notificationDestination", settings_.callback_base_url + callback_path_},
-             {"supportedFeatures", "4"}}); // Enhanced_event_report
+    const auto r =
+        domain_.send(Role::Exposing,
+                     "POST",
+                     path,
+                     json{{"events",
+                           {"ACCESS_CONTROL_POLICY_UPDATE",
+                            "API_INVOKER_OFFBOARDED",
+                            "API_INVOKER_AUTHORIZATION_REVOKED"}},
+                          {"notificationDestination", settings_.callback_base_url + callback_path_},
+                          {"supportedFeatures", "4"}}); // Enhanced_event_report
     if (!r || r->status != 201) {
         return tl::unexpected("the subscription to events failed: " +
                               (r ? std::to_string(r->status) + " " + r->body : r.error()));
@@ -894,11 +897,11 @@ void Exposer::send_logs() {
         const auto aef = domain_.id(Role::Exposing);
         bool kept = false;
         for (const auto& [invoker, entries] : by_invoker) {
-            const auto r = domain_.send(
-                Role::Exposing,
-                "POST",
-                "/api-invocation-logs/v1/" + aef + "/logs",
-                json{{"aefId", aef}, {"apiInvokerId", invoker}, {"logs", entries}});
+            const auto r =
+                domain_.send(Role::Exposing,
+                             "POST",
+                             "/api-invocation-logs/v1/" + aef + "/logs",
+                             json{{"aefId", aef}, {"apiInvokerId", invoker}, {"logs", entries}});
             if (r && r->status == 201) {
                 continue;
             }
@@ -1009,7 +1012,8 @@ void Exposer::run(const std::stop_token& stop) {
             }
             const auto now = std::chrono::steady_clock::now();
             if (changed || now >= refresh_at) {
-                auto done = now >= refresh_at ? domain_.ensure() : tl::expected<void, std::string>{};
+                auto done =
+                    now >= refresh_at ? domain_.ensure() : tl::expected<void, std::string>{};
                 if (done && now >= refresh_at) {
                     done = publish();
                     ready = done.has_value();
@@ -1043,11 +1047,15 @@ std::unique_ptr<Exposer> make_exposer(const json& config,
                                       std::vector<std::string> prefixes,
                                       http2::TlsConfig& tls) {
     auto setting = config.value("capif", json());
-    if (const char* url = std::getenv("CAPIF_CCF_BASE_URL"); url != nullptr && setting.is_object()) {
+    if (const char* url = std::getenv("CAPIF_CCF_BASE_URL");
+        url != nullptr && setting.is_object()) {
         setting["ccf_base_url"] = url;
     }
     if (const char* on = std::getenv("CAPIF_ENABLED"); on != nullptr && setting.is_object()) {
         setting["enabled"] = std::string_view(on) == "true";
+    }
+    if (const char* dir = std::getenv("CAPIF_STATE_DIR"); dir != nullptr && setting.is_object()) {
+        setting["state_dir"] = dir;
     }
     auto settings = parse_exposer(setting, certs_dir);
     if (!settings) {

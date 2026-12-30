@@ -71,8 +71,7 @@ protected:
             auto amf = function("AMF");
             EXPECT_EQ(send(amf,
                            "DELETE",
-                           std::string(kRegistrations) + "/" +
-                               domain_.value("apiProvDomId", ""))
+                           std::string(kRegistrations) + "/" + domain_.value("apiProvDomId", ""))
                           .status,
                       204);
         }
@@ -102,10 +101,8 @@ protected:
     // The service API `name` of this NEF, as everybody finds it.
     json found(const std::string& name) const {
         auto open = onboarding_client();
-        const auto r = send(open,
-                            "GET",
-                            "https://127.0.0.1:7827/open-api-disc/v1/service-apis?api-names=" +
-                                name);
+        const auto r = send(
+            open, "GET", "https://127.0.0.1:7827/open-api-disc/v1/service-apis?api-names=" + name);
         for (const auto& api : body_of(r).value("discApis", json::array())) {
             if (api["aefProfiles"][0].value("aefId", "") == id_of("AEF")) {
                 return api;
@@ -113,8 +110,10 @@ protected:
         }
         return nullptr;
     }
-    static http2::ClientResponse
-    call(http2::Client& c, const std::string& method, const std::string& path, const std::string& token) {
+    static http2::ClientResponse call(http2::Client& c,
+                                      const std::string& method,
+                                      const std::string& path,
+                                      const std::string& token) {
         http2::ClientRequest req;
         req.method = method;
         req.url = std::string(kNef) + path;
@@ -142,9 +141,12 @@ TEST_F(CapifNef, AnOnboardedApiInvokerCallsTheNefWithItsToken) {
 
     r = call(*inv.client, "GET", kCall, token);
     EXPECT_EQ(r.status, 200) << r.body;
+    EXPECT_EQ(call(*inv.client, "GET", kCall, "").status, 401) << "it negotiated OAUTH";
 
     // Without the token: this API invoker negotiated OAUTH, and has no other API.
-    EXPECT_EQ(call(*inv.client, "GET", "/3gpp-monitoring-event/v1/af-1/subscriptions", token).status, 403);
+    EXPECT_EQ(
+        call(*inv.client, "GET", "/3gpp-monitoring-event/v1/af-1/subscriptions", token).status,
+        403);
     // Its certificate opens the connection, but no route that is not a service API of CAPIF: not
     // those of the core, nor the notifications, which carry no token.
     EXPECT_EQ(call(*inv.client, "GET", "/nnef-pfdmanagement/v1/applications", token).status, 403);
@@ -175,10 +177,8 @@ TEST_F(CapifNef, AnOnboardedApiInvokerCallsTheNefWithItsToken) {
     auto amf = function("AMF");
     json logs;
     EXPECT_TRUE(soon([&] {
-        logs = body_of(send(amf,
-                            "GET",
-                            std::string(kCcf) + "/logs/v1/apiInvocationLogs?api-invoker-id=" +
-                                inv.id));
+        logs = body_of(send(
+            amf, "GET", std::string(kCcf) + "/logs/v1/apiInvocationLogs?api-invoker-id=" + inv.id));
         return logs.contains("logs");
     })) << logs.dump();
     EXPECT_EQ(logs["logs"][0].value("apiId", ""), api.value("apiId", ""));
@@ -229,3 +229,97 @@ TEST_F(CapifNef, AnApiInvokerWithPkiCallsWithItsCertificateAlone) {
     EXPECT_EQ(send(*inv.client, "DELETE", std::string(kInvokers) + "/" + inv.id).status, 204);
     EXPECT_TRUE(soon([&] { return call(*inv.client, "GET", kCall, "").status == 403; }, 5));
 }
+
+// ADR-0994: the drone server, the vehicle server and the edge enabler server are API provider
+// domains like the NEF: a call with the CAPIF token gets past the access check, and to the
+// server's own answer.
+struct Exposing {
+    const char* name;
+    const char* variable; // names its configuration file
+    const char* path;
+    std::uint16_t port;
+    const char* api;
+    const char* call; // a resource that is not there
+};
+class CapifServers : public ::testing::TestWithParam<Exposing> {};
+
+TEST_P(CapifServers, IsAnApiProviderDomain) {
+    const auto& p = GetParam();
+    const auto dir = fs::temp_directory_path() /
+                     ("capif-" + std::string(p.name) + "-" + std::to_string(::getpid()));
+    fs::create_directories(dir);
+    auto config = read_json(fs::path(CONFIG_DIR) / (std::string(p.name) + ".json"));
+    config["capif"]["enabled"] = true;
+    config["capif"]["state_dir"] = (dir / "state").string();
+    std::ofstream(dir / "config.json") << config.dump();
+    ::setenv(p.variable, (dir / "config.json").c_str(), 1);
+    nf_test::SpawnedProcess ccf(CAPIF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7826));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7827));
+    nf_test::SpawnedProcess server(p.path);
+    ::unsetenv(p.variable);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(p.port));
+    json domain;
+    ASSERT_TRUE(soon([&] {
+        domain = read_json(dir / "state" / "domain.json");
+        return domain.is_object() && fs::exists(dir / "state" / "subscription");
+    })) << p.name
+        << " did not register at the CCF";
+    std::string aef;
+    for (const auto& f : domain["apiProvFuncs"]) {
+        if (f.value("apiProvFuncRole", "") == "AEF") {
+            aef = f.value("apiProvFuncId", "");
+        }
+    }
+
+    Invoker inv({p.api});
+    ASSERT_EQ(inv.negotiate(aef, {"OAUTH"}).status, 201);
+    const auto r = inv.token("&scope=3gpp%23" + aef + "%3A" + p.api);
+    ASSERT_EQ(r.status, 200) << r.body;
+    const auto call = [&](const std::string& token) {
+        http2::ClientRequest req;
+        req.method = "DELETE";
+        req.url = "https://127.0.0.1:" + std::to_string(p.port) + p.call;
+        if (!token.empty()) {
+            req.headers.emplace("authorization", "Bearer " + token);
+        }
+        return inv.client->send(req).value_or(http2::ClientResponse{});
+    };
+    const auto answer = call(body_of(r).value("access_token", ""));
+    EXPECT_EQ(answer.status, 404) << answer.body;
+    EXPECT_EQ(call("").status, 401);
+    EXPECT_EQ(call("not.a.token").status, 401);
+
+    http2::Client amf(http2::TlsConfig{.cert_path = (dir / "state" / "AMF.pem").string(),
+                                       .key_path = (dir / "state" / "AMF.key").string(),
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}});
+    EXPECT_EQ(
+        send(amf, "DELETE", std::string(kRegistrations) + "/" + domain.value("apiProvDomId", ""))
+            .status,
+        204);
+    fs::remove_all(dir);
+}
+
+INSTANTIATE_TEST_SUITE_P(All,
+                         CapifServers,
+                         ::testing::Values(Exposing{"uae",
+                                                    "UAE_CONFIG_FILE",
+                                                    UAE_PATH,
+                                                    7849,
+                                                    "uae-uav-status",
+                                                    "/uae-uav-status/v1/subscriptions/none"},
+                                           Exposing{
+                                               "vae",
+                                               "VAE_CONFIG_FILE",
+                                               VAE_PATH,
+                                               7851,
+                                               "vae-hdmap-dynamic-info",
+                                               "/vae-hdmap-dynamic-info/v1/subscriptions/none"},
+                                           Exposing{"ees",
+                                                    "EES_CONFIG_FILE",
+                                                    EES_PATH,
+                                                    7845,
+                                                    "eees-easregistration",
+                                                    "/eees-easregistration/v1/registrations/none"}),
+                         [](const auto& info) { return std::string(info.param.name); });

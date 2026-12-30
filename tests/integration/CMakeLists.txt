@@ -697,11 +697,12 @@ gtest_discover_tests(ddnmf_tests PROPERTIES TIMEOUT 300)
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)
 target_link_libraries(nef_charging_integration_tests PRIVATE
     sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(nef_charging_integration_tests nrf nef chf)
+add_dependencies(nef_charging_integration_tests nrf nef chf capif)
 target_compile_definitions(nef_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    CAPIF_PATH="$<TARGET_FILE:capif>"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
@@ -1285,10 +1286,13 @@ gtest_discover_tests(spawn_guard_tests PROPERTIES TIMEOUT 120)
 add_executable(capif_integration_tests test_capif.cpp test_capif_access.cpp
     test_capif_nef.cpp test_capif_owner_and_peers.cpp)
 target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(capif_integration_tests capif nef)
+add_dependencies(capif_integration_tests capif nef uae vae ees)
 target_compile_definitions(capif_integration_tests PRIVATE
     CAPIF_PATH="$<TARGET_FILE:capif>"
     NEF_PATH="$<TARGET_FILE:nef>"
+    UAE_PATH="$<TARGET_FILE:uae>"
+    VAE_PATH="$<TARGET_FILE:vae>"
+    EES_PATH="$<TARGET_FILE:ees>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)

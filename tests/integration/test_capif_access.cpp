@@ -98,7 +98,9 @@ TEST_F(CapifAccess, AnApiInvokerGetsATokenAndLosesItWhenTheAefRevokes) {
     EXPECT_EQ(claims["aud"], json::array({dom.aef.id}));
 
     // The OAuth errors.
-    const auto error = [&](const std::string& more) { return body_of(inv.token(more)).value("error", ""); };
+    const auto error = [&](const std::string& more) {
+        return body_of(inv.token(more)).value("error", "");
+    };
     EXPECT_EQ(error("&scope=3gpp%23" + dom.aef.id + "%3A" + other), "invalid_scope");
     EXPECT_EQ(error("&scope=monitoring"), "invalid_scope");
     EXPECT_EQ(error("&client_secret=x"), "invalid_client");
@@ -113,18 +115,23 @@ TEST_F(CapifAccess, AnApiInvokerGetsATokenAndLosesItWhenTheAefRevokes) {
     EXPECT_EQ(body_of(r).value("error", ""), "invalid_client");
 
     // The AEF asks what it needs to know; another API invoker does not get it.
-    r = send(*dom.aef.client, "GET", inv.context_url() + "?authenticationInfo=true&authorizationInfo=true");
+    r = send(*dom.aef.client,
+             "GET",
+             inv.context_url() + "?authenticationInfo=true&authorizationInfo=true");
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(body_of(r)["securityInfo"][0].value("authorizationInfo", ""), scope);
-    EXPECT_NE(body_of(r)["securityInfo"][0].value("authenticationInfo", "").find("BEGIN CERTIFICATE"),
-              std::string::npos);
+    EXPECT_NE(
+        body_of(r)["securityInfo"][0].value("authenticationInfo", "").find("BEGIN CERTIFICATE"),
+        std::string::npos);
     EXPECT_EQ(send(*thief.client, "GET", inv.context_url()).status, 403);
 
     // The API management function revokes: the AEF, the API invoker and the subscriber are told.
     subscribe(*dom.aef.client, dom.aef.id, {"API_INVOKER_AUTHORIZATION_REVOKED"});
     const json revoke{{"apiInvokerId", inv.id}, {"apiIds", {api_id}}, {"cause", "OVERLIMIT_USAGE"}};
     Domain stranger("stranger");
-    EXPECT_EQ(send(*stranger.aef.client, "POST", inv.context_url() + "/delete", revoke.dump()).status, 400);
+    EXPECT_EQ(
+        send(*stranger.aef.client, "POST", inv.context_url() + "/delete", revoke.dump()).status,
+        400);
     r = send(*dom.amf.client, "POST", inv.context_url() + "/delete", revoke.dump());
     ASSERT_EQ(r.status, 204) << r.body;
     const auto any = [](const json&) { return true; };
@@ -139,7 +146,9 @@ TEST_F(CapifAccess, AnApiInvokerGetsATokenAndLosesItWhenTheAefRevokes) {
 
     EXPECT_EQ(error(""), "invalid_scope");
     // Negotiating again does not give it back.
-    r = send(*inv.client, "POST", inv.context_url() + "/update",
+    r = send(*inv.client,
+             "POST",
+             inv.context_url() + "/update",
              json{{"securityInfo",
                    json::array({{{"aefId", dom.aef.id}, {"prefSecurityMethods", {"OAUTH"}}}})},
                   {"notificationDestination", "https://127.0.0.1:7899/invoker"}}
@@ -182,18 +191,37 @@ TEST_F(CapifAccess, SubscribersAreToldWhatTheyAskedForAndMaySee) {
     // An API invoker may not watch the calls of others; nor may one subscribe as another.
     const json calls{{"events", {"SERVICE_API_INVOCATION_SUCCESS"}},
                      {"notificationDestination", "https://127.0.0.1:7899/events"}};
-    EXPECT_EQ(send(*inv.client, "POST", std::string(kCcf) + "/capif-events/v1/" + inv.id + "/subscriptions", calls.dump()).status, 403);
-    EXPECT_EQ(send(*inv.client, "POST", std::string(kCcf) + "/capif-events/v1/" + dom.aef.id + "/subscriptions", calls.dump()).status, 403);
+    EXPECT_EQ(send(*inv.client,
+                   "POST",
+                   std::string(kCcf) + "/capif-events/v1/" + inv.id + "/subscriptions",
+                   calls.dump())
+                  .status,
+              403);
+    EXPECT_EQ(send(*inv.client,
+                   "POST",
+                   std::string(kCcf) + "/capif-events/v1/" + dom.aef.id + "/subscriptions",
+                   calls.dump())
+                  .status,
+              403);
     auto plain = calls;
     plain["notificationDestination"] = "http://127.0.0.1:7899/events";
-    EXPECT_EQ(send(*dom.aef.client, "POST", std::string(kCcf) + "/capif-events/v1/" + dom.aef.id + "/subscriptions", plain.dump()).status, 400);
+    EXPECT_EQ(send(*dom.aef.client,
+                   "POST",
+                   std::string(kCcf) + "/capif-events/v1/" + dom.aef.id + "/subscriptions",
+                   plain.dump())
+                  .status,
+              400);
 
     // Logs: only of the domain's own APIs; an event for the outcome; the audit by the management
     // function of the domain only.
     const auto logs = std::string(kCcf) + "/api-invocation-logs/v1/" + dom.aef.id + "/logs";
-    const json entry{{"apiId", api_id},   {"apiName", name},        {"apiVersion", "v1"},
-                     {"resourceName", "subscriptions"}, {"protocol", "HTTP_2"},
-                     {"operation", "POST"}, {"result", "201"},
+    const json entry{{"apiId", api_id},
+                     {"apiName", name},
+                     {"apiVersion", "v1"},
+                     {"resourceName", "subscriptions"},
+                     {"protocol", "HTTP_2"},
+                     {"operation", "POST"},
+                     {"result", "201"},
                      {"invocationTime", "2026-12-30T10:00:00Z"}};
     auto failed = entry;
     failed["result"] = "403";
@@ -211,7 +239,9 @@ TEST_F(CapifAccess, SubscribersAreToldWhatTheyAskedForAndMaySee) {
     r = send(*dom.amf.client, "GET", audit);
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(body_of(r)["logs"].size(), 2U);
-    r = send(*dom.amf.client, "GET", audit + "&time-range-start=2026-12-30T10:30:00Z&supported-features=1");
+    r = send(*dom.amf.client,
+             "GET",
+             audit + "&time-range-start=2026-12-30T10:30:00Z&supported-features=1");
     ASSERT_EQ(r.status, 200) << r.body;
     ASSERT_EQ(body_of(r)["multipleInvocationLogs"].size(), 1U) << r.body;
     EXPECT_EQ(body_of(r)["multipleInvocationLogs"][0]["logs"][0].value("result", ""), "403");
@@ -219,7 +249,11 @@ TEST_F(CapifAccess, SubscribersAreToldWhatTheyAskedForAndMaySee) {
     EXPECT_EQ(send(*dom.aef.client, "GET", audit).status, 403);
 
     // PATCH: the subscription asks for less.
-    r = send(*dom.aef.client, "PATCH", url, R"({"events":["API_INVOKER_OFFBOARDED"]})", "application/merge-patch+json");
+    r = send(*dom.aef.client,
+             "PATCH",
+             url,
+             R"({"events":["API_INVOKER_OFFBOARDED"]})",
+             "application/merge-patch+json");
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(send(*inv.client, "DELETE", std::string(kInvokers) + "/" + inv.id).status, 204);
     e = receiver_.event("API_INVOKER_OFFBOARDED");
@@ -253,7 +287,8 @@ TEST_F(CapifAccess, TheAefGetsPolicyAndRoutingAndEverybodyFindsTheApi) {
     const auto api_id = dom.publish(name);
     Invoker inv({name});
 
-    const auto policy = std::string(kCcf) + "/access-control-policy/v1/accessControlPolicyList/" + api_id;
+    const auto policy =
+        std::string(kCcf) + "/access-control-policy/v1/accessControlPolicyList/" + api_id;
     EXPECT_EQ(send(*dom.aef.client, "GET", policy).status, 400); // aef-id is mandatory
     auto r = send(*dom.aef.client, "GET", policy + "?aef-id=" + dom.aef.id);
     ASSERT_EQ(r.status, 200) << r.body;
@@ -263,13 +298,17 @@ TEST_F(CapifAccess, TheAefGetsPolicyAndRoutingAndEverybodyFindsTheApi) {
     EXPECT_EQ(body_of(r)["apiInvokerPolicies"][0].value("allowedInvocationsPerSecond", 0), 50);
     EXPECT_EQ(send(*stranger.aef.client, "GET", policy + "?aef-id=" + stranger.aef.id).status, 404);
 
-    r = send(*dom.aef.client, "GET", std::string(kCcf) + "/capif-routing-info/v1/service-apis/" + api_id + "?aef-id=" + dom.aef.id);
+    r = send(*dom.aef.client,
+             "GET",
+             std::string(kCcf) + "/capif-routing-info/v1/service-apis/" + api_id +
+                 "?aef-id=" + dom.aef.id);
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(body_of(r)["routingRules"][0]["aefProfile"].value("aefId", ""), dom.aef.id);
 
     // Open discovery, at the listener without client certificates: which APIs, not where.
     auto open = onboarding_client();
-    const std::string disc = "https://127.0.0.1:7827/open-api-disc/v1/service-apis?api-names=" + name;
+    const std::string disc =
+        "https://127.0.0.1:7827/open-api-disc/v1/service-apis?api-names=" + name;
     r = send(open, "GET", disc);
     ASSERT_EQ(r.status, 200) << r.body;
     ASSERT_EQ(body_of(r)["discApis"].size(), 1U) << r.body;

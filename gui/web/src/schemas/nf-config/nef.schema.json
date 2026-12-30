@@ -485,6 +485,68 @@
       "type": "integer",
       "x-env-override": "NEF_USS_RESPONSE_TIMEOUT_MS",
       "x-cpp-type": "std::int64_t"
+    },
+    "capif": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ccf_base_url": {
+          "type": "string"
+        },
+        "credential_file": {
+          "type": "string"
+        },
+        "state_dir": {
+          "type": "string"
+        },
+        "ccf_ca_cert_file": {
+          "type": "string"
+        },
+        "trust_bundle": {
+          "type": "string"
+        },
+        "token_public_key": {
+          "type": "string"
+        },
+        "callback_base_url": {
+          "type": "string"
+        },
+        "api_host": {
+          "type": "string"
+        },
+        "api_port": {
+          "type": "integer"
+        },
+        "apis": {
+          "type": "array"
+        },
+        "resource_owner_apis": {
+          "type": "array"
+        },
+        "categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "shareable": {
+          "type": "boolean"
+        },
+        "share_with": {
+          "type": "array"
+        },
+        "refresh_seconds": {
+          "type": "integer"
+        },
+        "log_interval_ms": {
+          "type": "integer"
+        },
+        "max_logs": {
+          "type": "integer"
+        }
+      }
     }
   },
   "required": [
@@ -509,6 +571,12 @@
   ],
   "x-apply": "restart",
   "x-review": [
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "capif: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "capif.apis: empty array, item type unknown",
+    "capif.resource_owner_apis: empty array, item type unknown",
+    "capif.categories: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
+    "capif.share_with: empty array, item type unknown",
+    "capif: present in the file but no source line visibly reads it"
   ]
 }

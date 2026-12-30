@@ -10,6 +10,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
+  ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
+  the drone, vehicle and edge servers publish their APIs there, check each call and charge it
+  ([ADR-0994](docs/decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md));
+  two operators can share APIs, and a person can allow an application to use an API about them and take it back
+  ([ADR-0995](docs/decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md)).
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`

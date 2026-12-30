@@ -317,13 +317,14 @@ int main() {
         nf_config::fatal("capif: peers: " + peers.error());
     }
     capif::Interconnect others(store, *peers, ccf_id, mutual_tls);
-    capif::AccessApis apis(store,
-                           token_issuer,
-                           notices,
-                           aefs,
-                           others,
-                           std::move(access),
-                           [&ops](const char* operation) { ops->Add(1, {{"operation", operation}}); });
+    capif::AccessApis apis(
+        store,
+        token_issuer,
+        notices,
+        aefs,
+        others,
+        std::move(access),
+        [&ops](const char* operation) { ops->Add(1, {{"operation", operation}}); });
 
     // ---- Provider domain functions: helpers shared by POST, PUT and PATCH ---------------------
 
@@ -576,38 +577,37 @@ int main() {
 
     // ---- Deregister_API_Provider (5.11.2.4), DeleteIndApiProvDomainRegist
     // ------------------------
-    server.add_route("DELETE",
-                     std::string(kProvRoot) + "/registrations/{registrationId}",
-                     [&](const http2::Request& req) {
-                         ops->Add(1, {{"operation", "DeleteIndApiProvDomainRegist"}});
-                         const auto id = req.path_params.at("registrationId");
-                         const auto current = load_domain(id);
-                         if (!current) {
-                             return not_found("API provider domain registration " + id);
-                         }
-                         if (!is_domain_amf(req, current->first)) {
-                             refused->Add(1, {{"reason", "not_owner"}});
-                             return not_owner("an API management function of " + id);
-                         }
-                         store.delete_provider_domain(id);
-                         // ADR-0794 PR 2, E4: the APIs the domain's APFs published go with it.
-                         for (const auto& doc : store.service_apis()) {
-                             const auto publisher = doc.value("apfId", "");
-                             const auto& funcs = current->first.apiProvFuncs;
-                             if (funcs && std::ranges::any_of(*funcs, [&](const auto& f) {
-                                     return f.apiProvFuncId == publisher;
-                                 })) {
-                                 store.delete_service_api(
-                                     doc.at("api").value("apiId", std::string{}));
-                                 apis.api_gone(
-                                     doc.at("api").get<sbi_gen::ServiceAPIDescription>(), id);
-                             }
-                         }
-                         apis.domain_gone(id);
-                         others.changed();
-                         spdlog::info("capif: API provider domain {} deregistered", id);
-                         return no_content();
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kProvRoot) + "/registrations/{registrationId}",
+        [&](const http2::Request& req) {
+            ops->Add(1, {{"operation", "DeleteIndApiProvDomainRegist"}});
+            const auto id = req.path_params.at("registrationId");
+            const auto current = load_domain(id);
+            if (!current) {
+                return not_found("API provider domain registration " + id);
+            }
+            if (!is_domain_amf(req, current->first)) {
+                refused->Add(1, {{"reason", "not_owner"}});
+                return not_owner("an API management function of " + id);
+            }
+            store.delete_provider_domain(id);
+            // ADR-0794 PR 2, E4: the APIs the domain's APFs published go with it.
+            for (const auto& doc : store.service_apis()) {
+                const auto publisher = doc.value("apfId", "");
+                const auto& funcs = current->first.apiProvFuncs;
+                if (funcs && std::ranges::any_of(*funcs, [&](const auto& f) {
+                        return f.apiProvFuncId == publisher;
+                    })) {
+                    store.delete_service_api(doc.at("api").value("apiId", std::string{}));
+                    apis.api_gone(doc.at("api").get<sbi_gen::ServiceAPIDescription>(), id);
+                }
+            }
+            apis.domain_gone(id);
+            others.changed();
+            spdlog::info("capif: API provider domain {} deregistered", id);
+            return no_content();
+        });
 
     // ---- API invoker: helpers -------------------------------------------------------------------
 
@@ -883,8 +883,8 @@ int main() {
                          }
                          spdlog::info("capif: API invoker {} offboarded", id);
                          std::set<std::string> api_ids;
-                         for (const auto& a : doc->value("/apiList/serviceAPIDescriptions"_json_pointer,
-                                                         json::array())) {
+                         for (const auto& a : doc->value(
+                                  "/apiList/serviceAPIDescriptions"_json_pointer, json::array())) {
                              api_ids.insert(a.value("apiId", ""));
                          }
                          apis.offboarded(id, api_ids);
@@ -918,8 +918,8 @@ int main() {
     // role APF. nullopt when it is, else the 403 to answer. On success `apf_domain` is its domain.
     const auto authorize_apf =
         [&function_of, &others](const http2::Request& req,
-                       const std::string& apf_id,
-                       std::string& apf_domain) -> std::optional<http2::Response> {
+                                const std::string& apf_id,
+                                std::string& apf_domain) -> std::optional<http2::Response> {
         // TS 29.222 5.3.2.2: over CAPIF-6/6e it is a CAPIF core function that publishes.
         if (const auto* peer = others.by_ccf_id(apf_id)) {
             if (req.peer_cert_cn != peer->cert_cn) {
@@ -945,10 +945,10 @@ int main() {
     // E1: every AEF a published API names is a registered AEF of the APF's own domain; E5: the
     // attributes of features the CCF does not support are removed, and "apiSuppFeats" is kept only
     // with ApiSupportedFeaturePublishing. nullopt when the description is accepted.
-    const auto settle_api =
-        [&function_of, &others, &store](sbi_gen::ServiceAPIDescription& api,
-                       const std::string& apf_domain,
-                       const std::string& features) -> std::optional<http2::Response> {
+    const auto settle_api = [&function_of, &others, &store](
+                                sbi_gen::ServiceAPIDescription& api,
+                                const std::string& apf_domain,
+                                const std::string& features) -> std::optional<http2::Response> {
         const auto* peer = others.by_domain(apf_domain);
         if (api.aefProfiles) {
             for (std::size_t i = 0; i < api.aefProfiles->size(); ++i) {
@@ -958,8 +958,8 @@ int main() {
                     // Its AEFs are registered there. No name of one that is somebody else's.
                     const bool taken =
                         f || std::ranges::any_of(store.service_apis(), [&](const auto& doc) {
-                            const auto profiles = doc.value("/api/aefProfiles"_json_pointer,
-                                                            json::array());
+                            const auto profiles =
+                                doc.value("/api/aefProfiles"_json_pointer, json::array());
                             return doc.value("apfId", "") != peer->ccf_id &&
                                    std::ranges::any_of(profiles, [&p](const auto& one) {
                                        return one.value("aefId", "") == p.aefId;
@@ -971,7 +971,7 @@ int main() {
                                           "domain");
                     }
                 } else if (!f || f->first != apf_domain ||
-                    f->second != sbi_gen::ApiProviderFuncRole::AEF) {
+                           f->second != sbi_gen::ApiProviderFuncRole::AEF) {
                     return invalid_ie("/aefProfiles/" + std::to_string(i) + "/aefId",
                                       "not a registered API exposing function of the publishing "
                                       "function's API provider domain");
@@ -986,12 +986,12 @@ int main() {
         if (!capif::has_feature(features, capif::kFeatureApiSupportedFeaturePublishing)) {
             api.apiSuppFeats = std::nullopt;
         }
-        api.apiStatus = std::nullopt;    // ApiStatusMonitoring
+        api.apiStatus = std::nullopt; // ApiStatusMonitoring
         if (!capif::has_feature(features, capif::kFeaturePublishRnaa)) {
             api.apiProvName = std::nullopt;
         }
         api.netSliceInfo = std::nullopt; // SliceBasedAPIExposure
-        if (peer == nullptr) { // CAPIF-6/6e only
+        if (peer == nullptr) {           // CAPIF-6/6e only
             api.pubApiPath = std::nullopt;
             api.ccfId = std::nullopt;
         }
@@ -1245,9 +1245,8 @@ int main() {
             if (peer != nullptr && peer->cert_cn != req.peer_cert_cn) {
                 peer = nullptr;
             }
-            if (peer == nullptr &&
-                (req.peer_cert_cn.empty() || req.peer_cert_cn != *invoker_id ||
-                 !store.invoker(*invoker_id))) {
+            if (peer == nullptr && (req.peer_cert_cn.empty() || req.peer_cert_cn != *invoker_id ||
+                                    !store.invoker(*invoker_id))) {
                 refused->Add(1, {{"reason", "not_owner"}});
                 return not_owner("the onboarded API invoker " + *invoker_id);
             }
@@ -1295,8 +1294,7 @@ int main() {
             sbi_gen::DiscoveredAPIs out;
             std::vector<sbi_gen::ServiceAPIDescription> found;
             for (const auto& api : published_apis()) {
-                if (capif::matches(api, q) &&
-                    (peer == nullptr || capif::shared_with(api, *peer))) {
+                if (capif::matches(api, q) && (peer == nullptr || capif::shared_with(api, *peer))) {
                     found.push_back(capif::for_invoker(api));
                 }
             }

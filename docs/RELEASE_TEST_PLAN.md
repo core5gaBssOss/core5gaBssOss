@@ -48,7 +48,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | Release | Cases | Customers | Consumer / enterprise | CDRs | State |
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
-| v0.5.0 | 135, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.5.0 | 138, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -84,7 +84,7 @@ The [README](../README.md) has each case with its two prices.
 
 ### v0.5.0, planned
 
-The 107 cases above, and these 28:
+The 107 cases above, and these 31:
 
 | Product | Cases |
 |---|---|
@@ -96,18 +96,19 @@ The 107 cases above, and these 28:
 | day pass, one price | 2 |
 | company limits | 6 |
 | speed steps | 4 |
+| partner applications | 3 |
 
 The first part has 2,110,000 CDRs and not 2,000,000: the 10 GB cases write 21 CDRs for each session, and each of their customers has at least one session. `equal_plan.py --total 2110000` prints the plan. A small run in containers (22,680 CDRs, 1,080 customers, 84 CDRs for each case and segment) was right on 2026-12-30: 0 charges and 0 balances wrong.
 
-All 135 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 810 customers and 113 bills, 0 wrong.
+The first 135 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 810 customers and 113 bills, 0 wrong.
 
 Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that
 is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
 ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)). They are not part of the load run.
 
-| Total CDRs, with 135 cases | Customers for each case | CDRs for each case and segment |
+| Total CDRs, with 138 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|
-| 2,110,000 | about 370 consumer, 370 enterprise | about 7,810 |
-| 5,000,000 | about 370 consumer, 370 enterprise | about 18,520 |
-| 10,000,000 | about 370 consumer, 370 enterprise | about 37,040 |
-| 20,000,000 | about 370 consumer, 370 enterprise | about 74,070 |
+| 2,110,000 | about 362 consumer, 362 enterprise | about 7,640 |
+| 5,000,000 | about 362 consumer, 362 enterprise | about 18,120 |
+| 10,000,000 | about 362 consumer, 362 enterprise | about 36,230 |
+| 20,000,000 | about 362 consumer, 362 enterprise | about 72,460 |

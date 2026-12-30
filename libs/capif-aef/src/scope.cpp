@@ -46,8 +46,7 @@ std::optional<Scope> parse_scope(std::string_view text) {
         auto& apis = out[std::string(section.substr(0, colon))];
         for (const auto entry : split(section.substr(colon + 1), ',')) {
             const auto parts = split(entry, ':');
-            if (!plain(parts.front()) ||
-                !std::all_of(parts.begin() + 1, parts.end(), level)) {
+            if (!plain(parts.front()) || !std::all_of(parts.begin() + 1, parts.end(), level)) {
                 return std::nullopt;
             }
             const auto [api, is_new] = apis.try_emplace(std::string(parts.front()));

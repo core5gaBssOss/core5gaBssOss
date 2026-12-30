@@ -23,7 +23,7 @@ using json = nlohmann::json;
 // APIInvokerEnrolmentDetailsPatch, ServiceAPIDescriptionPatch): a member the schema does not
 // define is not applied, so a PATCH cannot change what only a PUT may (ADR-0794 PR 2).
 inline nlohmann::json patch_members(const nlohmann::json& body,
-                             std::initializer_list<const char*> members) {
+                                    std::initializer_list<const char*> members) {
     nlohmann::json out = nlohmann::json::object();
     if (!body.is_object()) {
         return out;
@@ -55,7 +55,8 @@ inline std::string media_type(const http2::Request& req) {
 
 // 415 when the body is not of the media type the YAML declares for the operation (TS 29.500
 // 5.2.7.2; Table 5.2.7.2-1 defines no 415 cause). A PATCH also names what it accepts.
-inline std::optional<http2::Response> wrong_media_type(const http2::Request& req, const char* want) {
+inline std::optional<http2::Response> wrong_media_type(const http2::Request& req,
+                                                       const char* want) {
     if (media_type(req) == want) {
         return std::nullopt;
     }
@@ -78,8 +79,8 @@ inline http2::Response no_content() {
 }
 
 inline http2::Response invalid_ie(const std::string& pointer,
-                           const std::string& reason,
-                           const char* cause = "MANDATORY_IE_INCORRECT") {
+                                  const std::string& reason,
+                                  const char* cause = "MANDATORY_IE_INCORRECT") {
     return http2::problem_response(
         400,
         "Bad Request",

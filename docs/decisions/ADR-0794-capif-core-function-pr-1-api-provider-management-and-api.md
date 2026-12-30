@@ -295,3 +295,5 @@ Disclosed for PR 2:
   OPTIONAL_QUERY_PARAM_INCORRECT: an optional query parameter with a semantically incorrect value
   (TS 29.500 V19.7.1 table 5.2.7.2-1). E5 had proposed MANDATORY_IE_INCORRECT, which is for body
   IEs, and the first PR 2 commit used INVALID_QUERY_PARAM, which is for an unsupported parameter.
+
+**Update 2026-12-30:** the Security, Events and other APIs that this ADR left for later are in ADR-0993; CAPIF-2e at the servers is in ADR-0994, CAPIF-6 in ADR-0995.

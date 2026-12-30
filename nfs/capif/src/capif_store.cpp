@@ -43,9 +43,8 @@ std::optional<nlohmann::json> document(sw::redis::Redis& redis, const std::strin
 }
 
 // Every document whose ID is in `set`.
-std::vector<nlohmann::json> documents(sw::redis::Redis& redis,
-                                      const std::string& set,
-                                      const std::string& prefix) {
+std::vector<nlohmann::json>
+documents(sw::redis::Redis& redis, const std::string& set, const std::string& prefix) {
     std::vector<std::string> ids;
     redis.smembers(set, std::back_inserter(ids));
     std::vector<nlohmann::json> out;
@@ -376,10 +375,8 @@ std::optional<nlohmann::json> CapifStore::event_subscription(const std::string& 
 }
 
 bool CapifStore::replace_event_subscription(const std::string& id, const nlohmann::json& doc) {
-    return redis_->set(kEventPrefix + id,
-                       doc.dump(),
-                       std::chrono::milliseconds(0),
-                       sw::redis::UpdateType::EXIST);
+    return redis_->set(
+        kEventPrefix + id, doc.dump(), std::chrono::milliseconds(0), sw::redis::UpdateType::EXIST);
 }
 
 bool CapifStore::delete_event_subscription(const std::string& id) {

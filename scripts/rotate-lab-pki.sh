@@ -43,6 +43,9 @@ trust() { # <pem ...>: what everybody trusts. The first is the CA that signs (ge
     cat "$@" > "$work/ca.crt"
     if [ -f "$certs/capif-ca/ca.crt" ]; then
         cat "$@" "$certs/capif-ca/ca.crt" > "$work/bundle"; put "$work/bundle" "$certs/capif/trust-bundle.pem"
+        if [ -f "$certs/capif-provider/trust-bundle.pem" ]; then # ADR-0994
+            cat "$@" "$certs/capif-ca/ca.crt" > "$work/bundle"; put "$work/bundle" "$certs/capif-provider/trust-bundle.pem"
+        fi
     fi
     put "$work/ca.crt" "$certs/ca/ca.crt"
 }

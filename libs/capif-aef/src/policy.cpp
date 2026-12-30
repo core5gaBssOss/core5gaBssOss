@@ -2,8 +2,9 @@
 
 #include "sbi_core/datetime.hpp"
 
-#include <algorithm>
 #include <nlohmann/json.hpp>
+
+#include <algorithm>
 
 namespace capif {
 

@@ -11,13 +11,13 @@
 #include "sbi_core/json_body.hpp"
 #include "sbi_core/uuid.hpp"
 
+#include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <array>
-#include <nlohmann/json.hpp>
 #include <utility>
 
 #include "TS29222_AEF_Security_API.hpp"
@@ -264,8 +264,7 @@ http2::Response AccessApis::token(const http2::Request& req) {
             if (!answer || (answer->status != 200 && answer->status != 400)) {
                 spdlog::warn("capif: no access token from {}: {}",
                              there->ccf_id,
-                             answer ? "status " + std::to_string(answer->status)
-                                    : answer.error());
+                             answer ? "status " + std::to_string(answer->status) : answer.error());
                 return http2::problem_response(504,
                                                "Gateway Timeout",
                                                "the CAPIF core function " + there->ccf_id +
@@ -287,8 +286,9 @@ http2::Response AccessApis::token(const http2::Request& req) {
         const auto code = field("authCode");
         const auto kept = code ? store_.take_code(*code) : std::nullopt;
         if (!kept || kept->value("clientId", "") != id) {
-            return token_error("invalid_grant", "the authorization code is not good, or not any "
-                                                "more");
+            return token_error("invalid_grant",
+                               "the authorization code is not good, or not any "
+                               "more");
         }
         const auto redirect = field("redirect_uri");
         if (redirect && *redirect != kept->value("redirectUri", "")) {
@@ -326,13 +326,12 @@ http2::Response AccessApis::token(const http2::Request& req) {
         if (!has_feature(features, kFeatureRnaa)) {
             return token_error("invalid_request", "a resource owner needs the feature RNAA");
         }
-        std::erase_if(granted, [&](const auto& g) {
-            return !grants_at(g.first, *context).contains(flow);
-        });
+        std::erase_if(granted,
+                      [&](const auto& g) { return !grants_at(g.first, *context).contains(flow); });
         if (want && granted != *want) {
             return token_error("invalid_scope",
-                               "the resource owner has not allowed all of it, or the flow " +
-                                   flow + " was not negotiated");
+                               "the resource owner has not allowed all of it, or the flow " + flow +
+                                   " was not negotiated");
         }
     }
     if (granted.empty()) {
@@ -372,8 +371,9 @@ http2::Response AccessApis::token_for_peer(const Peer& peer,
         return token_error("invalid_client", "an API invoker of another CAPIF core function");
     }
     if (!owner.empty()) {
-        return token_error("unauthorized_client", "a resource owner's authorization is not taken "
-                                                  "over CAPIF-6");
+        return token_error("unauthorized_client",
+                           "a resource owner's authorization is not taken "
+                           "over CAPIF-6");
     }
     const auto want = scope ? parse_scope(*scope) : std::nullopt;
     if (!want) {
@@ -395,10 +395,9 @@ http2::Response AccessApis::token_for_peer(const Peer& peer,
             levels.clear(); // the token has them
         }
     }
-    store_.set_foreign_invoker(invoker_id,
-                               json{{"apiInvokerId", invoker_id},
-                                    {"ccfId", peer.ccf_id},
-                                    {"scope", format_scope(all)}});
+    store_.set_foreign_invoker(
+        invoker_id,
+        json{{"apiInvokerId", invoker_id}, {"ccfId", peer.ccf_id}, {"scope", format_scope(all)}});
     return issue(invoker_id, *want, "");
 }
 
@@ -561,27 +560,26 @@ void AccessApis::add_resource_owner(http2::Server& server) {
         const auto gpsi = req.path_params.at("gpsi");
         const auto all = store_.consents(gpsi);
         const auto before = all.find(id);
-        if (before != all.end() && 
+        if (before != all.end() &&
             json::parse(before->second).value("scope", "") != format_scope(*scope)) {
             withdraw(gpsi, id); // less may be allowed now than the tokens say
         }
         store_.set_consent(gpsi, id, doc.dump());
         return json_response(200, doc);
     });
-    server.add_route(
-        "GET",
-        kOwnerRoot + "/owners/{gpsi}/authorizations",
-        [this, may](const http2::Request& req) {
-            count_("GetResourceOwnerAuthorizations");
-            if (auto r = may(req)) {
-                return *r;
-            }
-            auto out = json::array();
-            for (const auto& [id, doc] : store_.consents(req.path_params.at("gpsi"))) {
-                out.push_back(json::parse(doc));
-            }
-            return json_response(200, out);
-        });
+    server.add_route("GET",
+                     kOwnerRoot + "/owners/{gpsi}/authorizations",
+                     [this, may](const http2::Request& req) {
+                         count_("GetResourceOwnerAuthorizations");
+                         if (auto r = may(req)) {
+                             return *r;
+                         }
+                         auto out = json::array();
+                         for (const auto& [id, doc] : store_.consents(req.path_params.at("gpsi"))) {
+                             out.push_back(json::parse(doc));
+                         }
+                         return json_response(200, out);
+                     });
     server.add_route("DELETE", one, [this, may](const http2::Request& req) {
         count_("DeleteResourceOwnerAuthorization");
         if (auto r = may(req)) {
@@ -607,8 +605,7 @@ void AccessApis::add_resource_owner(http2::Server& server) {
             const auto body = json::parse(req.body, nullptr, false);
             const auto text = [&body](const char* name) {
                 const auto it = body.is_object() ? body.find(name) : body.end();
-                return it != body.end() && it->is_string() ? it->get<std::string>()
-                                                           : std::string{};
+                return it != body.end() && it->is_string() ? it->get<std::string>() : std::string{};
             };
             const auto client = text("clientId");
             const auto redirect = text("redirectUri");
@@ -635,8 +632,8 @@ void AccessApis::add_resource_owner(http2::Server& server) {
                                  {"scope", format_scope(*scope)},
                                  {"codeChallenge", challenge}},
                             settings_.code_validity);
-            auto location = redirect + (redirect.find('?') == std::string::npos ? "?" : "&") +
-                            "code=" + code;
+            auto location =
+                redirect + (redirect.find('?') == std::string::npos ? "?" : "&") + "code=" + code;
             if (const auto state = text("state"); !state.empty()) {
                 location += "&state=" + escaped(state);
             }
@@ -668,11 +665,11 @@ void AccessApis::add_operation(http2::Server& server) {
                  doc.value("/apiList/serviceAPIDescriptions"_json_pointer, json::array())) {
                 names.push_back(a.value("apiName", ""));
             }
-            out["apiInvokers"].push_back({{"apiInvokerId", id},
-                                          {"apiInvokerInformation",
-                                           doc.value("apiInvokerInformation", "")},
-                                          {"apis", names},
-                                          {"revokedApiIds", store_.revoked(id)}});
+            out["apiInvokers"].push_back(
+                {{"apiInvokerId", id},
+                 {"apiInvokerInformation", doc.value("apiInvokerInformation", "")},
+                 {"apis", names},
+                 {"revokedApiIds", store_.revoked(id)}});
         }
         for (const auto& p : published()) {
             auto aefs = json::array();
@@ -692,21 +689,20 @@ void AccessApis::add_operation(http2::Server& server) {
         return json_response(200, out);
     });
     // A revocation stays until the operator takes it back: negotiating anew does not.
-    server.add_route(
-        "DELETE",
-        kOperationRoot + "/revocations/{apiInvokerId}/{apiId}",
-        [this, may](const http2::Request& req) {
-            count_("DeleteRevocation");
-            if (!may(req)) {
-                return not_owner("a configured operator tool");
-            }
-            const auto id = req.path_params.at("apiInvokerId");
-            if (!store_.restore_revoked(id, req.path_params.at("apiId"))) {
-                return not_found("this revocation of " + id);
-            }
-            invoker_event(sbi_gen::CAPIFEvent::API_INVOKER_UPDATED, id);
-            return no_content();
-        });
+    server.add_route("DELETE",
+                     kOperationRoot + "/revocations/{apiInvokerId}/{apiId}",
+                     [this, may](const http2::Request& req) {
+                         count_("DeleteRevocation");
+                         if (!may(req)) {
+                             return not_owner("a configured operator tool");
+                         }
+                         const auto id = req.path_params.at("apiInvokerId");
+                         if (!store_.restore_revoked(id, req.path_params.at("apiId"))) {
+                             return not_found("this revocation of " + id);
+                         }
+                         invoker_event(sbi_gen::CAPIFEvent::API_INVOKER_UPDATED, id);
+                         return no_content();
+                     });
 }
 
 } // namespace capif

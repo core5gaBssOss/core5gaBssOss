@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "capif_test_actors.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -163,6 +164,7 @@ protected:
         json cfg = json::parse(in);
         cfg["udm_base_url"] = peers.base();
         cfg["application_functions"] = functions;
+        cfg["capif"].update(capif);
         charging["enabled"] = true;
         charging["timeout_ms"] = 3000;
         charging["retry_interval_ms"] = 300;
@@ -194,6 +196,19 @@ protected:
             },
             30s))
             << "the NEF never charged";
+        ASSERT_TRUE(settled());
+        spent_at_start = peers.spent();
+    }
+    void restart_nef(const json& functions) {
+        std::ifstream in(nef_config);
+        auto cfg = json::parse(in);
+        cfg["application_functions"] = functions;
+        std::ofstream(nef_config) << cfg.dump(2);
+        ::setenv("NEF_CONFIG_FILE", nef_config.c_str(), 1);
+        nef_.emplace(NEF_PATH);
+        ::unsetenv("NEF_CONFIG_FILE");
+        nf_test::wait_tcp_listening(7790);
+        ASSERT_TRUE(nf_test::wait_until_ready([this] { return send("GET", kBdt) == 200; }, 30s));
         ASSERT_TRUE(settled());
         spent_at_start = peers.spent();
     }
@@ -263,6 +278,7 @@ protected:
                                        .string();
     double spent_at_start = 0.0;
     std::string cause;
+    json capif = json::object(); // over the "capif" setting of the NEF
     std::optional<nf_test::SpawnedProcess> nrf_, chf_, nef_;
 };
 
@@ -352,6 +368,66 @@ TEST_F(NefCharging, ACallerCannotLetAnotherAfPay) {
     EXPECT_TRUE(pays(0.0));
     EXPECT_EQ(send("GET", kBdt), 200);
     EXPECT_TRUE(pays(kOneCall));
+}
+
+// ADR-0994: an application that came through CAPIF pays for its calls as any other, and a call
+// that its CAPIF token does not allow costs nothing.
+TEST_F(NefCharging, AnApiInvokerOfCapifPaysForItsCalls) {
+    if (std::getenv("CAPIF_REDIS_URL") == nullptr) {
+        GTEST_SKIP() << "CAPIF_REDIS_URL is not set";
+    }
+    const auto state = std::filesystem::temp_directory_path() /
+                       ("nef-charging-capif-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(state);
+    capif = {{"enabled", true}, {"state_dir", state.string()}};
+    nf_test::SpawnedProcess ccf(CAPIF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7826));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7827));
+    json functions{{nf_test::kTestAfInstanceId, {"af-0897"}}};
+    ASSERT_NO_FATAL_FAILURE(start({{"mode", "IEC"}, {"rating_group", 44}}, functions));
+
+    json domain;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            std::ifstream in(state / "domain.json");
+            domain = json::parse(in, nullptr, false);
+            return domain.is_object() && std::filesystem::exists(state / "subscription");
+        },
+        20s));
+    std::string aef;
+    for (const auto& f : domain["apiProvFuncs"]) {
+        if (f.value("apiProvFuncRole", "") == "AEF") {
+            aef = f.value("apiProvFuncId", "");
+        }
+    }
+    capif_test::Invoker invoker({"3gpp-bdt"});
+    ASSERT_EQ(invoker.negotiate(aef, {"OAUTH"}).status, 201);
+    const auto answer = invoker.token("&scope=3gpp%23" + aef + "%3A3gpp-bdt");
+    ASSERT_EQ(answer.status, 200) << answer.body;
+    const auto token = json::parse(answer.body).value("access_token", "");
+    const auto call = [&](const char* url) {
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url = url;
+        req.headers.emplace("authorization", "Bearer " + token);
+        const auto r = invoker.client->send(req);
+        return r ? r->status : 0;
+    };
+    // The AF that pays is not one of this API invoker yet.
+    EXPECT_EQ(call(kBdt), 403);
+    EXPECT_TRUE(pays(0.0));
+    nef_.reset();
+    functions[invoker.id] = {"af-0897"};
+    ASSERT_NO_FATAL_FAILURE(restart_nef(functions));
+
+    EXPECT_EQ(call(kBdt), 200);
+    EXPECT_TRUE(pays(kOneCall));
+    EXPECT_EQ(call(kMonitoring), 403) << "the token is not for this API";
+    EXPECT_TRUE(pays(kOneCall));
+    peers.credit = peers.spent() + kOneCall / 2;
+    EXPECT_EQ(call(kBdt), 403) << "no credit";
+    EXPECT_TRUE(pays(kOneCall));
+    std::filesystem::remove_all(state);
 }
 
 } // namespace

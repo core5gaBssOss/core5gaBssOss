@@ -307,6 +307,8 @@ services:
         condition: service_completed_successfully
       nrf:
         condition: service_started
+    environment:
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -783,6 +785,7 @@ services:
       valkey:
         condition: service_started
     environment:
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
       EES_REDIS_URL: tcp://valkey:6379
     volumes:
       - certs_data:/build/certs
@@ -806,6 +809,7 @@ services:
       valkey:
         condition: service_started
     environment:
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
       UAE_REDIS_URL: tcp://valkey:6379
     volumes:
       - certs_data:/build/certs
@@ -870,6 +874,7 @@ services:
       valkey:
         condition: service_started
     environment:
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
       VAE_REDIS_URL: tcp://valkey:6379
     volumes:
       - certs_data:/build/certs

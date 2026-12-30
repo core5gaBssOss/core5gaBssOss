@@ -100,6 +100,14 @@ EOF
         echo "  capif-issuer-public.pem: $(b64 "${CERTS_DIR}/capif-issuer/public.pem")"
         echo "  capif-token-private.pem: $(b64 "${CERTS_DIR}/capif-token/private.pem")"
     fi
+    # ADR-0994: what an API provider domain of CAPIF is given by the operator of the CCF.
+    case "${nf}" in nef | uae | vae | ees)
+        for f in ccf-ca.crt trust-bundle.pem token-public.pem credential.jwt; do
+            need "${CERTS_DIR}/capif-provider/${f}"
+            echo "  capif-provider-${f}: $(b64 "${CERTS_DIR}/capif-provider/${f}")"
+        done
+        ;;
+    esac
 done
 
 # ADR-0571: the ACL file those passwords belong to (users.acl, SHA-256 hashes only), for the Valkey

@@ -13,7 +13,6 @@
 // those the operator gives for the cell. Of the link to the drones themselves (U1-AE, TS 24.257
 // V19.4.0; XML, no OpenAPI YAML) it has the registration only (ADR-0973). No other UAE servers.
 
-#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
@@ -58,6 +57,7 @@
 #include "TS29257_UAE_UAVDynamicInfo.hpp"
 #include "app_keys/key_source.hpp"
 #include "app_keys/phone_listener.hpp"
+#include "capif_aef/exposer.hpp"
 #include "drones.hpp"
 #include "nearby.hpp"
 #include "nf_config/nf_config.hpp"

@@ -63,9 +63,10 @@ UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0"
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs of the NEF with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981).
-TAGS, DRONES, VEHICLES, ANALYTICS = 14, 15, 16, 17
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS = 14, 15, 16, 17, 18
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
-             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure"}
+             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
+             PARTNERS: "3gpp-monitoring-event"}
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -151,6 +152,7 @@ OFFERINGS = {
     "vehicle services": [p("request", VEHICLES, 100, "unit", 8.0), gb("data of a vehicle", 3.0, {"sNSSAI": V2X}),
                          gb("other data", 2.0)],
     "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
+    "partner applications": [p("call", PARTNERS, 500, "unit", 15.0)],
     "day pass, one price": [gb("data", 0.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
@@ -400,6 +402,8 @@ for level in LEVELS:
 
 # The enterprise customer pays half, so each step is reached by one of the two.
 CASES += [("%d GB" % n, SPEED, volume(1000 * n), 10.0 * n) for n in (1, 2, 4, 6)]
+CASES += [(name, "partner applications", api_call(n, PARTNERS), 0.03 * n)
+          for name, n in (("1 call", 1), ("50 calls", 50), ("all 500 calls", 500))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
 # command that test it. test_product_round.py fails in CI when a row has none.
@@ -429,6 +433,7 @@ README_PRODUCTS = {
     "Drone services": ["round:drone services"],
     "Vehicle services": ["round:vehicle services"],
     "Analytics": ["round:analytics"],
+    "Partner applications (CAPIF)": ["round:partner applications"],
     "2G and 3G calls": ["round:2G and 3G calls"],
 }
 

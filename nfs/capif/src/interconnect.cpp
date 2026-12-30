@@ -1,11 +1,11 @@
 #include "interconnect.hpp"
 
+#include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <chrono>
 #include <map>
-#include <nlohmann/json.hpp>
 #include <utility>
 
 namespace capif {
@@ -25,8 +25,8 @@ tl::expected<std::vector<Peer>, std::string> parse_peers(const json& setting) {
             p.at("provider_domain").get_to(one.provider_domain);
             p.at("same_provider").get_to(one.same_provider);
             if (one.ccf_id.empty() || one.cert_cn.empty() || one.provider_domain.empty()) {
-                return tl::unexpected(std::string(
-                    "ccf_id, certificate_cn and provider_domain shall not be empty"));
+                return tl::unexpected(
+                    std::string("ccf_id, certificate_cn and provider_domain shall not be empty"));
             }
             if (!one.base_url.starts_with("https://") || one.base_url.ends_with('/')) {
                 return tl::unexpected(one.ccf_id +
@@ -238,9 +238,8 @@ void Interconnect::run(const std::stop_token& stop) {
             }
         }
         std::unique_lock lock(mutex_);
-        more_.wait_for(lock, stop, std::chrono::seconds(good ? 60 : 5), [this] {
-            return changed_;
-        });
+        more_.wait_for(
+            lock, stop, std::chrono::seconds(good ? 60 : 5), [this] { return changed_; });
     }
 }
 

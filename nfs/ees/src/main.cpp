@@ -13,7 +13,6 @@
 // phone's place is only known when the request has it, and geographical service areas, schedules
 // and KPIs of a server are stored but not looked at. No optional feature is negotiated.
 
-#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/datetime.hpp"
@@ -49,6 +48,7 @@
 
 #include "TS24558_Eees_EASDiscovery.hpp"
 #include "TS29558_Eees_EASRegistration.hpp"
+#include "capif_aef/exposer.hpp"
 #include "charging.hpp"
 #include "discovery.hpp"
 #include "nf_config/nf_config.hpp"

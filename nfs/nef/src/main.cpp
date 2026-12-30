@@ -136,7 +136,6 @@
 // NEFAFSessionWithQoSProvision (TS 33.128 clause 7.7.6.1.2) on the AsSessionWithQoS
 // create/update/patch/revoke handlers; the other NEF LI cases and why they wait are in ADR-0487.
 
-#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
@@ -175,6 +174,7 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "ambient_iot.hpp"
 #include "area_count.hpp"
+#include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging.hpp"
 #include "monitoring_mapping.hpp"

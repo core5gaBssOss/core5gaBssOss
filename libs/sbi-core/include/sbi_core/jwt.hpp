@@ -68,7 +68,7 @@ struct VerifyResult {
     // the signature check itself. The token is still `valid` (signature and expiry hold) -- the
     // caller decides, e.g. ACCESS_TOKEN_CLAIM_MISSING (TS 29.500 Table 5.2.7.2-1).
     std::vector<std::string> missing_claims;
-    std::string scope; // scope, only meaningful if valid
+    std::string scope;     // scope, only meaningful if valid
     nlohmann::json claims; // all of them, only meaningful if valid
     std::string error;     // only meaningful if !valid
 };

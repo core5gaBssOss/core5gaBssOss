@@ -102,8 +102,8 @@ private:
     std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
 
-    // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else the
-    // service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
+    // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else
+    // the service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
     std::string network_profile(const std::string& offering);
 
     void
@@ -129,9 +129,8 @@ private:
     };
     std::optional<TimedProduct> timed_product(const std::string& offering);
     // Why this customer cannot pay `product`; empty: they can.
-    std::string cannot_pay(const std::string& supi,
-                           const Customer& customer,
-                           const TimedProduct& product);
+    std::string
+    cannot_pay(const std::string& supi, const Customer& customer, const TimedProduct& product);
     bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,

@@ -204,7 +204,8 @@ AccessApis::allowed(const std::string& invoker_id) {
     }
     std::vector<sbi_gen::ServiceAPIDescription> out;
     // As it is published now: the list in the invoker's own document is from its onboarding.
-    for (const auto& a : doc->value("/apiList/serviceAPIDescriptions"_json_pointer, json::array())) {
+    for (const auto& a :
+         doc->value("/apiList/serviceAPIDescriptions"_json_pointer, json::array())) {
         if (auto p = published(a.value("apiId", ""))) {
             out.push_back(std::move(p->api));
         }
@@ -350,15 +351,15 @@ void AccessApis::revoke(const std::string& invoker_id,
         if (const auto* peer = others_.by_domain(here ? here->domain : "")) {
             // Its own CAPIF core function tells it.
             if (peer->cert_cn != asked_by) {
-                aefs_.add([this, peer, path = kSecRoot + "/trustedInvokers/" + invoker_id](
-                              Outbox&) {
-                    const auto r = others_.send(*peer, "DELETE", path);
-                    if (!r || (r->status != 204 && r->status != 404)) {
-                        spdlog::warn("capif: {} was not told of a revocation: {}",
-                                     peer->ccf_id,
-                                     r ? "status " + std::to_string(r->status) : r.error());
-                    }
-                });
+                aefs_.add(
+                    [this, peer, path = kSecRoot + "/trustedInvokers/" + invoker_id](Outbox&) {
+                        const auto r = others_.send(*peer, "DELETE", path);
+                        if (!r || (r->status != 204 && r->status != 404)) {
+                            spdlog::warn("capif: {} was not told of a revocation: {}",
+                                         peer->ccf_id,
+                                         r ? "status " + std::to_string(r->status) : r.error());
+                        }
+                    });
             }
             continue;
         }
@@ -445,9 +446,9 @@ void AccessApis::add_security(http2::Server& server) {
             if (wants_it("authorizationInfo")) {
                 // The YAML has a string without a format: the scope this API invoker has here.
                 const auto here = scope.find(aef);
-                info.authorizationInfo =
-                    here == scope.end() ? std::string{}
-                                        : format_scope(Scope{{here->first, here->second}});
+                info.authorizationInfo = here == scope.end()
+                                             ? std::string{}
+                                             : format_scope(Scope{{here->first, here->second}});
             }
             mine.push_back(std::move(info));
         }
@@ -525,8 +526,12 @@ void AccessApis::add_security(http2::Server& server) {
         }
         store_.add_revoked(id, ids);
         store_.delete_security_context(id);
-        revoke(id, *context, ids, sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON,
-               req.peer_cert_cn, true);
+        revoke(id,
+               *context,
+               ids,
+               sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON,
+               req.peer_cert_cn,
+               true);
         return no_content();
     });
 
@@ -706,8 +711,7 @@ void AccessApis::api_event(const std::string& type,
     if (type != E::SERVICE_API_UPDATE) {
         e.detail.apiIds = std::vector<std::string>{e.api_id};
     }
-    e.detail.serviceAPIDescriptions =
-        std::vector<sbi_gen::ServiceAPIDescription>{for_invoker(api)};
+    e.detail.serviceAPIDescriptions = std::vector<sbi_gen::ServiceAPIDescription>{for_invoker(api)};
     tell(std::move(e));
 }
 
@@ -792,9 +796,8 @@ void AccessApis::add_events(http2::Server& server) {
             return store_full("event subscriptions");
         }
         auto r = json_response(201, json(*body));
-        r.headers.emplace("location",
-                          settings_.api_root + kEventsRoot + "/" + who->id + "/subscriptions/" +
-                              id);
+        r.headers.emplace(
+            "location", settings_.api_root + kEventsRoot + "/" + who->id + "/subscriptions/" + id);
         return r;
     });
 
@@ -844,10 +847,8 @@ void AccessApis::add_events(http2::Server& server) {
                 patch_members(json::parse(req.body),
                               {"events", "eventFilters", "eventReq", "notificationDestination"}));
             try {
-                return replace(id,
-                               *who,
-                               merged.get<sbi_gen::EventSubscription_CAPIF_Events_API>(),
-                               *before);
+                return replace(
+                    id, *who, merged.get<sbi_gen::EventSubscription_CAPIF_Events_API>(), *before);
             } catch (const json::exception& e) {
                 return http2::problem_response(400,
                                                "Bad Request",
@@ -916,8 +917,8 @@ void AccessApis::add_logs(http2::Server& server) {
         }
         for (auto& [key, log] : groups) {
             Event e;
-            e.type = key.second ? E::SERVICE_API_INVOCATION_SUCCESS
-                                : E::SERVICE_API_INVOCATION_FAILURE;
+            e.type =
+                key.second ? E::SERVICE_API_INVOCATION_SUCCESS : E::SERVICE_API_INVOCATION_FAILURE;
             e.api_id = key.first;
             e.invoker_id = body->apiInvokerId;
             e.aef_id = aef;
@@ -929,8 +930,7 @@ void AccessApis::add_logs(http2::Server& server) {
             body->supportedFeatures = "0"; // table 8.7.6-1's SliceBasedAPIExposure is not here
         }
         auto r = json_response(201, json(*body));
-        r.headers.emplace("location",
-                          settings_.api_root + kLogRoot + "/" + aef + "/logs/" + id);
+        r.headers.emplace("location", settings_.api_root + kLogRoot + "/" + aef + "/logs/" + id);
         return r;
     });
 
@@ -948,8 +948,8 @@ void AccessApis::add_logs(http2::Server& server) {
             }
         }
         LogQuery q;
-        for (const auto& [name, to] : {std::pair{"time-range-start", &q.from},
-                                       std::pair{"time-range-end", &q.to}}) {
+        for (const auto& [name, to] :
+             {std::pair{"time-range-start", &q.from}, std::pair{"time-range-end", &q.to}}) {
             if (const auto text = param(req, name)) {
                 *to = sbi_core::parse_rfc3339(*text);
                 if (!*to) {
@@ -1036,8 +1036,8 @@ std::vector<sbi_gen::ApiInvokerPolicy> AccessApis::policies_of(const PublishedAp
         const auto scope = parse_scope(doc.value("scope", ""));
         const auto id = doc.value("apiInvokerId", "");
         const bool has_it = scope && std::ranges::any_of(*scope, [&](const auto& section) {
-            return section.second.contains(api.api.apiName);
-        });
+                                return section.second.contains(api.api.apiName);
+                            });
         if (auto p = has_it ? policy_of(settings_.policies, api.api.apiName, id) : std::nullopt) {
             out.push_back(std::move(*p));
         }
@@ -1050,8 +1050,8 @@ void AccessApis::tell_policies() {
         json rules = json::array();
         for (const auto& r : settings_.policies) {
             if (r.api_name == "*" || r.api_name == api.api.apiName) {
-                rules.push_back(
-                    json{{"api", r.api_name}, {"invoker", r.api_invoker_id}, {"p", json(r.policy)}});
+                rules.push_back(json{
+                    {"api", r.api_name}, {"invoker", r.api_invoker_id}, {"p", json(r.policy)}});
             }
         }
         const auto id = api.api.apiId.value_or("");
@@ -1062,8 +1062,8 @@ void AccessApis::tell_policies() {
         }
         store_.set_told_policy(id, now);
         Event e;
-        e.type = rules.empty() ? E::ACCESS_CONTROL_POLICY_UNAVAILABLE
-                               : E::ACCESS_CONTROL_POLICY_UPDATE;
+        e.type =
+            rules.empty() ? E::ACCESS_CONTROL_POLICY_UNAVAILABLE : E::ACCESS_CONTROL_POLICY_UPDATE;
         e.api_id = id;
         e.provider_domain = api.domain;
         sbi_gen::AccessControlPolicyListExt list;
@@ -1139,8 +1139,8 @@ void AccessApis::add_policies_and_routing(http2::Server& server) {
                              return *r;
                          }
                          sbi_gen::RoutingInfo out;
-                         for (auto& p : api.api.aefProfiles.value_or(
-                                  std::vector<sbi_gen::AefProfile>{})) {
+                         for (auto& p :
+                              api.api.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
                              sbi_gen::RoutingRule rule;
                              rule.aefProfile = p;
                              out.routingRules.push_back(std::move(rule));
@@ -1195,8 +1195,7 @@ void AccessApis::add_open_discovery(http2::Server& server) {
                 }
                 json profiles = json::array();
                 bool protocol_ok = protocols.empty();
-                for (const auto& a :
-                     api.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
+                for (const auto& a : api.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
                     protocol_ok = protocol_ok || (a.protocol && in(protocols, a.protocol->value));
                     profiles.push_back(patch_members(
                         json(a), {"aefId", "versions", "protocol", "dataFormat", "aefLocation"}));

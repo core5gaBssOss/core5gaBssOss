@@ -57,7 +57,8 @@ public:
     // Tells the event to who subscribed to it (Notify_Event).
     void tell(Event event);
     // Events about a published service API, and about an API invoker.
-    void api_event(const std::string& type, const sbi_gen::ServiceAPIDescription& api,
+    void api_event(const std::string& type,
+                   const sbi_gen::ServiceAPIDescription& api,
                    const std::string& provider_domain);
     void invoker_event(const std::string& type, const std::string& invoker_id);
 
@@ -90,8 +91,7 @@ private:
     allowed(const std::string& invoker_id);
     // What the API invoker may still call, from its security context: with a token, or by any
     // method.
-    Scope
-    scope_of(const std::string& invoker_id, const nlohmann::json& context, bool tokens_only);
+    Scope scope_of(const std::string& invoker_id, const nlohmann::json& context, bool tokens_only);
     std::vector<sbi_gen::ApiInvokerPolicy> policies_of(const PublishedApi& api);
     std::string domain_of_publisher(const std::string& apf_id);
     // The grant types (RNAA) negotiated for the AEF.
@@ -106,9 +106,8 @@ private:
     void add_operation(sbi_core::http2::Server& server);
 
     sbi_core::http2::Response token(const sbi_core::http2::Request& req);
-    sbi_core::http2::Response issue(const std::string& invoker_id,
-                                    const Scope& scope,
-                                    const std::string& owner);
+    sbi_core::http2::Response
+    issue(const std::string& invoker_id, const Scope& scope, const std::string& owner);
     // Interconnection: the token of a peer's API invoker, and of ours at a peer.
     sbi_core::http2::Response token_for_peer(const Peer& peer,
                                              const std::string& invoker_id,
@@ -122,9 +121,8 @@ private:
     // Ends what a resource owner allowed the API invoker. False: nothing was.
     bool withdraw(const std::string& gpsi, const std::string& invoker_id);
 
-    sbi_core::http2::Response set_context(const std::string& invoker_id,
-                                          const sbi_core::http2::Request& req,
-                                          bool create);
+    sbi_core::http2::Response
+    set_context(const std::string& invoker_id, const sbi_core::http2::Request& req, bool create);
     // Revokes the service APIs `api_ids` of `context` and tells the API invoker, the AEFs (but not
     // the one that asked) and the subscribers.
     void revoke(const std::string& invoker_id,

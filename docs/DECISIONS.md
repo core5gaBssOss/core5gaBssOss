@@ -884,6 +884,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0990](decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md) The usage model learns only from subscribers with enough history
 - [0991](decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md) The charging database writes its checkpoints by time
 - [0817](decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md) Balance audit record partitioned by day and charging Postgres autovacuum tuned for append-heavy tables
+- [0993](decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md) The CAPIF core function serves all APIs of TS 29.222
+- [0994](decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md) The NEF, the UAE server, the VAE server and the EES are API provider domains of CAPIF
+- [0995](decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md) CAPIF core functions share service APIs, and a resource owner allows an API invoker
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

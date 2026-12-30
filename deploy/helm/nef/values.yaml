@@ -21,3 +21,11 @@ configOverrides: {}
 certs:
   # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "nef-certs".
   secretName: ""
+
+# ADR-0994: publish this server's APIs at the CAPIF core function. Needs the capif-provider-* keys
+# of the Secret (scripts/helm/lab-pki-secrets.sh).
+capif:
+  enabled: false
+persistence:
+  size: 64Mi
+  storageClassName: ""

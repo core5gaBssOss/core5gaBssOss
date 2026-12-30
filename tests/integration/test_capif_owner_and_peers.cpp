@@ -67,15 +67,13 @@ public:
         std::ofstream(file_) << config.dump();
         ::setenv("CAPIF_CONFIG_FILE", file_.c_str(), 1);
         const char* env = std::getenv("CAPIF_REDIS_URL");
-        const std::string redis =
-            env != nullptr ? env : config.at("redis_url").get<std::string>();
+        const std::string redis = env != nullptr ? env : config.at("redis_url").get<std::string>();
         ::setenv("CAPIF_REDIS_URL", (redis + database).c_str(), 1);
         process_ = std::make_unique<nf_test::SpawnedProcess>(CAPIF_PATH);
         ::setenv("CAPIF_REDIS_URL", redis.c_str(), 1);
         port_ = config.value("port", std::uint16_t{0});
         EXPECT_TRUE(nf_test::wait_tcp_listening(port_)) << name;
-        EXPECT_TRUE(
-            nf_test::wait_tcp_listening(config.value("onboarding_port", std::uint16_t{0})))
+        EXPECT_TRUE(nf_test::wait_tcp_listening(config.value("onboarding_port", std::uint16_t{0})))
             << name;
         ::unsetenv("CAPIF_CONFIG_FILE");
     }
@@ -99,8 +97,8 @@ TEST(CapifResourceOwner, AllowsAnApiInvokerAndTakesItBack) {
     Receiver receiver;
     Domain dom("owner");
     const auto name = "location-" + dom.apf.id;
-    const auto api_id = dom.publish(
-        name, {"OAUTH"}, {"CLIENT_CREDENTIALS", "AUTHORIZATION_CODE_WITH_PKCE"});
+    const auto api_id =
+        dom.publish(name, {"OAUTH"}, {"CLIENT_CREDENTIALS", "AUTHORIZATION_CODE_WITH_PKCE"});
     const auto scope = "3gpp#" + dom.aef.id + ":" + name;
     Invoker inv({name});
     // RNAA and CAPIF_Ext1: 0x18. The flow without PKCE is not one that the AEF has.
@@ -211,15 +209,18 @@ TEST(CapifInterconnection, AnApiInvokerOfOneCcfCallsAServiceApiOfAnother) {
                              {"same_provider", false}}});
     };
     Ccf a("a", [&](json& c) { c["peers"] = peer("ccf-b", kPeerCcf, "operator-b"); });
-    Ccf b("b", [&](json& c) {
-        c["peers"] = peer("capif-ccf-lab", kCcf, "operator-a");
-        c["port"] = 7926;
-        c["onboarding_port"] = 7927;
-        c["metrics_bind_address"] = "127.0.0.1:9599";
-        c["api_root"] = kPeerCcf;
-        c["onboarding_api_root"] = kPeerOpen;
-        c["ccf_id"] = "ccf-b";
-    }, "/7");
+    Ccf b(
+        "b",
+        [&](json& c) {
+            c["peers"] = peer("capif-ccf-lab", kCcf, "operator-a");
+            c["port"] = 7926;
+            c["onboarding_port"] = 7927;
+            c["metrics_bind_address"] = "127.0.0.1:9599";
+            c["api_root"] = kPeerCcf;
+            c["onboarding_api_root"] = kPeerOpen;
+            c["ccf_id"] = "ccf-b";
+        },
+        "/7");
     Receiver receiver;
     Domain dom("shared");
     const auto name = "shared-" + dom.apf.id;
@@ -230,10 +231,10 @@ TEST(CapifInterconnection, AnApiInvokerOfOneCcfCallsAServiceApiOfAnother) {
     // B has it, as an API of A's, and not the other one.
     auto open = onboarding_client();
     const auto at_b = [&](const std::string& api) {
-        const auto r = send(open,
-                            "GET",
-                            std::string(kPeerOpen) + "/open-api-disc/v1/service-apis?api-names=" +
-                                api);
+        const auto r =
+            send(open,
+                 "GET",
+                 std::string(kPeerOpen) + "/open-api-disc/v1/service-apis?api-names=" + api);
         return body_of(r).value("discApis", json::array());
     };
     ASSERT_TRUE(soon([&] { return at_b(name).size() == 1; })) << at_b(name).dump();
