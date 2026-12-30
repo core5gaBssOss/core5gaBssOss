@@ -29,13 +29,14 @@ HELM = ROOT / 'deploy/helm'
 LAB = ROOT / 'deploy/docker/lab/config'
 COMPOSE = ROOT / 'deploy/docker/docker-compose.yml'
 # Charts that are not NFs reading a config/<nf>.json of their own.
-NOT_NF = {'keycloak', 'oam-gui-bff', 'databases', 'doris', 'kafka', 'valkey-cluster'}
+NOT_NF = {'keycloak', 'oam-gui-bff', 'databases', 'doris', 'kafka', 'valkey-cluster', 'postgres-li'}
 # ADR-1030: a chart cannot read files outside itself.
 COPIES = {HELM / 'databases/files' / name: ROOT / 'deploy/docker/valkey' / name
           for name in ('server.sh', 'watcher.sh', 'watcher-check.sh')}
 COPIES |= {HELM / 'doris/files' / name: ROOT / source for name, source in {
     'schema.doris.sql': 'nfs/chf/schema.doris.sql', 'features-schema.doris.sql': 'nfs/chf/schema.features.doris.sql',
     'adrf-schema.doris.sql': 'nfs/adrf/schema.doris.sql', 'migrate-cdr-key.sh': 'deploy/db/doris/migrate-cdr-key.sh'}.items()}
+COPIES[HELM / 'postgres-li/files/schema.sql'] = ROOT / 'nfs/li-admf/schema.sql'
 # NFs whose compose config is hand-written rather than generated (ADR-0503).
 SOURCE = {'li-admf': ROOT / 'deploy/docker/li-admf.compose.json'}
 # A chart running another NF's binary: it reads that NF's variables (ADR-0517; gen_compose_config's

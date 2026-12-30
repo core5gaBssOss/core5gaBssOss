@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-li-schema
+data:
+  {{- (.Files.Glob "files/*").AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-li
+  labels: &labels
+    app.kubernetes.io/name: postgres-li
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector: *labels
+  ports:
+    - {name: postgres, port: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-li
+  labels: &labels
+    app.kubernetes.io/name: postgres-li
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  serviceName: postgres-li
+  replicas: 1
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          env:
+            - {name: POSTGRES_USER, value: li_admf}
+            - {name: POSTGRES_DB, value: li_admf}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: li-admf-database, key: password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pg}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe: # over TCP: the first start has a server of its own on the socket
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, li_admf]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: schema, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: schema
+          configMap: {name: postgres-li-schema}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.storage }}
+---
+# Only the function that keeps the warrants may connect, where the cluster's network enforces it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-li
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: postgres-li}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: li-admf}

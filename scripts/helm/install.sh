@@ -42,6 +42,7 @@ for node in "${nodes[@]}"; do
         chf | nwdaf | nwdaf-mtlf | adrf) also+=(doris) ;;
         mfaf | dccf) also+=(kafka) ;;
         udsf) also+=(valkey-cluster) ;;
+        li-admf) also+=(postgres-li) ;;
     esac
 done
 for store in $(printf '%s\n' "${also[@]}" | sort -u); do helm_install "$store" --wait --wait-for-jobs --timeout 20m; done

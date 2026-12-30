@@ -42,11 +42,14 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-          {{- if .Values.databaseUrl }}
           env:
             - name: LI_ADMF_DATABASE_URL
+              {{- if .Values.databaseUrl }}
               value: {{ .Values.databaseUrl | quote }}
-          {{- end }}
+              {{- else }}
+              valueFrom: # of the chart postgres-li (ADR-1031)
+                secretKeyRef: {name: li-admf-database, key: url}
+              {{- end }}
           ports:
             - name: hi1
               containerPort: 7808

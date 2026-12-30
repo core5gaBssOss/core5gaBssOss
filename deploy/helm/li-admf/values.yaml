@@ -7,7 +7,8 @@ service:
   type: ClusterIP
 
 # Set to the warrant store's connection URL (a dedicated PostgreSQL: warrants are durable legal
-# records and LI functions sit in their own security domain, TS 33.127 5.6).
+# records and LI functions sit in their own security domain, TS 33.127 5.6). Empty: the one of the
+# chart postgres-li, from the Secret li-admf-database.
 databaseUrl: ""
 
 resources:

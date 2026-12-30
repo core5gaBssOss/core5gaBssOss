@@ -18,7 +18,8 @@
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
-# plus the Secrets "postgres-chf-certs" and "valkey-certs" of the databases chart (ADR-1030). A Valkey of your own needs users.acl of the latter as its `--aclfile` (ADR-0571).
+# plus the Secrets "postgres-chf-certs" and "valkey-certs" of the databases chart (ADR-1030), and
+# "li-admf-database" with li-admf (ADR-1031). A Valkey of your own needs users.acl of the latter as its `--aclfile` (ADR-0571).
 # Certificates come from scripts/gen-lab-pki.sh (generated into certs/ if missing, CA reused), so
 # each names DNS:<nf> -- the chart's Service name. LAB ONLY: a production cluster brings its own CA
 # (e.g. cert-manager) and fills Secrets with the same keys.
@@ -35,7 +36,7 @@ if [ ${#NFS[@]} -eq 0 ]; then
     for chart in "${REPO_ROOT}"/deploy/helm/*/Chart.yaml; do
         nf="$(basename "$(dirname "${chart}")")"
         # nwdaf-mtlf mounts the NWDAF's own Secret, nwdaf-certs (ADR-0517).
-        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf | databases | doris | kafka | valkey-cluster) continue ;; esac
+        case "${nf}" in keycloak | oam-gui-bff | nwdaf-mtlf | databases | doris | kafka | valkey-cluster | postgres-li) continue ;; esac
         NFS+=("${nf}")
     done
 fi
@@ -111,6 +112,13 @@ EOF
         need "${CERTS_DIR}/sepp/topology.key"
         echo "  topology.key: $(b64 "${CERTS_DIR}/sepp/topology.key")"
     fi
+    if [ "${nf}" = "li-admf" ]; then # ADR-1031: the login at the PostgreSQL of the warrants
+        password="${CERTS_DIR}/li-admf/database.password"
+        [ -s "${password}" ] || (umask 077 && openssl rand -hex 24 | tr -d '\n' > "${password}")
+        login="${CERTS_DIR}/li-admf/database.url"
+        (umask 077 && printf 'postgresql://li_admf:%s@postgres-li:5432/li_admf' "$(cat "${password}")" > "${login}")
+        li_database=1
+    fi
     if [ "${nf}" = "ddnmf" ]; then
         need "${CERTS_DIR}/ddnmf/entries.kek"
         echo "  entries.kek: $(b64 "${CERTS_DIR}/ddnmf/entries.kek")"
@@ -162,3 +170,4 @@ secret postgres-chf-certs ca.crt=ca/ca.crt cert.pem=postgres-chf/cert.pem key.pe
     etcd-ca.crt=postgres-chf/etcd/ca.crt etcd-cert.pem=postgres-chf/etcd/cert.pem etcd-key.pem=postgres-chf/etcd/key.pem
 secret valkey-certs users.acl=valkey/users.acl watcher.acl=valkey/watcher.acl \
     watcher.password=valkey/watcher.password replica.password=valkey/replica.password
+[ -z "${li_database:-}" ] || secret li-admf-database password=li-admf/database.password url=li-admf/database.url

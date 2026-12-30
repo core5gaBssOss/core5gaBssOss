@@ -1,0 +1,6 @@
+apiVersion: v2
+name: postgres-li
+description: "The PostgreSQL of the warrants of lawful interception, apart from all others (ADR-1031)."
+type: application
+version: 0.1.0
+appVersion: "0.6.0"
