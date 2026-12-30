@@ -67,7 +67,9 @@ std::string sha256_hex(const std::string& data) {
     return out;
 }
 
-std::string pkce_challenge(const std::string& verifier) { return base64url(sha256_raw(verifier)); }
+std::string pkce_challenge(const std::string& verifier) {
+    return base64url(sha256_raw(verifier));
+}
 
 std::string url_encode(const std::string& s) {
     std::string out;
@@ -88,9 +90,12 @@ std::string url_encode(const std::string& s) {
 std::string url_decode(const std::string& s) {
     std::string out;
     const auto hex = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        if (c >= '0' && c <= '9')
+            return c - '0';
+        if (c >= 'a' && c <= 'f')
+            return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F')
+            return c - 'A' + 10;
         return -1;
     };
     for (std::size_t i = 0; i < s.size(); ++i) {
@@ -107,7 +112,8 @@ std::string url_decode(const std::string& s) {
 std::string form_encode(const std::map<std::string, std::string>& fields) {
     std::string out;
     for (const auto& [k, v] : fields) {
-        if (!out.empty()) out += '&';
+        if (!out.empty())
+            out += '&';
         out += url_encode(k) + "=" + url_encode(v);
     }
     return out;
@@ -120,7 +126,8 @@ std::optional<std::string> cookie(const sbi_core::http2::Request& req, const std
         std::size_t pos = 0;
         while (pos < line.size()) {
             auto end = line.find(';', pos);
-            if (end == std::string::npos) end = line.size();
+            if (end == std::string::npos)
+                end = line.size();
             std::string pair = line.substr(pos, end - pos);
             const auto first = pair.find_first_not_of(' ');
             pair = first == std::string::npos ? std::string() : pair.substr(first);
@@ -141,7 +148,8 @@ std::string header(const sbi_core::http2::Request& req, const std::string& name)
 
 std::optional<std::string> query(const sbi_core::http2::Request& req, const std::string& name) {
     const auto it = req.query_params.find(name);
-    if (it == req.query_params.end()) return std::nullopt;
+    if (it == req.query_params.end())
+        return std::nullopt;
     return it->second;
 }
 

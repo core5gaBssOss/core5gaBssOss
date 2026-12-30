@@ -1,13 +1,13 @@
 {
   "port": 7832,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.79",
+  "advertised_ipv4": "172.30.0.81",
   "metrics_bind_address": "0.0.0.0:9505",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://smsc:7832",
   "udm_base_url": "https://udm:7780",
   "smsf_base_url": "https://smsf:7793",
-  "database_url": "postgresql://smsc:smsc@postgres-smsc:5432/smsc",
+  "database_url": "postgresql://smsc:smsc@postgres-chf:5432/smsc",
   "db_pool_size": 4,
   "sc_address": "99970000000",
   "operator_messages": {
@@ -26,5 +26,7 @@
   "validity": {
     "default_seconds": 259200,
     "max_seconds": 604800
-  }
+  },
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -912,7 +912,9 @@
   "ADR-1019-the-smf-tells-the-base-station-to-encrypt-the-user-data.md",
   "ADR-1020-load-runs-follow-each-other-without-a-person.md",
   "ADR-1021-the-containers-run-without-root-and-their-packages-are.md",
-  "ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md"
+  "ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md",
+  "ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md",
+  "ADR-1024-the-scope-of-version-0-6-0.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -10,7 +10,7 @@
   "udm_base_url": "https://udm:7780",
   "timeout_ms": 3000,
   "dnn": "",
-  "database_url": "postgresql://mmsc:mmsc@postgres-mmsc:5432/mmsc",
+  "database_url": "postgresql://mmsc@postgres-chf:5432,postgres-chf-2:5432/mmsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/mmsc/cert.pem&sslkey=/build/certs/mmsc/key.pem",
   "db_pool_size": 4,
   "message_id_domain": "mmsc.example.com",
   "max_recipients": 20,
@@ -24,5 +24,7 @@
     "retrieval_mode": "ECUR",
     "continue_on_chf_failure": false,
     "spool_dir": ""
-  }
+  },
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -1,7 +1,9 @@
 # 5G Core interface map
 
-![5G Core interface map, v0.4.0](../web/5gc-interface-map-phone-v0.4.0.webp)
+This is the v0.4.0 edition. [The current one](5gc-interface-map-v0.5.0.md)
 
-Full resolution, best on a computer: [PNG](../crystal/5gc-interface-map-v0.4.0.png) · [SVG](../crystal/5gc-interface-map-v0.4.0.svg)
+![5G Core interface map, v0.4.0](../releases/v0.4.0/5gc-interface-map-phone-v0.4.0.webp)
+
+Full resolution, best on a computer: [PNG](../releases/v0.4.0/5gc-interface-map-v0.4.0.png) · [SVG](../releases/v0.4.0/5gc-interface-map-v0.4.0.svg)
 
 [All diagrams](../../readme/architecture.md)

@@ -68,8 +68,11 @@ def compose_env(nf):
 
 
 def render(nf):
-    src = SOURCE.get(nf, LAB / f'{nf}.json')
+    # ADR-1022: compose runs two instances of node-config, a chart runs replicas behind one name.
+    src = SOURCE.get(nf, LAB / ('node-config-1.json' if nf == 'node-config' else f'{nf}.json'))
     cfg = json.loads(src.read_text())
+    if 'node_config_base_url' in cfg:
+        cfg['node_config_base_url'] = 'https://node-config:7857'
     if 'sip_trusted_networks' in cfg:
         # ADR-0824: the pod network is the cluster's; until configOverrides names it, SIP is refused.
         cfg['sip_trusted_networks'] = []

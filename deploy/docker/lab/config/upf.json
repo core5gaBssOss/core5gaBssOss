@@ -44,5 +44,7 @@
     "x1_keepalive_p3_seconds": 300,
     "x1_allow_deactivate_all": true
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

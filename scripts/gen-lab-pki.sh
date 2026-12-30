@@ -88,6 +88,12 @@ extra_sans() {
         printf ',DNS:5g-ddnmf,DNS:%s' \
             "${LAB_DDNMF_FQDN:-ddnmf.5gc.mnc070.mcc999.pub.3gppnetwork.org}"
     fi
+    if [ "$1" = "node-config" ]; then
+        printf ',DNS:node-config-1,DNS:node-config-2' # ADR-1022: its two instances in the lab
+    fi
+    if [ "$1" = "postgres-chf" ]; then
+        printf ',DNS:postgres-chf-2' # ADR-1023: its standby, with the same certificate
+    fi
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.
@@ -257,6 +263,58 @@ for nf in udr udm; do
     fi
 done
 
+# ADR-1022: the settings of the nodes have passwords in them, so node-config seals them at rest.
+# "<id> <64 hex digits>", a new key on top.
+if has_nf node-config && [ ! -f "${CERTS_DIR}/node-config/settings-keys" ]; then
+    (umask 027 && echo "1 $(openssl rand -hex 32)" > "${CERTS_DIR}/node-config/settings-keys")
+    echo "  generated ${CERTS_DIR}/node-config/settings-keys"
+fi
+
+# ADR-1023: the PostgreSQL driver of Keycloak (Java) reads its key as PKCS#8 only.
+if has_nf keycloak; then
+    (umask 027 && openssl pkcs8 -topk8 -nocrypt -outform DER -in "${CERTS_DIR}/keycloak/key.pem" \
+        -out "${CERTS_DIR}/keycloak/key.pk8")
+fi
+
+# ADR-1023: PostgreSQL needs the authority of its clients' certificates, but must not see that one's key.
+if has_nf postgres-chf; then
+    cp "${CERTS_DIR}/ca/ca.crt" "${CERTS_DIR}/postgres-chf/ca.crt"
+fi
+
+# ADR-1022: the etcd cluster has a certificate authority of its own, so that nothing but its members,
+# node-config and Patroni (ADR-1023) can connect. The authority's key is not kept, so all certificates
+# are made in one run.
+if has_nf node-config && [ ! -f "${CERTS_DIR}/postgres-chf/etcd/cert.pem" ]; then
+    etcd_dir="${CERTS_DIR}/node-config/etcd"
+    patroni_dir="${CERTS_DIR}/postgres-chf/etcd"
+    mkdir -p "${etcd_dir}" "${patroni_dir}"
+    etcd_leaf() { # directory, common name, subjectAltName
+        openssl ecparam -name prime256v1 -genkey -noout -out "$1/key.pem"
+        openssl req -new -key "$1/key.pem" -subj "/O=5gc-r19 Lab/CN=$2" |
+            openssl x509 -req -CA "${etcd_dir}/ca.crt" -CAkey "${etcd_dir}/ca.key" -CAcreateserial \
+                -sha256 -days 365 -out "$1/cert.pem" -extfile <(
+                    echo "basicConstraints=CA:FALSE"
+                    echo "keyUsage=critical,digitalSignature"
+                    echo "extendedKeyUsage=serverAuth,clientAuth"
+                    echo "subjectAltName=$3"
+                ) 2> /dev/null
+    }
+    (
+        umask 027
+        openssl ecparam -name prime256v1 -genkey -noout -out "${etcd_dir}/ca.key"
+        openssl req -x509 -new -key "${etcd_dir}/ca.key" -sha256 -days 365 \
+            -subj "/O=5gc-r19 Lab/CN=5gc-r19 Lab node-config etcd CA" \
+            -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" -out "${etcd_dir}/ca.crt"
+        etcd_leaf "${etcd_dir}" node-config-etcd \
+            "DNS:etcd-1,DNS:etcd-2,DNS:etcd-3,DNS:localhost,IP:127.0.0.1"
+        etcd_leaf "${patroni_dir}" patroni "DNS:patroni"
+        cp "${etcd_dir}/ca.crt" "${patroni_dir}/ca.crt"
+        rm -f "${etcd_dir}/ca.key" "${etcd_dir}/ca.srl"
+    )
+    echo "  generated ${etcd_dir} and ${patroni_dir}: ca.crt, cert.pem, key.pem"
+fi
+
 # ADR-0905: the AMFs of a set encrypt the UE contexts they keep at the UDSF with this key.
 if has_nf amf; then
     echo "== AMF context backup key-encryption key =="
@@ -370,25 +428,37 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
     echo "== Valkey ACL users =="
     mkdir -p "${CERTS_DIR}/valkey"
     acl="user default off resetchannels -@all"
+    watcher_acl="${acl}"
     for nf in "${valkey_users[@]}"; do
         pw_file="${CERTS_DIR}/${nf}/valkey.password"
         if [ ! -f "${pw_file}" ]; then
             (umask 027 && openssl rand -hex 32 > "${pw_file}")
         fi
         hash="$(tr -d '\n' < "${pw_file}" | openssl dgst -sha256 -r | cut -d' ' -f1)"
-        if [ "${nf}" = "aanf" ] || [ "${nf}" = "capif" ]; then
-            # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
-            rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
-        elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ] || [ "${nf}" = "ucmf" ] ||
-            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ] || [ "${nf}" = "uae" ] || [ "${nf}" = "vae" ] || [ "${nf}" = "ddnmf" ] ||
-            [ "${nf}" = "nssms" ] || [ "${nf}" = "nsms" ] || [ "${nf}" = "aiotf" ]; then
-            # ADR-0873: its own state, the keys "<state_name>:...".
-            rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy"
-        else
-            rules="resetkeys ~* resetchannels +@all -@admin -@dangerous -select -move -copy"
-        fi
+        # ADR-1023: each NF reaches only its own keys, "<nf>:...", those that keep a state under a
+        # name of their own (ADR-0873) "<name>:...", which begins with the NF's. The AAnF's and the
+        # CCF's are in a logical database of their own (ADR-0794), so these two may SELECT.
+        case "${nf}" in
+            aanf | capif) rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous" ;;
+            *) rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy" ;;
+        esac
         acl+=$'\n'"user ${nf} on #${hash} ${rules}"
+        # The watchers know the NF too, and tell it which server is the primary.
+        watcher_acl+=$'\n'"user ${nf} on #${hash} resetkeys resetchannels -@all +auth +hello +ping +role +info +client|setname +client|setinfo +sentinel|get-master-addr-by-name +sentinel|get-primary-addr-by-name"
     done
+    # ADR-1023: the replica copies the primary, and the watchers look after both.
+    for own in replica watcher; do
+        if [ ! -f "${CERTS_DIR}/valkey/${own}.password" ]; then
+            (umask 077 && openssl rand -hex 32 > "${CERTS_DIR}/valkey/${own}.password")
+        fi
+    done
+    hash="$(tr -d '\n' < "${CERTS_DIR}/valkey/replica.password" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+    acl+=$'\n'"user replica on #${hash} resetkeys resetchannels -@all +ping +replconf +psync"
+    hash="$(tr -d '\n' < "${CERTS_DIR}/valkey/watcher.password" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+    acl+=$'\n'"user watcher on #${hash} resetkeys allchannels -@all +multi +exec +slaveof +replicaof +ping +subscribe +publish +info +role +failover +config|rewrite +client|setname +client|kill +client|setinfo +script|kill"
+    watcher_acl+=$'\n'"user watcher on #${hash} ~* &* +@all"
+    printf '%s\n' "${watcher_acl}" > "${CERTS_DIR}/valkey/watcher.acl"
+    chmod 644 "${CERTS_DIR}/valkey/watcher.acl"
     printf '%s\n' "${acl}" > "${CERTS_DIR}/valkey/users.acl"
     chmod 644 "${CERTS_DIR}/valkey/users.acl"
     echo "  wrote ${CERTS_DIR}/valkey/users.acl (${valkey_users[*]})"

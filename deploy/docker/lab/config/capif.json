@@ -6,7 +6,7 @@
   "api_root": "https://capif:7826",
   "onboarding_api_root": "https://capif:7827",
   "ccf_id": "capif-ccf-lab",
-  "redis_url": "tcp://valkey:6379/2",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379/2?sentinel=core",
   "trust_bundle_path": "capif/trust-bundle.pem",
   "ccf_ca_cert_path": "capif-ca/ca.crt",
   "ccf_ca_key_path": "capif-ca/ca.key",
@@ -42,5 +42,7 @@
     }
   ],
   "redis_user": "capif",
-  "redis_password_file": "/build/certs/capif/valkey.password"
+  "redis_password_file": "/build/certs/capif/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

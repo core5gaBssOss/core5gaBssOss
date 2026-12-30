@@ -14,6 +14,7 @@
 #   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
 #   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
 #   device-keys.json    (adm) of the Ambient IoT devices -> adm/device-keys.json       (ADR-0979)
+#   settings-keys, etcd-ca.crt, etcd-cert.pem, etcd-key.pem (node-config only) -> node-config/... (ADR-1022)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
@@ -67,6 +68,13 @@ EOF
     if [ "${nf}" = "tngf" ]; then # ADR-0887: shared with the access points
         need "${CERTS_DIR}/tngf/radius-secret"
         echo "  radius-secret: $(b64 "${CERTS_DIR}/tngf/radius-secret")"
+    fi
+    if [ "${nf}" = "node-config" ]; then # ADR-1022: the seal of the settings; its etcd cluster's identity
+        need "${CERTS_DIR}/node-config/settings-keys"
+        echo "  settings-keys: $(b64 "${CERTS_DIR}/node-config/settings-keys")"
+        for f in ca.crt cert.pem key.pem; do
+            echo "  etcd-${f}: $(b64 "${CERTS_DIR}/node-config/etcd/${f}")"
+        done
     fi
     if [ "${nf}" = "adm" ]; then # ADR-0979: the keys of the Ambient IoT devices
         need "${CERTS_DIR}/adm/device-keys.json"

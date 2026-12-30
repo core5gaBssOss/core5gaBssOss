@@ -5911,4 +5911,6 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1019 | TS 33.501 V19.7.0 6.6.1; TS 38.413 Security Indication; TS 29.571 UpSecurity. Tests: `SmfN2SetupTransfer.*`. Accepted. |
 | ADR-1020 | Load runs of the releases, `docs/RELEASE_TEST_PLAN.md`. Tests: `scripts/e2e-voice/test_run_queue.py`. Accepted. |
 | ADR-1021 | Deployment security (TS 33.117 hardening). Check: `scripts/ci/image_packages.py`. Accepted. |
-| ADR-1022 | Operator console: settings, state and databases of every node. Accepted, not built yet. |
+| ADR-1022 | Operator console: settings, state and databases of every node. Tests: `NodeConfig.*`, `NodeAgent.*`, `Databases.*`, `Console.*`, `scripts/test/node-config-cluster.py`. Accepted. |
+| ADR-1023 | A database space of its own for each network function, and high availability. Tests: `scripts/test/postgres-failover.sh`, `scripts/test/valkey-failover.sh`, `ValkeyFailover.*`. Accepted. |
+| ADR-1024 | The scope of v0.6.0: 12 points. Accepted, nothing built. |

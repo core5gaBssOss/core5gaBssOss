@@ -61,5 +61,7 @@
   "retransmit_ms": 1000,
   "retransmissions": 5,
   "establishment_seconds": 30,
-  "liveness_seconds": 60
+  "liveness_seconds": 60,
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

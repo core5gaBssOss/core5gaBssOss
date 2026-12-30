@@ -15,10 +15,14 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "bff.hpp"
+#include "nf_config/databases.hpp"
+#include "nf_config/node_agent.hpp"
 #include "redact.hpp"
 #include "util.hpp"
 
@@ -254,6 +258,28 @@ const Collection kCatalog[] = {
      "product_offering_price:create"},
 };
 
+// Lawful interception is not visible to the operators of the network (TS 33.127): its nodes have
+// permissions of their own.
+bool is_li(const std::string& node) {
+    return node.starts_with("li-");
+}
+const char* read_permission(const std::string& node) {
+    return is_li(node) ? "li_config:read" : "nf_config:read";
+}
+const char* change_permission(const std::string& node) {
+    return is_li(node) ? "li_config:change" : "nf_config:change";
+}
+const char* restart_permission(const std::string& node) {
+    return is_li(node) ? "li_restart:request" : "nf_restart:request";
+}
+void described(json& node, const std::optional<json>& schema) {
+    node["title"] = schema ? schema->value("description", "") : "";
+    node["group"] = schema ? schema->value("x-group", "Other") : "Other";
+}
+bool is_config_change(const std::string& permission) {
+    return permission == "nf_config:change" || permission == "li_config:change";
+}
+
 // Executes an APPROVED request. Returns (ok, result for the record).
 std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
     for (const auto& col : kCatalog) {
@@ -273,7 +299,21 @@ std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
             return {r->status == 201, json{{"httpStatus", r->status}, {"response", body}}};
         }
     }
-    if (a.permission_id == "nf_config:change") {
+    if (a.permission_id == "nf_restart:request" || a.permission_id == "li_restart:request") {
+        const auto node = a.payload.at("node").get<std::string>();
+        auto* const central = c.d.configs.central();
+        if (central == nullptr)
+            return {false, json{{"error", "no node-config service"}}};
+        const auto answer =
+            central->ask("POST", "/" + node + "/restart", {{"by", a.requested_by_name}});
+        if (answer.status == 204)
+            return {true, json{{"node", node}, {"restart", "asked for"}}};
+        return {false,
+                json{{"error",
+                      answer.body.is_object() ? answer.body.value("detail", "refused")
+                                              : "the node-config service does not answer"}}};
+    }
+    if (is_config_change(a.permission_id)) {
         const std::string nf = a.payload.at("nf").get<std::string>();
         const json& content = a.payload.at("content");
         const auto schema = c.d.configs.schema(nf);
@@ -282,16 +322,30 @@ std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
         const auto errs = NfConfigManager::validate(*schema, content);
         if (!errs.empty())
             return {false, json{{"validationErrors", errs}}};
-        // Compared with the file as it is now: it can have changed since the request was made.
-        const auto on_disk = c.d.configs.current(nf);
-        if (!on_disk)
-            return {false, json{{"error", "configuration not readable"}}};
-        const auto locked = NfConfigManager::locked_changes(*schema, content, *on_disk);
-        if (!locked.empty())
-            return {false, json{{"validationErrors", locked}}};
+        try {
+            // Compared with the settings as they are now: they can have changed since the request.
+            const auto now = c.d.configs.current(nf);
+            if (!now)
+                return {false, json{{"error", "configuration not readable"}}};
+            if (now->version && a.payload.contains("version") &&
+                a.payload.at("version") != *now->version) {
+                return {false,
+                        json{{"error", "the settings were changed since this request: ask again"}}};
+            }
+            const auto locked = NfConfigManager::locked_changes(*schema, content, now->content);
+            if (!locked.empty())
+                return {false, json{{"validationErrors", locked}}};
+            c.d.configs.apply(nf, content, now->version, a.requested_by_name);
+        } catch (const std::exception& e) {
+            return {false, json{{"error", e.what()}}};
+        }
+        // The history needs no passwords: going back to a version keeps those of today.
         const int v = c.d.iam.add_config_version(
-            nf, content, a.requested_by, a.id, a.payload.value("comment", ""));
-        c.d.configs.apply(nf, content);
+            nf,
+            c.d.configs.central() ? NfConfigManager::mask(*schema, content) : content,
+            a.requested_by,
+            a.id,
+            a.payload.value("comment", ""));
         c.d.iam.mark_config_applied(nf, v);
         return {true, json{{"nf", nf}, {"version", v}, {"restartRequired", true}}};
     }
@@ -300,7 +354,7 @@ std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
 
 json approval_json(Deps& d, const ApprovalRequest& a) {
     json payload = a.payload;
-    if (a.permission_id == "nf_config:change" && payload.contains("nf")) {
+    if (is_config_change(a.permission_id) && payload.contains("nf")) {
         if (const auto s = d.configs.schema(payload["nf"].get<std::string>())) {
             payload["content"] = NfConfigManager::mask(*s, payload["content"]);
         }
@@ -885,30 +939,35 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                          }
                          c.audit("nf_config:read", "ALLOWED", 200, {}, "config");
                          json out = json::array();
-                         for (const auto& nf : c.d.configs.editable_nfs())
-                             out.push_back(nf);
+                         for (const auto& nf : c.d.configs.components()) {
+                             if (c.d.configs.editable(nf) && !is_li(nf))
+                                 out.push_back(nf);
+                         }
                          return json_resp(200, json{{"editable", out}});
                      }));
 
     server.add_route(
         "GET", "/api/config/{nf}", api(d, "/api/config/{nf}", "nf_config:read", [](Ctx& c) {
             const auto& nf = c.req.path_params.at("nf");
-            if (!c.d.iam.allowed_anywhere(c.who.user_id, "nf_config:read")) {
-                return c.deny("nf_config:read", 403, "missing permission", "config/" + nf);
+            const auto* const perm = read_permission(nf);
+            if (!c.d.iam.allowed_anywhere(c.who.user_id, perm)) {
+                return c.deny(perm, 403, "missing permission", "config/" + nf);
             }
             const auto schema = c.d.configs.schema(nf);
-            const auto current = c.d.configs.current(nf);
-            if (!schema || !current)
-                return c.deny("nf_config:read", 404, "unknown component");
+            const auto now = c.d.configs.current(nf);
+            if (!schema || !now)
+                return c.deny(perm, 404, "unknown component");
+            const bool central = c.d.configs.central() != nullptr;
+            const auto shown = NfConfigManager::mask(*schema, now->content);
             auto versions = c.d.iam.config_versions(nf);
-            if (versions.empty()) {
-                // Baseline: the file on disk becomes version 1 (created_by NULL = imported).
-                const int v =
-                    c.d.iam.add_config_version(nf, *current, "", "", "imported from file");
+            if (versions.empty() && (!central || now->version)) {
+                // Baseline: what the node started with becomes version 1 (created_by NULL).
+                const int v = c.d.iam.add_config_version(
+                    nf, central ? shown : now->content, "", "", "initial settings");
                 c.d.iam.mark_config_applied(nf, v);
                 versions = c.d.iam.config_versions(nf);
             }
-            c.audit("nf_config:read", "ALLOWED", 200, {}, "config/" + nf);
+            c.audit(perm, "ALLOWED", 200, {}, "config/" + nf);
             json vs = json::array();
             for (const auto& v : versions) {
                 vs.push_back({{"version", v.version},
@@ -919,21 +978,23 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                               {"sha256", v.content_sha256},
                               {"restartRequired", v.restart_required}});
             }
+            const bool started = !central || now->version.has_value();
             return json_resp(200,
                              json{{"nf", nf},
-                                  {"editable", c.d.configs.editable(nf)},
+                                  {"editable", started && c.d.configs.editable(nf)},
+                                  {"started", started},
                                   {"apply", schema->value("x-apply", "restart")},
-                                  {"content", NfConfigManager::mask(*schema, *current)},
+                                  {"content", shown},
                                   {"versions", vs}});
         }));
 
     // Change or rollback: both become a maker-checker request carrying the full new content.
     const auto propose = [](Ctx& c,
                             const std::string& nf,
-                            json proposed,
+                            const std::function<json(const json&)>& edit,
                             const std::string& reason,
                             const std::string& comment) -> Response {
-        constexpr const char* kPerm = "nf_config:change";
+        const char* const kPerm = change_permission(nf);
         if (!c.d.iam.allowed_anywhere(c.who.user_id, kPerm)) {
             return c.deny(kPerm, 403, "missing permission", "config/" + nf);
         }
@@ -942,13 +1003,30 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                 kPerm, 403, "component not enabled for GUI configuration", "config/" + nf);
         }
         const auto schema = c.d.configs.schema(nf);
-        const auto current = c.d.configs.current(nf);
-        if (!schema || !current)
+        const auto now = c.d.configs.current(nf);
+        if (!schema || !now)
             return c.deny(kPerm, 404, "unknown component", "config/" + nf);
+        if (c.d.configs.central() != nullptr && !now->version)
+            return c.deny(kPerm, 409, "this node has never started", "config/" + nf);
         if (reason.empty())
             return c.deny(kPerm, 400, "a change reason is required", "config/" + nf);
-        proposed = NfConfigManager::unmask_unchanged(*schema, std::move(proposed), *current);
-        if (const auto locked = NfConfigManager::locked_changes(*schema, proposed, *current);
+        json proposed;
+        try {
+            proposed = NfConfigManager::unmask_unchanged(*schema, edit(now->content), now->content);
+        } catch (const std::invalid_argument& e) {
+            return c.deny(kPerm, 400, e.what(), "config/" + nf);
+        }
+        if (c.d.configs.central() != nullptr) {
+            for (const auto& [key, value] : now->content.items()) {
+                if (nf_config::is_local(key) && proposed.value(key, json()) != value) {
+                    return c.deny(kPerm,
+                                  409,
+                                  key + " is an address of the node itself: change it in its file",
+                                  "config/" + nf);
+                }
+            }
+        }
+        if (const auto locked = NfConfigManager::locked_changes(*schema, proposed, now->content);
             !locked.empty()) {
             return c.deny(kPerm, 403, "locked setting: " + locked.front(), "config/" + nf);
         }
@@ -958,22 +1036,20 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
             return json_resp(
                 400, json{{"title", "Bad Request"}, {"status", 400}, {"validationErrors", errs}});
         }
-        if (proposed == *current)
+        if (proposed == now->content)
             return c.deny(kPerm, 409, "no change", "config/" + nf);
+        json payload{{"nf", nf}, {"content", proposed}, {"comment", comment}};
+        if (now->version)
+            payload["version"] = *now->version;
         const auto id =
-            c.d.iam.create_approval(kPerm,
-                                    c.who.active_unit,
-                                    nf,
-                                    json{{"nf", nf}, {"content", proposed}, {"comment", comment}},
-                                    reason,
-                                    c.who.user_id);
+            c.d.iam.create_approval(kPerm, c.who.active_unit, nf, payload, reason, c.who.user_id);
         c.audit(kPerm,
                 "PENDING_APPROVAL",
                 202,
                 reason,
                 "config/" + nf,
                 {},
-                NfConfigManager::mask(*schema, *current),
+                NfConfigManager::mask(*schema, now->content),
                 NfConfigManager::mask(*schema, proposed),
                 id);
         return json_resp(202, json{{"approvalRequestId", id}, {"status", "PENDING"}});
@@ -987,11 +1063,12 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                              !(*body)["content"].is_object()) {
                              return c.deny("nf_config:change", 400, "content object required");
                          }
-                         return propose(c,
-                                        c.req.path_params.at("nf"),
-                                        (*body)["content"],
-                                        body->value("reason", ""),
-                                        body->value("comment", ""));
+                         return propose(
+                             c,
+                             c.req.path_params.at("nf"),
+                             [&](const json&) { return body->at("content"); },
+                             body->value("reason", ""),
+                             body->value("comment", ""));
                      }));
 
     server.add_route("POST",
@@ -999,19 +1076,139 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                      api(d, "/api/config/{nf}/rollback", "nf_config:change", [propose](Ctx& c) {
                          const auto& nf = c.req.path_params.at("nf");
                          const auto body = parse_body(c.req);
-                         if (!body || !(*body)["version"].is_number_integer()) {
+                         if (!body || !body->contains("version") ||
+                             !body->at("version").is_number_integer()) {
                              return c.deny("nf_config:change", 400, "version required");
                          }
-                         const int v = (*body)["version"].get<int>();
+                         const int v = body->at("version").get<int>();
                          const auto content = c.d.iam.config_version(nf, v);
                          if (!content)
                              return c.deny("nf_config:change", 404, "no such version");
-                         return propose(c,
-                                        nf,
-                                        *content,
-                                        body->value("reason", ""),
-                                        "rollback to version " + std::to_string(v));
+                         return propose(
+                             c,
+                             nf,
+                             [&](const json&) { return *content; },
+                             body->value("reason", ""),
+                             "rollback to version " + std::to_string(v));
                      }));
+
+    // ============================== nodes (ADR-1022) ============================================
+
+    // Every node: what runs, since when, with which settings, and whether its databases answer it.
+    server.add_route("GET", "/api/nodes", api(d, "/api/nodes", "node_status:read", [](Ctx& c) {
+                         constexpr const char* kPerm = "node_status:read";
+                         if (!c.d.iam.allowed_anywhere(c.who.user_id, kPerm))
+                             return c.deny(kPerm, 403, "missing permission", "nodes");
+                         const bool li = c.d.iam.allowed_anywhere(c.who.user_id, "li_config:read");
+                         json nodes = json::array();
+                         bool answers = false;
+                         if (auto* const central = c.d.configs.central()) {
+                             auto got = central->ask("GET", "");
+                             answers = got.status == 200 && got.body.is_array();
+                             if (answers)
+                                 nodes = std::move(got.body);
+                         }
+                         std::set<std::string> known;
+                         json out = json::array();
+                         for (auto& node : nodes) {
+                             const auto name = node.at("node").get<std::string>();
+                             known.insert(name);
+                             if (is_li(name) && !li)
+                                 continue;
+                             const auto schema = c.d.configs.schema(name);
+                             described(node, schema);
+                             out.push_back(std::move(node));
+                         }
+                         for (const auto& name : c.d.configs.components()) {
+                             if (known.contains(name) || (is_li(name) && !li))
+                                 continue;
+                             json node{{"node", name},
+                                       {"component", name},
+                                       {"version", nullptr},
+                                       {"instances", json::array()}};
+                             described(node, c.d.configs.schema(name));
+                             out.push_back(std::move(node));
+                         }
+                         // Not in the audit trail, only in the access log: every open screen asks
+                         // each ten seconds, and no customer and no setting is in it.
+                         return json_resp(200,
+                                          json{{"central", c.d.configs.central() != nullptr},
+                                               {"answers", answers},
+                                               {"nodes", out}});
+                     }));
+
+    server.add_route("GET",
+                     "/api/nodes/{node}/databases",
+                     api(d, "/api/nodes/{node}/databases", "nf_config:read", [](Ctx& c) {
+                         const auto& node = c.req.path_params.at("node");
+                         const auto* const perm = read_permission(node);
+                         if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
+                             return c.deny(perm, 403, "missing permission", "databases/" + node);
+                         const auto now = c.d.configs.current(node);
+                         if (!now)
+                             return c.deny(perm, 404, "unknown component");
+                         json out = json::array();
+                         for (const auto& db : nf_config::databases_of(now->content)) {
+                             out.push_back({{"setting", db.setting},
+                                            {"kind", db.kind},
+                                            {"host", db.host},
+                                            {"port", db.port},
+                                            {"name", db.name},
+                                            {"user", db.user}});
+                         }
+                         c.audit(perm, "ALLOWED", 200, {}, "databases/" + node);
+                         return json_resp(
+                             200,
+                             json{{"node", node},
+                                  {"editable",
+                                   c.d.configs.editable(node) &&
+                                       (c.d.configs.central() == nullptr || now->version)},
+                                  {"databases", out}});
+                     }));
+
+    // Another address, database, user or password of one database of a node.
+    server.add_route("POST",
+                     "/api/nodes/{node}/databases",
+                     api(d, "/api/nodes/{node}/databases", "nf_config:change", [propose](Ctx& c) {
+                         const auto body = parse_body(c.req);
+                         if (!body || !body->contains("setting") ||
+                             !body->at("setting").is_string() || !body->contains("change") ||
+                             !body->at("change").is_object()) {
+                             return c.deny("nf_config:change", 400, "setting and change required");
+                         }
+                         const auto setting = body->at("setting").get<std::string>();
+                         return propose(
+                             c,
+                             c.req.path_params.at("node"),
+                             [&](const json& now) {
+                                 return nf_config::with_database(now, setting, body->at("change"));
+                             },
+                             body->value("reason", ""),
+                             "database " + setting);
+                     }));
+
+    server.add_route(
+        "POST",
+        "/api/nodes/{node}/restart",
+        api(d, "/api/nodes/{node}/restart", "nf_restart:request", [](Ctx& c) {
+            const auto& node = c.req.path_params.at("node");
+            const auto* const perm = restart_permission(node);
+            const auto body = parse_body(c.req);
+            if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
+                return c.deny(perm, 403, "missing permission", "node/" + node);
+            if (!c.d.configs.schema(node))
+                return c.deny(perm, 404, "unknown component");
+            if (c.d.configs.central() == nullptr)
+                return c.deny(perm, 409, "no node-config service: restart the node by hand");
+            const auto reason = body ? body->value("reason", "") : "";
+            if (reason.empty())
+                return c.deny(perm, 400, "a reason is required", "node/" + node);
+            const auto id = c.d.iam.create_approval(
+                perm, c.who.active_unit, node, json{{"node", node}}, reason, c.who.user_id);
+            c.audit(
+                perm, "PENDING_APPROVAL", 202, reason, "node/" + node, {}, nullptr, nullptr, id);
+            return json_resp(202, json{{"approvalRequestId", id}, {"status", "PENDING"}});
+        }));
 
     // ============================== static web app ==============================================
 

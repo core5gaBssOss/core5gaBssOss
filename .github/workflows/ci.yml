@@ -481,7 +481,7 @@ jobs:
         # "failed to load TLS material .../certs/balance-management/cert.pem") plus every other
         # service whose main.cpp names a CERTS_DIR subdirectory, so the next spawned-NF test does not
         # rediscover this: grep -rhoE 'CERTS_DIR "/[a-z0-9-]+/' nfs bss is the list.
-        run: ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf imsas easdf nswof wlan.example.com gba-bsf cbcf cbe ucmf nssaaf nrf hello-nf amf smf udm udr ausf pcf nef nsacf chf upf product-catalog subscriber-management roaming-interconnect nwdaf balance-management bsf eir gmlc lmf nssf scp smsf mfaf dccf adrf li-mdf li-mdf3 li-admf provisioning udsf sepp sepp-b aanf tsctsf akma-af af af.example.com gpsi-af.example.com oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf
+        run: ./scripts/gen-lab-pki.sh node-config nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf imsas easdf nswof wlan.example.com gba-bsf cbcf cbe ucmf nssaaf nrf hello-nf amf smf udm udr ausf pcf nef nsacf chf upf product-catalog subscriber-management roaming-interconnect nwdaf balance-management bsf eir gmlc lmf nssf scp smsf mfaf dccf adrf li-mdf li-mdf3 li-admf provisioning udsf sepp sepp-b aanf tsctsf akma-af af af.example.com gpsi-af.example.com oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf
 
       - name: Apply UDR PostgreSQL schema (ADR-0068)
         run: docker exec -i ${{ job.services['postgres-udr'].id }} psql -U udr -d udr < nfs/udr/schema.postgres.sql
@@ -565,18 +565,18 @@ jobs:
           TEST_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
           TEST_SUBSCRIBER_MANAGEMENT_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
           # ADR-0569: the TMF640 Service store test (test_udr_oam_provisioning.cpp).
-          PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://postgres@localhost:15434/orchestration
+          PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://provisioning@localhost:15434/orchestration
           # ADR-0936: test_slice_management_e2e.cpp starts the whole service, which needs both.
-          PROVISIONING_CHARGING_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          PROVISIONING_CHARGING_DATABASE_URL: postgresql://provisioning@localhost:15434/charging
           TEST_ROAMING_INTERCONNECT_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
-          PRODUCT_CATALOG_DATABASE_URL: postgresql://postgres@localhost:15434/charging
-          SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          PRODUCT_CATALOG_DATABASE_URL: postgresql://product_catalog@localhost:15434/charging
+          SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://subscriber_management@localhost:15434/charging
           # ADR-0386: was never set in CI, so test_subscriber_lifecycle.cpp always skipped.
           SUBSCRIBER_MANAGEMENT_TEST_URL: postgresql://postgres@localhost:15434/charging
-          BALANCE_MANAGEMENT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          BALANCE_MANAGEMENT_DATABASE_URL: postgresql://balance_management@localhost:15434/charging
           # ADR-0385: was never set in CI, so test_balance_shared_bucket.cpp skipped there.
           TEST_BALANCE_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
-          ROAMING_INTERCONNECT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          ROAMING_INTERCONNECT_DATABASE_URL: postgresql://roaming_interconnect@localhost:15434/charging
           UDR_DATABASE_URL: postgresql://udr:udr@localhost:15437/udr
           MCP_PII_AUDIT_DATABASE_URL: postgresql://udr:udr@127.0.0.1:15437/mcp_audit
           AMF_REDIS_URL: tcp://127.0.0.1:16379
@@ -623,7 +623,7 @@ jobs:
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1
           NWDAF_FEATURE_STORE_PORT: "19030"
-          CHF_RATING_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          CHF_RATING_DATABASE_URL: postgresql://chf@localhost:15434/charging
           MCP_RATING_DATABASE_URL: postgresql://postgres@localhost:15434/charging
           CHF_REDIS_URL: tcp://127.0.0.1:16379
           CHF_CDR_EVENT_BUS_BROKERS: 127.0.0.1:19092
@@ -992,7 +992,7 @@ jobs:
         # them). `nef` itself was missing from this list until ADR-0224 -- real root cause of the
         # NEF*Integration test cascade misdiagnosed in ADR-0222/ADR-0223 as an HTTP/2-layer hang;
         # see ADR-0224 for the full disclosure.
-        run: ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf imsas easdf nswof wlan.example.com gba-bsf cbcf cbe ucmf nssaaf nrf hello-nf amf smf udm udr ausf pcf nef nsacf chf upf product-catalog subscriber-management roaming-interconnect nwdaf balance-management bsf eir gmlc lmf nssf scp smsf mfaf dccf adrf li-mdf li-mdf3 li-admf provisioning udsf sepp sepp-b aanf tsctsf akma-af af af.example.com gpsi-af.example.com oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf
+        run: ./scripts/gen-lab-pki.sh node-config nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf imsas easdf nswof wlan.example.com gba-bsf cbcf cbe ucmf nssaaf nrf hello-nf amf smf udm udr ausf pcf nef nsacf chf upf product-catalog subscriber-management roaming-interconnect nwdaf balance-management bsf eir gmlc lmf nssf scp smsf mfaf dccf adrf li-mdf li-mdf3 li-admf provisioning udsf sepp sepp-b aanf tsctsf akma-af af af.example.com gpsi-af.example.com oam-pm capif hss scscf icscf pcscf imsgwf smsc n3iwf tngf
 
       - name: Apply UDR PostgreSQL schema (ADR-0068)
         run: docker exec -i ${{ job.services['postgres-udr'].id }} psql -U udr -d udr < nfs/udr/schema.postgres.sql
@@ -1071,18 +1071,18 @@ jobs:
           TEST_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
           TEST_SUBSCRIBER_MANAGEMENT_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
           # ADR-0569: the TMF640 Service store test (test_udr_oam_provisioning.cpp).
-          PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://postgres@localhost:15434/orchestration
+          PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://provisioning@localhost:15434/orchestration
           # ADR-0936: test_slice_management_e2e.cpp starts the whole service, which needs both.
-          PROVISIONING_CHARGING_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          PROVISIONING_CHARGING_DATABASE_URL: postgresql://provisioning@localhost:15434/charging
           TEST_ROAMING_INTERCONNECT_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
-          PRODUCT_CATALOG_DATABASE_URL: postgresql://postgres@localhost:15434/charging
-          SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          PRODUCT_CATALOG_DATABASE_URL: postgresql://product_catalog@localhost:15434/charging
+          SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://subscriber_management@localhost:15434/charging
           # ADR-0386: was never set in CI, so test_subscriber_lifecycle.cpp always skipped.
           SUBSCRIBER_MANAGEMENT_TEST_URL: postgresql://postgres@localhost:15434/charging
-          BALANCE_MANAGEMENT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          BALANCE_MANAGEMENT_DATABASE_URL: postgresql://balance_management@localhost:15434/charging
           # ADR-0385: was never set in CI, so test_balance_shared_bucket.cpp skipped there.
           TEST_BALANCE_POSTGRES_URL: postgresql://postgres@localhost:15434/charging
-          ROAMING_INTERCONNECT_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          ROAMING_INTERCONNECT_DATABASE_URL: postgresql://roaming_interconnect@localhost:15434/charging
           UDR_DATABASE_URL: postgresql://udr:udr@localhost:15437/udr
           MCP_PII_AUDIT_DATABASE_URL: postgresql://udr:udr@127.0.0.1:15437/mcp_audit
           AMF_REDIS_URL: tcp://127.0.0.1:16379
@@ -1129,7 +1129,7 @@ jobs:
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1
           NWDAF_FEATURE_STORE_PORT: "19030"
-          CHF_RATING_DATABASE_URL: postgresql://postgres@localhost:15434/charging
+          CHF_RATING_DATABASE_URL: postgresql://chf@localhost:15434/charging
           CHF_REDIS_URL: tcp://127.0.0.1:16379
           # Empty on the tsan leg: librdkafka's broker threads are created with glibc's C11
           # thrd_create, invisible to TSan's pthread_create interceptor, and segfault on first

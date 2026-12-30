@@ -25,5 +25,7 @@
     "timeout_ms": 3000,
     "retry_interval_ms": 2000,
     "max_queued": 10000
-  }
+  },
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -2,7 +2,9 @@
   "port": 7785,
   "sbi_bind_address": "0.0.0.0",
   "db_pool_size": 16,
-  "advertised_ipv4": "172.30.0.71",
+  "advertised_ipv4": "172.30.0.73",
   "metrics_bind_address": "0.0.0.0:9473",
-  "database_url": "postgresql://postgres@postgres-chf:5432/charging"
+  "database_url": "postgresql://product_catalog@postgres-chf:5432/charging",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

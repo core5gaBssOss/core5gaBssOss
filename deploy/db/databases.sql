@@ -1,0 +1,17 @@
+-- ADR-1023: the databases on the pair of PostgreSQL servers, and who owns them. Run by the administrator
+-- before the migrations (compose `db-migrate`) and on a new cluster. Repeatable.
+--
+-- `charging`, `orchestration` and `operator_iam` belong to the administrator; their programs get rights
+-- on a schema in deploy/db/<database>/80-*.sql. Each of the others has one program, which owns it.
+SELECT format('CREATE ROLE %I LOGIN', r)
+FROM unnest(ARRAY['udr', 'adrf', 'smsc', 'mmsc', 'keycloak']) AS r
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
+SELECT format('CREATE DATABASE %I', d)
+FROM unnest(ARRAY['charging', 'orchestration', 'operator_iam']) AS d
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = d) \gexec
+SELECT format('CREATE DATABASE %I OWNER %I', d, d)
+FROM unnest(ARRAY['udr', 'adrf', 'smsc', 'mmsc', 'keycloak']) AS d
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = d) \gexec
+-- By default everybody may connect to every database.
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
+FROM pg_database WHERE datname IN ('udr', 'adrf', 'smsc', 'mmsc', 'keycloak') \gexec

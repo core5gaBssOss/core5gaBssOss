@@ -77,7 +77,7 @@ if "```mermaid\nflowchart TB" in readme:
 
 # 3. every built tile points at something that exists
 compose = (root / "deploy/docker/docker-compose.yml").read_text()
-services = set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*$", compose, re.M))
+services = set(re.findall(r"^  ([a-z][a-z0-9-]*):\s*(?:&[a-z0-9-]+)?\s*$", compose, re.M))
 for n in data["nodes"]:
     if n.get("planned"):
         continue

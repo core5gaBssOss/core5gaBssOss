@@ -9,7 +9,7 @@
 </p>
 
 [Open the diagram on a phone](../diagrams/view/security-map-v0.5.0.md). How functions trust each other:
-[SBI trust and authorization](../diagrams/view/sbi-trust-flow-v0.4.0.md).
+[SBI trust and authorization](../diagrams/view/sbi-trust-flow-v0.5.0.md).
 
 **Still missing before real customers** (checked in the code on 2026-12-30):
 

@@ -118,6 +118,15 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(self.run_cli("up", "--adopt"), 0)
         self.assertEqual(self.ex.ran, ["0001", "0002", "0003"])
 
+    def test_adopt_runs_all_when_the_owner_made_the_tables(self):
+        self.adoptable()
+        m = json.loads(self.manifest.read_text())
+        m["stores"]["s"]["initdb_through"] = None
+        self.manifest.write_text(json.dumps(m))
+        self.ex.tables = True
+        self.assertEqual(self.run_cli("up", "--adopt"), 0)
+        self.assertEqual(self.ex.ran, ["0001", "0002", "0003"])
+
     def test_adopt_refuses_when_the_manifest_does_not_say_what_is_there(self):
         self.ex.tables = True
         self.assertEqual(self.run_cli("up", "--adopt"), 2)

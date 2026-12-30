@@ -273,7 +273,8 @@ def main(argv: Optional[Sequence[str]] = None,
                     if "initdb_through" not in spec:
                         raise UsageError(f"{name}: has tables but no records, and the manifest does "
                                          f"not say which migrations they are (initdb_through)")
-                    cmd_baseline(name, migrations, ex, spec["initdb_through"])
+                    if spec["initdb_through"] is not None:
+                        cmd_baseline(name, migrations, ex, spec["initdb_through"])
                 rc = max(rc, cmd_up(name, migrations, ex, args.to))
                 if rc == 1:
                     return 1

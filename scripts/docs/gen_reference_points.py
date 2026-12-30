@@ -56,7 +56,7 @@ def screen(point):
         guessed = [r for r in schema["x-review"] if "inferred" in r or "empty array" in r]
         if not keys:
             missing.append(f"{nf.upper()} has no setting for it")
-        if nf not in editable:
+        if "*" not in editable and nf not in editable:  # "*": every component (ADR-1022)
             missing.append(f"{nf.upper()} is read-only")
         for key in keys:
             if any(re.match(rf"{re.escape(key)}\b", r) for r in guessed):

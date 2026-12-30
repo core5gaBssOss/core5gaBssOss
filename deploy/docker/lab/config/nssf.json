@@ -1,7 +1,7 @@
 {
   "port": 7801,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.55",
+  "advertised_ipv4": "172.30.0.60",
   "metrics_bind_address": "0.0.0.0:9486",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
@@ -58,5 +58,7 @@
     "manager_certificate_names": [
       "nssms"
     ]
-  }
+  },
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

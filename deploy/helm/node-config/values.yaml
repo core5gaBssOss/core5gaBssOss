@@ -1,0 +1,35 @@
+image:
+  repository: 5gc-node-config
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/node-config.json (tools/lab/gen_helm_config.py).
+configOverrides: {}
+
+replicas: 2
+
+etcd:
+  image: quay.io/coreos/etcd:v3.6.7@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3
+  storage: 1Gi
+  storageClassName: "" # "": the default of the cluster
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+certs:
+  # Secret holding ca.crt, cert.pem and key.pem; default "node-config-certs".
+  secretName: ""

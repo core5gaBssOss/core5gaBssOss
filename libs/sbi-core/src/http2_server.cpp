@@ -35,6 +35,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "nf_config/node_agent.hpp"
 #include "nf_config/pg_pool.hpp"
 
 namespace {
@@ -729,6 +730,7 @@ private:
             return;
         }
         StreamContext& ctx = it->second;
+        nf_config::NodeFacts::instance().answered(resp.status); // ADR-1022
 
         // REVIEW-5ae0ef1 SBI-05: every YAML describes Location as "{apiRoot}/<path>" (e.g.
         // TS29503_Nudm_EE.yaml), an absolute URI. A handler's bare path is made absolute here,

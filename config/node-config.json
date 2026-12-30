@@ -1,0 +1,11 @@
+{
+  "port": 7857,
+  "sbi_bind_address": "0.0.0.0",
+  "metrics_bind_address": "0.0.0.0:9563",
+  "etcd_endpoints": [
+    "https://127.0.0.1:2379"
+  ],
+  "operators": [
+    "oam-gui-bff"
+  ]
+}

@@ -51,7 +51,7 @@ stop_writers() {
     local ids
     ids=$(docker ps --filter "label=com.docker.compose.project=$project" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
-        awk '$2 !~ /^(postgres-|doris$|valkey|kafka-[0-9])/ {print $1}')
+        awk '$2 !~ /^(postgres-|doris$|valkey|etcd-|kafka-[0-9])/ {print $1}')
     [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null
 }
 
@@ -92,7 +92,7 @@ backup() {
     need=$(docker exec "$id" du -scm "${doris_files[@]}" | awk 'END {print $1 * 2}')
     free=$(df -m --output=avail "$dir" | tail -1)
     [ "$free" -gt "$need" ] || fail "$need MB of free disk needed, $free MB there"
-    for service in $(running | grep '^postgres-' | sort); do
+    for service in $(running | grep '^postgres-' | grep -v '^postgres-chf-2$' | sort); do
         id=$(container "$service")
         user=$(docker exec "$id" sh -c 'echo "${POSTGRES_USER:-postgres}"')
         for db in $(docker exec "$id" psql -U "$user" -d postgres -Atc \
@@ -146,6 +146,60 @@ valkey_into_volume() {
         [ "$(cli info persistence | tr -d "\r" | sed -n "s/^aof_last_bgrewrite_status://p")" = ok ]
         echo "   Valkey: $(cli dbsize) keys in database 0 are in the volume now"
         cli shutdown save'
+}
+
+# ADR-1023: these had a PostgreSQL server of their own until v0.4.0 and are on the pair now.
+moved_databases=(udr adrf smsc mmsc)
+
+databases_into_pair() {
+    local db id
+    [ -z "$(container postgres-chf-2)" ] || return 0 # already on this version
+    # The old server's volume goes to `postgres-chf`; the second server copies it.
+    docker stop -t 60 "$(container postgres-chf)" >/dev/null
+    "${compose[@]}" up -d --wait postgres-chf
+    id=$(container postgres-chf)
+    docker exec -i "$id" psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres < "$root/deploy/db/databases.sql"
+    for db in "${moved_databases[@]}"; do
+        [ -s "$dir/postgres-$db.$db.dump" ] || continue
+        [ "$(docker exec "$id" psql -U postgres -d "$db" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = 0 ] || continue
+        docker exec -i "$id" pg_restore -U postgres -d "$db" --no-owner --role="$db" --single-transaction \
+            < "$dir/postgres-$db.$db.dump"
+        echo "   PostgreSQL: the database $db is on the pair now"
+    done
+}
+
+# Before v0.5.0 `postgres-chf` was one server without Patroni, and the four had their own.
+databases_out_of_pair() {
+    local id db own image
+    [ -n "$(container postgres-chf-2)" ] || return 0
+    grep -q postgres-chf-2 "$dir/old-compose.json" && return 0 # that version has the pair too
+    id=$(container postgres-chf); image=$(docker inspect -f '{{.Image}}' "$id")
+    docker stop -t 60 "$(container postgres-chf-2)" "$id" >/dev/null
+    docker run --rm --user postgres -v "${project}_postgres_chf_data:/data" --entrypoint sh "$image" -ec '
+        cd /data; [ ! -f postgresql.base.conf ] || mv postgresql.base.conf postgresql.conf
+        rm -f patroni.dynamic.json
+        printf "local all all trust\nhost all all all trust\n" > pg_hba.conf'
+}
+
+fill_old_databases() { # the four servers of the old version get what the pair had
+    local db own
+    for db in "${moved_databases[@]}"; do
+        own=$(container "postgres-$db"); [ -n "$own" ] || continue
+        for _ in $(seq 60); do docker exec "$own" psql -U "$db" -d "$db" -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+        docker exec -i "$own" pg_restore -U "$db" -d "$db" --no-owner --clean --if-exists --single-transaction \
+            < "$dir/postgres-chf.$db.dump"
+        echo "   PostgreSQL: $db is on its own server again"
+    done
+}
+
+# The old version knows one server of each kind, so that one must be the primary now.
+first_servers_lead() {
+    local id
+    id=$(container postgres-chf-2); [ -n "$id" ] || return 0
+    [ "$(docker exec "$id" psql -U postgres -Atc 'SELECT pg_is_in_recovery()')" = t ] ||
+        fail "postgres-chf-2 is the primary. Change back first: docker exec -it $(container postgres-chf) patronictl -c /etc/patroni.yml switchover"
+    ! docker exec "$(container valkey)" grep -q '^replicaof\|^slaveof' /data/valkey.conf ||
+        fail "valkey-2 is the primary. Stop valkey-2 for ten seconds first; valkey takes over"
 }
 
 # The settings of a container as the --change arguments of `docker import`, one in a line. CMD is last:
@@ -226,6 +280,7 @@ upgrade)
     step "charging records and open sessions"; doris_into_volumes; valkey_into_volume
     step "keeping the images in use as 5gc-rollback/<service>"
     keep_images "$(basename "$dir" | tr 'A-Z' 'a-z')" # one set for each upgrade, so a second try keeps the first
+    step "customer and subscriber data"; databases_into_pair
     trap - EXIT
     step "starting this version"
     "${compose[@]}" up -d --remove-orphans ;;
@@ -238,6 +293,7 @@ rollback)
     mkdir -p "$old/certs" "$old/deploy/keycloak/import"
     cp -an "$root/certs/." "$old/certs/"
     cp -an "$root/deploy/keycloak/import/." "$old/deploy/keycloak/import/"
+    first_servers_lead
     step "stopping what writes"; stop_writers
     step "backup"; backup
     override=$(mktemp --suffix=.yml)
@@ -245,9 +301,8 @@ rollback)
     old_compose=()
     for word in "${compose[@]}"; do old_compose+=("${word/#deploy\//$old/deploy/}"); done
     "${old_compose[@]}" config --format json > "$dir/old-compose.json"
-    "${compose[@]}" config --format json | python3 -c '
+    python3 -c '
 import json, sys
-new = json.load(sys.stdin)["services"]
 services = json.load(open(sys.argv[2]))["services"]
 out = {"services": {}, "volumes": {"doris_fe": {}, "doris_be": {}, "valkey_data": {}}}
 for name in services:
@@ -255,9 +310,13 @@ for name in services:
 out["services"]["doris"]["volumes"] = ["doris_fe:/opt/apache-doris/fe/doris-meta",
                                        "doris_be:/opt/apache-doris/be/storage"]
 # The Valkey of this version, that is with its append-only file: the old one would not read it.
-out["services"]["valkey"].update(volumes=["valkey_data:/data"], command=new["valkey"]["command"])
+out["services"]["valkey"].update(volumes=["valkey_data:/data"], command=[
+    "valkey-server", "--aclfile", "/etc/valkey/users.acl", "--appendonly", "yes", "--appendfsync", "everysec"])
 print(json.dumps(out))' "$tag" "$dir/old-compose.json" > "$override"
     step "starting the kept images with the files of $old"
+    databases_out_of_pair
+    "${old_compose[@]}" -f "$override" up -d --no-build --remove-orphans postgres-udr postgres-adrf postgres-smsc postgres-mmsc 2>/dev/null || true
+    [ ! -s "$dir/postgres-chf.udr.dump" ] || fill_old_databases
     "${old_compose[@]}" -f "$override" up -d --no-build --remove-orphans ;;
 *)
     sed -n '2,10p' "$0"; exit 2 ;;

@@ -88,7 +88,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):
                    product-catalog (TMF620), balance-management (TMF654), subscriber-management
-                   (TMF632), roaming-interconnect (TMF651), provisioning.
+                   (TMF632), roaming-interconnect (TMF651), provisioning, node-config (the settings of all nodes, ADR-1022).
 libs/bss-sid/      Shared TM Forum SID DTOs/mapping code bss/ services and nfs/chf link against.
 libs/aka-crypto/   5G-AKA/EAP-AKA' crypto (Milenage, KDF) and real SUCI de-concealment (ECIES
                    Profile A/B, TS 33.501 Annex C) -- both independently verified against real,

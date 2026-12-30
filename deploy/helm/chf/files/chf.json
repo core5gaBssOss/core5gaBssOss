@@ -24,7 +24,7 @@
     "default_offering_ids": [],
     "cache_seconds": 60
   },
-  "rating_database_url": "postgresql://postgres@postgres-chf:5432/charging",
+  "rating_database_url": "postgresql://chf@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/chf/cert.pem&sslkey=/build/certs/chf/key.pem",
   "idempotency_key_ttl_seconds": 3600,
   "settlement_retry_seconds": 10,
   "sms_session_timeout_seconds": 3600,
@@ -32,7 +32,7 @@
   "idempotency_wait_poll_ms": 20,
   "idempotency_wait_max_ms": 2000,
   "idempotency_claim_seconds": 10,
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
   "doris_host": "doris",
@@ -110,5 +110,7 @@
   },
   "oauth2_required": true,
   "redis_user": "chf",
-  "redis_password_file": "/build/certs/chf/valkey.password"
+  "redis_password_file": "/build/certs/chf/valkey.password",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

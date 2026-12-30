@@ -1,5 +1,5 @@
 {
-  "advertised_ipv4": "172.30.0.34",
+  "advertised_ipv4": "172.30.0.37",
   "metrics_bind_address": "0.0.0.0:9502",
   "nrf_base_url": "https://nrf:7777",
   "hss_base_url": "https://hss:7828",
@@ -25,5 +25,7 @@
     }
   ],
   "hss_worker_threads": 16,
-  "hss_max_pending_queries": 10000
+  "hss_max_pending_queries": 10000,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

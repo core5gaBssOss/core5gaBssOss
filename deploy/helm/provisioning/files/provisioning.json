@@ -2,8 +2,8 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "orchestration_database_url": "postgresql://postgres@postgres-chf:5432/orchestration",
-  "charging_database_url": "postgresql://postgres@postgres-chf:5432/charging",
+  "orchestration_database_url": "postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/orchestration?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem",
+  "charging_database_url": "postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem",
   "db_pool_size": 8,
   "product_end_check_seconds": 5,
   "udr_base_url": "https://udr:7781",
@@ -76,5 +76,7 @@
       "policy_counter": "speed-limit",
       "local_offloading": false
     }
-  }
+  },
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

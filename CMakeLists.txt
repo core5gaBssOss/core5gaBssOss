@@ -162,6 +162,7 @@ add_subdirectory(bss/product-catalog)
 add_subdirectory(bss/balance-management)
 add_subdirectory(bss/subscriber-management)
 add_subdirectory(bss/roaming-interconnect)
+add_subdirectory(bss/node-config) # ADR-1022
 add_subdirectory(bss/provisioning)
 add_subdirectory(simulators/oam-pm) # ADR-0740: SIMULATED OAM PM source (TS 28.550/28.532)
 add_subdirectory(tools/sbi-loadgen)

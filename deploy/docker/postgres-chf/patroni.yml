@@ -1,0 +1,108 @@
+# ADR-1023: the PostgreSQL servers of all programs but the LI ones. Patroni elects the primary
+# through etcd and promotes the standby when the primary is gone. PATRONI_NAME (the name of the
+# service) comes from the environment.
+scope: postgres-chf
+namespace: /patroni/
+
+restapi:
+  # Only for Patroni itself (`patronictl`, the health check) inside the container.
+  listen: 127.0.0.1:8008
+  connect_address: 127.0.0.1:8008
+
+etcd3:
+  hosts: etcd-1:2379,etcd-2:2379,etcd-3:2379
+  protocol: https
+  cacert: /certs/etcd/ca.crt
+  cert: /certs/etcd/cert.pem
+  key: /certs/etcd/key.pem
+
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    # What a program was told is stored is on both servers, so a failure loses no money. With one
+    # server left, that one goes on alone.
+    synchronous_mode: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        max_connections: 300
+  initdb:
+    - encoding: UTF8
+    - locale: en_US.utf8
+    - data-checksums
+    - username: postgres
+  post_bootstrap: /usr/local/bin/new-database.sh
+
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/data
+  bin_dir: /usr/lib/postgresql/16/bin
+  basebackup:
+    - checkpoint: fast # else a new standby waits up to five minutes for the next one
+  use_unix_socket: true
+  use_unix_socket_repl: true
+  authentication:
+    superuser: &by-certificate
+      username: postgres
+      sslmode: verify-full
+      sslcert: /certs/cert.pem
+      sslkey: /certs/key.pem
+      sslrootcert: /certs/ca.crt
+    replication:
+      <<: *by-certificate
+      username: replicator
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+    ssl: "on"
+    ssl_min_protocol_version: TLSv1.3
+    ssl_cert_file: /certs/cert.pem
+    ssl_key_file: /certs/key.pem
+    ssl_ca_file: /certs/ca.crt
+    # ADR-0392: the partitions of the event tables.
+    shared_preload_libraries: pg_partman_bgw
+    pg_partman_bgw.interval: 3600
+    pg_partman_bgw.role: postgres
+    pg_partman_bgw.dbname: charging
+    pg_partman_bgw.analyze: "off"
+    pg_partman_bgw.jobmon: "off"
+    # ADR-0817: smaller and more frequent vacuum passes for append-heavy tables.
+    autovacuum_vacuum_scale_factor: 0.05
+    autovacuum_vacuum_insert_scale_factor: 0.02
+    autovacuum_analyze_scale_factor: 0.05
+    autovacuum_vacuum_cost_limit: 2000
+    shared_buffers: 1GB
+    # ADR-0991: checkpoints by time, spread over minutes, not each time 1 GB is written.
+    max_wal_size: 4GB
+  # No password anywhere: over the network a login needs the certificate of its program. The
+  # administrator comes in from inside the container or with the certificate of a database server.
+  pg_hba:
+    - local all all trust
+    - hostssl replication replicator all cert map=certificate
+    - hostssl all postgres all cert map=certificate
+    - hostssl charging chf,product_catalog,subscriber_management,balance_management,roaming_interconnect,provisioning all cert map=certificate
+    - hostssl orchestration provisioning all cert map=certificate
+    - hostssl operator_iam oam_gui_bff all cert map=certificate
+    - hostssl keycloak keycloak all cert map=certificate
+    - hostssl udr udr all cert map=certificate
+    - hostssl adrf adrf all cert map=certificate
+    - hostssl smsc smsc all cert map=certificate
+    - hostssl mmsc mmsc all cert map=certificate
+  pg_ident:
+    # The common name of the certificate, the login.
+    - certificate postgres-chf postgres
+    - certificate postgres-chf replicator
+    - certificate chf chf
+    - certificate product-catalog product_catalog
+    - certificate subscriber-management subscriber_management
+    - certificate balance-management balance_management
+    - certificate roaming-interconnect roaming_interconnect
+    - certificate provisioning provisioning
+    - certificate oam-gui-bff oam_gui_bff
+    - certificate keycloak keycloak
+    - certificate udr udr
+    - certificate adrf adrf
+    - certificate smsc smsc
+    - certificate mmsc mmsc

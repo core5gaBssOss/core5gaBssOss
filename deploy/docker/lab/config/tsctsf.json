@@ -1,7 +1,7 @@
 {
   "port": 7825,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.83",
+  "advertised_ipv4": "172.30.0.85",
   "metrics_bind_address": "0.0.0.0:9497",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
@@ -25,5 +25,7 @@
     "timeout_ms": 3000,
     "retry_interval_ms": 2000,
     "max_queued": 10000
-  }
+  },
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

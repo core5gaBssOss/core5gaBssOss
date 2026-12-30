@@ -7,7 +7,7 @@
   "nef_base_url": "https://nef:7790",
   "self_base_url": "https://vae:7851",
   "oauth2_required": true,
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 4,
   "state_name": "vae",
@@ -96,5 +96,7 @@
     "max_queued": 10000
   },
   "redis_user": "vae",
-  "redis_password_file": "/build/certs/vae/valkey.password"
+  "redis_password_file": "/build/certs/vae/valkey.password",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

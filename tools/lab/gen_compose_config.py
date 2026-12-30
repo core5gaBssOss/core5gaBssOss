@@ -36,11 +36,11 @@ MOUNT = '/build/deploy/docker/lab/config'
 INFRA = {
     6379: ('valkey', 6379),
     5434: ('postgres-chf', 5432),
-    5437: ('postgres-udr', 5432),
-    5438: ('postgres-adrf', 5432),
+    5437: ('postgres-chf', 5432),
+    5438: ('postgres-chf', 5432),
     5439: ('postgres-li', 5432),
-    5440: ('postgres-smsc', 5432),
-    5441: ('postgres-mmsc', 5432),
+    5440: ('postgres-chf', 5432),
+    5441: ('postgres-chf', 5432),
     9092: ('kafka-1', 9092),
     9030: ('doris', 9030),
 }
@@ -52,7 +52,10 @@ HOST_KEYS = {
 }
 LOOPBACK = r'(?:127\.0\.0\.1|localhost)'
 # A compose service running another NF's binary: it reads that NF's config (and env var name).
-CONFIG_OF = {'nwdaf-mtlf': 'nwdaf'}
+CONFIG_OF = {'nwdaf-mtlf': 'nwdaf', 'node-config-1': 'node-config', 'node-config-2': 'node-config'}
+# ADR-1022: where a node asks for its settings; one of the two is enough.
+NODE_CONFIG = {'node_config_base_url': 'https://node-config-1:7857,https://node-config-2:7857',
+               'node_config_certs_dir': '/build/certs'}
 
 
 def published_ports(services):
@@ -113,20 +116,25 @@ def rewrite(node, key, ports, ips, svc, unresolved):
     return re.sub(LOOPBACK + r':(\d+)', sub, node)
 
 
+# ADR-1023: the watchers of the shared Valkey, who know which of its servers is the primary.
+WATCHERS = 'tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379'
+
+
 def valkey_auth(data, nf, env):
-    """ADR-0514: an NF on the single-node Valkey authenticates as its own ACL user; the AAnF's
+    """ADR-0514: an NF on the shared Valkey authenticates as its own ACL user; the AAnF's
     contexts are in logical database 1 and the CCF's resources in 2 (ADR-0794), which no other user
     may SELECT (scripts/gen-lab-pki.sh).
     A service whose environment points it elsewhere (the UDSF: the Valkey Cluster) is left as is."""
     url = env.get(f'{nf.upper().replace("-", "_")}_REDIS_URL', data.get('redis_url'))
-    if url != 'tcp://valkey:6379':
+    if url not in ('tcp://valkey:6379', f'{WATCHERS}?sentinel=core'):
         return
+    data['redis_url'] = f'{WATCHERS}?sentinel=core'
     data['redis_user'] = nf
     data['redis_password_file'] = f'/build/certs/{nf}/valkey.password'
     if nf == 'aanf':
-        data['redis_url'] = 'tcp://valkey:6379/1'
+        data['redis_url'] = f'{WATCHERS}/1?sentinel=core'
     if nf == 'capif':
-        data['redis_url'] = 'tcp://valkey:6379/2'  # ADR-0794: the CCF's resources
+        data['redis_url'] = f'{WATCHERS}/2?sentinel=core'  # ADR-0794: the CCF's resources
 
 
 def generate():
@@ -156,6 +164,10 @@ def generate():
                 # ADR-0844: the NRF's answer holds the SMSC's IP address, which no lab certificate
                 # names, and `smsc` is no TS 29.571 Fqdn (it has one label), so the lab names it.
                 data['mo_sms'].setdefault('iwmsc', {})['base_url'] = 'https://smsc:7832'
+            if binary == 'node-config':
+                data['etcd_endpoints'] = [f'https://etcd-{i}:2379' for i in (1, 2, 3)]
+            else:
+                data |= NODE_CONFIG
             files[f'{name}.json'] = json.dumps(data, indent=2) + '\n'
             entry['environment'] = {f'{binary.upper()}_CONFIG_FILE': f'{MOUNT}/{name}.json'}
             entry['volumes'] = [f'./lab/config:{MOUNT}:ro']

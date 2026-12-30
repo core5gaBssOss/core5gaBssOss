@@ -128,5 +128,7 @@
     "refresh_seconds": 60,
     "log_interval_ms": 5000,
     "max_logs": 100000
-  }
+  },
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

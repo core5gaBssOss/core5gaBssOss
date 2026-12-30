@@ -3,7 +3,7 @@
   "upf_pfcp_port": 8805,
   "upf_heartbeat_seconds": 10,
   "require_upf": true,
-  "redis_url": "",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
   "state_name": "smf",
@@ -11,7 +11,7 @@
   "pfcp_bind_port": 8805,
   "pfcp_advertised_ipv4": "auto",
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.78",
+  "advertised_ipv4": "172.30.0.80",
   "metrics_bind_address": "0.0.0.0:9466",
   "partner_networks": [],
   "sepp_base_url": "",
@@ -125,5 +125,7 @@
     "max_queued": 10000
   },
   "redis_user": "smf",
-  "redis_password_file": "/build/certs/smf/valkey.password"
+  "redis_password_file": "/build/certs/smf/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

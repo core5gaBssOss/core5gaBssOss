@@ -37,6 +37,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include "../../../bss/node-config/src/routes.hpp"
+#include "../../../tests/conformance/node_config_memory.hpp"
 #include "auth.hpp"
 #include "bff.hpp"
 #include "config_mgmt.hpp"
@@ -64,6 +66,7 @@ using namespace oam_gui_bff;
 
 constexpr unsigned short kUpstreamPort = 28741;
 constexpr unsigned short kIdpPort = 28742;
+constexpr unsigned short kNodeConfigPort = 28744;
 constexpr unsigned short kBffPort = 28743;
 constexpr unsigned short kDeadPort = 28744;
 
@@ -151,6 +154,8 @@ Db make_db() {
           ('u-both',    'https://127.0.0.1:28742/realm', 'sub-both',    'maker.and.checker', 'hq'),
           ('u-cfg',     'https://127.0.0.1:28742/realm', 'sub-cfg',     'cfg.engineer', 'hq'),
           ('u-cfgappr', 'https://127.0.0.1:28742/realm', 'sub-cfgappr', 'cfg.approver', 'hq'),
+          ('u-li',      'https://127.0.0.1:28742/realm', 'sub-li',      'li.engineer', 'hq'),
+          ('u-liappr',  'https://127.0.0.1:28742/realm', 'sub-liappr',  'li.approver', 'hq'),
           ('u-bo',      'https://127.0.0.1:28742/realm', 'sub-bo',      'back.office', 'bo');
         INSERT INTO operator_user(id, idp_issuer, idp_subject, username, home_org_unit_id,
                                   last_login_at) VALUES
@@ -165,6 +170,7 @@ Db make_db() {
           ('ra6','u-both','product_manager','hq'), ('ra7','u-both','catalog_approver','hq'),
           ('ra8','u-cfg','network_config_engineer','hq'),
           ('ra9','u-cfgappr','network_config_approver','hq'),
+          ('ra12','u-li','li_config_engineer','hq'), ('ra13','u-liappr','li_config_approver','hq'),
           ('ra10','u-dormant','shop_agent','shop-a'),
           ('ra11','u-bo','back_office_agent','bo');
     )SQL");
@@ -370,7 +376,7 @@ protected:
         start_bff("https://127.0.0.1:" + std::to_string(kUpstreamPort));
     }
 
-    void start_bff(const std::string& upstream) {
+    void start_bff(const std::string& upstream, bool central = false) {
         bff_.reset();
         iam_ = std::make_unique<IamStore>(db.bff_url(), 4, "test-chain");
         iam_->ensure_audit_partitions();
@@ -384,9 +390,17 @@ protected:
         oc.redirect_uri = "https://127.0.0.1:28743/auth/callback";
         oc.mfa_amr = {"otp"};
         auth_ = std::make_unique<OidcAuthenticator>(oc, *iam_, tls("bff", "lab"));
-        configs_ = std::make_unique<NfConfigManager>(
-            config_dir.string(), NF_CONFIG_SCHEMA_DIR, std::set<std::string>{"product-catalog"});
         services_ = std::make_unique<Client>(tls("bff", "lab"));
+        central_ = std::make_unique<CentralSettings>(
+            // The first instance of node-config is down.
+            std::vector<std::string>{"https://127.0.0.1:1",
+                                     "https://127.0.0.1:" + std::to_string(kNodeConfigPort)},
+            *services_);
+        configs_ = std::make_unique<NfConfigManager>(
+            config_dir.string(),
+            NF_CONFIG_SCHEMA_DIR,
+            std::set<std::string>{central ? "*" : "product-catalog"},
+            central ? central_.get() : nullptr);
         deps_ = std::make_unique<Deps>(Deps{*services_,
                                             *iam_,
                                             *auth_,
@@ -473,6 +487,7 @@ protected:
     std::unique_ptr<RunningServer> upstream_, idp_, bff_;
     std::unique_ptr<IamStore> iam_;
     std::unique_ptr<OidcAuthenticator> auth_;
+    std::unique_ptr<CentralSettings> central_;
     std::unique_ptr<NfConfigManager> configs_;
     std::unique_ptr<Client> services_;
     std::unique_ptr<Deps> deps_;
@@ -991,6 +1006,221 @@ TEST_F(BffSecurity, NfConfigChangeIsSchemaCheckedFourEyesVersionedAndRollbackabl
     EXPECT_GE(count_audit("action = 'nf_config:change' AND outcome = 'DENIED' AND reason = "
                           "'schema validation failed'"),
               1u);
+}
+
+// ================================== all nodes (ADR-1022) ========================================
+
+// The console against the real node-config service, whose store is in memory here.
+class Console : public BffSecurity {
+protected:
+    void SetUp() override {
+        BffSecurity::SetUp();
+        node_config_ = std::make_unique<RunningServer>(kNodeConfigPort, tls("upstream", "lab"));
+        node_config::register_routes(node_config_->server(), nodes_, operators_);
+        node_config_->start();
+        start_bff("https://127.0.0.1:" + std::to_string(kUpstreamPort), /*central=*/true);
+        begin("product-catalog", "pc-1", catalog_);
+        begin("li-admf", "li-1", {{"port", 1}});
+        eng_ = session_for("sub-cfg", "terminal-shop-a");
+        appr_ = session_for("sub-cfgappr", "terminal-shop-a");
+        li_ = session_for("sub-li", "terminal-shop-a");
+    }
+    void TearDown() override {
+        BffSecurity::TearDown();
+        node_config_.reset();
+    }
+    json begin(const std::string& node, const std::string& instance, const json& initial) {
+        ++now_;
+        return nodes_.start(node,
+                            {{"component", node},
+                             {"instance", instance},
+                             {"host", instance},
+                             {"initial", initial}});
+    }
+    json get(const std::string& path, const std::string& who, int status = 200) {
+        const auto r = call("GET", path, "", as(who));
+        EXPECT_EQ(r->status, status) << path << r->body;
+        return json::parse(r->body, nullptr, false);
+    }
+    // Proposes it, and has it approved: the status of the approval.
+    long propose_and_approve(const std::string& path,
+                             const json& body,
+                             const std::string& maker,
+                             const std::string& checker) {
+        const auto p = call("POST", path, body.dump(), as(maker, true));
+        EXPECT_EQ(p->status, 202) << p->body;
+        return approve(json::parse(p->body).value("approvalRequestId", ""), checker);
+    }
+    long approve(const std::string& id, const std::string& checker) {
+        last_ = call("POST",
+                     "/api/approvals/" + id + "/decision",
+                     R"({"decision":"approve","reason":"CAB-9"})",
+                     as(checker, true))
+                    ->body;
+        const auto a = iam_->approval(id);
+        return a && a->status == "EXECUTED" ? 200 : 502;
+    }
+
+    const json catalog_{{"port", 7785},
+                        {"sbi_bind_address", "0.0.0.0"},
+                        {"metrics_bind_address", "0.0.0.0:9473"},
+                        {"database_url", "postgresql://pc:s3cr3t@pg-1:5432/charging"},
+                        {"db_pool_size", 16},
+                        {"node_config_base_url", "https://node-config-1:7857"},
+                        {"node_config_certs_dir", "/build/certs"}};
+    std::int64_t now_ = 1'000'000;
+    node_config_test::Memory store_;
+    node_config::Nodes nodes_{store_, node_config_test::test_ring(), [this] { return now_; }};
+    const std::vector<std::string> operators_{"bff"};
+    std::unique_ptr<RunningServer> node_config_;
+    std::string eng_, appr_, li_, last_;
+};
+
+TEST_F(Console, AChangeReachesTheNodeWithItsNextStart) {
+    auto content = get("/api/config/product-catalog", eng_).at("content");
+    EXPECT_EQ(content.at("database_url"), kCredentialMask);
+    EXPECT_FALSE(content.contains("node_config_base_url"));
+    content["db_pool_size"] = 24;
+    EXPECT_EQ(
+        propose_and_approve(
+            "/api/config/product-catalog", {{"content", content}, {"reason", "peak"}}, eng_, appr_),
+        200)
+        << last_;
+    auto expected = catalog_;
+    expected["db_pool_size"] = 24;
+    EXPECT_EQ(begin("product-catalog", "pc-1", catalog_),
+              (json{{"version", 1}, {"settings", expected}}));
+    // Back to version 1, which has no password: the one of today stays.
+    EXPECT_EQ(propose_and_approve("/api/config/product-catalog/rollback",
+                                  {{"version", 1}, {"reason", "after the peak"}},
+                                  eng_,
+                                  appr_),
+              200)
+        << last_;
+    EXPECT_EQ(begin("product-catalog", "pc-1", catalog_).at("settings"), catalog_);
+    pqxx::connection c(db.admin_url());
+    pqxx::nontransaction t(c);
+    EXPECT_EQ(t.exec("SELECT count(*) FROM iam.nf_config_version WHERE content::text LIKE "
+                     "'%s3cr3t%' AND comment LIKE 'rollback%'")
+                  .one_field()
+                  .as<int>(),
+              0);
+}
+
+TEST_F(Console, AnOldRequestDoesNotUndoANewerChange) {
+    const auto ask = [&](int size) {
+        auto content = get("/api/config/product-catalog", eng_).at("content");
+        content["db_pool_size"] = size;
+        return json::parse(call("POST",
+                                "/api/config/product-catalog",
+                                json{{"content", content}, {"reason", "r"}}.dump(),
+                                as(eng_, true))
+                               ->body)
+            .at("approvalRequestId")
+            .get<std::string>();
+    };
+    const auto first = ask(20);
+    const auto second = ask(30);
+    EXPECT_EQ(approve(second, appr_), 200) << last_;
+    EXPECT_EQ(approve(first, appr_), 502);
+    EXPECT_NE(last_.find("changed since"), std::string::npos) << last_;
+    EXPECT_EQ(nodes_.one("product-catalog")->at("settings").at("db_pool_size"), 30);
+}
+
+TEST_F(Console, ANodesOwnAddressAndAnUnstartedNodeAreNotChanged) {
+    auto content = get("/api/config/product-catalog", eng_).at("content");
+    content["port"] = 7000;
+    EXPECT_EQ(call("POST",
+                   "/api/config/product-catalog",
+                   json{{"content", content}, {"reason", "r"}}.dump(),
+                   as(eng_, true))
+                  ->status,
+              409);
+    get("/api/config/udr", eng_, 404); // neither started nor a file in this test
+}
+
+TEST_F(Console, ADatabaseMovesAndItsPasswordIsNeverShown) {
+    const auto path = "/api/nodes/product-catalog/databases";
+    const auto before = get(path, eng_);
+    ASSERT_EQ(before.at("databases").size(), 1U);
+    EXPECT_EQ(before.at("databases").at(0),
+              (json{{"setting", "database_url"},
+                    {"kind", "PostgreSQL"},
+                    {"host", "pg-1"},
+                    {"port", 5432},
+                    {"name", "charging"},
+                    {"user", "pc"}}));
+    EXPECT_EQ(propose_and_approve(path,
+                                  {{"setting", "database_url"},
+                                   {"change", {{"host", "pg-2"}, {"password", "n3w-s3cr3t"}}},
+                                   {"reason", "new server"}},
+                                  eng_,
+                                  appr_),
+              200)
+        << last_;
+    EXPECT_EQ(nodes_.one("product-catalog")->at("settings").at("database_url"),
+              "postgresql://pc:n3w-s3cr3t@pg-2:5432/charging");
+    std::string everything = get("/api/approvals", appr_).dump() + get(path, eng_).dump();
+    for (const auto& row : audit_rows())
+        everything += row.dump();
+    EXPECT_EQ(everything.find("s3cr3t"), std::string::npos);
+}
+
+TEST_F(Console, ShowsWhatRunsAndLawfulInterceptionOnlyToItsOwnEngineers) {
+    const auto row = [](const json& view, const std::string& node) {
+        for (const auto& n : view.at("nodes")) {
+            if (n.at("node") == node) {
+                return n;
+            }
+        }
+        return json();
+    };
+    auto view = get("/api/nodes", eng_);
+    EXPECT_TRUE(view.at("answers").get<bool>());
+    EXPECT_GE(view.at("nodes").size(), 60U); // those that have never started too
+    EXPECT_TRUE(row(view, "product-catalog").at("instances").at(0).at("running").get<bool>());
+    EXPECT_TRUE(row(view, "udr").at("version").is_null());
+    EXPECT_EQ(row(view, "udr").at("group"), "Core network");
+    EXPECT_TRUE(row(view, "li-admf").is_null());
+    EXPECT_FALSE(row(get("/api/nodes", li_), "li-admf").is_null());
+    get("/api/config/li-admf", eng_, 403);
+    get("/api/nodes/li-admf/databases", eng_, 403);
+    get("/api/config/li-admf", li_);
+    get("/api/config/product-catalog", li_, 403);
+    get("/api/nodes", session_for("sub-agent-a", "terminal-shop-a"), 403);
+    now_ += 40'000;
+    EXPECT_FALSE(row(get("/api/nodes", eng_), "product-catalog")
+                     .at("instances")
+                     .at(0)
+                     .at("running")
+                     .get<bool>());
+    node_config_.reset();
+    EXPECT_FALSE(get("/api/nodes", eng_).at("answers").get<bool>());
+}
+
+TEST_F(Console, ARestartNeedsASecondPerson) {
+    const auto told = [&] {
+        return nodes_.report("product-catalog", {{"instance", "pc-1"}, {"host", "pc-1"}})
+            .at("restart")
+            .get<bool>();
+    };
+    const auto path = "/api/nodes/product-catalog/restart";
+    EXPECT_EQ(call("POST", path, R"({"reason":"r"})", as(appr_, true))->status, 403);
+    EXPECT_EQ(call("POST", path, "{}", as(eng_, true))->status, 400);
+    const auto p = call("POST", path, R"({"reason":"new settings"})", as(eng_, true));
+    ASSERT_EQ(p->status, 202) << p->body;
+    const std::string id = json::parse(p->body)["approvalRequestId"];
+    EXPECT_FALSE(told());
+    EXPECT_EQ(approve(id, eng_), 502) << "the maker";
+    EXPECT_FALSE(told());
+    EXPECT_EQ(approve(id, appr_), 200) << last_;
+    EXPECT_TRUE(told());
+    // One of lawful interception: its own second person.
+    const auto l = call("POST", "/api/nodes/li-admf/restart", R"({"reason":"r"})", as(li_, true));
+    ASSERT_EQ(l->status, 202) << l->body;
+    const std::string li_id = json::parse(l->body)["approvalRequestId"];
+    EXPECT_EQ(approve(li_id, appr_), 502);
+    EXPECT_EQ(approve(li_id, session_for("sub-liappr", "terminal-shop-a")), 200) << last_;
 }
 
 // ================================== the audit trail itself ======================================

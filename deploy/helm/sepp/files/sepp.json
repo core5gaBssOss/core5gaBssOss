@@ -70,5 +70,7 @@
   ],
   "local_nf_routes": {
     "nrf.5gc.mnc001.mcc001.3gppnetwork.org:7777": "https://nrf:7777"
-  }
+  },
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

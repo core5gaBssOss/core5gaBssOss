@@ -38,7 +38,7 @@ if(5GC_BUILD_TESTS AND BUILD_TESTING)
     # the lab default in the test source. Labelled so a runner without PostgreSQL can -LE it.
     add_executable(oam_gui_bff_security_tests tests/test_bff_security.cpp)
     target_link_libraries(oam_gui_bff_security_tests PRIVATE
-        oam_gui_bff_lib sbi_core GTest::gtest_main)
+        node_config_store oam_gui_bff_lib sbi_core GTest::gtest_main)
     target_compile_definitions(oam_gui_bff_security_tests PRIVATE
         TEST_PKI_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/tests/make_test_pki.sh"
         TEST_WORK_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-work"

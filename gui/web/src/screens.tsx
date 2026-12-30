@@ -377,21 +377,25 @@ export function ApprovalsScreen() {
 interface ConfigView {
   nf: string;
   editable: boolean;
+  started: boolean;
   apply: string;
   content: unknown;
   versions: { version: number; createdBy: string; createdAt: string; appliedAt: string; comment: string }[];
 }
 
-export function ConfigScreen({ canChange }: { canChange: boolean }) {
+export function ConfigScreen({ can }: { can: (permission: string) => boolean }) {
   const all = Object.keys(nfSchemas)
     .map((p) => p.replace(/^.*\/(.*)\.schema\.json$/, '$1'))
+    .filter((n) => can(n.startsWith('li-') ? 'li_config:read' : 'nf_config:read'))
+    .concat(can('nf_config:read') ? ['nwdaf-mtlf'] : []) // a second NWDAF with settings of its own (ADR-0517)
     .sort();
-  const [nf, setNf] = useState('product-catalog');
+  const [nf, setNf] = useState(all.includes('product-catalog') ? 'product-catalog' : (all[0] ?? ''));
+  const canChange = can(nf.startsWith('li-') ? 'li_config:change' : 'nf_config:change');
   const [view, setView] = useState<ConfigView | null>(null);
   const [data, setData] = useState<unknown>(null);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<ApiResult | null>(null);
-  const schema = nfSchemas[`./schemas/nf-config/${nf}.schema.json`];
+  const schema = nfSchemas[`./schemas/nf-config/${nf === 'nwdaf-mtlf' ? 'nwdaf' : nf}.schema.json`];
   const load = useCallback(
     () =>
       void call('GET', `/api/config/${nf}`).then((r) => {
@@ -408,8 +412,9 @@ export function ConfigScreen({ canChange }: { canChange: boolean }) {
     <section>
       <h2>Network function configuration</h2>
       <p className="note">
-        Schemas are derived from each component's config file and source. Every component reads its configuration at
-        start-up only: an applied change is written to the file and takes effect on the next restart.
+        Schemas are derived from each component's config file and source. The settings are kept in one place for all
+        instances of a component. A component reads them when it starts: an approved change takes effect with the next
+        restart, which you ask for under Nodes. A component's own addresses stay in its file.
       </p>
       <select value={nf} onChange={(e) => setNf(e.target.value)}>
         {all.map((n) => (
@@ -429,7 +434,11 @@ export function ConfigScreen({ canChange }: { canChange: boolean }) {
       {view && schema && (
         <>
           <p>
-            {view.editable ? 'Editable (four-eyes)' : 'Read-only in this increment'} -- applies on: {view.apply}
+            {view.editable
+              ? 'Editable (four-eyes)'
+              : view.started === false
+                ? 'This component has never started: these are its shipped settings'
+                : 'Read-only'} -- applies on: {view.apply}
           </p>
           <SchemaForm schema={schema} data={data} readonly={!view.editable || !canChange} onChange={(d) => setData(d)} />
           {view.editable && canChange && (

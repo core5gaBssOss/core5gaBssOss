@@ -1,6 +1,6 @@
 {
   "port": 7797,
-  "advertised_ipv4": "172.30.0.52",
+  "advertised_ipv4": "172.30.0.57",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9484",
   "nrf_base_url": "https://nrf:7777",
@@ -42,5 +42,7 @@
     "manager_certificate_names": [
       "nssms"
     ]
-  }
+  },
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -3,5 +3,7 @@
   "sbi_bind_address": "0.0.0.0",
   "db_pool_size": 16,
   "metrics_bind_address": "0.0.0.0:9473",
-  "database_url": "postgresql://postgres@postgres-chf:5432/charging"
+  "database_url": "postgresql://product_catalog@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/product-catalog/cert.pem&sslkey=/build/certs/product-catalog/key.pem",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

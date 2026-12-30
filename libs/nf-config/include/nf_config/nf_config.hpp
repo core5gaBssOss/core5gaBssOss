@@ -27,6 +27,9 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+
+#include "nf_config/node_agent.hpp"
 
 namespace nf_config {
 
@@ -68,6 +71,7 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
     }
     nlohmann::json j;
     in >> j;
+    j = central_settings(service_name, path, std::move(j)); // ADR-1022
     // ADR-0478: the one process-wide TLS floor ("1.3" default, "1.2" opt-in for TS 33.210 6.2.1
     // interop). Handed to sbi_core through the environment so no NF main needs an edit and
     // sbi_core needs no dependency on this header; an already-set environment value wins.
@@ -126,7 +130,9 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
 template <typename T>
 T require(const nlohmann::json& config, const std::string& key, const char* env_name = nullptr) {
     if (env_name != nullptr) {
-        if (const char* env = std::getenv(env_name)) {
+        const char* env = std::getenv(env_name);
+        if (env != nullptr && !NodeFacts::instance().has_central(env_name)) { // ADR-1022
+            NodeFacts::instance().from_environment(key);
             if constexpr (std::is_same_v<T, std::string>) {
                 return T(env);
             } else {
@@ -149,7 +155,9 @@ template <typename T>
 std::optional<T>
 optional(const nlohmann::json& config, const std::string& key, const char* env_name = nullptr) {
     if (env_name != nullptr) {
-        if (const char* env = std::getenv(env_name)) {
+        const char* env = std::getenv(env_name);
+        if (env != nullptr && !NodeFacts::instance().has_central(env_name)) { // ADR-1022
+            NodeFacts::instance().from_environment(key);
             if constexpr (std::is_same_v<T, std::string>) {
                 return T(env);
             } else {

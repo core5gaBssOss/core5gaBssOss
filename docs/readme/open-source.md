@@ -28,3 +28,5 @@ that need a word are marked.
 | Operator GUI (`gui/web`) | React · JSON Forms (core/react/vanilla) | 19.3 · 3.8.0 | MIT · MIT |
 | GUI build only | TypeScript · Vite (rolldown, lightningcss) | 5.9 · 8.3 | Apache-2.0 · MIT (MIT, MPL-2.0) — whole npm lockfile gated OSI-only by ctest (ADR-0420) |
 | Operator GUI identity provider | Keycloak | 26.0 | Apache-2.0 — self-hosted OIDC, authorization-code + PKCE, TOTP MFA (ADR-0441) |
+| Settings of all nodes | etcd | 3.6 | Apache-2.0 — a cluster of three members (ADR-1022) |
+| PostgreSQL changeover | Patroni | 4.1 | MIT — makes the standby the primary (ADR-1023) |

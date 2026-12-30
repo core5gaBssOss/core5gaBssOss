@@ -666,3 +666,5 @@ Update 2026-12-30: ADR-1000 goes into v0.5.0: a settlement debits in one step (a
 Update 2026-12-30: the user decided that all 53 ideas of [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md) go into v0.5.0. ADR-1001 (a share for the person asked about) and ADR-1002 (purses) are the first two of their charging rules, and ADR-1003 (prices that depend on facts) the others. The load run of v0.5.0 waits until the network functions tell these facts and the products have their cases.
 
 Update 2026-12-30: the user wants at least 50 packages of several services in v0.5.0, for consumers and for enterprises with shared models, with test cases for all and without MMS. ADR-1006 (a product includes amounts that run out) and the 55 packages of [`PRODUCT_PACKAGES.md`](../PRODUCT_PACKAGES.md) are built. They are part of the load run of v0.5.0.
+
+Update 2026-12-30: the user put 12 points into v0.6.0 (ADR-1024). The operations dashboard and the settings of all nodes (ADR-1022) and the separate, highly available databases (ADR-1023) are v0.5.0.

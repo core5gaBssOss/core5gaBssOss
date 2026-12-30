@@ -1,11 +1,6 @@
 // oam-gui-bff: backend-for-frontend for the Phase 7 operator GUI (ADR-0420..0425). See bff.hpp
 // for the trust layering and app.cpp for the route table. Not a 3GPP NF: no NRF registration.
 
-#include "auth.hpp"
-#include "bff.hpp"
-#include "config_mgmt.hpp"
-#include "iam.hpp"
-
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -13,14 +8,20 @@
 #include "sbi_core/metrics.hpp"
 
 #include <boost/asio/io_context.hpp>
-#include <nf_config/nf_config.hpp>
 #include <spdlog/spdlog.h>
 
 #include <filesystem>
 #include <fstream>
+#include <nf_config/nf_config.hpp>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+
+#include "auth.hpp"
+#include "bff.hpp"
+#include "config_mgmt.hpp"
+#include "iam.hpp"
 
 #ifndef REPO_ROOT
 #error "REPO_ROOT must be defined by CMake (see gui/bff/CMakeLists.txt)"
@@ -37,18 +38,22 @@ std::string resolve(const std::string& p) {
 
 std::string read_secret_file(const std::string& path) {
     std::ifstream in(path);
-    if (!in) nf_config::fatal("oam-gui-bff: cannot read the OIDC client secret file " + path);
+    if (!in)
+        nf_config::fatal("oam-gui-bff: cannot read the OIDC client secret file " + path);
     std::stringstream ss;
     ss << in.rdbuf();
     std::string s = ss.str();
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
-    if (s.empty()) nf_config::fatal("oam-gui-bff: the OIDC client secret file is empty");
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' '))
+        s.pop_back();
+    if (s.empty())
+        nf_config::fatal("oam-gui-bff: the OIDC client secret file is empty");
     return s;
 }
 
 std::vector<std::string> strings(const nlohmann::json& j) {
     std::vector<std::string> out;
-    for (const auto& v : j) out.push_back(v.get<std::string>());
+    for (const auto& v : j)
+        out.push_back(v.get<std::string>());
     return out;
 }
 
@@ -69,38 +74,38 @@ int main() {
         config, "product_catalog_base_url", "OAM_GUI_BFF_PRODUCT_CATALOG_BASE_URL");
     bff.provisioning_base_url = nf_config::require<std::string>(
         config, "provisioning_base_url", "OAM_GUI_BFF_PROVISIONING_BASE_URL");
-    bff.static_dir = resolve(
-        nf_config::require<std::string>(config, "static_dir", "OAM_GUI_BFF_STATIC_DIR"));
+    bff.static_dir =
+        resolve(nf_config::require<std::string>(config, "static_dir", "OAM_GUI_BFF_STATIC_DIR"));
 
     // Browser-facing listener: this server's certificate + the OPERATOR CA (which terminals may
     // connect at all).
     const sbi_core::http2::TlsConfig browser_tls{
-        .cert_path = resolve(nf_config::require<std::string>(config, "server_cert_path",
-                                                             "OAM_GUI_BFF_SERVER_CERT_PATH")),
-        .key_path = resolve(nf_config::require<std::string>(config, "server_key_path",
-                                                            "OAM_GUI_BFF_SERVER_KEY_PATH")),
-        .ca_path = resolve(nf_config::require<std::string>(config, "operator_ca_path",
-                                                           "OAM_GUI_BFF_OPERATOR_CA_PATH")),
+        .cert_path = resolve(nf_config::require<std::string>(
+            config, "server_cert_path", "OAM_GUI_BFF_SERVER_CERT_PATH")),
+        .key_path = resolve(nf_config::require<std::string>(
+            config, "server_key_path", "OAM_GUI_BFF_SERVER_KEY_PATH")),
+        .ca_path = resolve(nf_config::require<std::string>(
+            config, "operator_ca_path", "OAM_GUI_BFF_OPERATOR_CA_PATH")),
     };
     // Service-facing client: the BFF's own lab-CA identity + the lab CA (whom it calls).
-    const auto client_cert = resolve(
-        nf_config::require<std::string>(config, "client_cert_path", "OAM_GUI_BFF_CLIENT_CERT_PATH"));
+    const auto client_cert = resolve(nf_config::require<std::string>(
+        config, "client_cert_path", "OAM_GUI_BFF_CLIENT_CERT_PATH"));
     const auto client_key = resolve(
         nf_config::require<std::string>(config, "client_key_path", "OAM_GUI_BFF_CLIENT_KEY_PATH"));
     const sbi_core::http2::TlsConfig service_tls{
         .cert_path = client_cert,
         .key_path = client_key,
-        .ca_path = resolve(nf_config::require<std::string>(config, "service_ca_path",
-                                                           "OAM_GUI_BFF_SERVICE_CA_PATH")),
+        .ca_path = resolve(nf_config::require<std::string>(
+            config, "service_ca_path", "OAM_GUI_BFF_SERVICE_CA_PATH")),
     };
 
     // operator_iam, as the least-privileged `oam_gui_bff` role (INSERT-only on the audit trail).
-    const auto iam_url = nf_config::require<std::string>(config, "iam_database_url",
-                                                         "OAM_GUI_BFF_IAM_DATABASE_URL");
-    const auto iam_pool = nf_config::require<int>(config, "iam_db_pool_size",
-                                                  "OAM_GUI_BFF_IAM_DB_POOL_SIZE");
-    const auto chain_key = nf_config::require<std::string>(config, "audit_chain_key",
-                                                           "OAM_GUI_BFF_AUDIT_CHAIN_KEY");
+    const auto iam_url =
+        nf_config::require<std::string>(config, "iam_database_url", "OAM_GUI_BFF_IAM_DATABASE_URL");
+    const auto iam_pool =
+        nf_config::require<int>(config, "iam_db_pool_size", "OAM_GUI_BFF_IAM_DB_POOL_SIZE");
+    const auto chain_key =
+        nf_config::require<std::string>(config, "audit_chain_key", "OAM_GUI_BFF_AUDIT_CHAIN_KEY");
 
     // OIDC (ADR-0424).
     const auto oidc_cfg = nf_config::require<nlohmann::json>(config, "oidc");
@@ -118,28 +123,41 @@ int main() {
     oidc.mfa_acr = strings(oidc_cfg.at("mfa_acr"));
     oidc.client_secret =
         read_secret_file(resolve(oidc_cfg.at("client_secret_file").get<std::string>()));
-    const sbi_core::http2::TlsConfig idp_tls{client_cert, client_key,
-                                             resolve(oidc_cfg.at("idp_ca_path").get<std::string>())};
+    const sbi_core::http2::TlsConfig idp_tls{
+        client_cert, client_key, resolve(oidc_cfg.at("idp_ca_path").get<std::string>())};
 
     // NF configuration management (ADR-0425).
     const auto nfc = nf_config::require<nlohmann::json>(config, "nf_config");
     std::set<std::string> editable;
-    for (const auto& s : strings(nfc.at("editable"))) editable.insert(s);
+    for (const auto& s : strings(nfc.at("editable")))
+        editable.insert(s);
 
     sbi_core::init_metrics(metrics_bind_address);
 
     oam_gui_bff::IamStore iam(iam_url, static_cast<std::size_t>(iam_pool), chain_key);
     iam.ensure_audit_partitions();
     oam_gui_bff::OidcAuthenticator auth(oidc, iam, idp_tls);
+    sbi_core::http2::Client services(service_tls);
+    std::optional<oam_gui_bff::CentralSettings> central;
+    if (config.contains("node_config_base_url")) { // ADR-1022: one or several, with commas between
+        std::vector<std::string> urls;
+        std::istringstream list(config.at("node_config_base_url").get<std::string>());
+        for (std::string one; std::getline(list, one, ',');) {
+            if (!one.empty())
+                urls.push_back(one);
+        }
+        if (!urls.empty())
+            central.emplace(std::move(urls), services);
+    }
     oam_gui_bff::NfConfigManager configs(resolve(nfc.at("config_dir").get<std::string>()),
                                          resolve(nfc.at("schema_dir").get<std::string>()),
-                                         editable);
+                                         editable,
+                                         central ? &*central : nullptr);
 
     auto static_files = oam_gui_bff::load_static_files(bff.static_dir);
-    spdlog::info("oam-gui-bff: serving {} static file(s) from {}", static_files.size(),
-                 bff.static_dir);
+    spdlog::info(
+        "oam-gui-bff: serving {} static file(s) from {}", static_files.size(), bff.static_dir);
 
-    sbi_core::http2::Client services(service_tls);
     oam_gui_bff::Deps deps{services, iam, auth, configs, bff};
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, browser_tls);
@@ -147,7 +165,10 @@ int main() {
 
     spdlog::info("oam-gui-bff: listening on https://{}:{} (TLS 1.3 + operator mTLS + OIDC "
                  "sessions); catalog={} provisioning={} idp={}",
-                 bind_address, port, bff.product_catalog_base_url, bff.provisioning_base_url,
+                 bind_address,
+                 port,
+                 bff.product_catalog_base_url,
+                 bff.provisioning_base_url,
                  oidc.issuer);
     server.start();
     sbi_core::run_multi_threaded(ioc);

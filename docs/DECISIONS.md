@@ -914,6 +914,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1020](decisions/ADR-1020-load-runs-follow-each-other-without-a-person.md) Load runs follow each other without a person
 - [1021](decisions/ADR-1021-the-containers-run-without-root-and-their-packages-are.md) The containers run without root and their packages are scanned
 - [1022](decisions/ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md) Every node is set and watched from the operator console
+- [1023](decisions/ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md) Each network function has a database space of its own that survives a failure
+- [1024](decisions/ADR-1024-the-scope-of-version-0-6-0.md) The scope of version 0.6.0
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

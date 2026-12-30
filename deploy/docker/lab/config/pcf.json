@@ -1,7 +1,7 @@
 {
   "port": 7783,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.62",
+  "advertised_ipv4": "172.30.0.67",
   "metrics_bind_address": "0.0.0.0:9470",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
@@ -286,5 +286,7 @@
     "sepp"
   ],
   "partner_networks": [],
-  "inter_plmn_fqdn": ""
+  "inter_plmn_fqdn": "",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }
