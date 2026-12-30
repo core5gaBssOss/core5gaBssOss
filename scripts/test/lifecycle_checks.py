@@ -63,15 +63,24 @@ def until(what, probe, seconds=30):
     return None
 
 
-def offering(name, eur):
+def offering(name, eur, once=None, minutes=0):
+    """5 MB for so much; a pass has a price that is paid once and a time."""
     code, price = http("POST", CATALOG + "/productOfferingPrice", {
         "name": name, "priceType": "usage", "lifecycleStatus": "Active",
         "unitOfMeasure": {"amount": 5, "units": "MB"}, "price": {"unit": "EUR", "value": eur},
         "prodSpecCharValueUse": [{"id": f"rg-{name}", "name": "ratingGroup",
                                   "productSpecCharacteristicValue": [{"value": 1}]}]})
     assert code == 201, price
+    prices, term = [{"id": price["id"]}], {}
+    if once is not None:
+        code, paid_once = http("POST", CATALOG + "/productOfferingPrice", {
+            "name": f"{name}, once", "priceType": "oneTime", "lifecycleStatus": "Active",
+            "price": {"unit": "EUR", "value": once}})
+        assert code == 201, paid_once
+        prices.append({"id": paid_once["id"]})
+        term = {"productOfferingTerm": [{"name": "duration", "duration": {"amount": minutes, "units": "minute"}}]}
     code, made = http("POST", CATALOG + "/productOffering", {
-        "name": name, "lifecycleStatus": "Active", "isSellable": True, "productOfferingPrice": [{"id": price["id"]}]})
+        "name": name, "lifecycleStatus": "Active", "isSellable": True, "productOfferingPrice": prices, **term})
     assert code == 201, made
     return made["id"]
 
@@ -112,7 +121,7 @@ def traffic():
 def releases():
     """(octets, cost) of the sessions that ended in this run, in order."""
     out = run("docker", "exec", DORIS, "mysql", "-h", "127.0.0.1", "-P", "9030", "-u", "root", "-N", "-B", "-e",
-              "SELECT used_total_volume, CAST(reserved_cost AS DECIMAL(20,9)) FROM chf_cdr.cdr WHERE operation = "
+              "SELECT used_total_volume, CAST(COALESCE(reserved_cost, 0) AS DECIMAL(20,9)) FROM chf_cdr.cdr WHERE operation = "
               f"'Release' AND used_total_volume IS NOT NULL AND subscriber_identifier = '{SUPI}' AND CAST(SUBSTR(charging_data_ref, 5) AS BIGINT) >= {FIRST_REF} "
               "ORDER BY charging_data_ref")
     return [(int(a), Decimal(b)) for a, b in (line.split("\t") for line in out.splitlines())]
@@ -158,6 +167,7 @@ def charging_answer():
 
 
 basic, fast = offering("basic", 5), offering("fast", 20)  # 1 and 4 EUR per MB
+minute_pass = offering("pass", 0, once=3, minutes=1)
 time.sleep(2.5)  # the CHF reads the catalogue every second here
 
 print("== activate")
@@ -214,6 +224,29 @@ if len(sessions()) == n:
 wait_session(n)
 check("pings answered", traffic(), 100)
 
+print("== a pass for one minute, which ends while the phone uses data (ADR-0986)")
+n = len(sessions())
+before = sum(bucket())  # what the open session holds is still the customer's
+bought = time.time()
+check("the pass", change("life-pass", "buy", productOfferingId=minute_pass)[0], 200)
+wait_session(n)
+octets, cost = ended(3)[0]
+check("the session until then, at the customer's own price", (octets >= 205_600, cost), (True, Decimal(octets) * 4 / 10**6))
+check("the pass is paid once", before - sum(bucket()) - cost, Decimal(3))
+check("the same order again", (change("life-pass", "buy", productOfferingId=minute_pass)[0], before - sum(bucket()) - cost), (200, Decimal(3)))
+n = len(sessions())
+check("pings answered", traffic(), 100)
+use = subprocess.Popen(["docker", "exec", RAN, "ping", "-q", "-s", "1000", "-i", "0.1", "-w", "90", "-I", sessions()[-1], DN],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+octets, cost = (until("the session ends with the pass", lambda: releases()[3:4], 90) or [(0, Decimal(-1))])[0]
+after = time.time() - bought
+print(f"     ended {after:.1f} s after the order")
+check("not before its end, and at most 15 s after it", 59 <= after <= 75, True)
+check("its data cost nothing more", (octets >= 205_600, cost), (True, Decimal(0)))
+wait_session(n)
+use.kill()
+check("pings answered", traffic(), 100)
+
 print("== end, while the UDR is away")
 run("docker", "exec", CORE, "sh", "-c", "kill $(pidof udr)")
 time.sleep(1)
@@ -224,7 +257,7 @@ start_nf("udr")
 until("UDR", lambda: log("udr").count("registered with NRF") >= 2)
 code, answer = change("life-5", "terminate")
 check("the same order finishes it", (code, answer["status"]), (200, "completed"))
-octets, cost = ended(3)[0]
+octets, cost = ended(5)[0]
 check("the last session, at its price", (octets >= 205_600, cost), (True, Decimal(octets) * 4 / 10**6))
 time.sleep(3)
 released_for_good("ended")
@@ -239,7 +272,7 @@ run("docker", "exec", RAN, "sh", "-c", "kill $(pidof nr-ue)")
 print("== the customer comes back")
 left, held = bucket()
 paid = sum(c for _, c in releases())
-check("balance: only the sessions were paid", (left, held), (Decimal(100) - paid, Decimal(0)))
+check("balance: only the sessions and the pass were paid", (left, held), (Decimal(100) - paid - 3, Decimal(0)))
 check("the first order again", activate("life-1", basic, 100)[0], 409)
 check("activation with a new order", activate("life-6", basic, 10)[0], 201)
 check("balance", bucket()[0], left + 10)
@@ -248,7 +281,7 @@ wait_session(0)
 check("pings answered", traffic(), 100)
 statuses = sql("SELECT from_status, to_status FROM subscriber_mgmt.subscriber_lifecycle_event ORDER BY id")
 check("history", ["-".join(s) for s in statuses],
-      ["-active", "active-active", "active-suspended", "suspended-active", "active-terminated", "terminated-active"])
+      ["-active", "active-active", "active-suspended", "suspended-active", "active-active", "active-terminated", "terminated-active"])
 
 if failures:
     sys.exit(f"FAIL: {len(failures)} check(s)")

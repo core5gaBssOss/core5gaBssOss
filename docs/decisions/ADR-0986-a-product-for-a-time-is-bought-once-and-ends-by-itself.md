@@ -30,7 +30,8 @@ itself. The catalogue has had what a pass needs since ADR-0752: a price of the t
 
 **Verified.** With the real UDR and database: `CustomerOrders.AProductIsBoughtForATimePaidOnceAndEndsByItself` sends one order six times at once, buys until the
 balance is too small, and ends the passes, also after a time without the UDR. With the real CHF: `CustomerProducts.APassIsPaidOnceAndItsSessionDoesNotOutliveIt` (session, end of the pass, next
-session, bill). The neighbouring tests of orders, customers and bills pass. Not tried with a phone: that its session ends with the pass.
+session, bill). The neighbouring tests of orders, customers and bills pass. With a simulated phone, `scripts/test/lifecycle-in-containers.sh`
+(2026-12-30): a pass for one minute is bought during a session and paid once, its data costs nothing, its session ends 1.4 and 5.6 s after the minute (two runs) while data flows, and the next one has the customer's own price.
 
 **Rejected alternatives.** *The CHF charges the price at the first use:* a session would have a fixed and a used price, on four interfaces, and two sessions at once
 would have to agree who pays. *A CDR for the price:* the provisioning is no network function, and TS 32.291 has no name for it as a consumer. *The SMF asks again when the pass ends:* the
