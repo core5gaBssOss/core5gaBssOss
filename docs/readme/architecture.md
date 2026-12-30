@@ -3,7 +3,7 @@
 <h2 align="center">Architecture</h2>
 
 <p align="center">
-  <a href="../diagrams/crystal/readme-architecture-v0.4.0.svg">
+  <a href="../diagrams/web/readme-architecture-phone-v0.4.0.webp">
     <img src="../diagrams/web/readme-architecture-v0.4.0.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
@@ -16,31 +16,34 @@ The overview follows a subscriber from network access through service activation
 It also shows SBI security and roaming boundaries, with a Release 19 roadmap that identifies implemented slices, partial capabilities and pipeline items.
 Each diagram links to the repository snapshot it describes.
 The overview and the core, NWDAF, deployment and charging diagrams show the v0.4.0 state (2026-12-29), with the Wi-Fi gateways, local breakout and voice; so do all other diagrams on this page.
+On a phone, tap a picture or a link named "phone": GitHub does not show the large SVG files and the 32K poster there.
+
 The name of each diagram file ends with the release it shows, such as `-v0.4.0`. [Earlier editions](../diagrams/releases/README.md) are kept by release, to compare.
 
 <p align="center">
-  <a href="../diagrams/the-road-to-6g-32k-v0.4.0.png">
+  <a href="../diagrams/web/the-road-to-6g-phone-v0.4.0.webp">
     <img src="../diagrams/web/the-road-to-6g-preview-v0.4.0.webp"
          alt="The Road to 6G — Release 19 Architecture &amp; Protocol Map, with 220 mapped connections and a register of 98 numbered reference points"
          width="100%">
   </a>
 </p>
 
-[Download the full-resolution 32K poster (32,768 × 37,680 PNG)](../diagrams/the-road-to-6g-32k-v0.4.0.png)
+[Open the poster on a phone](../diagrams/web/the-road-to-6g-phone-v0.4.0.webp)
+· [Download the full-resolution 32K poster (32,768 × 37,680 PNG)](../diagrams/the-road-to-6g-32k-v0.4.0.png)
 · [SVG edition with the clickable protocol and reference-point register](../diagrams/the-road-to-6g-32k-v0.4.0.svg)
 (select a connection to highlight its route; 170 nodes and peers, 220 mapped connections, 13 domains)
 · the earlier edition, shown while v0.3.3 was the latest release, stays [in its own folder](../diagrams/releases/v0.3.3/) to compare
 
 | Diagram | What it shows | Download |
 |---|---|---|
-| 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](../diagrams/crystal/5gc-interface-map-v0.4.0.svg) · [PNG](../diagrams/crystal/5gc-interface-map-v0.4.0.png) |
-| NWDAF and AI flow | Event delivery, analytics, training, inference and CHF quota advice | [SVG](../diagrams/crystal/nwdaf-ai-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/nwdaf-ai-flow-v0.4.0.png) |
-| Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](../diagrams/crystal/deployment-topology-v0.4.0.svg) · [PNG](../diagrams/crystal/deployment-topology-v0.4.0.png) |
-| Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](../diagrams/crystal/charging-bss-oss-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/charging-bss-oss-flow-v0.4.0.png) |
+| 5G Core interface map | Individual network functions, wired reference points and protocols | [SVG](../diagrams/crystal/5gc-interface-map-v0.4.0.svg) · [PNG](../diagrams/crystal/5gc-interface-map-v0.4.0.png) · [phone](../diagrams/web/5gc-interface-map-phone-v0.4.0.webp) |
+| NWDAF and AI flow | Event delivery, analytics, training, inference and CHF quota advice | [SVG](../diagrams/crystal/nwdaf-ai-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/nwdaf-ai-flow-v0.4.0.png) · [phone](../diagrams/web/nwdaf-ai-flow-phone-v0.4.0.webp) |
+| Deployment topology | Compose lab, shared infrastructure and Helm dependencies | [SVG](../diagrams/crystal/deployment-topology-v0.4.0.svg) · [PNG](../diagrams/crystal/deployment-topology-v0.4.0.png) · [phone](../diagrams/web/deployment-topology-phone-v0.4.0.webp) |
+| Charging, BSS and OSS | Activation, charging, CDR storage and billing | [SVG](../diagrams/crystal/charging-bss-oss-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/charging-bss-oss-flow-v0.4.0.png) · [phone](../diagrams/web/charging-bss-oss-flow-phone-v0.4.0.webp) |
 
 ### Release 19 reference points from N0 through N100
 
-[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](../diagrams/r19-nf-connections-4k-v0.4.0.png)](../diagrams/r19-nf-connections-4k-v0.4.0.svg)
+[![Release 19 network functions and their 84 numbered connections, with protocols and 3GPP specifications](../diagrams/r19-nf-connections-4k-v0.4.0.png)](../diagrams/r19-nf-connections-4k-v0.4.0.png)
 
 | 4K view | PNG | Zoomable SVG |
 |---|---|---|
@@ -58,18 +61,18 @@ The map counts 49 built tiles and 44 pipeline tiles, as drawn on 7 December; by 
 
 Additional architecture views.
 
-- [Release 19 coverage atlas](../diagrams/crystal/coverage-atlas-v0.4.0.svg) · [PNG](../diagrams/crystal/coverage-atlas-v0.4.0.png)
+- [Release 19 coverage atlas](../diagrams/crystal/coverage-atlas-v0.4.0.svg) · [PNG](../diagrams/crystal/coverage-atlas-v0.4.0.png) · [phone](../diagrams/web/coverage-atlas-phone-v0.4.0.webp)
 
 <p align="center">
-  <a href="../diagrams/crystal/coverage-atlas-v0.4.0.svg">
+  <a href="../diagrams/web/coverage-atlas-phone-v0.4.0.webp">
     <img src="../diagrams/web/coverage-atlas-v0.4.0.webp"
          alt="Release 19 coverage atlas: the tile and connection inventory of the architecture map — core platform, Release 19 extensions (solid tile = in the repository, dashed = pipeline) and the connection register"
          width="100%">
   </a>
 </p>
 
-- [SBI trust and authorization](../diagrams/crystal/sbi-trust-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/sbi-trust-flow-v0.4.0.png)
-- [5G-AKA and UE registration](../diagrams/crystal/5g-aka-registration-v0.4.0.svg) · [PNG](../diagrams/crystal/5g-aka-registration-v0.4.0.png)
+- [SBI trust and authorization](../diagrams/crystal/sbi-trust-flow-v0.4.0.svg) · [PNG](../diagrams/crystal/sbi-trust-flow-v0.4.0.png) · [phone](../diagrams/web/sbi-trust-flow-phone-v0.4.0.webp)
+- [5G-AKA and UE registration](../diagrams/crystal/5g-aka-registration-v0.4.0.svg) · [PNG](../diagrams/crystal/5g-aka-registration-v0.4.0.png) · [phone](../diagrams/web/5g-aka-registration-phone-v0.4.0.webp)
 
 <details>
 <summary>Complete architecture map (CI-checked, light and dark)</summary>
