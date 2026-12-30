@@ -342,6 +342,9 @@
       "x-env-override": "CHF_USAGE_SETTLEMENT_MODE",
       "x-cpp-type": "std::string"
     },
+    "max_volume_grant_megabytes": {
+      "type": "integer"
+    },
     "sms_rating_group": {
       "type": "integer",
       "x-env-override": "CHF_SMS_RATING_GROUP",
@@ -498,6 +501,7 @@
     "product_catalog_base_url: present in the file but no source line visibly reads it",
     "balance_management_base_url: present in the file but no source line visibly reads it",
     "doris_load_urls: present in the file but no source line visibly reads it",
+    "max_volume_grant_megabytes: present in the file but no source line visibly reads it",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

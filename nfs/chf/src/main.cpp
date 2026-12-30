@@ -626,6 +626,8 @@ int main() {
                                                       "CHF_CREDIT_SESSION_VALIDITY_SECONDS")
                                  .value_or(900)));
     spdlog::info("chf: usage_settlement_mode = {} (ADR-0804)", usage_settlement_mode_value);
+    spdlog::info("chf: at most {} octets are granted at once (0: no limit, ADR-0970)",
+                 chf::max_volume_grant());
     // ADR-0848: the rating group of a single SMS, whose request carries none (one_time_event.hpp).
     const auto sms_rating_group =
         nf_config::require<std::int64_t>(config, "sms_rating_group", "CHF_SMS_RATING_GROUP");

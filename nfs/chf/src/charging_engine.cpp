@@ -120,6 +120,20 @@ std::string balance_management_base() {
     return round_robin(bases);
 }
 
+std::uint64_t max_volume_grant() {
+    static const std::uint64_t octets = [] {
+        const auto megabytes = nf_config::optional<std::int64_t>(nf_config::load("chf", CONFIG_DIR),
+                                                                 "max_volume_grant_megabytes",
+                                                                 "CHF_MAX_VOLUME_GRANT_MEGABYTES")
+                                   .value_or(512);
+        if (megabytes < 0 || megabytes > 1'000'000) {
+            nf_config::fatal("chf: max_volume_grant_megabytes must be 0 (no limit) to 1000000");
+        }
+        return static_cast<std::uint64_t>(megabytes) * 1'000'000U;
+    }();
+    return octets;
+}
+
 // ADR-0072 (gap-closure: real N40 product-configurability). Real TMF620 extension-point lookup:
 // `prodSpecCharValueUse`/`productSpecCharacteristicValue` is the spec's own generic mechanism for
 // vendor/domain-specific configurable attributes (this file's own header already establishes this
@@ -363,6 +377,25 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
         result.unitQuotaThreshold = v->get<std::int64_t>();
     }
 
+    // ADR-0970: before the quota sizing, whose bounds are then those of the limited grant, and
+    // after it, because it may enlarge one. Not with unitPooling: a call that is paid from a volume
+    // allowance reports seconds, and its client would not come back at a number of octets.
+    const bool pooled = result.poolOctetsPerSecond > 0.0 || result.poolOctetsPerServiceUnit > 0.0;
+    const auto limit_volume = [&] {
+        if (!grant.totalVolume.has_value() || pooled) {
+            return;
+        }
+        const bool priced = result.cost.has_value() && result.cost->value.has_value();
+        const auto limited = limited_grant(
+            *grant.totalVolume, priced ? *result.cost->value : 0.0, max_volume_grant());
+        grant.totalVolume = limited.volume;
+        result.grant = grant;
+        if (priced) {
+            result.cost->value = limited.cost;
+        }
+    };
+    limit_volume();
+
     // P4.8 (CHARGING_PROMPT.md Angle 1a, ADR-0074): predictive quota sizing. Real, disclosed
     // scope: only totalVolume (GB/MB) grants are AI-adjustable -- serviceSpecificUnits has no
     // meaningful "predicted usage" quantity to compare against in this project's own schema.
@@ -403,12 +436,13 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
                     *predicted,
                     ai_quota_sizer->min_multiplier(),
                     ai_quota_sizer->max_multiplier());
-                const double multiplier = scaled.multiplier;
                 grant.totalVolume = scaled.volume;
                 result.grant = grant;
                 if (result.cost.has_value() && result.cost->value.has_value()) {
                     result.cost->value = scaled.cost;
                 }
+                limit_volume();
+                const double multiplier = static_cast<double>(*grant.totalVolume) / base;
                 result.aiAdvisory = json{
                     {"model_version", ai_quota_sizer->model_version()},
                     {"features",

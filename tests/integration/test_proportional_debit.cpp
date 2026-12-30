@@ -5,6 +5,9 @@
 // and a subscriber who used a fifth of a grant was billed the whole thing, on every Release, on
 // both the HTTP and Diameter Gy paths. So the cases below are the money cases, stated as money.
 
+#include <cmath>
+#include <cstdint>
+
 #include "charging_engine.hpp"
 
 #include <gtest/gtest.h>
@@ -126,4 +129,49 @@ TEST(ProportionalDebit, OperatorBoundsLimitTheMultiplier) {
     const auto g = chf::ai_scaled_grant(1'000, 1.0, /*predicted=*/10'000.0, 0.8, 1.25);
     EXPECT_EQ(g.volume, 1'250U);
     EXPECT_DOUBLE_EQ(g.cost, 1.25);
+}
+
+// ADR-0970: a 10 GB bundle is granted in parts of at most 512 MB, at the price per octet it has.
+TEST(LimitedGrant, ALargeBundleIsGrantedInParts) {
+    const auto part = chf::limited_grant(10'000'000'000U, 10.0, 512'000'000U);
+    EXPECT_EQ(part.volume, 512'000'000U);
+    EXPECT_DOUBLE_EQ(part.cost, 0.512);
+}
+
+TEST(LimitedGrant, ASmallGrantAndNoLimitChangeNothing) {
+    const auto small = chf::limited_grant(100'000'000U, 1.0, 512'000'000U);
+    EXPECT_EQ(small.volume, 100'000'000U);
+    EXPECT_DOUBLE_EQ(small.cost, 1.0);
+    const auto unlimited = chf::limited_grant(10'000'000'000U, 10.0, 0);
+    EXPECT_EQ(unlimited.volume, 10'000'000'000U);
+    EXPECT_DOUBLE_EQ(unlimited.cost, 10.0);
+}
+
+TEST(LimitedGrant, APartCostsWholeMicrosAndNeverExceedsTheLimit) {
+    for (const double price : {7.0, 0.8, 4.0, 15.0, 19.99, 0.01}) {
+        for (const std::uint64_t size : {600'000'000U, 1'000'000'000U, 3'000'000'000U}) {
+            const auto part = chf::limited_grant(size, price, 512'000'000U);
+            ASSERT_LE(part.volume, 512'000'000U);
+            ASSERT_GT(part.volume, 0U);
+            const double micros = part.cost * 1e6;
+            EXPECT_NEAR(micros, std::round(micros), 1e-6) << price << " for " << size;
+            // The price per octet is the catalogue's, to less than one octet's worth.
+            EXPECT_NEAR(part.cost / static_cast<double>(part.volume),
+                        price / static_cast<double>(size),
+                        price / static_cast<double>(size) / static_cast<double>(part.volume));
+        }
+    }
+}
+
+TEST(LimitedGrant, AFreeBundleStaysFree) {
+    const auto part = chf::limited_grant(10'000'000'000U, 0.0, 512'000'000U);
+    EXPECT_EQ(part.volume, 512'000'000U);
+    EXPECT_DOUBLE_EQ(part.cost, 0.0);
+}
+
+// Less than one micro-unit for a part: it is not made free, and the price per octet stays.
+TEST(LimitedGrant, APartCheaperThanMoneyCanSayKeepsThePricePerOctet) {
+    const auto part = chf::limited_grant(3'000'000'000U, 0.000003, 512'000'000U);
+    EXPECT_EQ(part.volume, 512'000'000U);
+    EXPECT_DOUBLE_EQ(part.cost, 0.000000512);
 }

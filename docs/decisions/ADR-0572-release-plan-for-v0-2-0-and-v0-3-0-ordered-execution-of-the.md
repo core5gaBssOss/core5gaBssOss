@@ -618,3 +618,5 @@ Update 2026-12-29: ADR-0966 (every diagram shows v0.4.0 and has the release in i
 Update 2026-12-29: ADR-0967 (every product of the README is tested in every run; the v0.4.0 run has 2 million CDRs) goes into v0.4.0.
 Update 2026-12-29: ADR-0968 (slice prices, enterprise shared bundles, the test of each release) goes into v0.4.0.
 Update 2026-12-29: ADR-0969 (plan of the v0.5.0 test, documents only) goes into v0.4.0.
+Update 2026-12-29: ADR-0970 (a data grant is at most 512 MB) goes into v0.4.0.
+Update 2026-12-29: ADR-0982 (ctest finds every test) goes into v0.4.0.

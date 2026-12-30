@@ -354,7 +354,13 @@ TEST_F(RadioCapability, ThePhoneGetsAnIdAndUsesItTheNextTime) {
     NgapTestGnb again;
     ASSERT_TRUE(again.connect("127.0.0.5", 38412));
     ASSERT_TRUE(again.ng_setup(0x000909));
-    again.send_raw(mapping_request(id));
+    // The killed AMF is still at the NRF, so the wait above can end before the new one is
+    // registered. Without a token for the UCMF it does not answer the gNB, so the gNB asks for a
+    // while.
+    for (int i = 0; i < 20; ++i) {
+        again.send_raw(mapping_request(id));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
     EXPECT_EQ(octets_in(again.receive_raw(), kIdCapability), kCapability);
 }
 

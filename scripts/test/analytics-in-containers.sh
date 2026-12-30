@@ -9,17 +9,20 @@
 #       balance-management adrf nwdaf
 #   scripts/test/analytics-in-containers.sh <build directory> <UERANSIM build directory> [output dir]
 set -euo pipefail
-charging=1 DATA_MB=2 # an amount of data has one record per block that is paid for
+charging=1 DATA_MB=10000 # one price for 10 GB; the CHF grants 2 MB of it at a time (ADR-0970), each with a record. MAX_GRANT_MB=0: fails
 limit=4000 hold=15 # kbit/s, seconds
 change_configs() {
-    python3 - "$out" "$home" "$limit" "$hold" <<'EOF'
+    python3 - "$out" "$home" "$limit" "$hold" "${MAX_GRANT_MB:-2}" <<'EOF'
 import json, sys
-out, home, limit, hold = sys.argv[1:]
+out, home, limit, hold, max_grant = sys.argv[1:]
 c = json.load(open(f"{out}/pcf.json"))
 rate = {"uplink": f"{limit} Kbps", "downlink": f"{limit} Kbps"}
 c["analytics_actions"] = [{"excepId": "UNEXPECTED_LARGE_RATE_FLOW", "minLevel": 5, "minConfidence": 60,
                            "dnns": ["internet"], "holdSeconds": int(hold), "maxSessionAmbr": rate}]
 json.dump(c, open(f"{out}/pcf.json", "w"), indent=1)
+c = json.load(open(f"{out}/chf.json"))
+c["max_volume_grant_megabytes"] = int(max_grant)
+json.dump(c, open(f"{out}/chf.json", "w"), indent=1)
 c = json.load(open(f"{home}/config/nwdaf.json"))
 c["usage_model"].update(window_seconds=10, refresh_seconds=2, lookback_seconds=60, history_days=1,
                         training_max_rows=5000000, floor_octets=1000000, min_inferences=1000000)
