@@ -37,6 +37,9 @@ struct ExposureChargingSettings {
     std::map<std::string, std::int64_t> rating_groups; // of an API that has its own, by API name
     std::set<std::string> apis; // API names, e.g. "3gpp-monitoring-event"; empty: all
     std::set<std::string> charge{"INVOCATION", "NOTIFICATION"}; // APIDirection of TS 32.291
+    // ADR-1010: APIs of which only a notification with a result is charged, not the request and not
+    // a notification that nothing was found. It is over `charge`.
+    std::set<std::string> only_results;
     sbi_core::ChargingEventSettings sending;
 };
 
@@ -57,11 +60,12 @@ bool may_act_as(const ApplicationFunctions& functions,
 
 struct ApiEvent {
     std::string af_id;
-    std::string api;       // the API name: the first segment of its path
-    std::string direction; // APIDirection
-    std::string operation; // the HTTP method
-    std::string resource;  // the path pattern
-    nlohmann::json user;   // the external identifiers of the phone or the group
+    std::string api;        // the API name: the first segment of its path
+    std::string direction;  // APIDirection
+    std::string operation;  // the HTTP method
+    std::string resource;   // the path pattern
+    bool has_result = true; // of a notification: false when it tells that there is none
+    nlohmann::json user;    // the external identifiers of the phone or the group
     std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
 };
 

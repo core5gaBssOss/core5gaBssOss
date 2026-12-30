@@ -1017,7 +1017,8 @@ int main() {
                                                             std::string_view api_root,
                                                             const std::string& destination,
                                                             const std::string& body,
-                                                            const std::string& what) {
+                                                            const std::string& what,
+                                                            bool has_result = true) {
         const auto deliver = [&] {
             sbi_core::http2::ClientRequest out;
             out.method = "POST";
@@ -1060,6 +1061,7 @@ int main() {
         event.direction = "NOTIFICATION";
         event.operation = "POST";
         event.resource = what;
+        event.has_result = has_result;
         if (!charging->on_notification(event, deliver)) {
             spdlog::warn("nef: {} for AF {} not delivered: not granted by the CHF", what, af_id);
         }
@@ -1176,8 +1178,15 @@ int main() {
             return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
         },
         [&notify_af](const std::string& af_id, const std::string& url, const json& notification) {
-            notify_af(
-                af_id, kAfAiotApiRoot, url, notification.dump(), "AIoT operations notification");
+            const auto devices = notification.value("devicesRepData", json::array());
+            const bool answered = std::ranges::any_of(
+                devices, [](const json& one) { return !one.contains("failCause"); });
+            notify_af(af_id,
+                      kAfAiotApiRoot,
+                      url,
+                      notification.dump(),
+                      "AIoT operations notification",
+                      answered);
         });
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of

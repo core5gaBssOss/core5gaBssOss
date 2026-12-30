@@ -122,6 +122,11 @@ public:
             body["status"] = "completed";
             return answer(req, body);
         });
+        server_.add_route("POST", "/naiotf-aiot/v1/request-inv", [this](const http2::Request& req) {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            callback_ = json::parse(req.body).at("notifUri").get<std::string>();
+            return http2::Response::json(200, R"({"transId":"1"})");
+        });
         server_.add_route(
             "POST", "/nudm-ee/v1/{ueIdentity}/ee-subscriptions", [this](const http2::Request& req) {
                 const std::lock_guard<std::mutex> lock(mutex_);
@@ -228,6 +233,7 @@ protected:
         std::ifstream in(NEF_CONFIG_TEMPLATE);
         json cfg = json::parse(in);
         cfg["udm_base_url"] = peers.base();
+        cfg["ambient_iot"]["aiotfs"][0]["base_url"] = peers.base();
         cfg["application_functions"] = functions;
         cfg["capif"].update(capif);
         cfg["signed_location_reports"]["enabled"] = proofs;
@@ -497,6 +503,38 @@ TEST_F(NefCharging, AnApiCanHaveItsOwnRatingGroup) {
     EXPECT_EQ(send("POST", kMonitoring, monitoring()), 201);
     EXPECT_EQ(send("GET", kBdt), 200);
     EXPECT_TRUE(pays(kOneCall)) << "only the API with the priced rating group costs";
+}
+
+// ADR-1010, "Found or free": the search for a tag is paid when the tag answers.
+TEST_F(NefCharging, ASearchCostsOnlyWhenTheTagAnswers) {
+    ASSERT_NO_FATAL_FAILURE(
+        start({{"mode", "PEC"}, {"rating_group", 44}, {"only_results", {"3gpp-aiot"}}}));
+    // What the AIOTF tells the NEF at the end of a search.
+    const auto search = [&](const json& result) {
+        const auto told = peers.notifications.load();
+        ASSERT_EQ(send("POST",
+                       std::string(kNef) + "/3gpp-aiot/v1/request-inv",
+                       {{"afId", "warehouse-app"},
+                        {"notifUri", peers.base() + "/af/notify"},
+                        {"targetDevices", {{"devices", {"iJmfcAAAAAE="}}}}}),
+                  200);
+        for (const auto& one : result) {
+            ASSERT_EQ(send("POST", peers.callback(), one), 204);
+        }
+        EXPECT_TRUE(nf_test::wait_until_ready(
+            [&] { return peers.notifications == told + static_cast<int>(result.size()); }, 10s));
+    };
+    const json end{{"transId", "1"}, {"lastRepInd", true}};
+    auto nothing = end;
+    nothing["failCause"] = "NO_SUCC_INV_RESP";
+    search(json::array({nothing}));
+    EXPECT_TRUE(pays(0.0)) << "nothing was found";
+    const json found{{"transId", "1"},
+                     {"devicesRepData", json::array({{{"deviceId", "iJmfcAAAAAE="}}})}};
+    search(json::array({found, end}));
+    EXPECT_TRUE(pays(kOneCall)) << "once, not again for the end of the search";
+    EXPECT_EQ(send("GET", kBdt), 200);
+    EXPECT_TRUE(pays(2 * kOneCall)) << "the other APIs are charged as before";
 }
 
 // The AF identifier in the path decides who pays, so it must be the caller's own.

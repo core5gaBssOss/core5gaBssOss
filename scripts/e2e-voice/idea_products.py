@@ -311,6 +311,12 @@ def result(role, act, fact, eur, good=True):
     return play
 
 
+def found_or_free(w):
+    """The NEF charges the notification with the tag, not the search (`only_results`, ADR-1010). 0: not delivered."""
+    for units, eur in ((0, 0.0), (1, 0.5)):
+        w.event("worker", api(units, T), eur)
+
+
 def pick_up(w):
     w.event("driver", pr.nearby(1), 0.5)
 
@@ -558,7 +564,7 @@ PRODUCTS = {
              p("a large purchase", L, 1, "unit", 70.0)],
     "arrival": [price("delivery flight", D, 1, "unit", 5.0, chargedIf=is_("arrived"))],
     "no flight": [price("preparation", D, 100, "unit", 10.0, chargedIf=not_("flight-refused"))],
-    "found": [price("search", T, 1, "unit", 0.5, chargedIf=is_("tag-answered"))],
+    "found": [p("a tag found", T, 1, "unit", 0.5)],
     "taxi": [p("driver and guest met", N, 1, "unit", 0.5)],
     "login": [p("a real login", L, 100, "unit", 10.0)],
     "answered": [price("calls", W, 1, "MIN", 0.1, freeBelowSeconds=10)],
@@ -605,7 +611,7 @@ IDEAS = [  # (name as in docs/PRODUCT_IDEAS.md, {role: product}, what happens)
     ("Slow is free", {"user": "slow"}, slow_free),
     ("Pay on arrival", {"drone": "arrival"}, result("drone", held(D, 1), "arrived", 5.0)),
     ("No flight, no fee", {"drone": "no flight"}, result("drone", held(D, 10), "flight-refused", 1.0, good=False)),
-    ("Found or free", {"worker": "found"}, result("worker", held(T, 1), "tag-answered", 0.5)),
+    ("Found or free", {"worker": "found"}, found_or_free),
     ("Pick-up match", {"driver": "taxi"}, pick_up), ("Login that counts", {"partner": "login"}, login),
     ("Answered calls only", {"firm": "answered"}, answered), ("Seen, then paid", {"sender": "seen"}, seen),
     ("Stolen phone watch", {"owner": "watch"}, result("owner", held(L, 1), "seen-again", 1.0)),

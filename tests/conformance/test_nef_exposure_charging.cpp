@@ -105,6 +105,7 @@ TEST(ExposureCharging, AWrongSettingIsRefused) {
                                json{{"charge", {"BOTH"}}},
                                json{{"timeout_ms", 0}},
                                json{{"apis", "all"}},
+                               json{{"only_results", "all"}},
                                json{{"unknown", 1}}}) {
         auto wrong = good;
         wrong.update(change);

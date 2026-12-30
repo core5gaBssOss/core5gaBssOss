@@ -114,6 +114,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
                                               "rating_groups",
                                               "apis",
                                               "charge",
+                                              "only_results",
                                               "timeout_ms",
                                               "retry_interval_ms",
                                               "workers",
@@ -146,6 +147,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
         out.rating_group = setting.value("rating_group", out.rating_group);
         out.rating_groups = setting.value("rating_groups", out.rating_groups);
         out.apis = setting.value("apis", out.apis);
+        out.only_results = setting.value("only_results", out.only_results);
         const auto directions = std::exchange(out.charge, setting.value("charge", out.charge));
         for (const auto& direction : out.charge) {
             if (!directions.contains(direction)) {
@@ -243,7 +245,10 @@ ExposureCharging::ExposureCharging(ExposureChargingSettings settings,
       events_(settings_.sending, nf_, nf_instance_id_, nrf_base, std::move(tls)) {}
 
 bool ExposureCharging::is_charged(const ApiEvent& event) const {
-    return !event.af_id.empty() && settings_.charge.contains(event.direction) &&
+    const bool counts = settings_.only_results.contains(event.api)
+                            ? event.direction == "NOTIFICATION" && event.has_result
+                            : settings_.charge.contains(event.direction);
+    return !event.af_id.empty() && counts &&
            (settings_.apis.empty() || settings_.apis.contains(event.api));
 }
 

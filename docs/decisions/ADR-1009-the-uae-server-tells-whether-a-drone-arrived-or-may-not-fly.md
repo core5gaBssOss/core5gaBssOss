@@ -20,7 +20,7 @@ to follow the drone. A new route for the same drone takes the place of the one b
 - The place is that of the cell when the NEF gives no coordinates, so `arrival_range_metres` (500) should not be smaller than a cell.
 - A drone that is at the end already when the route is asked for counts as arrived when its next position is reported. So a round trip that ends where it starts
   counts as arrived at once: the product fits deliveries, not round trips.
-- 17 products still get their fact only from the test.
+- 17 products still get their fact only from the test (16 since ADR-1010).
 
 **Rejected alternative.** `FlightPathMonitoring` as the source: it tells that a drone left its path, and only with a subscription of the drone system.
 

@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 22 of them everything the CHF has to know is in the charging request or in the catalogue. For 14 more a network function tells it (ADR-1004, ADR-1008, ADR-1009); five of these are tested from the network function to the CHF in one run, the other nine at both ends. For the other 17
+**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 14 more a network function tells it (ADR-1004, ADR-1008, ADR-1009); five of these are tested from the network function to the CHF in one run, the other nine at both ends. For the other 16
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -47,7 +47,7 @@ Money is held first and taken only when the result is there.
 |---|---|---|---|---|---|
 | 16 | **Pay on arrival** | A drone delivery costs only when the drone reaches its destination | UAE flight path monitoring | `chargedIf` | - |
 | 17 | **No flight, no fee** | If the authority or the drone system refuses the flight, all that was paid to prepare it comes back | UUAA, UAE server | `chargedIf` | - (the refusal of the operator's route planning) |
-| 18 | **Found or free** | The search for a lost tool costs only when its tag answers | AIOTF | `chargedIf` | the tag answered |
+| 18 | **Found or free** | The search for a lost tool costs only when its tag answers | AIOTF, NEF | a price for the result, the NEF setting `only_results` (ADR-1010) | - |
 | 19 | **Pick-up match** | The taxi fee is taken when the phones of driver and guest find each other | 5G DDNMF | a price for each match | - |
 | 20 | **Login that counts** | A partner pays for each customer who really signed in with the SIM, never for a failed try | AKMA, GBA | a price for each login | the login itself |
 | 21 | **Answered calls only** | A delivery firm pays for calls that lasted at least ten seconds | IMS, Diameter Ro | `freeBelowSeconds` | - |
