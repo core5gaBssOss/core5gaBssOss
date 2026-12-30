@@ -1406,6 +1406,19 @@ target_compile_definitions(nwdaf_sm_congestion_e2e_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nwdaf_sm_congestion_e2e_tests PROPERTIES TIMEOUT 300)
 
+# ADR-1004: from the NSACF's counts through the NWDAF and the CHF to the price.
+add_executable(nwdaf_charging_facts_tests test_nwdaf_charging_facts.cpp)
+target_link_libraries(nwdaf_charging_facts_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_charging_facts_tests nrf nwdaf chf)
+target_compile_definitions(nwdaf_charging_facts_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nwdaf_charging_facts_tests PROPERTIES TIMEOUT 120)
+
 # ADR-0921: the network time over the radio (N89) with scripted peers.
 add_executable(time_distribution_tests test_time_distribution.cpp
     ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/asti.cpp ${CMAKE_SOURCE_DIR}/nfs/tsctsf/src/producer.cpp

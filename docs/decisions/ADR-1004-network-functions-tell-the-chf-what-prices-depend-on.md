@@ -33,7 +33,7 @@
 - The load of a slice is that of the last three reports, and needs `data_collection.slice_quotas`.
 - Both ends are tested, the NF and the CHF, but not yet together in one run.
 
-**Verified.** `vae_tests` (12) and `uae_tests` (26): the servers send their facts once for each change, in order. `TsctsfTime.*`, `SmfPduSessionChargingInfo.*` and `PolicyCounter.*`. `scripts/test/ideas-in-containers.sh` with two plays for each segment: 53 products, 328 charges, 0 wrong; "Slow is free" there with the counter of the CHF itself. The facts of the NWDAF have no test yet.
+**Verified.** `vae_tests` (12) and `uae_tests` (26): the servers send their facts once for each change, in order. `TsctsfTime.*`, `SmfPduSessionChargingInfo.*` and `PolicyCounter.*`. `scripts/test/ideas-in-containers.sh` with two plays for each segment: 53 products, 328 charges, 0 wrong; "Slow is free" there with the counter of the CHF itself. `NwdafChargingFacts.ThePriceFollowsTheLoadOfTheSlice`: from the counts of the NSACF through a real NWDAF and CHF to the grant at the other price.
 
 **Rejected alternatives.**
 
