@@ -53,10 +53,11 @@ std::string SettlementOutbox::key_of(const std::string& charging_data_ref) {
 }
 
 void SettlementOutbox::settle(Settlement settlement, const Send& send) {
-    settlement.key = key_of(settlement.charging_data_ref);
-    write(settlement.charging_data_ref, settlement);
+    settlement.key = key_of(settlement.charging_data_ref) + settlement.part;
+    const auto field = settlement.charging_data_ref + settlement.part;
+    write(field, settlement);
     if (send(settlement)) {
-        redis_.with([&](auto& r) { r.hdel(kOpen, settlement.charging_data_ref); });
+        redis_.with([&](auto& r) { r.hdel(kOpen, field); });
     } else {
         spdlog::warn("chf: {} is not settled yet, trying again", settlement.charging_data_ref);
     }
@@ -110,6 +111,9 @@ void SettlementOutbox::write(const std::string& field,
                                {"counted", settlement.counted.value_or(settlement.reserved)},
                                {"description", settlement.description},
                                {"key", settlement.key},
+                               {"part", settlement.part},
+                               {"bucket", settlement.bucket},
+                               {"up_to", settlement.up_to},
                                {"shares", std::move(shares)},
                                {"since_ms", now_ms() + before.count()}};
     redis_.with([&](auto& r) { r.hset(kOpen, field, entry.dump()); });
@@ -170,7 +174,10 @@ void SettlementOutbox::retry_open() {
                                         .unit = entry.value("unit", ""),
                                         .shares = std::move(shares),
                                         .counted =
-                                            entry.value("counted", entry.value("reserved", 0.0))};
+                                            entry.value("counted", entry.value("reserved", 0.0)),
+                                        .part = entry.value("part", ""),
+                                        .bucket = entry.value("bucket", ""),
+                                        .up_to = entry.value("up_to", false)};
             const bool undo = !settlement.undo_in_bucket.empty();
             const bool counted = undo && !claim_undo(settlement);
             if (!counted && !send_(settlement)) {

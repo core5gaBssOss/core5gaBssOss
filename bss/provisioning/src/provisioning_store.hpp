@@ -62,7 +62,12 @@ public:
     // buy (ADR-0986): a product for a time, next to the customer's own, for its one-time price.
     // The same key again returns the same order, or finishes it. A failed order can no longer be
     // finished once there is a newer one for the customer.
+    // With buy also (ADR-1006): "members": [SUPIs] who use what the product includes together with
+    // the buyer, "memberLimits": {name: {"amount", "unit"}} for each of them, "renew": true to buy
+    // it again when it ends, as long as the balance covers it.
     ProvisionResult change_customer(const nlohmann::json& request);
+    // What is left of the amounts that the products of a customer include.
+    nlohmann::json included(const std::string& supi);
 
     // ADR-0986: the products whose time is over. The UDR is written, so the SMF ends the open
     // sessions and the next ones have the price of what is left. Returns how many are done; the
@@ -128,8 +133,12 @@ private:
     void
     provision_bss(const nlohmann::json& request, const ProvisionResult& r, const std::string& k);
     // One transaction in the charging database; a repeat finds its own event and does nothing.
-    void
-    change_bss(const ProvisionResult& r, const std::string& action, const std::string& offering);
+    void change_bss(const ProvisionResult& r,
+                    const std::string& action,
+                    const std::string& offering,
+                    const nlohmann::json& sharing);
+    // ADR-1006: ends a product, and buys it again when that was wanted and can be paid.
+    void end_or_renew(const std::string& purchase);
     tl::expected<nlohmann::json, std::string> change_udr(const ProvisionResult& r,
                                                          const std::string& action);
     bool task_done(const std::string& task_id);

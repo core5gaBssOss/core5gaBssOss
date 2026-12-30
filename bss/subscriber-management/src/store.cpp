@@ -662,7 +662,8 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
         }
     }
     for (auto r : txn.exec("SELECT subscriber_id, product_offering_id, to_char(end_date AT TIME "
-                           "ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ends FROM "
+                           "ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ends, "
+                           "characteristics->>'includedOf' AS included_of FROM "
                            "subscriber_mgmt.product_subscription WHERE status = 'active' AND "
                            "start_date <= now() AND (end_date IS NULL OR end_date > now()) AND "
                            "subscriber_id IN (SELECT s.id FROM subscriber_mgmt.subscriber s " +
@@ -670,6 +671,7 @@ load_subscribers(pqxx::work& txn, const std::string& where_sql, const pqxx::para
                            params)) {
         auto& subscriber = out[idx.at(r["subscriber_id"].as<std::string>())];
         subscriber.productOfferingIds.push_back(r["product_offering_id"].as<std::string>());
+        subscriber.includedOf.push_back(r["included_of"].as<std::optional<std::string>>());
         subscriber.productEndDates.push_back(r["ends"].as<std::optional<std::string>>());
     }
     return out;
@@ -1190,6 +1192,9 @@ void to_json(nlohmann::json& j, const Subscriber& v) {
         nlohmann::json product{{"productOfferingId", v.productOfferingIds[i]}};
         if (i < v.productEndDates.size() && v.productEndDates[i].has_value()) {
             product["endDate"] = *v.productEndDates[i];
+        }
+        if (i < v.includedOf.size() && v.includedOf[i].has_value()) {
+            product["includedOf"] = *v.includedOf[i];
         }
         j["productSubscriptions"].push_back(std::move(product));
     }

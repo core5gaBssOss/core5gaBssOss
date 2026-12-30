@@ -156,6 +156,15 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
 
    Its CDRs are those of `operation IN ('Release', 'Event')`, as in `scripts/test/ideas-in-containers.sh`.
 
+   Then the 55 packages of `docs/PRODUCT_PACKAGES.md`, each bought 100 times. They need 16,800 free IMSIs and MSISDNs. After the first
+   month the script writes `month-over` and waits: end the 30 days with the SQL of `scripts/test/packages-in-containers.sh` for these IMSIs,
+   then remove the file. The CDRs are asked for in the same way as those of the products above.
+
+   ```sh
+   python3 scripts/e2e-voice/packages.py run --first-imsi 999703000100001 --first-msisdn 99973000100001 --times 100 --threads 48 --month-over $RUN/month-over --state $RUN/packages.json
+   python3 scripts/e2e-voice/packages.py check --state $RUN/packages.json --cdrs $RUN/package-cdrs.tsv --balances $RUN/balances.tsv
+   ```
+
    `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.
 
 **Check the charges** (steps 4 and 7): `check_charges.py --help` has the two queries.

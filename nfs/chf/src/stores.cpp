@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <ctime>
@@ -258,6 +259,9 @@ for _, of in ipairs({'', 'rg:' .. ARGV[7] .. ':'}) do
   if ARGV[8] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_second', ARGV[8]) end
   if ARGV[9] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_service_unit', ARGV[9]) end
 end
+if ARGV[13] ~= '' then
+  redis.call('HSET', KEYS[1], 'hold:' .. redis.call('HINCRBY', KEYS[1], 'holds', 1), ARGV[13])
+end
 return spent)";
     const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
     const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
@@ -272,7 +276,14 @@ return spent)";
                                         number(grant.pool_octets_per_service_unit),
                                         grant.used ? number(*grant.used) : "",
                                         grant.used_is_interval ? "1" : "0",
-                                        grant.upf};
+                                        grant.upf,
+                                        grant.included > 0.0
+                                            ? json{{"group", grant.rating_group},
+                                                   {"units", grant.included},
+                                                   {"unit", grant.included_unit},
+                                                   {"bucket", grant.included_bucket}}
+                                                  .dump()
+                                            : ""};
     const auto spent = redis_.with([&](auto& r) {
         return r.template eval<sw::redis::OptionalString>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
@@ -360,6 +371,23 @@ SessionGrants ChargingDataStore::get_grants(const std::string& ref) {
         group.rating_group = rating_group;
         set(group, field.substr(colon + 1), value);
     }
+    for (int n = 1; fields.contains("hold:" + std::to_string(n)); ++n) { // ADR-1006
+        const auto hold = json::parse(fields.at("hold:" + std::to_string(n)));
+        auto& group = groups[hold.at("group").get<std::int64_t>()];
+        const auto units = hold.at("units").get<double>();
+        const auto bucket = hold.at("bucket").get<std::string>();
+        group.rating_group = hold.at("group").get<std::int64_t>();
+        group.included += units;
+        group.included_unit = hold.at("unit").get<std::string>();
+        const auto same = std::find_if(group.holds.begin(),
+                                       group.holds.end(),
+                                       [&](const auto& other) { return other.bucket == bucket; });
+        if (same != group.holds.end()) {
+            same->units += units;
+        } else {
+            group.holds.push_back({bucket, units});
+        }
+    }
     for (auto& [rating_group, group] : groups) {
         const auto of = "rg:" + std::to_string(rating_group) + ":";
         if (const auto to = fields.find(of + "share_to"); to != fields.end()) {
@@ -393,6 +421,9 @@ SessionGrants ChargingDataStore::get_grants(const std::string& ref) {
         out.total.free_below = out.groups.front().free_below;
         out.total.share = out.groups.front().share;
         out.total.share_to = out.groups.front().share_to;
+        out.total.included = out.groups.front().included;
+        out.total.included_unit = out.groups.front().included_unit;
+        out.total.holds = out.groups.front().holds;
     }
     return out;
 }

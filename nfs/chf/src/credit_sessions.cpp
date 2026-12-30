@@ -182,7 +182,13 @@ double settle_credit_session(sbi_core::http2::Client& balance_client,
                                     sessions.get_counted(ref),
                                     shares_of(parts));
     }
-    if (reserved > 0.0) { // ADR-0867
+    const auto held = sessions.get_grants(ref);
+    const bool included = std::any_of(
+        held.groups.begin(), held.groups.end(), [](const auto& g) { return g.included > 0.0; });
+    if (included) { // ADR-1006
+        settle_included(balance_client, held, supi, ref, description, parts);
+    }
+    if (reserved > 0.0 || included) { // ADR-0867
         decisions.record(settlement_decision(ref, supi, parts, debit, currency));
     }
     if (used.volume > 0) {

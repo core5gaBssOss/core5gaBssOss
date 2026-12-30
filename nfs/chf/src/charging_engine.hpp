@@ -29,12 +29,14 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "ai_inference.hpp"
 #include "bss_sid/balance.hpp"
+#include "bss_sid/included_amount.hpp"
 #include "bss_sid/product.hpp"
 #include "catalog_snapshot.hpp"
 #include "cdr.hpp"
 #include "charging_condition.hpp"
 #include "customer_products.hpp"
 #include "rating_decision_store.hpp"
+#include "rating_evidence.hpp"
 #include "settlement.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
@@ -103,6 +105,8 @@ struct RatingResult {
     // ADR-1003: the price is charged only while, or if, this is so.
     std::optional<ChargingCondition> condition;
     std::optional<ChargingCondition> refuse; // `refuseIf`: nothing is served, now and later
+    // ADR-1006: so much of it is in the product; the price is for what goes beyond.
+    std::optional<bss_sid::IncludedAmount> included;
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
     std::optional<std::int64_t> volumeQuotaThreshold;
@@ -297,6 +301,14 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  double counted,
                                  // ADR-1001: from `amount_to_debit`, for another person.
                                  const std::vector<Share>& shares = {});
+// ADR-1006: the same for the included amounts that the session holds: what was used of them is
+// gone, the rest goes back. `parts` as settlement_parts gives them, empty when nothing was used.
+void settle_included(sbi_core::http2::Client& balance_client,
+                     const SessionGrants& grants,
+                     const std::string& supi,
+                     const std::string& charging_data_ref,
+                     const std::string& description,
+                     const std::vector<SettlementInputs>& parts);
 // ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
 // settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
 void set_settlement_outbox(SettlementOutbox* outbox);

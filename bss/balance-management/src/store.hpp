@@ -110,7 +110,9 @@ public:
             const std::optional<std::string>& idempotency_key = std::nullopt,
             // ADR-1000: with an unreserve, what the use cost. It is debited in the same
             // transaction, so nobody else can spend the money in between.
-            std::optional<double> debit = std::nullopt);
+            std::optional<double> debit = std::nullopt,
+            // ADR-1006: takes what is left when that is less than the amount, in whole units.
+            bool up_to = false);
     std::optional<bss_sid::ReserveBalance> get_reserve(const std::string& id);
 
     // ADR-0450: real observability for ADR-0449's pool hardening.

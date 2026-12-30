@@ -116,6 +116,9 @@ public:
         std::string share_to;
         double free_below = 0.0; // ADR-1003: seconds; a shorter use is free
         std::string condition;   // ADR-1003: a ChargingCondition as JSON, or empty
+        // ADR-1006: units of an included amount, then the grant has no others and costs nothing.
+        double included = 0.0;
+        std::string included_unit, included_bucket;
     };
     // What the grant adds to the subscriber's spending: its cost without the part of the last grant
     // that was not used, which the consumer gives up for the new one (ADR-0950). nullopt: the

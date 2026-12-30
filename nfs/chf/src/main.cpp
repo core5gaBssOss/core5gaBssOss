@@ -1457,6 +1457,12 @@ int main() {
                             ref,
                             charging_data_store.is_postpaid(ref),
                             charging_data_store.get_counted(ref));
+                        chf::settle_included(settlement_client,
+                                             charging_data_store.get_grants(ref),
+                                             supi,
+                                             ref,
+                                             "SMS session timeout " + ref,
+                                             {});
                         chf::CdrRecord cdr{};
                         cdr.charging_data_ref = ref;
                         cdr.invocation_sequence_number = 2; // after the Initial
@@ -1677,6 +1683,14 @@ int main() {
                                                  charging_data_store.is_postpaid(ref),
                                                  charging_data_store.get_counted(ref),
                                                  shares);
+                const auto held = charging_data_store.get_grants(ref); // ADR-1006
+                chf::settle_included(balance_client,
+                                     held,
+                                     supi,
+                                     ref,
+                                     "Nchf_ConvergedCharging_Event " + ref,
+                                     deny ? std::vector<chf::SettlementInputs>{}
+                                          : chf::all_included_used(held));
                 charging_data_store.release(ref);
                 if (single_sms && !one_time) {
                     charging_data_store.remove_open_sms(ref);
@@ -1978,7 +1992,18 @@ int main() {
                                                  charging_data_store.get_counted(ref),
                                                  chf::shares_of(parts));
             }
-            if (reserved_total > 0.0) { // ADR-0867
+            const bool included = std::any_of(grants.groups.begin(),
+                                              grants.groups.end(),
+                                              [](const auto& g) { return g.included > 0.0; });
+            if (included) { // ADR-1006
+                chf::settle_included(balance_client,
+                                     grants,
+                                     supi.value_or(""),
+                                     ref,
+                                     "Nchf_ConvergedCharging_Release " + ref,
+                                     parts);
+            }
+            if (reserved_total > 0.0 || included) { // ADR-0867
                 rating_decision_store.record(
                     chf::settlement_decision(ref,
                                              supi.value_or(""),

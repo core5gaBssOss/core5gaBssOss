@@ -34,6 +34,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **A person earns when an application asks about them:** a price can give a part of itself to the person whom a request is about (`personSharePercent`, ADR-1001).
 - **Prices that depend on what happens in the network:** a price can be charged only while or only if something is true, can depend on the load of a slice or the size of a group, can make short calls free, and can refuse (ADR-1003). With shares and purses
   this gives 53 products that are not common, in `docs/PRODUCT_IDEAS.md`. The VAE and UAE servers, the NWDAF and the TSCTSF tell the CHF some of these facts, the test the others (ADR-1004). The SMF now sends the GPSI to the CHF.
+- **Packages with several services:** a product can include amounts, such as 20 GB, 500 minutes and 100 SMS, for one price. They run out, can be shared with a limit for each member, and start again when the product is renewed
+  ([ADR-1006](docs/decisions/ADR-1006-a-product-includes-amounts-that-run-out.md)). With it come 55 packages for people, drones, vehicles, IoT, medicine, industry and companies: [`docs/PRODUCT_PACKAGES.md`](docs/PRODUCT_PACKAGES.md).
 - **Proof of place:** the NEF can sign its location reports, so that others can check them later (ADR-1005).
 - **Purses:** a shared balance with a purpose, an end and limits, which gives back the rest, or pays the seller when both sides have confirmed (ADR-1002). A session now stays with the balance that holds its money when its customer joins or leaves a shared one.
 - **Shared balances under a rush:** when many people used one nearly empty balance at the same moment, some uses were not paid. The balance now settles a use in one step

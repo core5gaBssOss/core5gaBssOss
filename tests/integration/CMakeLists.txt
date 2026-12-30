@@ -101,6 +101,7 @@ add_executable(integration_tests
     test_customer_orders.cpp
     test_company_limits.cpp
     test_purse.cpp
+    test_included_amount.cpp
     test_udm_ueau_from_udr.cpp
     test_udm_udr_overload.cpp
     test_udm_invalid_params.cpp

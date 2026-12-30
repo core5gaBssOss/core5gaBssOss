@@ -242,6 +242,13 @@ int main() {
                                     : provisioning::order_api::company_not_found();
                      });
 
+    // ADR-1006: what is left of the included amounts.
+    server.add_route(
+        "GET", "/provisioning/v1/included/{supi}", [&store](const sbi_core::http2::Request& req) {
+            return sbi_core::http2::Response::json(
+                200, store.included(req.path_params.at("supi")).dump());
+        });
+
     // ADR-1002: purses.
     const auto purse_answer = [&store](const provisioning::ProvisionResult& result,
                                        const std::string& purse,

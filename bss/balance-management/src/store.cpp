@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 
@@ -486,6 +487,37 @@ void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const j
 
 namespace {
 
+// The limits of a party on a bucket ($1, $2) and of the level above it.
+const std::string kLevels =
+    "FROM balance_mgmt.spending_limit l WHERE l.bucket_id = $1 AND (l.party_id = $2 OR "
+    "l.party_id = (SELECT parent_id FROM balance_mgmt.spending_limit WHERE bucket_id = $1 AND "
+    "party_id = $2))";
+// The period in UTC; what was used in an earlier one does not count.
+const std::string kSince =
+    "(CASE l.period WHEN 'none' THEN l.period_start ELSE date_trunc(l.period, now() AT TIME "
+    "ZONE 'UTC') AT TIME ZONE 'UTC' END)";
+const std::string kUsed = "(CASE WHEN l.period_start < " + kSince + " THEN 0 ELSE l.used END)";
+
+// ADR-1006: the whole units that this party can still take. Locks the bucket's row.
+double room_in(pqxx::work& txn,
+               const std::string& bucket_id,
+               const std::vector<bss_sid::RelatedParty>& parties) {
+    const auto left = txn.exec("SELECT floor(remaining_value_amount)::float8 FROM "
+                               "balance_mgmt.bucket WHERE id = $1 FOR UPDATE",
+                               pqxx::params{bucket_id});
+    if (left.empty()) {
+        return 0.0;
+    }
+    double room = left[0][0].as<double>();
+    if (!parties.empty()) {
+        const auto limit = txn.exec("SELECT floor(min(l.amount - " + kUsed + "))::float8 " +
+                                        kLevels + " AND l.amount IS NOT NULL",
+                                    pqxx::params{bucket_id, parties.front().id});
+        room = std::min(room, limit[0][0].as<double>(room));
+    }
+    return room;
+}
+
 // ADR-0987: `delta` more for the party that uses a shared balance and for its department. False,
 // and nothing changed, when that takes one of them over its limit; less is always possible. A
 // party without a row has no limit. The caller has locked the bucket's row, so these cannot cross.
@@ -498,16 +530,6 @@ bool count_for_party(pqxx::work& txn,
     if (parties.empty() || delta == 0.0) {
         return true;
     }
-    static const std::string kLevels =
-        "FROM balance_mgmt.spending_limit l WHERE l.bucket_id = $1 AND (l.party_id = $2 OR "
-        "l.party_id = (SELECT parent_id FROM balance_mgmt.spending_limit WHERE bucket_id = $1 AND "
-        "party_id = $2))";
-    // The period in UTC; what was used in an earlier one does not count.
-    static const std::string kSince =
-        "(CASE l.period WHEN 'none' THEN l.period_start ELSE date_trunc(l.period, now() AT TIME "
-        "ZONE 'UTC') AT TIME ZONE 'UTC' END)";
-    static const std::string kUsed =
-        "(CASE WHEN l.period_start < " + kSince + " THEN 0 ELSE l.used END)";
     if (enforce && delta > 0.0) {
         const auto over =
             txn.exec("SELECT l.party_id " + kLevels + " AND l.amount IS NOT NULL AND " + kUsed +
@@ -644,7 +666,8 @@ MutationResult<bss_sid::ReserveBalance>
 BalanceStore::reserve(bss_sid::ReserveBalance request,
                       std::optional<std::string> charging_data_ref,
                       const std::optional<std::string>& idempotency_key,
-                      std::optional<double> debit) {
+                      std::optional<double> debit,
+                      bool up_to) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
     if (const auto first = first_answer(txn, idempotency_key)) {
@@ -670,6 +693,12 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
         }
     }
     const std::string bucket_id = request.bucket->id;
+    if (up_to) { // ADR-1006
+        const auto left = room_in(txn, bucket_id, request.relatedParty);
+        if (left >= 1.0 && left < amount_value_of(request.amount)) {
+            request.amount->amount = left;
+        }
+    }
     const double amount = amount_value_of(request.amount);
     const auto units = amount_units_of(request.amount);
 

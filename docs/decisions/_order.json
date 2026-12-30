@@ -895,7 +895,8 @@
   "ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md",
   "ADR-1003-prices-that-depend-on-what-is-true-in-the-network.md",
   "ADR-1004-network-functions-tell-the-chf-what-prices-depend-on.md",
-  "ADR-1005-a-report-of-a-place-comes-with-a-signed-record.md"
+  "ADR-1005-a-report-of-a-place-comes-with-a-signed-record.md",
+  "ADR-1006-a-product-includes-amounts-that-run-out.md"
  ],
  "split_commit": "0530e4f"
 }

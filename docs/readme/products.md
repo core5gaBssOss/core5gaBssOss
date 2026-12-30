@@ -335,6 +335,11 @@ With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000
 with [`ideas-in-containers.sh`](../../scripts/test/ideas-in-containers.sh), each for a consumer and an enterprise ([ADR-1001](../decisions/ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md),
 [ADR-1002](../decisions/ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md), [ADR-1003](../decisions/ADR-1003-prices-that-depend-on-what-is-true-in-the-network.md)). For 10 of them a network function tells the CHF what happens, such as "the quality is missed" ([ADR-1004](../decisions/ADR-1004-network-functions-tell-the-chf-what-prices-depend-on.md)). For 21 more only the test tells it, such as "the drone arrived".
 
+**55 packages of several services for one price** ([ADR-1006](../decisions/ADR-1006-a-product-includes-amounts-that-run-out.md)): for people
+and families, drones, vehicles, IoT, medicine (URLLC), industry and companies, 43 of them shared. Their amounts run out and start again after
+30 days. The list is in [`PRODUCT_PACKAGES.md`](../PRODUCT_PACKAGES.md); [`packages-in-containers.sh`](../../scripts/test/packages-in-containers.sh)
+tests every amount to its last unit and beyond.
+
 **Patterns of use** ([ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): beside one charge for each customer, [`usage_patterns.py`](../../scripts/e2e-voice/usage_patterns.py) tries a whole day on one bill, random use against a model, each request sent twice,
 a balance used to the last cent, ten people at once on one balance or one limit, a changed product, a pause, and a CHF that is killed while sessions are open.
 

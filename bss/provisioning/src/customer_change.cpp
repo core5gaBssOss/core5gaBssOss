@@ -10,6 +10,7 @@
 #include <set>
 #include <vector>
 
+#include "included_amounts.hpp"
 #include "provisioning_store.hpp"
 
 namespace provisioning {
@@ -58,7 +59,9 @@ void pay_and_add(pqxx::work& t,
                  const ProvisionResult& r,
                  const std::string& account_id,
                  const std::string& offering,
-                 const std::optional<Product>& product) {
+                 const std::optional<Product>& product,
+                 const json& sharing,
+                 const std::string& after = "") { // the product that this one follows
     if (!product.has_value()) {
         throw std::runtime_error("the product is not sold for a time any more");
     }
@@ -82,20 +85,26 @@ void pay_and_add(pqxx::work& t,
             "($1, $2, $3, $4, 'product bought', -($5::numeric), $6, 'completed', 'monetary')",
             pqxx::params{r.order_id, offering, r.supi, account_id, product->price, product->unit});
     }
-    t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
-           "product_offering_id, status, end_date, characteristics) VALUES ($1, $2, $3, $4, "
-           "'active', now() + make_interval(mins => CASE $6 WHEN 'minutes' THEN $5::int WHEN "
-           "'hours' THEN $5::int * 60 WHEN 'days' THEN $5::int * 1440 ELSE $5::int * 10080 END), "
-           "jsonb_build_object('oneTimePrice', jsonb_build_object('value', $7::numeric, 'unit', "
-           "$8::text)))",
-           pqxx::params{"ps-" + r.order_id,
-                        r.subscriber_id,
-                        account_id,
-                        offering,
-                        product->amount,
-                        product->duration,
-                        product->price,
-                        product->unit});
+    t.exec(
+        "INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
+        "product_offering_id, status, start_date, end_date, characteristics) SELECT $1, $2, $3, "
+        "$4, 'active', s.at, s.at + make_interval(mins => CASE $6 WHEN 'minutes' THEN $5::int WHEN "
+        "'hours' THEN $5::int * 60 WHEN 'days' THEN $5::int * 1440 ELSE $5::int * 10080 END), "
+        "jsonb_build_object('oneTimePrice', jsonb_build_object('value', $7::numeric, 'unit', "
+        "$8::text), 'includedOf', $1::text) || $9::jsonb FROM (SELECT coalesce((SELECT end_date "
+        "FROM subscriber_mgmt.product_subscription WHERE id = $10 AND end_date > now() - "
+        "interval '1 hour'), now()) AS at) s",
+        pqxx::params{"ps-" + r.order_id,
+                     r.subscriber_id,
+                     account_id,
+                     offering,
+                     product->amount,
+                     product->duration,
+                     product->price,
+                     product->unit,
+                     (sharing.empty() ? json::object() : json{{"sharing", sharing}}).dump(),
+                     after});
+    add_included(t, "ps-" + r.order_id, offering, sharing);
 }
 
 } // namespace
@@ -189,7 +198,8 @@ std::string ProvisioningStore::cannot_pay(const std::string& supi,
 
 void ProvisioningStore::change_bss(const ProvisionResult& r,
                                    const std::string& action,
-                                   const std::string& offering) {
+                                   const std::string& offering,
+                                   const json& sharing) {
     const auto& transition = transitions().at(action);
     const auto product = action == "buy" ? timed_product(offering) : std::nullopt;
     auto lease = charging_->acquire();
@@ -215,7 +225,7 @@ void ProvisioningStore::change_bss(const ProvisionResult& r,
                pqxx::params{r.subscriber_id, action == "terminate"});
     }
     if (action == "buy") {
-        pay_and_add(t, r, status[1].as<std::string>(), offering, product);
+        pay_and_add(t, r, status[1].as<std::string>(), offering, product, sharing);
     }
     if (action == "modify") {
         t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
@@ -317,15 +327,66 @@ std::size_t ProvisioningStore::end_expired_products() {
                 continue;
             }
         }
-        auto lease = charging_->acquire();
-        pqxx::work t(lease.conn());
-        t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE id = $1 "
-               "AND status = 'active'",
-               pqxx::params{product});
-        t.commit();
+        end_or_renew(product);
         ++done;
     }
     return done;
+}
+
+void ProvisioningStore::end_or_renew(const std::string& purchase) {
+    const auto end = [&purchase](pqxx::work& t) {
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE (id = $1 "
+               "OR characteristics->>'includedOf' = $1) AND status = 'active'",
+               pqxx::params{purchase});
+    };
+    std::string offering;
+    json sharing;
+    ProvisionResult r;
+    std::string account;
+    {
+        auto lease = charging_->acquire();
+        pqxx::nontransaction n(lease.conn());
+        const auto row =
+            n.exec("SELECT p.product_offering_id, coalesce(p.characteristics->'sharing', "
+                   "'{}')::text, p.subscriber_id, p.account_id, s.status, (SELECT resource_value "
+                   "FROM subscriber_mgmt.resource WHERE subscriber_id = s.id AND resource_type = "
+                   "'SUPI' AND status = 'active' LIMIT 1) FROM "
+                   "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.subscriber s ON "
+                   "s.id = p.subscriber_id WHERE p.id = $1",
+                   pqxx::params{purchase})
+                .one_row();
+        offering = row[0].as<std::string>();
+        sharing = json::parse(row[1].as<std::string>());
+        r.subscriber_id = row[2].as<std::string>();
+        account = row[3].as<std::string>();
+        r.supi = row[5].as<std::string>("");
+        if (row[4].as<std::string>() != "active") {
+            sharing["renew"] = false;
+        }
+    }
+    if (sharing.value("renew", false) && !r.supi.empty()) {
+        // ps-ord-<key>, ps-ord-<key>.r2, ps-ord-<key>.r3, ...
+        const int number = sharing.value("number", 1) + 1;
+        const auto first = sharing.value("first", purchase.substr(3));
+        r.order_id = first + ".r" + std::to_string(number);
+        sharing["number"] = number;
+        sharing["first"] = first;
+        const auto product = timed_product(offering);
+        try {
+            auto lease = charging_->acquire();
+            pqxx::work t(lease.conn());
+            pay_and_add(t, r, account, offering, product, sharing, purchase);
+            end(t);
+            t.commit();
+            return;
+        } catch (const std::exception& e) {
+            spdlog::warn("provisioning: the product {} is not renewed: {}", purchase, e.what());
+        }
+    }
+    auto lease = charging_->acquire();
+    pqxx::work t(lease.conn());
+    end(t);
+    t.commit();
 }
 
 ProvisionResult ProvisioningStore::change_customer(const json& request) {
@@ -354,6 +415,12 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
                        with_product ? "productOfferingId is required to " + action
                                     : "productOfferingId is only for modify and buy");
     }
+    if (const auto why = check_sharing(request); !why.empty()) {
+        return refused(r, "rejected", why);
+    }
+    if (action != "buy" && (request.contains("members") || request.contains("renew"))) {
+        return refused(r, "rejected", "members and renew are only for buy");
+    }
     if (reason.size() > 500) {
         return refused(r, "rejected", "reason must not be longer than 500 characters");
     }
@@ -372,7 +439,16 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
         return refused(r, "notFound", "no customer with this supi");
     }
     r.msisdn = known->msisdn;
-    const json payload{{"supi", r.supi}, {"action", action}, {"offeringId", offering}};
+    json sharing = json::object(); // ADR-1006
+    for (const char* key_of_it : {"members", "memberLimits", "renew"}) {
+        if (const auto it = request.find(key_of_it); it != request.end()) {
+            sharing[key_of_it] = *it;
+        }
+    }
+    json payload{{"supi", r.supi}, {"action", action}, {"offeringId", offering}};
+    if (!sharing.empty()) {
+        payload["sharing"] = sharing;
+    }
     const std::string bss_task = "task-bss-" + r.order_id;
     const std::string udr_task = "task-udr-" + r.order_id;
     {
@@ -468,7 +544,7 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
     // new product and price there.
     if (!task_done(bss_task)) {
         try {
-            change_bss(r, action, offering);
+            change_bss(r, action, offering, sharing);
             record_task(bss_task, true, json::object(), "");
         } catch (const std::exception& e) {
             record_task(bss_task, false, json::object(), e.what());

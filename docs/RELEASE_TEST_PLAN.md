@@ -124,6 +124,10 @@ All 250 were tried on 2026-12-30 with 3 customers for each case and segment on t
 **The 53 products of [`PRODUCT_IDEAS.md`](PRODUCT_IDEAS.md)**, in each release after the patterns: `scripts/test/ideas-in-containers.sh` plays each for a consumer and an enterprise and compares every charge, share, purse and balance (ADR-1001 to ADR-1004). On the test machine `idea_products.py run --times 100` as in RUN.md: 100 consumers and 100 enterprises for each product, 17,000 customers in all.
 Tried on 2026-12-30: 180 customers, 727 charges, 0 wrong, after the fault that the rush had found was repaired.
 
+**The 55 packages of [`PRODUCT_PACKAGES.md`](PRODUCT_PACKAGES.md)**, in each release after these products: `scripts/test/packages-in-containers.sh`
+buys each, uses every included amount inside, to its last unit and beyond, and once more after the renewal (ADR-1006). In the load run each
+is bought 100 times: 16,800 customers. A package is for consumers or for enterprises, so it has 100 cases of its segment.
+
 Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that
 is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
 ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)). They are not part of the load run.

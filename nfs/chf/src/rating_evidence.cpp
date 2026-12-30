@@ -53,6 +53,10 @@ json snapshot(const SettlementInputs& in) {
     if (in.free_below > 0.0) {
         out["freeBelow"] = in.free_below;
     }
+    if (in.included > 0.0) {
+        out["included"] = in.included;
+        out["includedUnit"] = in.included_unit;
+    }
     if (!in.share_to.empty()) {
         out["share"] = in.share;
         out["shareTo"] = in.share_to;
@@ -79,7 +83,10 @@ SettlementInputs from_snapshot(const json& in) {
             .charged_part = in.value("chargedPart", 1.0),
             .free_below = in.value("freeBelow", 0.0),
             .share = in.value("share", 0.0),
-            .share_to = in.value("shareTo", "")};
+            .share_to = in.value("shareTo", ""),
+            .included = in.value("included", 0.0),
+            .included_unit = in.value("includedUnit", ""),
+            .holds = {}};
 }
 
 } // namespace
@@ -148,6 +155,46 @@ std::vector<Share> shares_of(const std::vector<SettlementInputs>& parts) {
     return out;
 }
 
+namespace {
+
+double used_of(const SettlementInputs& in) {
+    return in.included_unit == "octets"    ? in.used_volume
+           : in.included_unit == "seconds" ? in.used_time
+                                           : in.used_service_units;
+}
+
+} // namespace
+
+double included_used(const SettlementInputs& in) {
+    if (in.included <= 0.0 || in.used_time < in.free_below) {
+        return 0.0;
+    }
+    // What costs nothing (ADR-1003) does not use up the included amount either.
+    return std::round(std::min(in.included, used_of(in)) * in.charged_part);
+}
+
+std::vector<SettlementInputs> all_included_used(const SessionGrants& grants) {
+    auto parts = grants.groups;
+    for (auto& part : parts) {
+        part.used_volume = part.used_service_units = part.used_time = part.included;
+        part.free_below = 0.0;
+    }
+    return parts;
+}
+
+std::vector<IncludedHold> included_debits(const std::vector<SettlementInputs>& parts) {
+    std::vector<IncludedHold> out;
+    for (const auto& part : parts) {
+        double left = included_used(part);
+        for (const auto& hold : part.holds) {
+            const double here = std::min(left, hold.units);
+            left -= here;
+            out.push_back({hold.bucket, here});
+        }
+    }
+    return out;
+}
+
 std::vector<ClosingShare> closing_shares(const std::vector<SettlementInputs>& parts,
                                          const UsedUnits& used) {
     std::map<std::int64_t, ClosingShare> shares;
@@ -208,6 +255,12 @@ double settlement_amount(const SettlementInputs& in) {
     double volume = in.used_volume;
     double service_units = in.used_service_units;
     double time = in.used_time;
+    if (in.included > 0.0) { // ADR-1006
+        auto& used = in.included_unit == "octets"    ? volume
+                     : in.included_unit == "seconds" ? time
+                                                     : service_units;
+        used = std::max(0.0, used - in.included);
+    }
     if (in.pool_octets_per_second > 0.0 || in.pool_octets_per_service_unit > 0.0) {
         UnitPooling pooling;
         if (in.pool_octets_per_second > 0.0) {

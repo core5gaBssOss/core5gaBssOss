@@ -344,8 +344,10 @@ int main() {
                 }
                 debit = value;
             }
+            // ADR-1006: as much as is left, if that is less. The answer has what was taken.
+            const bool up_to = req.headers.contains("x-chf-take-up-to");
             const auto result =
-                store.reserve(*body, charging_data_ref, idempotency_key_of(req), debit);
+                store.reserve(*body, charging_data_ref, idempotency_key_of(req), debit, up_to);
             reserve_counter->Add(1);
             if (!result.succeeded) {
                 reserve_rejected_counter->Add(1);
