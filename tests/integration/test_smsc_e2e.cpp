@@ -11,6 +11,7 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/oauth2_client.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
@@ -44,6 +45,7 @@ using sms_core::Bytes;
 constexpr const char* kUdm = "https://127.0.0.1:7780";
 constexpr const char* kUdr = "https://127.0.0.1:7781";
 constexpr const char* kSmsf = "https://127.0.0.1:7793/nsmsf-sms/v2";
+constexpr const char* kOperator = "99970000001"; // texts come from here
 constexpr const char* kAmfId = "00000000-0000-4000-8000-000000000aaa";
 // TP-UD "hellohello", GSM 7 bit (TP-UDL 10 septets).
 const Bytes kUserData = {0xE8, 0x32, 0x9B, 0xFD, 0x46, 0x97, 0xD9, 0xEC, 0x37};
@@ -135,6 +137,15 @@ public:
                               return sbi_core::http2::Response::json(
                                   200, R"({"cause":"N1_N2_TRANSFER_INITIATED"})");
                           });
+        // ADR-1011: as the CHF, what customers answer.
+        server_.add_route("POST",
+                          "/chf-admin/v1/strange-use/answers",
+                          [this](const sbi_core::http2::Request& req) {
+                              answers.push({.ue_context_id = "", .body = json::parse(req.body)});
+                              sbi_core::http2::Response resp;
+                              resp.status = 204;
+                              return resp;
+                          });
         server_.add_route("PUT",
                           "/namf-mt/v1/ue-contexts/{ueContextId}/ue-reachind",
                           [this](const sbi_core::http2::Request&) {
@@ -160,6 +171,7 @@ public:
         return calls.wait_for([&](const N1n2Call& c) { return c.ue_context_id == supi; }, limit);
     }
     Inbox<N1n2Call> calls;
+    Inbox<N1n2Call> answers;
     std::atomic<bool> reachable = true;
 
 private:
@@ -286,6 +298,12 @@ struct Lab {
     std::string smsc_cfg =
         write_json(SMSC_CONFIG_TEMPLATE,
                    json{{"database_url", database_url()},
+                        {"operator_messages",
+                         {{"enabled", true},
+                          {"number", kOperator},
+                          {"answers_url",
+                           "https://127.0.0.1:" + std::to_string(amf.port()) +
+                               "/chf-admin/v1/strange-use/answers"}}},
                         {"delivery", {{"poll_interval_ms", 200}, {"retry_seconds", 3600}}}},
                    "smsc_e2e_smsc.json");
     std::optional<nf_test::SpawnedProcess> nrf, udr, udm, smsf, smsc;
@@ -493,4 +511,47 @@ TEST(SmscEndToEnd, UnknownRecipientFails) {
     ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(nobody)));
     ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
     EXPECT_EQ(wait_state("msisdn-" + nobody, "failed", 20s), "failed");
+}
+
+// ADR-1011: a text of the operator reaches the phone, and what its user answers comes back.
+TEST(SmscEndToEnd, ATextOfTheOperatorAndTheAnswer) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const Subscriber a{"imsi-999708848" + run_digits(), "99971848" + run_digits()};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    sbi_core::OAuth2Client tokens(nf_test::test_af_client(),
+                                  std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                  nf_test::kTestAfInstanceId,
+                                  "smsc-admin",
+                                  "SMS_IWMSC");
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return tokens.get_bearer_token().has_value(); }, 20s));
+    const auto tell = [&](const json& body, bool with_token = true) {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = "https://127.0.0.1:7832/smsc-admin/v1/messages";
+        req.headers.emplace("content-type", "application/json");
+        if (with_token) {
+            req.headers.emplace("authorization", "Bearer " + *tokens.get_bearer_token());
+        }
+        req.body = body.dump();
+        const auto resp = nf_test::test_af_client().send(req);
+        return resp.has_value() ? static_cast<int>(resp->status) : 0;
+    };
+    EXPECT_EQ(tell({{"supi", a.supi}, {"text", "hellohello"}}, false), 401);
+    EXPECT_EQ(tell({{"supi", a.supi}, {"text", std::string(161, 'a')}}), 400);
+    EXPECT_EQ(tell({{"supi", a.supi}}), 400);
+    ASSERT_EQ(tell({{"supi", a.supi}, {"text", "hellohello"}}), 202);
+    ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, {.supi = "", .msisdn = kOperator}, a));
+
+    while (lab.amf.next_for(a.supi, 500ms).has_value()) { // what is left of the text
+    }
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(kOperator)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    const auto answer = lab.amf.answers.wait_for([](const auto&) { return true; }, 15s);
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->body, (json{{"supi", a.supi}, {"text", "hellohello"}}));
 }

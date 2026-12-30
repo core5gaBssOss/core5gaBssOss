@@ -357,6 +357,30 @@
       "x-env-override": "CHF_SMS_RATING_GROUP",
       "x-cpp-type": "std::int64_t"
     },
+    "strange_use": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hold_seconds": {
+          "type": "integer"
+        },
+        "quiet_seconds": {
+          "type": "integer"
+        },
+        "smsc_base_url": {
+          "type": "string"
+        },
+        "answer_yes": {
+          "type": "string"
+        },
+        "answer_no": {
+          "type": "string"
+        }
+      }
+    },
     "policy_counters": {
       "type": "array",
       "x-unique": "policyCounterId",
@@ -510,6 +534,7 @@
     "balance_management_base_url: present in the file but no source line visibly reads it",
     "doris_load_urls: present in the file but no source line visibly reads it",
     "max_volume_grant_megabytes: present in the file but no source line visibly reads it",
+    "strange_use: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

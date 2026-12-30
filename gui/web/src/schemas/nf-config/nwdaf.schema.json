@@ -220,6 +220,22 @@
       },
       "x-parsed-by": "nfs/nwdaf/src/usage_pipeline.cpp"
     },
+    "strange_use": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "period_seconds": {
+          "type": "integer"
+        },
+        "min_exception_level": {
+          "type": "integer"
+        }
+      },
+      "x-cpp-type": "json"
+    },
     "energy_static_watts_per_slice": {
       "type": "number",
       "x-env-override": "NWDAF_ENERGY_STATIC_WATTS_PER_SLICE",
@@ -861,6 +877,7 @@
     "role",
     "sbi_bind_address",
     "self_base_url",
+    "strange_use",
     "user_consent_policy"
   ],
   "x-config-file": "config/nwdaf.json",
@@ -870,6 +887,7 @@
   "x-apply": "restart",
   "x-review": [
     "nf_load_default_nf_types: present in the file but no source line visibly reads it",
+    "strange_use: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "data_collection: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "data_collection.nrf_status_nf_types: empty array, item type unknown",
     "ml_model_provision: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
@@ -904,11 +922,13 @@
     "holder_heartbeat_seconds: read with require<> but absent from the file (env-only?)",
     "learning_rate: read with require<> but absent from the file (env-only?)",
     "max_collected_events: read with require<> but absent from the file (env-only?)",
+    "min_exception_level: read with require<> but absent from the file (env-only?)",
     "min_inferences: read with require<> but absent from the file (env-only?)",
     "min_report_interval_seconds: read with require<> but absent from the file (env-only?)",
     "min_samples: read with require<> but absent from the file (env-only?)",
     "mlflow_tracking_uri: read with require<> but absent from the file (env-only?)",
     "observation_window_seconds: read with require<> but absent from the file (env-only?)",
+    "period_seconds: read with require<> but absent from the file (env-only?)",
     "python: read with require<> but absent from the file (env-only?)",
     "repeat_interval_seconds: read with require<> but absent from the file (env-only?)",
     "retrain_cooldown_seconds: read with require<> but absent from the file (env-only?)",

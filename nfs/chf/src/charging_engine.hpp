@@ -489,6 +489,11 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
 using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
 void set_spending_observer(SpendingObserver observer);
 
+// ADR-1011: a charge was refused by `refuseIf` with a `message` for the customer. As above.
+using RefusalObserver = std::function<void(
+    const std::string& supi, const std::string& fact, const std::string& message)>;
+void set_refusal_observer(RefusalObserver observer);
+
 // A comma-separated list of base URLs.
 std::vector<std::string> parse_peer_bases(const std::string& value);
 

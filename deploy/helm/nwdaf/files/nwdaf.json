@@ -52,6 +52,11 @@
     "floor_octets": 200000000,
     "max_reported": 1000
   },
+  "strange_use": {
+    "enabled": false,
+    "period_seconds": 300,
+    "min_exception_level": 3
+  },
   "energy_static_watts_per_slice": 120.0,
   "energy_joules_per_gigabyte": 300.0,
   "feature_store_host": "doris",

@@ -40,6 +40,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   the company limits were added (no released version has this fault).
 - **Balance:** the answer to a request is written once instead of twice, so the database has far less to clean up under load ([ADR-1007](docs/decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md)).
 - **Two more products work without the test's help:** "No-wait promise" (the SMF tells that a phone has to wait) and "Green data" (the NWDAF tells the estimated energy for a GB) ([ADR-1008](docs/decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md)).
+- **Strange use stops:** the customer is asked by SMS, and without an answer the use goes on ([ADR-1011](docs/decisions/ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md)).
 - **Found or free:** the NEF can charge only the results of an API, so a search for a tag costs only when the tag answers ([ADR-1010](docs/decisions/ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md)).
 - **Two drone products:** "Pay on arrival" and "No flight, no fee" get their signal from the UAE server ([ADR-1009](docs/decisions/ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md)).
 - **Proof of place:** the NEF can sign its location reports, so that others can check them later (ADR-1005).

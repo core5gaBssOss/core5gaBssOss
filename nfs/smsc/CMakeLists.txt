@@ -1,6 +1,6 @@
 # ADR-0844: the SMSC -- SMS-IWMSC, SMS-SC and SMS-GMSC over SBI (TS 23.540).
 find_package(libpqxx CONFIG REQUIRED)
-add_library(smsc_core STATIC src/tpdu.cpp src/sc.cpp src/store.cpp src/gmsc.cpp)
+add_library(smsc_core STATIC src/tpdu.cpp src/text.cpp src/sc.cpp src/store.cpp src/gmsc.cpp)
 # schema.sql is the one copy of the queue's DDL (also migration 0001, ADR-0762): embedded here.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/schema.sql)
 file(READ schema.sql SMSC_SCHEMA_SQL)

@@ -5,7 +5,7 @@
 **What works:** the charging of each one. `scripts/test/ideas-in-containers.sh` plays every product on the real CHF, product catalogue, provisioning, balances and Doris, for a consumer and for an enterprise who pays half, and compares every
 charge, share, purse and balance with amounts worked out by hand.
 
-**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 14 more a network function tells it (ADR-1004, ADR-1008, ADR-1009); five of these are tested from the network function to the CHF in one run, the other nine at both ends. For the other 16
+**What does not work yet:** for 23 of them everything the CHF has to know is in the charging request or in the catalogue. For 15 more a network function tells it (ADR-1004, ADR-1008, ADR-1009, ADR-1011); five of these are tested from the network function to the CHF in one run, the other ten at both ends. For the other 15
 somebody still has to tell the CHF what happens. The last column names it. Today the test does that over the CHF's own interface (`PUT /chf-admin/v1/facts/{subject}/{fact}`, ADR-1003). Partners, drones, vehicles, tags and phones are simulated here. It was not checked whether an operator somewhere sells something similar.
 
 A product about places or people needs the consent of the person, and its price has to be known before the use begins. The model informs, the deterministic engine decides.
@@ -116,5 +116,5 @@ Money or data goes to others, or stays with you.
 | 49 | **Give a kilometre** | You send connected driving minutes to a phone number | passes, balances | purse with `confirmBy` | - |
 | 50 | **Leftovers that help** | What you did not use this month goes to an ambulance or a school that you chose | balances, slices | purse with `restTo` | - |
 | 51 | **Neighbour's loan** | You lend data to a neighbour, and it comes back next month by itself | balances, passes | purse with `repaidBy` | - |
-| 52 | **Strange use stops** | When the use of a phone suddenly looks wrong, spending stops and you decide first | NWDAF abnormal behaviour | `refuseIf` | the use is strange |
+| 52 | **Strange use stops** | When the use of a phone suddenly looks wrong, spending stops and you get an SMS; without an answer it goes on after an hour | NWDAF abnormal behaviour, SMSC | `refuseIf` with a `message` (ADR-1011) | - |
 | 53 | **Bill you can check** | Each amount on the bill can be calculated again by you, with the price and the use of that moment | CHF rating evidence | rating evidence (ADR-0867) | - |

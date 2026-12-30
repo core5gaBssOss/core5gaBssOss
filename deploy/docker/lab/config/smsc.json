@@ -10,6 +10,11 @@
   "database_url": "postgresql://smsc:smsc@postgres-smsc:5432/smsc",
   "db_pool_size": 4,
   "sc_address": "99970000000",
+  "operator_messages": {
+    "enabled": false,
+    "number": "99970000001",
+    "answers_url": "https://chf:7784/chf-admin/v1/strange-use/answers"
+  },
   "delivery": {
     "workers": 2,
     "poll_interval_ms": 1000,

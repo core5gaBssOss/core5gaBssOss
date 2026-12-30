@@ -28,6 +28,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -52,6 +53,7 @@
 #include "nf_config/pg_pool.hpp"
 #include "sc.hpp"
 #include "store.hpp"
+#include "text.hpp"
 
 namespace {
 
@@ -111,15 +113,18 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
         {"nfServices",
-         json::array({json{
-             {"serviceInstanceId", kService},
-             {"serviceName", kService},
-             {"versions",
-              json::array({json{{"apiVersionInUri", "v1"}, {"apiFullVersion", kApiFullVersion}}})},
-             {"scheme", "https"},
-             {"nfServiceStatus", "REGISTERED"},
-             {"ipEndPoints",
-              json::array({json{{"ipv4Address", profile_ipv4}, {"port", port}}})}}})},
+         json::array(
+             {json{{"serviceInstanceId", kService},
+                   {"serviceName", kService},
+                   {"versions",
+                    json::array(
+                        {json{{"apiVersionInUri", "v1"}, {"apiFullVersion", kApiFullVersion}}})},
+                   {"scheme", "https"},
+                   {"nfServiceStatus", "REGISTERED"},
+                   {"ipEndPoints",
+                    json::array({json{{"ipv4Address", profile_ipv4}, {"port", port}}})}},
+              // ADR-1011, our own: texts of the operator
+              sbi_core::nrf::service_entry("smsc-admin", "v1", "1.0.0", profile_ipv4, port)})},
     };
     const sbi_core::nrf::Registration reg{.nrf_base = nrf_base,
                                           .nf_instance_id = instance_id,
@@ -276,6 +281,80 @@ int main() {
         server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
     }
 
+    // ADR-1011: texts of the operator to a customer, and what the customer answers to the number
+    // they come from.
+    const auto operator_messages =
+        nf_config::optional<json>(config, "operator_messages").value_or(json::object());
+    const bool texts = operator_messages.value("enabled", false);
+    const auto own_number = operator_messages.value("number", "");
+    const auto answers_url = operator_messages.value("answers_url", "");
+    if (texts &&
+        (!smsc::msisdn_digits("msisdn-" + own_number) || !answers_url.starts_with("https://"))) {
+        nf_config::fatal("smsc: operator_messages needs a number and an answers_url");
+    }
+    http2::Client answers_client(smsc_tls());
+    answers_client.set_timeouts(std::chrono::seconds(3), std::chrono::seconds(3));
+    sbi_core::OAuth2Client answers_oauth(
+        answers_client, nrf_base + "/oauth2/token", instance_id, "chf-admin", "CHF");
+    // False: the CHF could not take it now.
+    const auto pass_on = [&](const std::string& supi, const std::string& text) {
+        const auto token = answers_oauth.get_bearer_token();
+        http2::ClientRequest req;
+        req.method = "POST";
+        req.url = answers_url;
+        req.headers.emplace("content-type", "application/json");
+        if (token.has_value()) {
+            req.headers.emplace("authorization", "Bearer " + *token);
+        }
+        req.body = json{{"supi", supi}, {"text", text}}.dump();
+        const auto resp = answers_client.send(req);
+        spdlog::info("smsc: the answer of {} is passed on: {}",
+                     supi,
+                     resp.has_value() ? std::to_string(resp->status) : resp.error());
+        return resp.has_value() &&
+               (resp->status == 204 || resp->status == 400 || resp->status == 404);
+    };
+    server.add_route("POST", "/smsc-admin/v1/messages", [&](const http2::Request& req) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const auto wrong = [](const std::string& why) {
+            return http2::problem_response(400, "Bad Request", why, std::nullopt);
+        };
+        if (!texts) {
+            return http2::problem_response(
+                403, "Forbidden", "operator_messages is not enabled", std::nullopt);
+        }
+        if (!body.is_object() || !body.contains("supi") || !body.at("supi").is_string() ||
+            !body.contains("text") || !body.at("text").is_string()) {
+            return wrong(R"(body must be {"supi", "text"})");
+        }
+        const auto text = smsc::encode_text(body.at("text").get<std::string>());
+        if (!text.has_value()) {
+            return wrong("the text must have 1 to 160 characters of the GSM 7 bit alphabet");
+        }
+        const auto gpsi = originator_gpsi(udm_client, udm_base, body.at("supi").get<std::string>());
+        if (!gpsi) {
+            return refusal(gpsi.error());
+        }
+        smsc::ParsedMo message;
+        message.submit.destination_digits = *smsc::msisdn_digits(*gpsi);
+        message.submit.user_data_length = text->septets;
+        message.submit.user_data = text->user_data;
+        try {
+            const auto id = store.enqueue(smsc::queued_message(message,
+                                                               "",
+                                                               "msisdn-" + own_number,
+                                                               std::chrono::system_clock::now(),
+                                                               validity_policy));
+            spdlog::info("smsc: a text of the operator to {} is queued as {}", *gpsi, id);
+        } catch (const std::exception& e) {
+            return http2::problem_response(500, "Internal Server Error", e.what(), std::nullopt);
+        }
+        gmsc.nudge();
+        http2::Response resp;
+        resp.status = 202;
+        return resp;
+    });
+
     // TS 29.579 5.2.2.2.2 SendSMS (stage 2 Niwmsc_SMService_MoForwardSm).
     server.add_route(
         "POST",
@@ -324,16 +403,24 @@ int main() {
                 return refuse(gpsi.error());
             }
             const auto now = std::chrono::system_clock::now();
-            const auto queued = smsc::queued_message(*mo, supi, *gpsi, now, validity_policy);
-            std::int64_t id = 0;
-            try {
-                id = store.enqueue(queued);
-            } catch (const std::exception& e) {
-                return refuse({500, "SYSTEM_FAILURE", std::string("queue: ") + e.what()});
+            if (texts && mo->submit.destination_digits == own_number) {
+                // The phone tries again, or its user does.
+                if (!pass_on(supi, smsc::read_text(mo->submit).value_or(""))) {
+                    return refuse({500, "SYSTEM_FAILURE", "the answer could not be passed on"});
+                }
+            } else {
+                const auto queued = smsc::queued_message(*mo, supi, *gpsi, now, validity_policy);
+                std::int64_t id = 0;
+                try {
+                    id = store.enqueue(queued);
+                } catch (const std::exception& e) {
+                    return refuse({500, "SYSTEM_FAILURE", std::string("queue: ") + e.what()});
+                }
+                gmsc.nudge();
+                spdlog::info(
+                    "smsc: MO SMS {} from {} to {} queued", id, *gpsi, queued.recipient_gpsi);
             }
-            gmsc.nudge();
             mo_accepted->Add(1);
-            spdlog::info("smsc: MO SMS {} from {} to {} queued", id, *gpsi, queued.recipient_gpsi);
 
             const auto report = smsc::submit_report(*mo, now);
             sbi_gen::SmsDeliveryData_Niwmsc_SMService data;

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <sw/redis++/redis++.h>
@@ -63,13 +64,20 @@ public:
     Bss() : server_(ioc_, "127.0.0.1", 0, test_tls()) {
         const std::string catalog = "/tmf-api/productCatalogManagement/v4";
         const std::string prepay = "/tmf-api/prepayBalanceManagement/v4";
-        const std::map<std::string, json> prices{
+        std::map<std::string, json> prices{
             {"quiet", price("quiet", 31, 3, "slice-load", {{"max", 30}})},
             {"busy", price("busy", 31, 1, "slice-load", {{"min", 31}})},
             {"few", price("few", 32, 1, "slice-ues", {{"max", 49}})},
             {"stadium", price("stadium", 32, 2, "slice-ues", {{"min", 50}})},
             {"green", price("green", 33, 4, "wh-per-gb", {{"max", 1}})},
             {"grey", price("grey", 33, 1, "wh-per-gb", {{"min", 1.01}})}};
+        json guarded = price("guarded", 34, 1, "none", json());
+        guarded["prodSpecCharValueUse"][1] = {
+            {"name", "refuseIf"},
+            {"productSpecCharacteristicValue",
+             json::array(
+                 {{{"value", {{"fact", "strange"}, {"is", true}, {"message", "Is this you?"}}}}})}};
+        prices.emplace("guarded", guarded);
         json offering{{"id", "o"},
                       {"name", "By load"},
                       {"isSellable", true},
@@ -97,6 +105,13 @@ public:
             body["status"] = "completed";
             return http2::Response::json(201, body.dump());
         });
+        server_.add_route("POST", "/smsc-admin/v1/messages", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            texts_.push_back(json::parse(req.body));
+            http2::Response resp;
+            resp.status = 202;
+            return resp;
+        });
         server_.start();
         thread_ = std::thread([this] { ioc_.run(); });
     }
@@ -107,8 +122,14 @@ public:
     Bss(const Bss&) = delete;
     Bss& operator=(const Bss&) = delete;
     std::string base() const { return "https://127.0.0.1:" + std::to_string(server_.local_port()); }
+    json texts() {
+        const std::lock_guard lock(mutex_);
+        return texts_;
+    }
 
 private:
+    std::mutex mutex_;
+    json texts_ = json::array();
     boost::asio::io_context ioc_;
     http2::Server server_;
     std::thread thread_;
@@ -312,4 +333,122 @@ TEST(SmfChargingFacts, APhoneThatWasToldToWaitIsKnownUntilItMayComeAgain) {
         << last;
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return told_to_wait().is_null(); }, 15s))
         << "the wait is over";
+}
+
+// ADR-1011, "Strange use stops": the use is stopped, the customer is asked once, and without an
+// answer it goes on. The test is the NWDAF, the SMSC and the customer.
+TEST(StrangeUse, TheCustomerIsAskedAndSilenceMeansGoOn) {
+    const char* set = std::getenv("CHF_REDIS_URL");
+    try {
+        sw::redis::Redis(set != nullptr ? set : "tcp://127.0.0.1:6379").ping();
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey: " << e.what();
+    }
+    Bss bss;
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    nf_test::register_test_af();
+    nf_test::register_test_nf("00000000-0000-4000-8000-00000000005c", "SMS_IWMSC");
+    std::ifstream in(CONFIG_DIR "/chf.json");
+    auto config = json::parse(in);
+    config["strange_use"].update({{"enabled", true},
+                                  {"hold_seconds", 4},
+                                  {"quiet_seconds", 8},
+                                  {"smsc_base_url", bss.base()}});
+    const auto file =
+        std::filesystem::temp_directory_path() / ("strange-use-chf-" + std::to_string(::getpid()));
+    std::ofstream(file) << config.dump();
+    ::setenv("CHF_CONFIG_FILE", file.c_str(), 1);
+    ::setenv("CHF_PRODUCT_CATALOG_BASE", bss.base().c_str(), 1);
+    ::setenv("CHF_BALANCE_MANAGEMENT_BASE", bss.base().c_str(), 1);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ::unsetenv("CHF_CONFIG_FILE");
+    ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
+    ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7784));
+
+    http2::Client client(test_tls());
+    nf_test::attach_test_tokens(client);
+    sbi_core::OAuth2Client tokens(nf_test::test_af_client(),
+                                  std::string(nf_test::kTestNrfBase) + "/oauth2/token",
+                                  nf_test::kTestAfInstanceId,
+                                  "chf-admin",
+                                  "CHF");
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return tokens.get_bearer_token().has_value(); }, 20s));
+    const auto run =
+        std::to_string(std::chrono::system_clock::now().time_since_epoch() / 1us % 1'000'000'000);
+    const auto who = [&](const char* mnc) {
+        return std::string("imsi-999") + mnc + "0" + std::string(9 - run.size(), '0') + run;
+    };
+    const auto call = [&](const char* method, const std::string& path, const json& body) {
+        http2::ClientRequest req;
+        req.method = method;
+        req.url = "https://127.0.0.1:7784" + path;
+        req.headers.emplace("content-type", "application/json");
+        if (path.starts_with("/chf-admin")) {
+            req.headers.emplace("authorization", "Bearer " + *tokens.get_bearer_token());
+        }
+        req.body = body.dump();
+        const auto resp = client.send(req);
+        return resp ? *resp : http2::ClientResponse{};
+    };
+    const auto looks_strange = [&](const std::string& supi) {
+        EXPECT_EQ(
+            call("PUT", "/chf-admin/v1/facts/" + supi + "/use-looks-strange", {{"value", true}})
+                .status,
+            204);
+    };
+    const auto answers = [&](const std::string& supi, const char* text) {
+        return call("POST", "/chf-admin/v1/strange-use/answers", {{"supi", supi}, {"text", text}})
+            .status;
+    };
+    const auto served = [&](const std::string& supi) {
+        const auto created = call(
+            "POST",
+            "/nchf-convergedcharging/v3/chargingdata",
+            {{"nfConsumerIdentification", {{"nodeFunctionality", "SMF"}}},
+             {"invocationTimeStamp", sbi_core::format_rfc3339(std::chrono::system_clock::now())},
+             {"invocationSequenceNumber", 1},
+             {"subscriberIdentifier", supi},
+             {"multipleUnitUsage", json::array({json{{"ratingGroup", 34}}})}});
+        return created.body.find("grantedUnit") != std::string::npos;
+    };
+
+    const auto silent = who("70");
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return served(silent); }, 20s));
+    EXPECT_EQ(answers(silent, "1"), 404) << "nobody asked";
+    looks_strange(silent);
+    EXPECT_FALSE(served(silent));
+    EXPECT_FALSE(served(silent));
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !bss.texts().empty(); }, 10s));
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return served(silent); }, 8s)) << "it goes on";
+    looks_strange(silent);
+    EXPECT_TRUE(served(silent)) << "not stopped again so soon";
+    EXPECT_EQ(bss.texts(), json::array({{{"supi", silent}, {"text", "Is this you?"}}})) << "once";
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            looks_strange(silent);
+            return !served(silent);
+        },
+        12s))
+        << "later it is asked again";
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return bss.texts().size() == 2; }, 10s));
+
+    const auto owner = who("71");
+    looks_strange(owner);
+    EXPECT_FALSE(served(owner));
+    EXPECT_EQ(answers(owner, "what?"), 400);
+    EXPECT_FALSE(served(owner));
+    EXPECT_EQ(answers(owner, " 1 yes"), 204);
+    EXPECT_TRUE(served(owner)) << "at once";
+
+    const auto victim = who("72");
+    looks_strange(victim);
+    EXPECT_FALSE(served(victim));
+    EXPECT_EQ(answers(victim, "2"), 204);
+    std::this_thread::sleep_for(6s);
+    EXPECT_FALSE(served(victim)) << "longer than the four seconds";
+    EXPECT_EQ(answers(victim, "1"), 204);
+    EXPECT_TRUE(served(victim));
 }

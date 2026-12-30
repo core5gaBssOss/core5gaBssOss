@@ -30,6 +30,7 @@ struct ChargingCondition {
     nlohmann::json required;
     bool negated = false;
     double otherwise = 0.0; // the part of the price without the fact, 0 to 1
+    std::string message;    // ADR-1011, of `refuseIf` only: what the customer is told
     // Whose fact it is, the first who has it: the user, the group, the slice, the network.
     std::vector<std::string> subjects;
 };

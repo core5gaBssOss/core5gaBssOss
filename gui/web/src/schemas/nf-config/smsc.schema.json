@@ -56,6 +56,22 @@
       "type": "string",
       "x-cpp-type": "std::string"
     },
+    "operator_messages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "number": {
+          "type": "string"
+        },
+        "answers_url": {
+          "type": "string"
+        }
+      },
+      "x-cpp-type": "json"
+    },
     "delivery": {
       "type": "object",
       "additionalProperties": false,
@@ -112,6 +128,7 @@
   ],
   "x-apply": "restart",
   "x-review": [
+    "operator_messages: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "delivery: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "validity: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "default_seconds: read with require<> but absent from the file (env-only?)",

@@ -25,6 +25,11 @@ SpendingObserver& spending_observer() {
     return observer;
 }
 
+RefusalObserver& refusal_observer() {
+    static RefusalObserver observer;
+    return observer;
+}
+
 void report_spending(const std::string& supi, double amount) {
     if (spending_observer()) {
         spending_observer()(supi, amount);
@@ -36,6 +41,10 @@ SettlementOutbox*& settlement_outbox() {
     return outbox;
 }
 } // namespace
+
+void set_refusal_observer(RefusalObserver observer) {
+    refusal_observer() = std::move(observer);
+}
 
 void set_spending_observer(SpendingObserver observer) {
     spending_observer() = std::move(observer);
@@ -417,7 +426,17 @@ MatchAttempt try_rate_against(const bss_sid::ProductOffering& offering,
         find_characteristic_value(price.prodSpecCharValueUse, "cheapest") == json(true);
     if (const auto v = find_characteristic_value(price.prodSpecCharValueUse, "refuseIf");
         v.has_value()) { // ADR-1003
-        result.refuse = parse_condition(ChargingCondition::When::kIf, *v);
+        auto condition = *v;
+        std::string message;
+        if (condition.is_object() && condition.contains("message") && // ADR-1011
+            condition.at("message").is_string()) {
+            message = condition.at("message").get<std::string>();
+            condition.erase("message");
+        }
+        result.refuse = parse_condition(ChargingCondition::When::kIf, condition);
+        if (result.refuse.has_value()) {
+            result.refuse->message = std::move(message);
+        }
         if (!result.refuse.has_value()) {
             spdlog::warn("chf: refuseIf of ProductOfferingPrice {} is not understood, granting "
                          "nothing",
@@ -1570,6 +1589,9 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             const auto history = charging_data_store.facts().history(subjects, refuse->fact);
             if (charged_part(*refuse, history, now, now) > 0.0) {
                 spdlog::info("chf: {} is refused for {}: {}", ref, supi, refuse->fact);
+                if (refusal_observer() && !refuse->message.empty()) {
+                    refusal_observer()(supi, refuse->fact, refuse->message);
+                }
                 result.rating = {};
                 result.service_denied = true;
                 result.balance_refused = true;

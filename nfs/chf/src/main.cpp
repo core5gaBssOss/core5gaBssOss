@@ -163,6 +163,7 @@
 #include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
+#include "strange_use.hpp"
 #include "unit_pooling.hpp"
 #include "usage_settlement.hpp"
 #include "visited_networks.hpp"
@@ -845,6 +846,35 @@ int main() {
                 spdlog::error("chf: policy counters of {} not updated: {}", supi, e.what());
             }
         });
+    }
+
+    // ADR-1011: a use that looks strange is stopped until the customer answers, or for a time.
+    const auto strange_settings =
+        chf::parse_strange_use(config.value("strange_use", json::object()));
+    if (!strange_settings.has_value()) {
+        nf_config::fatal("chf: strange_use: " + strange_settings.error());
+    }
+    std::optional<chf::StrangeUse> strange_use;
+    if (strange_settings->enabled) {
+        const sbi_core::http2::TlsConfig tls{.cert_path = CERTS_DIR "/chf/cert.pem",
+                                             .key_path = CERTS_DIR "/chf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"};
+        strange_use.emplace(
+            *strange_settings,
+            charging_data_store.facts(),
+            redis,
+            chf::send_by_smsc(strange_settings->smsc_base_url, nrf_base_url, chf_instance_id, tls));
+        chf::set_refusal_observer(
+            [&](const std::string& supi, const std::string& fact, const std::string& message) {
+                if (fact != chf::StrangeUse::kFact) {
+                    return;
+                }
+                try { // that the customer is not told must not fail the charging request
+                    strange_use->refused(supi, message);
+                } catch (const std::exception& e) {
+                    spdlog::error("chf: {} is not told: {}", supi, e.what());
+                }
+            });
     }
 
     // ADR-0850: rate each customer from the products they bought.
@@ -2402,7 +2432,7 @@ int main() {
     server.add_route(
         "PUT",
         "/chf-admin/v1/facts/{subject}/{fact}",
-        [&charging_data_store](const sbi_core::http2::Request& req) {
+        [&charging_data_store, &strange_use](const sbi_core::http2::Request& req) {
             const auto refuse = [](const std::string& why) {
                 return sbi_core::http2::problem_response(400, "Bad Request", why, std::nullopt);
             };
@@ -2442,6 +2472,10 @@ int main() {
                 until = static_cast<std::int64_t>(*time) * 1000;
             }
             charging_data_store.facts().set(subject, fact, body.at("value"), until, since);
+            if (strange_use.has_value() && fact == chf::StrangeUse::kSeen &&
+                body.at("value") == true) {
+                strange_use->seen(subject);
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
@@ -2452,6 +2486,36 @@ int main() {
         [&charging_data_store](const sbi_core::http2::Request& req) {
             return sbi_core::http2::Response::json(
                 200, charging_data_store.facts().now({req.path_params.at("subject")}).dump());
+        });
+
+    // ADR-1011: what a customer answers, from the SMSC or from an app of the operator:
+    // {"supi", "text"}. Not a 3GPP resource, as the routes above.
+    server.add_route(
+        "POST",
+        "/chf-admin/v1/strange-use/answers",
+        [&strange_use](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_object() || !body.contains("supi") || !body.at("supi").is_string() ||
+                !chf::Facts::is_subject(body.at("supi").get<std::string>()) ||
+                !body.contains("text") || !body.at("text").is_string()) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", R"(body must be {"supi", "text"})", std::nullopt);
+            }
+            const auto supi = body.at("supi").get<std::string>();
+            const auto how = strange_use.has_value()
+                                 ? strange_use->answer(supi, body.at("text").get<std::string>())
+                                 : chf::StrangeUse::Answer::NotAsked;
+            if (how == chf::StrangeUse::Answer::NotAsked) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "nothing was asked of this customer", std::nullopt);
+            }
+            if (how == chf::StrangeUse::Answer::NotUnderstood) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", "neither of the two answers", std::nullopt);
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
         });
 
     // ADR-0867: how the charge of a session came about, and the same calculated again from what was
