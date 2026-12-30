@@ -26,10 +26,13 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <pqxx/pqxx>
 #include <string>
 #include <sw/redis++/redis++.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <thread>
 #include <vector>
 
@@ -805,6 +808,87 @@ private:
 
 } // namespace
 
+// ADR-0974: one peer sends all its calls over one connection. A call whose account is slow must not
+// hold up the others, and its own requests must still be served in their order.
+TEST(ChfDiameterLanes, ASlowCallDoesNotHoldUpAnotherOneOfTheSamePeer) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+    const std::string chf_log = log_file("chf-lanes");
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, chf_log.c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    namespace type = dict::Dcc::CcRequestType;
+    const std::string account = std::string("imsi-") + kPayingImsi;
+    const double before = remaining(account);
+    const std::string slow_call = "slow;" + sbi_core::generate_uuid_v4();
+    // Two calls can have the same lane; this one has another (8 in config/chf.json).
+    const auto lane = [](const std::string& id) { return std::hash<std::string>{}(id) % 8; };
+    std::string quick_call;
+    do {
+        quick_call = "quick;" + sbi_core::generate_uuid_v4();
+    } while (lane(quick_call) == lane(slow_call));
+
+    boost::asio::io_context ioc;
+    boost::asio::ip::tcp::socket sock(ioc);
+    ASSERT_TRUE(connect_peer(sock));
+    const timeval limit{.tv_sec = 5, .tv_usec = 0};
+    ::setsockopt(sock.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+    const auto session_of = [](const std::optional<std::vector<diameter_core::Avp>>& avps) {
+        const auto* id =
+            avps.has_value() ? diameter_core::find_avp(*avps, dict::Avp::kSessionId) : nullptr;
+        return id != nullptr ? diameter_core::decode_octet_string(id->data).value_or("") : "";
+    };
+    const auto number_of = [](const std::vector<diameter_core::Avp>& avps) {
+        const auto* n = diameter_core::find_avp(avps, dict::Dcc::kCcRequestNumber);
+        return n != nullptr ? diameter_core::decode_unsigned32(n->data) : std::nullopt;
+    };
+
+    HeldBalance held_up(account);
+    // Three requests at once: were they not served in order, the update would find no session.
+    auto three = ccr(slow_call, kPayingImsi, type::kInitial, 0, 300, std::nullopt);
+    for (const auto& next :
+         {ccr(slow_call, kPayingImsi, type::kUpdate, 1, 300, 300),
+          ccr(slow_call, kPayingImsi, type::kTermination, 2, std::nullopt, 60)}) {
+        three.insert(three.end(), next.begin(), next.end());
+    }
+    boost::asio::write(sock, boost::asio::buffer(three));
+    ASSERT_TRUE(HeldBalance::asked());
+
+    boost::asio::write(
+        sock,
+        boost::asio::buffer(ccr(quick_call, kTalkingImsi, type::kInitial, 0, 300, std::nullopt)));
+    const auto quick = read_answer(sock);
+    ASSERT_TRUE(quick.has_value()) << "no answer while the other call waits";
+    EXPECT_EQ(session_of(quick), quick_call);
+    EXPECT_EQ(summarise(*quick).granted_s, std::optional<std::uint32_t>(kGrantSeconds));
+
+    held_up.release();
+    for (std::uint32_t number = 0; number < 3; ++number) {
+        SCOPED_TRACE(number);
+        const auto answer = read_answer(sock);
+        ASSERT_TRUE(answer.has_value());
+        EXPECT_EQ(session_of(answer), slow_call);
+        EXPECT_EQ(number_of(*answer), std::optional<std::uint32_t>(number));
+        EXPECT_EQ(summarise(*answer).result_code, dict::ResultCode::kDiameterSuccess);
+    }
+    // 360 s at 1 EUR for 5 minutes.
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) < 1e-6; }, 10s));
+    EXPECT_NEAR(before - remaining(account), 1.2, 1e-6);
+    EXPECT_EQ(transact(sock, ccr(quick_call, kTalkingImsi, type::kTermination, 1, std::nullopt, 0))
+                  .result_code,
+              dict::ResultCode::kDiameterSuccess);
+}
+
 TEST(ChfReservation, MoneyThatNoSessionCountsIsGivenBack) {
     product_catalog::ProductOfferingStore offerings(
         "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
@@ -971,4 +1055,70 @@ TEST(ChfCreditSession, ACamelCallWithoutAFinalReportIsClosedOnItsLastReport) {
     msc.send_final_report(400);
     EXPECT_TRUE(wait_for_line(chf_log, "which was closed before", 5s));
     EXPECT_NEAR(before - remaining(account), 300.0 / 600.0 * 2.0, 0.01) << "not charged twice";
+}
+
+// ADR-0985, TS 29.078: an MSC has its calls on one association, at the same time. It holds each
+// call until the Continue, a call from a mobile has no calledPartyNumber, and a customer without
+// money gets a ReleaseCall.
+TEST(ChfCapCalls, AnMscHasSeveralCallsAtOnce) {
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices, {{"protocol", "CAP"}});
+    seed_balances();
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    const std::string first = std::string("imsi-") + kPayingImsi;
+    const std::string second = std::string("imsi-") + kTalkingImsi;
+    const double first_before = remaining(first);
+    const double second_before = remaining(second);
+    nf_test::GsmSsf msc;
+    ASSERT_TRUE(msc.connect());
+    const auto key = static_cast<std::int32_t>(kRatingGroup);
+    const auto starts = [&](const char* imsi, std::uint8_t call, bool from_a_mobile) {
+        msc.send_initial_dp(key, imsi, call, from_a_mobile);
+        const auto answer = msc.reply();
+        ASSERT_TRUE(answer.has_value());
+        EXPECT_EQ(answer->call, call);
+        EXPECT_EQ(answer->granted_s, 300);
+        EXPECT_TRUE(answer->goes_on);
+        EXPECT_FALSE(answer->ended);
+    };
+    ASSERT_NO_FATAL_FAILURE(starts(kPayingImsi, 1, false));
+    ASSERT_NO_FATAL_FAILURE(starts(kTalkingImsi, 2, true));
+
+    msc.send_report(300, /*active=*/true, 1);
+    auto answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->call, 1);
+    EXPECT_EQ(answer->granted_s, 300);
+
+    msc.send_initial_dp(key, kBrokeImsi, 3);
+    answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->call, 3);
+    EXPECT_TRUE(answer->ended);
+    EXPECT_TRUE(answer->released);
+
+    for (const auto& [call, seconds] : {std::pair{std::uint8_t{2}, 60}, {std::uint8_t{1}, 450}}) {
+        msc.send_final_report(seconds, call);
+        answer = msc.reply();
+        ASSERT_TRUE(answer.has_value());
+        EXPECT_EQ(answer->call, call);
+        EXPECT_TRUE(answer->ended);
+        EXPECT_FALSE(answer->released);
+    }
+    // 1 EUR for 5 minutes.
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([&] { return held(first) < 1e-6 && held(second) < 1e-6; }, 10s));
+    EXPECT_NEAR(first_before - remaining(first), 1.5, 0.001);
+    EXPECT_NEAR(second_before - remaining(second), 0.2, 0.001);
 }

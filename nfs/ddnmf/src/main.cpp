@@ -38,9 +38,9 @@
 
 #include "aka_crypto/hex.hpp"
 #include "app_keys/key_source.hpp"
+#include "app_keys/phone_listener.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
-#include "pc3a_listener.hpp"
 #include "service.hpp"
 
 namespace {
@@ -290,14 +290,16 @@ int main() {
     });
 
     const auto address = nf_config::require<std::string>(config, "pc3a_bind_address");
-    const ddnmf::Pc3aListener listener(
-        {.address = address,
+    const app_keys::PhoneListener listener(
+        {.name = "ddnmf",
+         .media_type = ddnmf::kMediaType,
+         .address = address,
          .port = nf_config::require<unsigned short>(config, "pc3a_port"),
          .threads = static_cast<std::size_t>(between(config, "pc3a_threads", 1, 1024)),
          .most_connections =
              static_cast<std::size_t>(between(config, "pc3a_max_connections", 1, 1'000'000))},
         [&](const std::string& name_space,
-            const std::string& id) -> std::optional<ddnmf::PhoneKey> {
+            const std::string& id) -> std::optional<app_keys::PhoneContext> {
             if (name_space != kAkma && name_space != kGba) {
                 return std::nullopt;
             }
@@ -307,9 +309,11 @@ int main() {
                 spdlog::info("ddnmf: no key for a phone: {}", found.error().why);
                 return std::nullopt;
             }
-            return ddnmf::PhoneKey{.key = found->key, .supi = found->supi, .until = found->until};
+            return *found;
         },
-        service);
+        [&](const app_keys::PhoneContext& phone, const std::string& document) {
+            return service.handle(phone.supi, document);
+        });
     spdlog::info("ddnmf: PC3a at https://{}:{} (TLS 1.3, key of the SIM), metrics at http://{}/"
                  "metrics",
                  address,

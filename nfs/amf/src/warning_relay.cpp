@@ -1,14 +1,14 @@
 #include "warning_relay.hpp"
 
 #include "sbi_core/json_body.hpp"
-#include "sbi_core/multipart.hpp"
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <chrono>
 #include <set>
-#include <thread>
+
+#include "n2_notification.hpp"
 
 namespace amf {
 
@@ -34,16 +34,10 @@ Response refuse(int status, const std::string& detail, const char* cause, NamfCa
                               .dump());
 }
 
-// GlobalRanNodeId and Tai as one text, whatever the case of their hexadecimal digits.
-std::string key_of(const json& value) {
-    auto text = value.dump();
-    std::ranges::transform(text, text.begin(), [](unsigned char c) { return std::tolower(c); });
-    return text;
-}
 std::set<std::string> keys_of(const json& data, const char* list) {
     std::set<std::string> out;
     for (const auto& item : data.value(list, json::array())) {
-        out.insert(key_of(item));
+        out.insert(lower_case(item));
     }
     return out;
 }
@@ -110,12 +104,12 @@ Response WarningRelay::transfer(const json& data, const std::vector<std::uint8_t
     const auto sent = gnbs_.send_to(
         [&](const ngap::RanNodeInfo& node) {
             if (!nodes.empty()) {
-                return nodes.contains(key_of(node.id));
+                return nodes.contains(lower_case(node.id));
             }
             bool serves = wanted.empty();
             for (const auto& tai : node.tais) {
-                serves = serves || wanted.contains(key_of(tai));
-                unknown.erase(key_of(tai));
+                serves = serves || wanted.contains(lower_case(tai));
+                unknown.erase(lower_case(tai));
             }
             return serves && rat == "NR"; // no ng-eNB is ever registered (NG Setup)
         },
@@ -135,7 +129,7 @@ Response WarningRelay::transfer(const json& data, const std::vector<std::uint8_t
                 {"messageIdentifier", message->message_id}};
     if (data.contains("taiList") && nodes.empty()) {
         for (const auto& tai : data.at("taiList")) {
-            if (unknown.contains(key_of(tai))) {
+            if (unknown.contains(lower_case(tai))) {
                 answer["unknownTaiList"].push_back(tai);
             }
         }
@@ -235,37 +229,10 @@ void WarningRelay::notify(const char* information_class,
         }
         const auto uri = subscription.at("n2NotifyCallbackUri").get<std::string>();
         if (!worker_.try_post(
-                [this, uri, notification, body = std::string(pdu.begin(), pdu.end())] {
-                    send(uri, notification, body);
-                })) {
+                [this, uri, notification, pdu] { post_n2(client_, uri, notification, pdu); })) {
             spdlog::error("amf: too many notifications about warnings wait, one to {} is lost",
                           uri);
         }
-    }
-}
-
-void WarningRelay::send(const std::string& uri, const json& data, const std::string& pdu) {
-    const auto body = sbi_core::multipart::encode({{"application/json", std::nullopt, data.dump()},
-                                                   {"application/vnd.3gpp.ngap", "n2", pdu}});
-    constexpr int kAttempts = 3;
-    for (int attempt = 1; attempt <= kAttempts; ++attempt) {
-        sbi_core::http2::ClientRequest req;
-        req.method = "POST";
-        req.url = uri;
-        req.headers.emplace("content-type", body.content_type_header);
-        req.body = body.body;
-        const auto resp = client_.send(req);
-        if (resp.has_value() && resp->status < 500) {
-            if (resp->status >= 300) {
-                spdlog::warn("amf: {} refuses a notification: HTTP {}", uri, resp->status);
-            }
-            return;
-        }
-        spdlog::warn("amf: a notification about a warning to {}, attempt {}: {}",
-                     uri,
-                     attempt,
-                     resp.has_value() ? "HTTP " + std::to_string(resp->status) : resp.error());
-        std::this_thread::sleep_for(std::chrono::milliseconds(200 * attempt));
     }
 }
 

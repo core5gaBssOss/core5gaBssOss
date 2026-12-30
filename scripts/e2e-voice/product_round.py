@@ -36,7 +36,7 @@ and its lines with their CDRs. bills.tsv, from Doris, for the same period:
   AND invocation_time_stamp >= S AND invocation_time_stamp < S GROUP BY subscriber_identifier
 
 Exits with 1 when something differs. CERT_DIR, NRF_BASE, CHF_BASE, CATALOG_BASE and PROVISIONING_BASE as in the
-other scripts here; CHF_DIAMETER (default 127.0.0.1:3868).
+other scripts here; CHF_DIAMETER (default 127.0.0.1:3868); CHF_CAP (default 127.0.0.1:2905, SCTP).
 """
 import argparse
 import collections
@@ -61,6 +61,11 @@ SEGMENTS = (CONSUMER, ENTERPRISE)
 FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
+CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
+# APIs of the NEF with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981).
+TAGS, DRONES, VEHICLES, ANALYTICS = 14, 15, 16, 17
+API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
+             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure"}
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -72,8 +77,30 @@ WIFI = ["WLAN", "TRUSTED_WLAN"]
 PARTNER, OTHER = rs.VISITED, {"mcc": "001", "mnc": "02"}
 
 
-def p(name, rating_group, amount, unit, eur, scope=None, pooling=None):
-    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling,
+CHANGES = sb.ORDERS.replace("customerOrder", "customerChange")
+# Bought for a time next to the customer's own product, for one price: {offering: (days, EUR)} (ADR-0986).
+PASSES = {"day pass, one price": (1, 3.0)}
+OWN_PRODUCT = "Data 10 GB"
+
+
+# ADR-0987. The most that a company, its department and the employee may spend here, in EUR for a consumer (a family, its
+# children and the child). A session holds a grant of 512 MB more than it used, so 500 MB need EUR 0.712 for a while.
+LIMITED = "company limits"
+LEVELS = ("company", "department", "employee")
+FITS, TOO_LITTLE = 1.0, 0.1
+
+
+# What the phone may have once this many EUR are spent in the month: `policy_counters` of config/chf.json with
+# `policy_counter_actions` of config/pcf.json. The offering names the network profile with that counter (ADR-0988).
+SPEED = "speed steps"
+SPEED_STEPS = ((10, "100 Mbps"), (20, "10 Mbps"), (30, "1 Mbps"))
+PROFILES = {SPEED: "rfs-5g-data-speed-limit"}
+PCF = os.environ.get("PCF_URL", "https://127.0.0.1:7783") + "/npcf-smpolicycontrol/v1/sm-policies"
+
+
+def p(name, rating_group, amount, unit, eur, scope=None, pooling=None, at_once=1):
+    """at_once: how many of these units the CHF grants together (`unitsPerGrant`, ADR-0989)."""
+    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling, "at_once": at_once,
             **({"scope": scope} if scope else {})}
 
 
@@ -83,6 +110,8 @@ def gb(name, eur, scope=None):
 
 # Consumer prices. A scoped price stands before the general one of the same offering: the first that fits is taken.
 OFFERINGS = {
+    LIMITED: [gb("1 GB", 1.0)],
+    SPEED: [gb("1 GB", 10.0)],
     "24-hour pass": [p("24 hours", DATA, 1, "DAY", 2.4)],
     "1-hour pass": [p("1 hour", DATA, 1, "HOUR", 0.6)],
     "7-day pass": [p("7 days", DATA, 7, "DAY", 14.0)],
@@ -105,7 +134,9 @@ OFFERINGS = {
     "roaming": [gb("partner, on Wi-Fi", 3.0, {"servingCNPlmnId": PARTNER, "ratType": WIFI}),
                 gb("partner network", 5.0, {"servingCNPlmnId": PARTNER}), gb("abroad", 20.0, {"roaming": True}),
                 gb("home", 1.0, {"roaming": False})],
-    "calls": [p("VoNR", VONR, 1, "MIN", 0.06, {"protocol": "Ro"}), p("VoLTE", VOLTE, 1, "MIN", 0.03, {"protocol": "Ro"})],
+    "calls": [p("VoNR", VONR, 1, "MIN", 0.06, {"protocol": "Ro"}, at_once=5),
+              p("VoLTE", VOLTE, 1, "MIN", 0.03, {"protocol": "Ro"}, at_once=5)],
+    "2G and 3G calls": [p("2G", CALL_2G, 1, "MIN", 0.08, at_once=5), p("3G", CALL_3G, 1, "MIN", 0.05, at_once=5)],
     "data, minutes and SMS as one": [p("5 GB", [DATA, VONR, SMS], 5, "GB", 10.0,
                                        pooling={"octetsPerSecond": 100000, "octetsPerServiceUnit": 1000000})],
     "SMS 100": [p("SMS", SMS, 100, "unit", 4.0)],
@@ -115,6 +146,12 @@ OFFERINGS = {
     "API calls": [p("call", API, 1000, "unit", 4.0)],
     "4G data": [gb("company access point", 1.0, {"protocol": "Gy", "Gy.Called-Station-Id": "office"}),
                 gb("4G", 3.0, {"protocol": "Gy"}), gb("5G", 9.0)],
+    "tracking of goods": [p("request", TAGS, 100, "unit", 5.0)],
+    "drone services": [p("request", DRONES, 100, "unit", 10.0), gb("data of a drone", 4.0, {"sNSSAI": URLLC}), gb("other data", 2.0)],
+    "vehicle services": [p("request", VEHICLES, 100, "unit", 8.0), gb("data of a vehicle", 3.0, {"sNSSAI": V2X}),
+                         gb("other data", 2.0)],
+    "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
+    "day pass, one price": [gb("data", 0.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
                      p("MMS", MMS, 100, "unit", 8.0), p("Edge services", EDGE, 100, "unit", 2.0),
@@ -126,23 +163,35 @@ def n40(rating_group=DATA, dnn="internet", upf=None, rat=None, slice_=None, serv
     """A PDU session: Create, Updates, Release. used: one unit (totalVolume, time) with its amount at the end. One Update
     reports 40 percent of it; more data than the CHF grants at once (ADR-0970) is reported grant by grant, as the SMF does."""
     (unit, amount), = used.items()
-    reports = [amount * 2 // 5]
-    if unit == "totalVolume" and amount > GRANT:
-        reports = list(range(GRANT, amount, GRANT))
-    reports.append(amount)
 
-    def body(supi, sequence):
+    def reports(more):
+        if unit == "totalVolume" and amount > GRANT:
+            out = list(range(GRANT, amount, GRANT)) + [amount]
+        else:
+            out = [amount * 2 // 5, amount]
+        for _ in range(more):  # halves the first report
+            out.insert(0, out[0] // 2)
+        return out
+
+    def body(supi, sequence, more=0):
+        used_then = reports(more)
         usage = {"ratingGroup": rating_group, **({"uPFID": upf} if upf else {})}
-        if sequence <= len(reports):
+        if sequence <= len(used_then):
             usage["requestedUnit"] = {}
         if sequence > 1:
-            usage["usedUnitContainer"] = [{"localSequenceNumber": sequence, unit: reports[sequence - 2]}]
+            usage["usedUnitContainer"] = [{"localSequenceNumber": sequence, unit: used_then[sequence - 2]}]
         session = {"pduSessionID": 5, "dnnId": dnn, "hPlmnId": rs.HOME, "servingCNPlmnId": serving or rs.HOME,
                    "networkSlicingInfo": {"sNSSAI": slice_ or S1}, **({"ratType": rat} if rat else {})}
         return {"nfConsumerIdentification": {"nodeFunctionality": "SMF"}, "invocationTimeStamp": now(),
                 "invocationSequenceNumber": sequence, "subscriberIdentifier": supi, "multipleUnitUsage": [usage],
                 "pDUSessionChargingInformation": {"pduSessionInformation": session}}
-    return ("session", rating_group, body, len(reports) + 1)
+    return ("session", rating_group, body, len(reports(0)) + 1)
+
+
+def refused(rating_group=DATA):
+    """A PDU session that gets no data, because a limit is reached. charge() ends the run if it is granted some."""
+    kind, group, body, last = n40(rating_group, totalVolume=0)
+    return (kind, group, body, last, "refused")
 
 
 def event(node, rating_group, units, information):
@@ -175,9 +224,9 @@ def nearby(units):
         "announcingUeHplmnIdentifier": rs.HOME}})
 
 
-def api_call(units):
-    return event("NEF", API, units, {"nEFChargingInformation": {
-        "aPIName": "3gpp-as-session-with-qos", "aPIDirection": "INVOCATION"}})
+def api_call(units, rating_group=API):
+    return event("NEF", rating_group, units, {"nEFChargingInformation": {
+        "aPIName": API_NAMES[rating_group], "aPIDirection": "INVOCATION"}})
 
 
 def gy(octets, report=GB, apn="internet"):
@@ -188,6 +237,11 @@ def gy(octets, report=GB, apn="internet"):
 def call(rating_group, seconds):
     """A call that an IMS node charges over Diameter Ro (TS 32.260). It asks again whenever the granted time is used."""
     return ("diameter", rating_group, ("32260@3gpp.org", 420, "!I", seconds, seconds, b""))
+
+
+def old_call(rating_group, seconds):
+    """A 2G or 3G call that an MSC charges over CAP (TS 29.078). It reports whenever the granted time is used."""
+    return ("cap", rating_group, seconds)
 
 
 def avp(code, data):
@@ -312,8 +366,40 @@ EVERY_SERVICE = [
     ("1 edge request", edge(1), 0.02), ("1 nearby match", nearby(1), 0.04), ("1 API call", api_call(1), 0.01),
 ]
 CASES += [(case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
-OWN_CASES = len(CASES)  # the ones from here on pay from the balance of a family or a department
+# These pay from the balance of a family or a department.
+SHARED_CASES = range(len(CASES), len(CASES) + len(EVERY_SERVICE))
 CASES += [("shared: " + case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
+# New in v0.5.0. New cases go to the end, so a case keeps its number.
+CASES += [
+    ("1 request", "tracking of goods", api_call(1, TAGS), 0.05),
+    ("10 requests", "tracking of goods", api_call(10, TAGS), 0.5),
+    ("all 100 requests", "tracking of goods", api_call(100, TAGS), 5.0),
+    ("1 request", "drone services", api_call(1, DRONES), 0.1),
+    ("all 100 requests", "drone services", api_call(100, DRONES), 10.0),
+    ("data of a drone, 500 MB", "drone services", volume(500, slice_=URLLC), 2.0),
+    ("1 request", "vehicle services", api_call(1, VEHICLES), 0.08),
+    ("all 100 requests", "vehicle services", api_call(100, VEHICLES), 8.0),
+    ("data of a vehicle, 500 MB", "vehicle services", volume(500, slice_=V2X), 1.5),
+    ("1 request", "analytics", api_call(1, ANALYTICS), 0.05),
+    ("20 requests", "analytics", api_call(20, ANALYTICS), 1.0),
+    ("all 1,000 requests", "analytics", api_call(1000, ANALYTICS), 50.0),
+    ("2G, 1 minute", "2G and 3G calls", old_call(CALL_2G, 60), 0.08),
+    ("2G, 10 minutes", "2G and 3G calls", old_call(CALL_2G, 600), 0.8),
+    ("3G, 1 minute", "2G and 3G calls", old_call(CALL_3G, 60), 0.05),
+    ("3G, 10 minutes", "2G and 3G calls", old_call(CALL_3G, 600), 0.5),
+    ("1 MB", "day pass, one price", volume(1), 0.0),
+    ("10 GB", "day pass, one price", volume(10000), 0.0),
+]
+# One case below and one above the limit of each level; the other two levels have enough.
+LIMIT_CASES = {}
+for level in LEVELS:
+    for case, act, eur, limit in (("within the limit of the " + level, volume(500), 0.5, FITS),
+                                  ("over the limit of the " + level, refused(), 0.0, TOO_LITTLE)):
+        LIMIT_CASES[len(CASES)] = {**dict.fromkeys(LEVELS, 5 * FITS), level: limit}
+        CASES.append((case, LIMITED, act, eur))
+
+# The enterprise customer pays half, so each step is reached by one of the two.
+CASES += [("%d GB" % n, SPEED, volume(1000 * n), 10.0 * n) for n in (1, 2, 4, 6)]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
 # command that test it. test_product_round.py fails in CI when a row has none.
@@ -323,21 +409,27 @@ README_PRODUCTS = {
     "Data bundle": ["bundle:data-10gb", "round:Data 10 GB", "round:Data 100 MB"],
     "Service-unit bundle": ["bundle:sms-1000", "round:SMS 100"],
     "Prepaid / real-time balance": ["bundle:data-10gb", "bundle:combo", "round:all services"],
-    "Tiered / fair-use throttling": ["bundle:speed-steps"],
+    "Tiered / fair-use throttling": ["bundle:speed-steps", "round:speed steps"],
     "Voice + data bundle": ["bundle:combo", "bundle:business-combo", "round:data, minutes and SMS as one", "round:calls"],
     "Roaming bundle": ["bundle:business-roaming", "round:roaming"],
-    "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass", "round:1-hour pass", "round:7-day pass"],
-    "Shared / family / group bundle": ["bundle:family", "round:all services", "command:shared-bills"],
+    "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass", "round:1-hour pass", "round:7-day pass",
+                          "round:day pass, one price"],
+    "Shared / family / group bundle": ["bundle:family", "round:all services", "round:company limits", "command:shared-bills"],
     "Postpaid billing / invoicing": ["bundle:business-combo", "command:bills"],
     "Slice prices (S-NSSAI)": ["bundle:business-slice", "round:price per slice", "round:two slices, one price",
                                "round:slice and data network", "round:calls on a slice"],
-    "Enterprise shared bundle": ["bundle:business-shared", "round:all services", "command:shared-bills"],
+    "Enterprise shared bundle": ["bundle:business-shared", "round:all services", "round:company limits", "command:shared-bills"],
     "4G data": ["round:4G data"],
     "Wi-Fi data": ["round:price per access"],
     "MMS": ["round:MMS 100"],
     "Edge services": ["round:edge services"],
     "Nearby discovery": ["round:nearby discovery"],
     "API calls": ["round:API calls"],
+    "Tracking of goods": ["round:tracking of goods"],
+    "Drone services": ["round:drone services"],
+    "Vehicle services": ["round:vehicle services"],
+    "Analytics": ["round:analytics"],
+    "2G and 3G calls": ["round:2G and 3G calls"],
 }
 
 
@@ -350,17 +442,17 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def token(scope):
-    return json.loads(rs.curl(*rs.tls(), "-d", "grant_type=client_credentials&nfInstanceId=%s&targetNfType=CHF&scope=%s"
-                              % (rs.AF, scope), rs.NRF + "/oauth2/token"))["access_token"]
+def token(scope, producer="CHF"):
+    return json.loads(rs.curl(*rs.tls(), "-d", "grant_type=client_credentials&nfInstanceId=%s&targetNfType=%s&scope=%s"
+                              % (rs.AF, producer, scope), rs.NRF + "/oauth2/token"))["access_token"]
 
 
 def post_many(requests, want, tls, scope=None, keep_body=False):
-    """{key: (url, body)} -> {key: Location, or the answer with keep_body}. A new token for each batch. Ends at a wrong status."""
+    """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status."""
     done, items = {}, list(requests.items())
     for start in range(0, len(items), BATCH):
         part = items[start:start + BATCH]
-        bearer, blocks = token(scope) if scope else None, []
+        bearer, blocks = token(scope, "PCF" if scope and scope.startswith("npcf") else "CHF") if scope else None, []
         for n, (_, (url, body)) in enumerate(part):
             lines = ["url = " + sb.quoted(url), 'header = "content-type: application/json"',
                      "data-binary = " + sb.quoted(json.dumps(body)),
@@ -375,7 +467,8 @@ def post_many(requests, want, tls, scope=None, keep_body=False):
         for line in out.stdout.split("\n"):
             fields = line.split()
             if len(fields) in (2, 3) and fields[0].isdigit() and fields[1].isdigit():
-                answers[int(fields[0])] = (fields[1], body if keep_body else "".join(fields[2:]))
+                location = "".join(fields[2:])
+                answers[int(fields[0])] = (fields[1], (location, body) if keep_body == "both" else body if keep_body else location)
                 body = ""
             else:
                 body += line
@@ -401,14 +494,15 @@ def exchange(sock, command, application, body):
 
 
 def diameter(customers):
-    """[(supi, rating group, (context, unit AVP, its format, amount, report, extra))]: one session each, in turn.
+    """[(supi, rating group, (context, unit AVP, its format, amount, report, extra), visit, more)]: one session each, in
+    turn. The first `more` reports are of one unit only.
     No session uses more than the CHF granted."""
     host, port = os.environ.get("CHF_DIAMETER", "127.0.0.1:3868").rsplit(":", 1)
     peer = avp(264, "peer.product-round.example") + avp(296, "product-round.example")
     requests = 0
     with socket.create_connection((host, int(port)), timeout=20) as sock:
         exchange(sock, 257, 0, peer)
-        for supi, rating_group, (context, unit, form, left, report, extra) in customers:
+        for supi, rating_group, (context, unit, form, left, report, extra), visit, more in customers:
             number = used = 0
             while True:
                 left -= used
@@ -417,26 +511,158 @@ def diameter(customers):
                 units = avp(432, rating_group) + (avp(437, asked) if kind < 3 else b"")
                 if number:
                     units += avp(446, avp(unit, struct.pack(form, used)))
-                answer = exchange(sock, 272, 4, avp(263, "product-round;%s;1" % supi) + peer + avp(283, "5gc-r19.local")
+                answer = exchange(sock, 272, 4, avp(263, "product-round;%s;%s" % (supi, visit)) + peer + avp(283, "5gc-r19.local")
                                   + avp(258, 4) + avp(461, context) + avp(416, kind) + avp(415, number)
                                   + avp(443, avp(450, 1) + avp(444, supi.removeprefix("imsi-"))) + extra + avp(456, units))
                 number += 1
                 if kind == 3:
                     break
                 granted = avps(avps(answer.get(456, b"")).get(431, b"")).get(unit)
-                used = min(left, report, struct.unpack(form, granted)[0]) if granted else 0
+                used = min(left, 1 if number <= more else report, struct.unpack(form, granted)[0]) if granted else 0
                 if not used:
                     raise SystemExit("%s: no units granted over Diameter" % supi)
             requests += number
     return requests
 
 
-def parallel_diameter(customers, connections):
+def tlv(tag, *parts):
+    """BER (X.690). tag: its octets as a number."""
+    value = b"".join(parts)
+    size = len(value)
+    length = bytes([size]) if size < 128 else bytes([0x81, size])  # nothing here is longer than 255
+    return tag.to_bytes((tag.bit_length() + 7) // 8, "big") + length + value
+
+
+def number_octets(n):
+    return n.to_bytes(n.bit_length() // 8 + 1, "big")
+
+
+def tlvs(data):
+    """[(first octet of the tag, value)]. The CHF sends no tag number above 30."""
+    out, at = [], 0
+    while at + 2 <= len(data):
+        size, head = data[at + 1], 2
+        if size & 0x80:
+            head += size & 0x7F
+            size = int.from_bytes(data[at + 2:at + head], "big")
+        out.append((data[at], data[at + head:at + head + size]))
+        at += head + size
+    return out
+
+
+def inside(data, *path):
+    """The value at the end of a path of tags, else None."""
+    for tag in path:
+        data = next((value for t, value in tlvs(data) if t == tag), None)
+        if data is None:
+            return None
+    return data
+
+
+def m3ua(kind, body=b""):
+    return b"\x01\0" + kind + struct.pack("!I", 8 + len(body)) + body
+
+
+def tcap(message):
+    """In an SCCP unitdata message from the MSC (SSN 8) to the CHF (SSN 6), in M3UA (RFC 4666)."""
+    unit = struct.pack("!IIBBBB", 1, 2, 3, 2, 0, 0) + bytes([9, 0, 3, 5, 7, 2, 0x42, 6, 2, 0x42, 8, len(message)]) + message
+    return m3ua(b"\x01\x01", struct.pack("!HH", 0x0210, 4 + len(unit)) + unit + b"\0" * (-len(unit) % 4))
+
+
+def initial_dp(service_key, imsi):
+    digits = imsi + "f" * (len(imsi) % 2)
+    tbcd = bytes.fromhex("".join(digits[i + 1] + digits[i] for i in range(0, len(digits), 2)))
+    # serviceKey, calledPartyNumber, callingPartyNumber, eventTypeBCSM collectedInfo, iMSI
+    argument = tlv(0x30, tlv(0x80, number_octets(service_key)), tlv(0x82, b"\0\x11\x22"), tlv(0x83, b"\0\x33\x44"),
+                   tlv(0x9C, b"\x0c"), tlv(0x9F32, tbcd))
+    # The dialogue request with capssf-scfGenericAC, 0.4.0.0.1.23.3.4, in the structured dialogue of Q.773, 0.0.17.773.1.1.1.
+    context = tlv(0x60, tlv(0xA1, tlv(0x06, bytes([4, 0, 0, 1, 23, 3, 4]))))
+    dialogue = tlv(0x6B, tlv(0x28, tlv(0x06, bytes([0, 17, 0x86, 5, 1, 1, 1])), tlv(0xA0, context)))
+    return tcap(tlv(0x62, tlv(0x48, b"\0\0\x04\x02"), dialogue,
+                    tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\0"), argument))))
+
+
+def charging_report(seconds, active, call=b"\0\0\0\x01"):
+    """call: the transaction ID that the CHF gave it."""
+    # timeDurationChargingResult: the party, timeIfNoTariffSwitch in 100 ms, legActive when it is not
+    result = tlv(0xA0, tlv(0xA0, tlv(0x81, b"\x01")), tlv(0xA1, tlv(0x80, number_octets(seconds * 10))),
+                 b"" if active else tlv(0x82, b"\0"))
+    return tcap(tlv(0x65, tlv(0x48, b"\0\0\x04\x02"), tlv(0x49, call),
+                    tlv(0x6C, tlv(0xA1, tlv(0x02, b"\x01"), tlv(0x02, b"\x24"), tlv(0x04, result)))))
+
+
+def cap_answer(data):
+    """(what, the CHF's transaction ID). what: the seconds that an ApplyCharging (operation 35) grants, or "end"."""
+    if data[2:4] != b"\x01\x01":
+        raise SystemExit("CAP: not an M3UA data message")
+    unit = data[8 + 4 + 12:]  # M3UA header, parameter header, Protocol Data header
+    message = unit[4 + unit[4] + 1:][:unit[4 + unit[4]]]
+    (tag, body), = tlvs(message)
+    if tag == 0x64:
+        return "end", None
+    for _, invoke in tlvs(inside(body, 0x6C) or b""):
+        fields = tlvs(invoke)
+        if (0x02, b"\x23") in fields[1:]:
+            # The billing characteristics are an octet string that holds timeDurationCharging [0], maxCallPeriodDuration [0].
+            period = inside(fields[-1][1], 0x80, 0xA0, 0x80)
+            return int.from_bytes(period, "big") // 10 if period else None, inside(body, 0x48)
+    return None, inside(body, 0x48)
+
+
+def cap(customers):
+    """[(supi, rating group, seconds, visit, more)]: one call each, in turn."""
+    host, port = os.environ.get("CHF_CAP", "127.0.0.1:2905").rsplit(":", 1)
+    messages = 0
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP) as sock:
+        sock.settimeout(20)
+        sock.connect((host, int(port)))
+        for start in (m3ua(b"\x03\x01"), m3ua(b"\x04\x01", struct.pack("!HHI", 0x000B, 8, 1))):  # ASP Up, ASP Active
+            sock.sendall(start)
+            sock.recv(4096)
+        for supi, service_key, seconds, _, more in customers:
+            used, reports, message = 0, 0, initial_dp(service_key, supi.removeprefix("imsi-"))
+            while True:
+                sock.sendall(message)
+                granted, call = cap_answer(sock.recv(4096))
+                messages += 1
+                if used == seconds:
+                    if granted != "end":
+                        raise SystemExit("%s: the CHF does not end the call" % supi)
+                    break
+                if not granted or granted == "end":
+                    raise SystemExit("%s: no time granted over CAP" % supi)
+                reports += 1
+                used = min(seconds, used + (1 if reports <= more else granted))
+                message = charging_report(used, used < seconds, call)
+    return messages
+
+
+def limits_of(case, segment, visits=1):
+    """{level: EUR}. One that is reached stays so, however often the customer comes."""
+    return {level: eur * FACTOR[segment] * (1 if eur == TOO_LITTLE else visits) for level, eur in LIMIT_CASES[case].items()}
+
+
+def limits_sql(c, visits=1):
+    """The shared balance of a customer with company limits, and the limits, for `visits` sessions: SQL."""
+    limits = limits_of(c["case"], c["segment"], visits)
+    row = ("INSERT INTO balance_mgmt.spending_limit(bucket_id,party_id,parent_id,amount,period) "
+           "VALUES('%s','%s',%s,%.6f,'none') ON CONFLICT (bucket_id,party_id) DO NOTHING;")
+    return [balance_sql(c["bucket"], limits["company"]), sb.PARTY_SQL % {"bucket": c["bucket"], "supi": c["supi"], "n": 0},
+            row % (c["bucket"], "sales", "NULL", limits["department"]),
+            row % (c["bucket"], c["supi"], "'sales'", limits["employee"])]
+
+
+def balance_sql(bucket, eur):
+    return ("INSERT INTO balance_mgmt.bucket(id,usage_type,remaining_value_unit,remaining_value_amount,status,is_shared) "
+            "VALUES('%s','monetary','EUR',%.4f,'active',true) ON CONFLICT (id) DO NOTHING;" % (bucket, eur))
+
+
+def in_parallel(protocol, customers, connections):
     results, failures = [], []
 
     def work(part):
         try:
-            results.append(diameter(part))
+            results.append(protocol(part))
         except (SystemExit, OSError) as e:
             failures.append(str(e))
     threads = [threading.Thread(target=work, args=(customers[n::connections],)) for n in range(connections)]
@@ -456,11 +682,15 @@ def customers_of(first_imsi, each):
         for segment in SEGMENTS:
             for k in range(each):
                 supi = "imsi-%015d" % (first_imsi + len(out))
-                shared = number >= OWN_CASES
+                shared = number in SHARED_CASES
                 name = "family" if segment == CONSUMER else "department"
+                limited = LIMIT_CASES.get(number)
                 out.append({"supi": supi, "case": number, "segment": segment, "rg": act[1], "eur": eur * FACTOR[segment],
-                            "bucket": "round-%s-%015d-%d" % (name, first_imsi, k) if shared else supi, "shared": shared,
-                            "prepaid": shared or segment == CONSUMER})
+                            "bucket": ("limited-" + supi if limited else
+                                       "round-%s-%015d-%d" % (name, first_imsi, k) if shared else supi), "shared": shared,
+                            **({"holds": limits_of(number, segment)["company"]} if limited else {}),
+                            "once": PASSES.get(offering, (0, 0.0))[1] * FACTOR[segment],  # the price of a pass
+                            "prepaid": shared or bool(limited) or segment == CONSUMER})
     return out
 
 
@@ -478,9 +708,10 @@ def cmd_shared(args):
     for c in customers_of(args.first_imsi, args.each):
         if c["shared"]:
             members[c["bucket"]].append(c["supi"])
+        if "holds" in c:
+            print("\n".join(limits_sql(c)))
     for bucket, supis in members.items():
-        print("INSERT INTO balance_mgmt.bucket(id,usage_type,remaining_value_unit,remaining_value_amount,status,is_shared) "
-              "VALUES('%s','monetary','EUR',%.2f,'active',true) ON CONFLICT (id) DO NOTHING;" % (bucket, START))
+        print(balance_sql(bucket, START))
         for n, supi in enumerate(supis):
             print(sb.PARTY_SQL % {"bucket": bucket, "supi": supi, "n": n})
     print("COMMIT;")
@@ -494,14 +725,31 @@ def make_offerings():
             made = []
             for item in prices:
                 body = sb.price_body("LAB product round", {**item, "eur": item["eur"] * FACTOR[segment]})
-                if item["pooling"]:
-                    body["prodSpecCharValueUse"].append({"id": "pool", "name": "unitPooling",
-                                                         "productSpecCharacteristicValue": [{"value": item["pooling"]}]})
+                for what, value in (("unitPooling", item["pooling"]), ("unitsPerGrant", item["at_once"])):
+                    if value not in (None, 1):
+                        body["prodSpecCharValueUse"].append({"id": what, "name": what,
+                                                             "productSpecCharacteristicValue": [{"value": value}]})
                 made.append({"id": sb.post(sb.CATALOG + "/productOfferingPrice", body)["id"]})
+            term = {}
+            if name in PASSES:
+                days, eur = PASSES[name]
+                once = {"name": "LAB product round: once", "priceType": "oneTime", "lifecycleStatus": "Active",
+                        "price": {"unit": "EUR", "value": eur * FACTOR[segment]}}
+                made.append({"id": sb.post(sb.CATALOG + "/productOfferingPrice", once)["id"]})
+                term = {"productOfferingTerm": [{"name": "duration", "duration": {"amount": days, "units": "day"}}]}
+            if name in PROFILES:
+                term["serviceCandidate"] = {"id": PROFILES[name]}
             ids[name, segment] = sb.post(sb.CATALOG + "/productOffering", {
-                "name": "LAB product round: %s, %s" % (name, segment.lower()), "lifecycleStatus": "Active",
+                **term, "name": "LAB product round: %s, %s" % (name, segment.lower()), "lifecycleStatus": "Active",
                 "isSellable": True, "productOfferingPrice": made})["id"]
     return ids
+
+
+def buy(customers, ids):
+    """Those with a pass buy it, next to the product they ordered."""
+    post_many({c["supi"]: (CHANGES, {"idempotencyKey": "pass-" + c["supi"], "supi": c["supi"], "action": "buy",
+                                     "productOfferingId": ids[CASES[c["case"]][1], c["segment"]]})
+               for c in customers if c["once"]}, "200", sb.curl_tls())
 
 
 def step(sequence, last):
@@ -509,16 +757,79 @@ def step(sequence, last):
     return "create" if sequence == 1 else "update" if sequence < last else "release" if sequence == last else None
 
 
-def cmd_run(args):
-    began, ids, customers = time.time(), make_offerings(), customers_of(args.first_imsi, args.each)
+def order(customers, ids, first_msisdn):
     # These customers never register, so their SIM has no real key.
     post_many({c["supi"]: (sb.ORDERS, {
-        "idempotencyKey": "round-" + c["supi"], "supi": c["supi"], "msisdn": str(args.first_msisdn + i),
+        "idempotencyKey": "round-" + c["supi"], "supi": c["supi"], "msisdn": str(first_msisdn + i),
         "segment": c["segment"], "chargingMode": "PREPAID" if c["prepaid"] else "POSTPAID",
-        "productOfferingId": ids[CASES[c["case"]][1], c["segment"]],
+        "productOfferingId": ids[OWN_PRODUCT if c["once"] else CASES[c["case"]][1], c["segment"]],
         "individual": {"givenName": "Round", "familyName": "Customer %d" % i},
-        "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": START if c["prepaid"] else 0},
+        "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": c.get("start", START) if c["prepaid"] else 0},
         "sim": {"k": "0" * 32, "opc": "1" * 32}}) for i, c in enumerate(customers)}, "201", sb.curl_tls())
+
+
+def charge(uses, visit, say=print):
+    """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR."""
+    of = collections.defaultdict(list)
+    for supi, act, more in uses:
+        of[act[0]].append((supi, act, more))
+    answers = post_many({supi: (rs.SESSIONS, act[2](supi, 1)) for supi, act, _ in of["event"]}, "201", rs.tls(),
+                        "nchf-convergedcharging")
+    done = len(answers)
+    say("%6d event create" % done)
+    refs, sessions = {}, [(supi, act[2], act[3] + more, more) for supi, act, more in of["session"]]
+    nothing = {supi for supi, act, _ in of["session"] if act[-1] == "refused"}
+    for sequence in range(1, max((last for _, _, last, _ in sessions), default=0) + 1):
+        for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
+            requests = {}
+            for supi, body, last, more in sessions:
+                if action == step(sequence, last):
+                    url = refs.get(supi, rs.SESSIONS)
+                    requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
+                                      + ("" if action == "create" else "/" + action), body(supi, sequence, more))
+            if nothing and sequence == 1 and action == "create":
+                without = {supi: requests.pop(supi) for supi in nothing}
+                for supi, (location, text) in post_many(without, want, rs.tls(), "nchf-convergedcharging", "both").items():
+                    information = json.loads(text)["multipleUnitInformation"][0]
+                    if "grantedUnit" in information or information.get("resultCode") != "QUOTA_LIMIT_REACHED":
+                        raise SystemExit("%s: its limit is reached, but the CHF answered %s" % (supi, information))
+                    refs[supi] = location
+                done += len(without)
+                say("%6d session create refused, a limit is reached" % len(without))
+            if requests:
+                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
+                refs.update(answers if action == "create" else {})
+                done += len(answers)
+                say("%6d session %s, request %d" % (len(answers), action, sequence))
+    for kind, protocol in (("diameter", diameter), ("cap", cap)):
+        if of[kind]:
+            requests = in_parallel(protocol, [(supi, act[1], act[2], visit, more) for supi, act, more in of[kind]], 8)
+            say("%6d sessions over %s, %d requests" % (len(of[kind]), protocol.__name__, requests))
+            done += requests
+    return done
+
+
+def check_speeds(spent):
+    """[(supi, EUR spent in this month)]: the PCF gives a new session of each the speed of its step, or no limit."""
+    asked = {supi: (PCF, {"supi": supi, "pduSessionId": 6, "pduSessionType": "IPV4", "dnn": "internet", "sliceInfo": S1,
+                          "notificationUri": "https://127.0.0.1:9/none", "servingNetwork": rs.HOME})
+             for supi, _ in spent}
+    answers = post_many(asked, "201", rs.tls(), "npcf-smpolicycontrol", "both")
+    post_many({supi: (PCF + location[location.rindex("/"):] + "/delete", {}) for supi, (location, _) in answers.items()},
+              "204", rs.tls(), "npcf-smpolicycontrol")
+    for supi, eur in spent:
+        want = [speed for limit, speed in SPEED_STEPS if eur >= limit][-1:]
+        rules = json.loads(answers[supi][1]).get("sessRules", {}).values()
+        got = {r["authSessAmbr"]["downlink"] for r in rules if "authSessAmbr" in r} & {speed for _, speed in SPEED_STEPS}
+        if got != set(want):
+            raise SystemExit("WRONG %s: spent EUR %.2f, speed %s, expected %s" % (supi, eur, sorted(got), want or "no limit"))
+    print("%6d customers have the speed of their step" % len(spent))
+
+
+def cmd_run(args):
+    began, ids, customers = time.time(), make_offerings(), customers_of(args.first_imsi, args.each)
+    order(customers, ids, args.first_msisdn)
+    buy(customers, ids)
     with open(args.out, "w") as f:
         json.dump(customers, f)
     print("%d offerings, %d customers %s to %s in %d s; %d s for the CHF to read the catalogue"
@@ -527,29 +838,10 @@ def cmd_run(args):
     for (rating_group, segment), (n, eur) in sorted(totals(customers).items()):
         print("%6d charges in rating group %-2d, %-10s EUR %.6f in all" % (n, rating_group, segment.lower(), eur))
     began = time.time()
-    by_kind = collections.defaultdict(list)
-    for c in customers:
-        by_kind[CASES[c["case"]][2][0]].append(c)
     rs.token()  # registers this client at the NRF
-    answers = post_many({c["supi"]: (rs.SESSIONS, CASES[c["case"]][2][2](c["supi"], 1)) for c in by_kind["event"]}, "201",
-                        rs.tls(), "nchf-convergedcharging")
-    print("%6d event create" % len(answers), flush=True)
-    refs, sessions = {}, [(c["supi"], *CASES[c["case"]][2][2:]) for c in by_kind["session"]]
-    for sequence in range(1, max((last for _, _, last in sessions), default=0) + 1):
-        for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
-            requests = {}
-            for supi, body, last in sessions:
-                if action == step(sequence, last):
-                    url = refs.get(supi, rs.SESSIONS)
-                    requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
-                                      + ("" if action == "create" else "/" + action), body(supi, sequence))
-            if requests:
-                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
-                refs.update(answers if action == "create" else {})
-                print("%6d session %s, request %d" % (len(answers), action, sequence), flush=True)
-    peers = [(c["supi"], c["rg"], CASES[c["case"]][2][2]) for c in by_kind["diameter"]]
-    requests = parallel_diameter(peers, 8)
-    print("%6d Diameter sessions, %d requests; all charged in %d s" % (len(peers), requests, time.time() - began))
+    requests = charge([(c["supi"], CASES[c["case"]][2], 0) for c in customers], "1")
+    print("%d requests; all charged in %d s" % (requests, time.time() - began))
+    check_speeds([(c["supi"], c["eur"]) for c in customers if CASES[c["case"]][1] == SPEED])
     return 0
 
 
@@ -570,12 +862,12 @@ def cmd_check(args):
             have[bucket] = (float(remaining), float(reserved or 0))
     spent = collections.Counter()
     for c in expected:
-        spent[c["bucket"]] += c["eur"] if c["prepaid"] else 0
+        spent[c["bucket"]] += c["eur"] + c.get("once", 0) if c["prepaid"] else 0
     good, total, wrong = collections.Counter(), collections.Counter(), []
     for c in expected:
         got = charged[c["supi"]]
         remaining, reserved = have.get(c["bucket"], (float("nan"), 0.0))
-        left = (START if c["prepaid"] else 0.0) - spent[c["bucket"]]
+        left = (c.get("holds", START) if c["prepaid"] else 0.0) - spent[c["bucket"]]
         right = (len(got) == 1 and got[0][0] == str(c["rg"]) and abs(got[0][1] - c["eur"]) <= TOLERANCE
                  and abs(remaining - left) <= TOLERANCE and abs(reserved) <= TOLERANCE)
         total[c["case"], c["segment"]] += 1
@@ -584,7 +876,8 @@ def cmd_check(args):
             wrong.append("WRONG %s: charged %s, expected rating group %s EUR %.6f; balance %.6f and %.6f held, expected %.6f and 0"
                          % (c["supi"], got, c["rg"], c["eur"], remaining, reserved, left))
     for number, (case, offering, _, eur) in enumerate(CASES):
-        parts = ["%d of %d %s at EUR %.6f" % (good[number, s], total[number, s], s.lower(), eur * FACTOR[s]) for s in SEGMENTS]
+        price = eur + PASSES.get(offering, (0, 0.0))[1]
+        parts = ["%d of %d %s at EUR %.6f" % (good[number, s], total[number, s], s.lower(), price * FACTOR[s]) for s in SEGMENTS]
         bad = any(good[number, s] != total[number, s] for s in SEGMENTS)
         print("%s %3d %s | %s: %s" % ("WRONG" if bad else "ok   ", number + 1, offering, case, ", ".join(parts)))
     print("\n".join(wrong[:20]))
@@ -633,6 +926,9 @@ def cmd_shared_bills(args):
             members = groups[segment, bucket]
             accounts[bucket], want[bucket] = {}, (sum(c["eur"] for c in members), len(members))
             company += members if segment == ENTERPRISE else []
+    for c in [c for c in read_expected(args.expected) if c.get("once") and c["segment"] == ENTERPRISE][:args.bills]:
+        account = "acc-" + c["supi"]  # a pass is one line, its data costs nothing more
+        accounts[account], want[account] = {"subscriberIdentifier": c["supi"]}, (c["once"], 1)
     accounts["company"] = {"subscriberIdentifiers": [c["supi"] for c in company]}
     want["company"] = (sum(c["eur"] for c in company), len(company))
     return 1 if compare_bills(billing_api(args, accounts), want) or not company else 0

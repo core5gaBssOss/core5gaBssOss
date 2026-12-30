@@ -28,6 +28,7 @@ public:
 
     // Why no SMF was found, as the 5GMM cause the UE gets (TS 24.501 5.4.5.3.1 case e).
     enum class Refusal : std::uint8_t {
+        UasServicesNotAllowed = 79,
         PayloadNotForwarded = 90,
         DnnNotSupportedInSlice = 91,
     };

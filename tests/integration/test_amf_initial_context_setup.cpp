@@ -6,8 +6,19 @@
 #include <cstdint>
 #include <vector>
 
+#include "handover_messages.hpp"
 #include "initial_context_setup.hpp"
+#include "ngap_core/ngap_codec.hpp"
 #include "ngap_test_gnb.hpp"
+#include "v2x.hpp"
+
+extern "C" {
+#include <InitiatingMessage.h>
+#include <LTEV2XServicesAuthorized.h>
+#include <NGAP-PDU.h>
+#include <NRUESidelinkAggregateMaximumBitrate.h>
+#include <SuccessfulOutcome.h>
+}
 
 #include <gtest/gtest.h>
 
@@ -180,4 +191,77 @@ TEST(AmfInitialContextSetup, ResponseSessionListsAreDecoded) {
     ASSERT_TRUE(plain.has_value());
     EXPECT_TRUE(plain->setup.empty());
     EXPECT_TRUE(plain->failed.empty());
+}
+
+// ADR-0976, TS 23.287 6.5: V2X over PC5.
+TEST(AmfV2x, OnlyWhatThePhoneHasAndTheSubscriptionAllows) {
+    using nlohmann::json;
+    const json subscription{{"nrV2xServicesAuth", {{"vehicleUeAuth", "AUTHORIZED"}}},
+                            {"nrUePc5Ambr", "2.5 Mbps"},
+                            {"lteV2xServicesAuth", {{"pedestrianUeAuth", "AUTHORIZED"}}},
+                            {"ltePc5Ambr", "300 Kbps"}};
+    EXPECT_TRUE(amf::v2x_context(subscription, {}).empty());
+    EXPECT_EQ(amf::v2x_context(subscription, {.lte = false, .nr = true}),
+              json({{"nrV2xServicesAuth", {{"vehicleUeAuth", "AUTHORIZED"}}},
+                    {"nrUeSidelinkAmbr", "2.5 Mbps"}}));
+    EXPECT_EQ(amf::v2x_context(subscription, {.lte = true, .nr = true}).size(), 4U);
+    EXPECT_TRUE(amf::v2x_context({{"nrV2xServicesAuth", {{"vehicleUeAuth", "NOT_AUTHORIZED"}}}},
+                                 {.lte = true, .nr = true})
+                    .empty());
+    EXPECT_TRUE(amf::v2x_context(json::object(), {.lte = true, .nr = true}).empty());
+}
+
+TEST(AmfV2x, GoesWithBothHandovers) {
+    amf::V2xForGnb v2x;
+    v2x.context = {{"nrV2xServicesAuth", {{"vehicleUeAuth", "AUTHORIZED"}}},
+                   {"nrUeSidelinkAmbr", "2.5 Mbps"},
+                   {"lteV2xServicesAuth", {{"pedestrianUeAuth", "AUTHORIZED"}}},
+                   {"lteUeSidelinkAmbr", "fast"}}; // no BitRate: left out
+    const auto check = [](const ConcreteProtocolIE_Container_t* ies) {
+        const auto* rate_ie = ngap::find_ie(ies, 218);
+        ASSERT_NE(rate_ie, nullptr);
+        auto* rate = static_cast<NRUESidelinkAggregateMaximumBitrate_t*>(
+            ngap::decode_ie_value(&asn_DEF_NRUESidelinkAggregateMaximumBitrate, *rate_ie));
+        unsigned long bits = 0;
+        asn_INTEGER2ulong(&rate->uESidelinkAggregateMaximumBitRate, &bits);
+        EXPECT_EQ(bits, 2'500'000U);
+        ASN_STRUCT_FREE(asn_DEF_NRUESidelinkAggregateMaximumBitrate, rate);
+        const auto* lte_ie = ngap::find_ie(ies, 215);
+        ASSERT_NE(lte_ie, nullptr);
+        auto* lte = static_cast<LTEV2XServicesAuthorized_t*>(
+            ngap::decode_ie_value(&asn_DEF_LTEV2XServicesAuthorized, *lte_ie));
+        EXPECT_EQ(*lte->vehicleUE, VehicleUE_not_authorized);
+        EXPECT_EQ(*lte->pedestrianUE, PedestrianUE_authorized);
+        ASN_STRUCT_FREE(asn_DEF_LTEV2XServicesAuthorized, lte);
+        EXPECT_NE(ngap::find_ie(ies, 216), nullptr);
+        EXPECT_EQ(ngap::find_ie(ies, 217), nullptr);
+        EXPECT_EQ(ngap::find_ie(ies, 219), nullptr);
+    };
+    const amf::Nssai slices{{1, std::nullopt}};
+
+    amf::ngap::HandoverRequest request;
+    request.type = {0x00};
+    request.cause = amf::ngap::radio_network_cause(0);
+    request.sessions = {{.pdu_session_id = 1, .s_nssai = {1, std::nullopt}, .transfer = {0}}};
+    request.allowed_nssai = slices;
+    request.source_to_target = {0x01, 0x00};
+    request.v2x = v2x;
+    auto* pdu = ngap::decode_pdu(amf::ngap::encode_handover_request(request));
+    ASSERT_NE(pdu, nullptr);
+    check(pdu->choice.initiatingMessage->value.choice.HandoverRequest.protocolIEs);
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+
+    amf::ngap::PathSwitchAcknowledge acknowledge;
+    acknowledge.ue = {.amf_ue_id = 7, .ran_ue_id = 3};
+    acknowledge.switched = {{1, {0}}};
+    acknowledge.allowed_nssai = slices;
+    acknowledge.v2x = v2x;
+    pdu = ngap::decode_pdu(amf::ngap::encode_path_switch_acknowledge(acknowledge));
+    ASSERT_NE(pdu, nullptr);
+    check(pdu->choice.successfulOutcome->value.choice.PathSwitchRequestAcknowledge.protocolIEs);
+    ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+
+    EXPECT_TRUE(amf::ngap::encode_v2x_change(7, 3, {}).empty()) << "nothing to tell a gNB";
+    EXPECT_FALSE(amf::ngap::encode_v2x_change(7, 3, v2x).empty());
+    EXPECT_FALSE(amf::ngap::is_pc5_qos({}));
 }

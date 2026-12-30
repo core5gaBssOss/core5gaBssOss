@@ -21,7 +21,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <iomanip>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <thread>
@@ -271,4 +273,45 @@ TEST_F(NwdafUeMobility, NetworkPerformanceWithoutAnAreaIsRejectedNamingTheFilter
     EXPECT_EQ(problem.value("cause", ""), "OPTIONAL_QUERY_PARAM_INCORRECT") << problem.dump();
     EXPECT_EQ(problem.at("invalidParams").at(0).at("param"), "query event-filter")
         << problem.dump();
+}
+
+// ADR-0944: how many UEs were in an area and which share of them moved, from the same reports.
+TEST_F(NwdafUeMobility, MovementBehaviourCountsTheUesOfAnArea) {
+    const auto now = std::chrono::system_clock::now();
+    const auto run =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+    std::ostringstream tac; // an area of this run: earlier reports stay in Valkey
+    tac << std::hex << std::setw(6) << std::setfill('0') << run % 0xffffff;
+    json reports = json::array();
+    const auto entered = [&](int ue, std::chrono::seconds ago, const char* cell) {
+        auto one = amf_location_notification(
+            "imsi-99970" + std::to_string(run % 1000000000) + std::to_string(ue), now - ago, cell);
+        one["reportList"][0]["location"]["nrLocation"]["tai"]["tac"] = tac.str();
+        reports.push_back(one);
+    };
+    entered(1, 60s, "000000001");
+    entered(2, 60s, "000000001");
+    entered(2, 30s, "000000002");
+    const auto taken =
+        send("POST",
+             "/nwdaf-inbound/v1/notifications/amf",
+             json{{"dataAnaNotif", {{"dataNotif", {{"amfEventNotifs", reports}}}}}}.dump());
+    ASSERT_TRUE(taken.has_value());
+    ASSERT_EQ(taken->status, 204) << taken->body;
+
+    const json tai{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac.str()}};
+    const json filter{{"networkArea", {{"tais", json::array({tai})}}}};
+    const std::string path =
+        "/nnwdaf-analyticsinfo/v1/analytics?event-id=MOVEMENT_BEHAVIOUR&event-filter=" +
+        url_encode(filter.dump());
+    const auto got = send("GET", path + "&tgt-ue=" + url_encode(R"({"anyUe":true})"));
+    ASSERT_TRUE(got.has_value());
+    ASSERT_EQ(got->status, 200) << got->body;
+    const auto slot = json::parse(got->body).at("movBehavInfos").at(0).at("movBehavs").at(0);
+    EXPECT_EQ(slot.at("numOfUe"), 2) << slot;
+    EXPECT_EQ(slot.at("ratio"), 50) << slot;
+
+    const auto nobody = send("GET", path);
+    ASSERT_TRUE(nobody.has_value());
+    EXPECT_EQ(nobody->status, 400) << nobody->body;
 }

@@ -278,6 +278,27 @@ TEST(NrfDiscoveryFilter, AnSmfIsFoundByTheSliceAndDnnOfOneItem) {
         << "an SMF that states nothing serves any";
 }
 
+TEST(NrfDiscoveryFilter, APcfIsFoundByItsV2xSupport) { // ADR-0977
+    const json none{{"nfType", "PCF"}};
+    const json nr{{"nfType", "PCF"},
+                  {"pcfInfo", {{"v2xSupportInd", true}, {"v2xCapability", {{"nrV2x", true}}}}}};
+    const auto found = [](const json& profile, const json& wanted) {
+        nrf::ServedQuery query;
+        query.pcf_info = wanted;
+        return nrf::profile_serving(profile, query).has_value();
+    };
+    EXPECT_TRUE(found(none, json::object()));
+    EXPECT_FALSE(found(none, {{"v2xSupportInd", true}}));
+    EXPECT_TRUE(found(none, {{"v2xSupportInd", false}}));
+    EXPECT_TRUE(found(nr, {{"v2xSupportInd", true}}));
+    EXPECT_FALSE(found(nr, {{"v2xSupportInd", false}}));
+    EXPECT_TRUE(found(nr, {{"v2xCapability", {{"nrV2x", true}, {"lteV2x", false}}}}));
+    EXPECT_FALSE(found(nr, {{"v2xCapability", {{"nrV2x", true}, {"lteV2x", true}}}}));
+    EXPECT_FALSE(found(nr, {{"a2xSupportInd", true}}));
+    EXPECT_FALSE(found(none, {{"v2xCapability", {{"nrV2x", true}}}}));
+    EXPECT_TRUE(found({{"nfType", "SMF"}}, {{"v2xSupportInd", true}})) << "for a PCF alone";
+}
+
 TEST(NrfDiscoveryFilter, TheProfileAnSmfRegistersIsFoundByItsSlices) {
     const json slice2{{"sst", 2}, {"sd", "000001"}};
     const json served = {{{"sNssai", slice2}, {"dnns", {"factory"}}}};

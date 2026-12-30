@@ -4005,7 +4005,7 @@ while running a broad `ctest -R` during this pass.
 
 | Requirement | Test |
 |---|---|
-| AIoT `MessageDelivery`, both real encodings + required-field validation | `AmfAiotIntegration.MessageDeliveryJsonAndMultipartAnd400`: real `204` via `application/json` and `multipart/related`, real `400` on missing `correlationId` |
+| AIoT `MessageDelivery`, both real encodings + required-field validation | `AmfAiotIntegration.MessageDeliveryJsonAndMultipartAnd400`: real `204` via `application/json` and `multipart/related`, real `400` on missing `correlationId` (since ADR-0980: `AmfAiotIntegration.ARequestWithoutItsNgapMessageIsRefused`, and `test_aiotf.cpp` for the messages that are passed on) |
 | MBS `N2MessageTransfer` real response shape | `AmfMbsCommunicationIntegration.N2MessageTransferReturnsInitiated`: real `200`, verified `N2_INFO_TRANSFER_INITIATED` |
 | MBS Broadcast full context lifecycle + isolation | `AmfMbsBroadcastIntegration.ContextCreateUpdateDeleteLifecycle`: real `201`->`204` update->`404` update-on-unknown-ref->`204` delete->`404` delete-again |
 | MT domain selection, no-context vs. found | `AmfMtIntegration.ProvideDomainSelectionInfo404ThenHonestlyEmpty200`: real `404` before `CreateUEContext`, real `200` with a verified-empty `UeContextInfo` after |
@@ -5824,6 +5824,16 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0934 | TS 29.531 5.2.2.2, 5.3.2.2, 6.2.6.2; TS 23.501 5.15.6, 5.15.12, 5.15.14 | Slice mapping for visitors, restrictions, NSSRG, NSAG | NssfSelection.*, NssfRestrictions.*, NssfNsag.*, NrfOtherNetworks.TheVisitedNssf*, AmfSliceAdmission.* |
 | ADR-0935 | TS 28.531 7.3, 7.5, 7.7, 7.8, 7.11, 7.14, 7.20, 7.21; TS 28.532 11.1.1; TS 28.541 5.3, 6.3; TS 38.413 8.7.3 | Slice subnets of the 5G core: order, change, end, feasibility, notifications | `slice_management_tests`, `slice_management_integration_tests` |
 | ADR-0936 | TS 28.531 7.2, 7.4, 7.6, 7.13, 7.18, 7.19; TS 28.541 6.3; TMF640 v4 | Network slices from the customer's order to the core | `NetworkSlices.*`, `NetworkSliceOrder.*` |
+| ADR-0937 | TS 23.288 6.1.1.2, 6.1.2.2; TS 29.522 4.4.14, 5.6; TS 29.520; TS29522_AnalyticsExposure.yaml | An AF gets analytics through the NEF: fetch, subscriptions, translation of users, hiding | NefAnalytics.*, NefAnalyticsE2e.* |
+| ADR-0938 | TS 23.288 6.14; TS29520_Nnwdaf_EventsSubscription.yaml `DnPerfInfo`, `PerfData`, `DnPerformanceReq` | DN_PERFORMANCE: traffic rate statistics | NwdafDnPerformance.*, NwdafUeCommunicationE2e.UpfUsageReportsBecomeUeCommunicationStatistics |
+| ADR-0939 | TS 23.501 5.19.7.3, 5.19.7.4; TS 24.501 8.3.3, 9.11.4.2; TS 24.008 10.5.7.4a; TS 29.502 6.1.7.3; TS29508_Nsmf_EventExposure.yaml `SMCC_EXP` | Session management congestion control with a back-off time | SmfCongestion.*, SmfCongested.* |
+| ADR-0940 | TS 23.288 6.12; TS 29.520 4.3.2.2.2; TS29520_Nnwdaf_AnalyticsInfo.yaml `SmcceInfo` | SM_CONGESTION statistics | NwdafSmCongestion.*, NwdafSmCongestionE2e.* |
+| ADR-0941 | TS 23.288 6.10; TS 29.520 4.3.2.2.2; TS29520_Nnwdaf_EventsSubscription.yaml `DispersionInfo` | DISPERSION, data volume statistics | NwdafDispersion.*, NefAnalytics.DispersionTellsNoHiddenPlaceOrSlice |
+| ADR-0942 | TS 23.288 6.20; TS29564_Nupf_EventExposure.yaml `PER_FLOW`; TS29520_Nnwdaf_EventsSubscription.yaml `PduSesTrafficInfo` | PDU_SESSION_TRAFFIC; usage reports per flow | NwdafPduSessionTraffic.*, UpfIdleDatapath.TheUsageReportHasTheSessionAndItsFlows |
+| ADR-0943 | TS 23.288 6.3.3A; TS29520_Nnwdaf_EventsSubscription.yaml `NsiLoadLevelInfo` | NSI_LOAD_LEVEL statistics | NwdafNsiLoad.*, NwdafNsiLoadE2e.* |
+| ADR-0944 | TS 23.288 6.21; TS29520_Nnwdaf_EventsSubscription.yaml `MovBehavInfo` | MOVEMENT_BEHAVIOUR statistics | NwdafMovementBehaviour.*, NwdafUeMobility.* |
+| ADR-0945 | TS 29.518 6.2.6.2.42, 6.2.6.2.43; TS29518_Namf_EventExposure.yaml `SignallingMeasurementUeRelatedInfo` | AMF signalling measurement per UE | AmfEventExposure.Signalling*, AmfNgapTestGnb.RegistrationIsNotifiedToNamfEventExposureSubscribers |
+| ADR-0946 | TS 23.288 6.22; TS29520_Nnwdaf_EventsSubscription.yaml `SignalStormInfo` | SIGNALLING_STORM statistics | NwdafSignallingStorm.*, NwdafSignallingStormE2e.* |
 | ADR-0947 | TS 29.512 (`authSessAmbr`), TS 29.571 (BitRate) | The Session-AMBR without a subscribed one is a PCF setting | `PcfDnnPolicy.TheSessionLimitWithoutASubscribedOneIsASetting` |
 | ADR-0948 | ADR-0353 (orderly stop); TS 29.500 (SBI) | The NWDAF stops although a peer or Doris does not answer | `NwdafShutdown.SigtermDoesNotWaitForAPeerThatNeverAnswers`, `NwdafUsagePipeline.AQueryWithoutAnEndDoesNotHoldUpTheStop` |
 | ADR-0949 | Each service of a session has its own final charging record: CHF (Nchf, Gy, Ro), usage and feature extract, bill line ids; tests `ReleaseCdrAmount`, `RatingEvidence`, `NwdafUsagePipeline` |
@@ -5849,3 +5859,26 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-0970 | nfs/chf/src/charging_engine.cpp, nfs/chf/src/proportional_debit.cpp, config/chf.json, scripts/e2e-voice/product_round.py; tests: `LimitedGrant.*` (test_proportional_debit.cpp), `test_product_round.py`, `products-in-containers.sh`, `analytics-in-containers.sh` |
 | ADR-0982 | `CMakeLists.txt`, `tests/integration/test_amf_deregistration.cpp`; check: `ctest -N` lists 3,062 tests, none twice |
 | ADR-0992 | README front page and `docs/readme/` pages, protected by `check_readme_append_only.py` |
+| ADR-0971 | libs/uas-core/, nfs/amf/src/uuaa.cpp, nfs/amf/src/ngap_task.cpp (`DroneChecks`), nfs/smf/src/uuaa.cpp, nfs/smf/src/main.cpp; tests: `uas_core_tests` (test_uas_core.cpp), `drone_authentication_tests` (test_drone_authentication.cpp) |
+| ADR-0971 | libs/uas-core/, nfs/amf/src/uuaa.cpp, nfs/amf/src/ngap_task.cpp (`DroneChecks`), nfs/smf/src/uuaa.cpp, nfs/smf/src/main.cpp, nfs/nef/src/uav_auth.cpp; tests: `uas_core_tests` (test_uas_core.cpp), `nef_uav_auth_tests` (test_nef_uav_auth.cpp), `drone_authentication_tests` (test_drone_authentication.cpp) |
+| ADR-0972 | nfs/uae/, config/uae.json, deploy/docker/uae.Dockerfile, deploy/helm/uae/, gui/web/src/schemas/nf-config/uae.schema.json; tests: `uae_tests` (test_uae.cpp) |
+| ADR-0973 | nfs/uae/src/uae_info.cpp, nfs/uae/src/drones.cpp, nfs/uae/src/main.cpp, libs/app-keys/src/phone_listener.cpp, libs/app-keys/src/key_source.cpp; tests: `UaeInfo.*`, `UaeDrones.*`, `UaeServer.ADroneRegistersItselfOnly` (test_uae.cpp), `ddnmf_tests` |
+| ADR-0975 | nfs/uae/src/routes.cpp, nfs/uae/src/main.cpp, config/uae.json; tests: `UaeRoutes.*`, `UaeServer.PlansAFlightRoute` (test_uae.cpp) |
+| ADR-0976 | nfs/amf/src/v2x.cpp, nfs/amf/src/ngap_task.cpp, nfs/amf/src/main.cpp; tests: `AmfV2x.*` (test_amf_initial_context_setup.cpp), `V2xOverPc5.*` (test_radio_capability.cpp) |
+| ADR-0977 | nfs/nrf/src/profile_filter.cpp, nfs/nrf/src/main.cpp, nfs/pcf/src/main.cpp; test: `NrfDiscoveryFilter.APcfIsFoundByItsV2xSupport` (test_nrf_profile_filter.cpp), `V2xOverPc5.ThePcfIsFoundByItsSupport` |
+| ADR-0978 | nfs/vae/src/main.cpp, libs/ue-tracking, config/vae.json; tests: `VaeServer.TellsWhichVehiclesAreNear`, `VaeServer.SaysWhereAServiceIsOffered`, `VaeServer.RefusesWhatItShould` (test_vae.cpp) |
+| ADR-0979 | libs/aiot-core/, nfs/adm/, config/adm.json; tests: `AiotIdentity.*`, `AiotKeys.*`, `AiotNas.*` (test_aiot_core.cpp), `AdmDeviceKeys.*`, `Adm.*` (test_adm.cpp) |
+| ADR-0980 | specs/NGAP/ngap-17.9.asn, libs/ngap-core/src/aiot.cpp, nfs/amf/src/aiot_relay.cpp; tests: `NgapAiot.*` (test_ngap_aiot.cpp), `Aiotf.TheAmfDeliversBothWays` (test_aiotf.cpp) |
+| ADR-0981 | nfs/aiotf/, nfs/nef/src/ambient_iot.cpp, config/aiotf.json, config/nef.json; tests: `Aiotf.*` (test_aiotf.cpp), `NefAmbientIot.*` (test_nef_ambient_iot.cpp) |
+| ADR-0983 | `nfs/amf/src/reduced_capability.cpp`, `nfs/amf/src/ngap_task.cpp`; test: `AmfReducedCapability.*`, `AmfReallocation.TheNextAmfHearsThatThePhoneIsASimpleDevice` |
+| ADR-0984 | docs/ISAC_ANALYSIS.md; an analysis, no code |
+| ADR-0974 | nfs/chf/src/diameter_server.cpp, nfs/chf/src/diameter_server.hpp, nfs/chf/src/main.cpp, config/chf.json; tests: `ChfDiameterLanes.*` (test_chf_ro_charging.cpp) |
+| ADR-0985 | `libs/cap-core/src/cap_operations.cpp`, `nfs/chf/src/cap_server.cpp`, `tools/service-traffic-gen/src/gsmssf.hpp`; test: `CapOperations.ChargingTravelsInOctetStringsAsAnMscExpects`, `ChfCapCalls.*` |
+| ADR-0986 | TMF620 productOfferingTerm, priceType oneTime; TS 32.291 resultCode, validityTime. bss/provisioning/src/customer_change.cpp, bss/subscriber-management/src/store.cpp, nfs/chf/src/customer_products.cpp; tests: `CustomerOrders.AProductIsBoughtForATimePaidOnceAndEndsByItself`, `CustomerProducts.APassIsPaidOnceAndItsSessionDoesNotOutliveIt`, `SubscriberManagementPostgresTest.*` |
+| ADR-0987 | A company's departments and employees have limits on its shared balance (`CompanyLimits.*`, `BffSecurity.OnlyTheBackOfficeSetsTheLimitsOfACompany`, product cases 126 to 131) |
+| ADR-0988 | An offering's `serviceCandidate` names the network profile of its customers (`CustomerOrders.AnOfferingNamesItsNetworkProfile`, product cases 132 to 135) |
+| ADR-0989 | TS 32.291 GrantedUnit.time: `unitsPerGrant` of a price grants several units of time at once, one when the balance has no more (`ChfNoBalance.*`, product cases for calls) |
+| ADR-0965 | TS 32.290 CDR generation: loads into Doris per interval; CdrDorisOutage.SessionsThatEndAllTheTimeDoNotShortenTheInterval |
+| ADR-0990 | TS 23.288 6.7.5: training data are series long enough for the model (`NwdafUsageModel.*`) |
+| ADR-0991 | n/a: deployment |
+| ADR-0817 | No 3GPP clause (PostgreSQL storage for TMF654 balance events; extends ADR-0392, keeps ADR-0060) | `balance_mgmt.audit_record` partitioned by day under pg_partman; `postgres-chf` autovacuum, shared_buffers and max_wal_size set for append-heavy tables (candidate values, A/B run pending) | `deploy/db/charging/41-balance-lossless.sql`, `deploy/db/charging/70-partition-management.sql`, `deploy/docker/docker-compose.yml` |

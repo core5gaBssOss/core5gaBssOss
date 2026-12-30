@@ -25,9 +25,10 @@
 //   session's downlink PDR, ADR-0645), or its `ipv6Addr` or `ipv6Prefix` (ADR-0881, a /64 or
 //   longer); no `anyUe`, no selection by SUPI alone
 //   (the UPF is not told the SUPI over N4);
-// - `measurementTypes` VOLUME_MEASUREMENT only and `granularityOfMeasurement` PER_SESSION only:
-//   no per-application or per-flow measurement, no throughput, no packet counts (the URR
-//   counts octets, ADR-0646);
+// - `measurementTypes` VOLUME_MEASUREMENT only and `granularityOfMeasurement` PER_SESSION or
+//   PER_FLOW (ADR-0942): no per-application measurement, no throughput, no packet counts (the URR
+//   counts octets, ADR-0646). PER_FLOW tells the session and, one by one, the flows of its SDF
+//   PDRs that had traffic; `trafficFilters` would name others, and is refused;
 // - triggers ONE_TIME and PERIODIC; CONTINUOUS is refused;
 // - the volumes are the URR's cumulative counts, so a session with no URR (no quota from the
 //   CHF) has nothing to report and gets no notification;
@@ -55,6 +56,7 @@ struct Plan {
     nlohmann::json supi;
     nlohmann::json dnn;
     nlohmann::json snssai;
+    bool per_flow = false; // granularityOfMeasurement PER_FLOW
 };
 
 // A subscription this UPF cannot serve: the body member (a JSON pointer under the
@@ -78,9 +80,14 @@ std::string date_time(Clock::time_point t);
 std::optional<Clock::time_point> parse_date_time(const std::string& s);
 
 // One NotificationItem (eventType, ueIpv4Addr or ueIpv6Prefix, timeStamp, startTime,
-// userDataUsageMeasurements with one PER_SESSION volumeMeasurement).
+// userDataUsageMeasurements with the volumeMeasurement of the session, then for PER_FLOW one with
+// flowInfo for each flow that had traffic).
+struct Measured {
+    usage::Volumes session;
+    std::vector<std::pair<std::string, usage::Volumes>> flows{}; // by flow description
+};
 nlohmann::json notification_item(const Plan& plan,
-                                 const usage::Volumes& volumes,
+                                 const Measured& measured,
                                  Clock::time_point now,
                                  Clock::time_point start);
 // NotificationData: notificationItems and correlationId.

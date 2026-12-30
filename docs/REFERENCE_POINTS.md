@@ -41,7 +41,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N26 | AMF ↔ MME | GTPv2-C · EPS interworking | TS 29.274 | ✅ Both sides built | idle mode both ways, with the security context; no PDU sessions and no handover |  |
 | N27 | V-NRF ↔ H-NRF | Nnrf_NFDiscovery | TS 29.510 | ✅ Both sides built | discovery, tokens and subscriptions between the NRFs of two networks, over N32 |  |
 | N28 | PCF ↔ CHF | Nchf_SpendingLimitControl | TS 29.594 | ✅ Both sides built | the status follows the subscriber's spending (ADR-0833) |  |
-| N29 | NEF ↔ SMF | Nsmf_EventExposure / NIDD | TS 29.508 / 29.542 | ✅ Both sides built | an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only | 8 (the remaining reference points) |
+| N29 | NEF ↔ SMF | Nsmf_EventExposure / NIDD / Nnef_Authentication | TS 29.508 / 29.542 / 29.256 | ✅ Both sides built | an AF asks the NEF for the PDU session status of a UE; the UDM asks the SMFs, and they report to the NEF; NIDD: the SMF's side only; the SMF has a drone authenticated by its USS over the NEF when it sets up a session | 8 (the remaining reference points) |
 | N30 | NEF ↔ PCF | Npcf_PolicyAuthorization | TS 29.514 | ✅ Both sides built |  |  |
 | N31 | V-NSSF ↔ H-NSSF | Nnssf_NSSelection | TS 29.531 | ✅ Both sides built | the slice of a home routed session, asked at the subscriber’s network over N32 |  |
 | N32 | SEPP ↔ SEPP | N32-c / N32-f · TLS or PRINS | TS 29.573 / 33.501 | ✅ Both sides built | TLS and PRINS; no roaming intermediaries |  |
@@ -62,7 +62,7 @@ A check mark means that both ends have code, not that every procedure of the spe
 | N48 | 5G DDNMF ↔ CHF | Nchf · ProSe charging | TS 32.291 / 32.277 | ✅ Both sides built | the 5G DDNMF charges announcing, listening and matches of open ProSe discovery (model A, own network) |  |
 | N49 | EES ↔ CHF | Nchf · edge charging | TS 32.291 / 32.257 | ✅ Both sides built | the EES charges the registration and the discovery of edge application servers to their provider; two of the 19 APIs of an EES |  |
 | N50 | CBCF ↔ AMF | Namf_Communication · PWS | TS 29.518 / 23.041 | ✅ Both sides built | the CBCF brings public warnings to the gNBs of an area through the AMFs and hears which cells broadcast them |  |
-| N51 | NEF ↔ AMF | Namf_EventExposure | TS 29.518 | ✅ Both sides built | an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up | 8 (the remaining reference points) |
+| N51 | NEF ↔ AMF | Namf_EventExposure / Nnef_Authentication | TS 29.518 / 29.256 | ✅ Both sides built | an AF asks the NEF how many UEs are in an area; the NEF asks the AMFs and adds up; the AMF has a drone authenticated by its USS over the NEF at registration | 8 (the remaining reference points) |
 | N52 | NEF ↔ UDM | Nudm_EventExposure / SDM | TS 29.503 | ✅ Both sides built |  |  |
 | N55 | AMF ↔ UCMF | Nucmf_UERCM | TS 29.673 | ✅ Both sides built | the UCMF gives a phone's radio capabilities a short ID (RACS); the AMF gives it to the phone, and gets the capabilities back for it |  |
 | N56 | NEF ↔ UCMF | Nucmf_Provisioning | TS 29.675 | ✅ Both sides built | the NEF passes on the radio capabilities that a phone's maker gives for its own IDs |  |
@@ -106,7 +106,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 
 | Point | Settings | On the screens | Missing |
 |---|---|---|---|
-| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp`, `reachability` | ✅ Ready |  |
+| N1 | AMF: `nas_security`, `ims_voice_over_ps_3gpp`, `reachability`; SMF: `congestion_control` | ✅ Ready |  |
 | N2 | AMF: `ngap_bind_address`, `ngap_bind_port`, `amf_region_id`, `amf_set_id`, `amf_pointer`, `supported_slices`, `handover` | ✅ Ready |  |
 | N3 | UPF: `advertised_ipv4`, `n3_bind_address`, `n3_receive_buffer_kilobytes` | ✅ Ready |  |
 | N4 | SMF: `upf_pfcp_port`, `pfcp_bind_address`, `pfcp_bind_port`, `pfcp_advertised_ipv4`, `usage_reporting_mode`, `usage_inactivity_detection_time_s`, `upf_heartbeat_seconds`, `require_upf`, `state_name`, `n4u`, `handover`; UPF: `pfcp_bind_address`, `pfcp_bind_port`, `usage_reporting_mode`, `dl_buffering`, `served_slices`, `served_tais`, `priority`, `report_retry_seconds`, `report_retries` | ✅ Ready |  |
@@ -134,11 +134,11 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N26 | AMF: `n26` | ✅ Ready |  |
 | N27 | NRF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
-| N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas`; NEF: `uss_base_urls`, `uss_default_base_url`, `uss_response_timeout_ms` | ✅ Ready |  |
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N31 | NSSF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn`, `inter_plmn_nrf_api_root` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
-| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls` | ✅ Ready |  |
+| N33 | NEF: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds`, `uss_base_urls`, `nwdaf_base_url`, `analytics_exposure` | ✅ Ready |  |
 | N34 | NSSF: `slice_load`; NWDAF: `port`, `advertised_ipv4` | ✅ Ready |  |
 | N35 | UDM: `udr_base_url`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N36 | PCF: `udr_base_url`, `traffic_influence_policies`, `traffic_influence_resync_seconds`; UDR: `store_max_entries_per_consumer`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
@@ -155,7 +155,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N48 | DDNMF: `prose_charging`, `applications` | ✅ Ready |  |
 | N49 | EES: `edge_charging`, `providers` | ✅ Ready |  |
 | N50 | CBCF: `self_base_url`, `cbe_names`, `amf_refresh_seconds`, `amf_retry_seconds`, `max_warnings`; AMF: `advertised_ipv4`, `nrf_base_url` | ✅ Ready |  |
-| N51 | NEF: `amf_base_urls`; AMF: `port`, `advertised_ipv4` | ✅ Ready |  |
+| N51 | NEF: `amf_base_urls`, `uss_base_urls`, `uss_default_base_url`, `uss_response_timeout_ms`; AMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N55 | AMF: `ucmf_base_url`, `radio_capability_ids`; UCMF: `version_id`, `both_formats_required`, `manufacturer_operation_tacs`, `max_entries`, `max_subscriptions`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N56 | NEF: `ucmf_base_url`; UCMF: `max_entries` | ✅ Ready |  |

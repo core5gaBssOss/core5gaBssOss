@@ -8,6 +8,100 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ## [Unreleased]
 
+### Added
+
+- **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
+  `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
+  tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`
+  and 4 GB `max_wal_size`. New deployments only; an existing database keeps its table until an
+  operator migrates it. The values are candidates until the A/B load run reports.
+- **Charging database** ([ADR-0991](docs/decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md)):
+  checkpoints come by time and no longer after each GB written, which slowed the CHF in a long run.
+- **Training on usage**
+  ([ADR-0990](docs/decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md)):
+  the NWDAF learns only from subscribers with enough history. Many customers with one session no longer take their places.
+- **Signalling storms:** the NWDAF tells which AMF gets too many requests and which phones send them (`SIGNALLING_STORM`). The limits are on its operator screen ([ADR-0946](docs/decisions/ADR-0946-nwdaf-signalling-storm-which-amf-gets-too-many-requests-and.md)).
+- **Signalling per phone:** the AMF counts the registrations, service requests and NAS messages of each phone, and those it refused, and reports them at the period a subscriber asks for ([ADR-0945](docs/decisions/ADR-0945-amf-counts-the-requests-of-each-phone-and-reports-them.md)).
+- **Movement in an area:** the NWDAF tells how many phones were in an area and which share of them moved (`MOVEMENT_BEHAVIOUR`), without speed and direction, which nothing here measures ([ADR-0944](docs/decisions/ADR-0944-nwdaf-movement-behaviour-how-many-phones-are-in-an-area-and.md)).
+- **Load per slice instance:** the NWDAF tells the load of a slice and its instance with the numbers of phones and sessions (`NSI_LOAD_LEVEL`). The slices and their maximums are on its operator screen ([ADR-0943](docs/decisions/ADR-0943-nwdaf-nsi-load-level-the-load-of-a-slice-and-its-instance.md)).
+- **Expected traffic:** the NWDAF tells how much of a phone's traffic is in the flows that the policy expects in a session (`PDU_SESSION_TRAFFIC`). The UPF's usage reports now have the volume per flow, and calls are in the volume of the session, where they were missing ([ADR-0942](docs/decisions/ADR-0942-nwdaf-pdu-session-traffic-from-volumes-per-flow-and-calls.md)).
+- **Where data is used:** the NWDAF tells at which cells and on which slices phones use their data (`DISPERSION`, data volume) ([ADR-0941](docs/decisions/ADR-0941-nwdaf-dispersion-at-which-cells-and-on-which-slices-phones.md)).
+- **Congestion experience:** the NWDAF tells which phones had to wait much, some or little for their sessions (`SM_CONGESTION`) ([ADR-0940](docs/decisions/ADR-0940-nwdaf-sm-congestion-how-long-congestion-control-kept-each.md)).
+- **Congestion:** the operator can limit the new sessions per minute of a data network or a slice. A refused phone is told how long to wait, each a different time ([ADR-0939](docs/decisions/ADR-0939-the-smf-refuses-sessions-under-congestion-and-says-how-long.md)).
+- **Performance of a data network:** the NWDAF tells the traffic rate per DNN and slice (`DN_PERFORMANCE`) from the UPF's counters. Packet delay and loss are refused, because nothing measures them yet ([ADR-0938](docs/decisions/ADR-0938-nwdaf-dn-performance-the-traffic-rate-per-dnn-and-slice.md)).
+- **Analytics for applications outside the core:** the NEF offers `AnalyticsExposure` (TS 29.522): ask once or subscribe, by phone number or external group. Subscriber IDs never leave the core; cells, areas, DNN and slice are hidden unless the operator shows them ([ADR-0937](docs/decisions/ADR-0937-an-application-asks-the-nef-for-the-nwdaf-s-analytics.md)).
+- The interval at which CDRs go into Doris (`cdr_flush_interval_ms`) now holds also while sessions end all the time. Before, the search for missing CDRs sent them on in many small loads, and the disk had more to write ([ADR-0965](docs/decisions/ADR-0965-the-search-for-missing-cdrs-no-longer-cuts-the-loads-into.md)).
+- **Several minutes of a call granted at once** ([ADR-0989](docs/decisions/ADR-0989-the-chf-can-grant-several-minutes-of-a-call-at-once.md)):
+  a price for a time can say how many units the CHF grants together (`unitsPerGrant`). When the balance is too small for
+  them, one is tried before the call is refused.
+- **An offering names its network profile**
+  ([ADR-0988](docs/decisions/ADR-0988-an-offering-names-its-network-profile-in-the-catalogue.md)):
+  `serviceCandidate.id` in the catalogue chooses the entry of `network_profiles`, so a new product with speed steps needs
+  no new setting and no restart.
+- **Limits in a company**
+  ([ADR-0987](docs/decisions/ADR-0987-a-company-s-shared-balance-has-a-limit-for-each-department.md)):
+  each department and each employee can have a limit on the
+  company's shared balance, for a day, a month or for good. A request over the limit of any level is refused as a whole
+  and holds nothing. Set on the operator screen "Company limits".
+- **A day pass with one price**
+  ([ADR-0986](docs/decisions/ADR-0986-a-product-for-a-time-is-bought-once-and-ends-by-itself.md)):
+  the order `buy` adds a product for a time to a customer and takes its price once, from the balance
+  or on the bill. It ends by itself, and the next session has the customer's own price. New setting:
+  `product_end_check_seconds` in the provisioning.
+- An analysis of sensing with the 5G radio (ISAC, TS 22.137): Release 19 has requirements but no
+  architecture or API, so nothing is built yet: [`docs/ISAC_ANALYSIS.md`](docs/ISAC_ANALYSIS.md)
+  ([ADR-0984](docs/decisions/ADR-0984-sensing-isac-waits-for-a-3gpp-architecture.md)).
+- The AMF recognises RedCap and eRedCap devices, such as watches and sensors, and tells the SMF, the
+  SMSF, the UDM, the PCF and the CHF, so they can have their own price and policy
+  ([ADR-0983](docs/decisions/ADR-0983-the-amf-tells-everyone-that-a-phone-is-a-redcap-device.md)).
+- The NEF can charge each northbound API on its own rating group: `rating_groups` in
+  `exposure_charging`
+  ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).
+- The AIOTF (`nfs/aiotf`, TS 29.569) finds Ambient IoT devices, checks that they are genuine, and
+  reads, writes or disables them. Applications outside ask the NEF, which answered 501 before
+  ([ADR-0981](docs/decisions/ADR-0981-ambient-iot-the-aiotf-takes-inventories-and-sends-commands.md)).
+- The AMF carries the NGAP messages of Ambient IoT between the AIOTF and the gNBs
+  ([ADR-0980](docs/decisions/ADR-0980-ambient-iot-the-amf-carries-ngap-between-the-aiotf-and-the.md)).
+- The ADM (`nfs/adm`, TS 29.369) has the profiles and the keys of Ambient IoT devices
+  ([ADR-0979](docs/decisions/ADR-0979-ambient-iot-the-adm-keeps-the-keys-of-the-devices.md)).
+- The VAE server (`nfs/vae`, TS 29.486) tells V2X services which other vehicles are near one of
+  theirs, and whether a V2X service is offered in an area
+  ([ADR-0978](docs/decisions/ADR-0978-the-vae-server-tells-v2x-services-which-vehicles-are-near.md))
+- The NRF finds a PCF by the V2X, A2X and ProSe support in its profile; our PCF registers V2X and
+  A2X
+  ([ADR-0977](docs/decisions/ADR-0977-a-pcf-is-found-by-the-v2x-a2x-and-prose-support-that-it.md)).
+- The AMF authorizes vehicles for V2X over PC5 at the gNB, asks the PCF for their UE policy and
+  carries it to the phone
+  ([ADR-0976](docs/decisions/ADR-0976-the-amf-authorizes-v2x-over-pc5-at-the-gnb-and-asks-the-pcf.md)).
+- The UAE server plans flight routes for drones: round the areas the operator has closed and only
+  where the planned radio quality is good enough (`flight_routes` in `uae.json`)
+  ([ADR-0975](docs/decisions/ADR-0975-the-uae-server-plans-flight-routes-round-closed-areas-and.md)).
+- Drones and their controllers register at the UAE server with the key of their SIM (AKMA, TS
+  24.257), each only for itself; off by default (`drone_link` in `uae.json`)
+  ([ADR-0973](docs/decisions/ADR-0973-a-drone-registers-at-the-uae-server-with-the-key-of-its-sim.md)).
+- A new network function for drones, the UAE server (`nfs/uae`, TS 29.257): a drone operator's
+  system hears where its drones are, whether they are connected, and which other drones are near; 2
+  of the 8 APIs
+  ([ADR-0972](docs/decisions/ADR-0972-the-uae-server-tells-drone-systems-where-their-drones-are.md)).
+- A drone is authenticated by its USS over the NEF, at registration (AMF) or when it sets up a
+  session (SMF). The USS can ask again or take the authorization back, and decides about C2
+  communication with the controller. Off by default: `uas` in `amf.json` and `smf.json`
+  ([ADR-0971](docs/decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)).
+
+### Changed
+
+- CHF: calls of one IMS node no longer wait for each other, up to 32 sessions of a Diameter
+  connection are served at a time (`diameter_lanes_per_connection`)
+  ([ADR-0974](docs/decisions/ADR-0974-the-chf-serves-the-sessions-of-one-diameter-connection-side.md)).
+
+### Fixed
+
+- The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,
+  calls from mobiles, and several calls at once on an association. It had worked only with our own
+  test client ([ADR-0985](docs/decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)).
+- An AMF that asks the SMF to release a session gets it released for every cause
+  ([ADR-0971](docs/decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)).
+
 ## [0.4.0] - 2026-12-29
 
 A minor release on v0.3.3, targeting 3GPP Release 19 (5G-Advanced). Phones register with the IMS

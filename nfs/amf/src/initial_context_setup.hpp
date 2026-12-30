@@ -8,6 +8,7 @@
 
 #include "am_policy.hpp"
 #include "pdu_session_resource_setup.hpp"
+#include "v2x.hpp"
 
 // ADR-0665: NGAP Initial Context Setup (TS 38.413 V19.4.0 8.3.1, procedure code 14). At the end
 // of an initial registration the AMF sends the Registration Accept inside an INITIAL CONTEXT SETUP
@@ -76,6 +77,7 @@ struct InitialContextSetupInput {
     std::vector<std::uint8_t> radio_capability_id;
     std::optional<long> rfsp;       // ADR-0917: Index to RFSP (9.3.1.61, id 31)
     std::optional<AccessTime> time; // ADR-0921
+    V2xForGnb v2x;                  // ADR-0976
     std::string old_amf;            // ADR-0933: Old AMF (9.3.3.21, id 48); left out when empty
 };
 

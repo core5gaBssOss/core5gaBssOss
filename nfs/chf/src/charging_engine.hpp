@@ -68,6 +68,7 @@ struct RatingResult {
     std::optional<bss_sid::Money> cost;
     std::optional<std::string> tariffId;
     std::optional<std::string> tariffVersion;
+    std::optional<std::string> offeringId;
     std::optional<std::string> offeringName;
     std::optional<std::string> priceName;
     // ADR-0867: the catalogue's price and the octets, seconds or service units it is for, as they
@@ -88,6 +89,9 @@ struct RatingResult {
     // every existing offering's behaviour untouched.
     double poolOctetsPerSecond = 0.0;
     double poolOctetsPerServiceUnit = 0.0;
+    // ADR-0989: a price for a time (a minute of a call) can be granted several times at once, by
+    // its `unitsPerGrant` characteristic, so that a call does not come back every minute.
+    int unitsPerGrant = 1;
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
     std::optional<std::int64_t> volumeQuotaThreshold;

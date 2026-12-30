@@ -17,9 +17,14 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <nf_config/nf_config.hpp>
 #include <optional>
 #include <stdexcept>
+#include <stop_token>
+#include <thread>
 
 #include "order_api_errors.hpp"
 #include "provisioning_store.hpp"
@@ -199,7 +204,8 @@ int main() {
                          return order_answer(store.create_customer_order(body), 201);
                      });
 
-    // ADR-0876: change, suspend, resume or end a customer's service. Answered 200.
+    // ADR-0876, ADR-0986: change, suspend, resume or end a customer's service, or add a product for
+    // a time. Answered 200.
     server.add_route("POST",
                      "/provisioning/v1/customerChange",
                      [&store, &order_counter](const sbi_core::http2::Request& req) {
@@ -209,6 +215,31 @@ int main() {
                          }
                          order_counter->Add(1);
                          return order_answer(store.change_customer(body), 200);
+                     });
+
+    // ADR-0987: the limits of a company's departments and employees.
+    server.add_route(
+        "POST", "/provisioning/v1/companyLimit", [&store](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_object()) {
+                return provisioning::order_api::malformed_body();
+            }
+            const auto result = store.set_company_limit(body);
+            if (result.status == "completed") {
+                return sbi_core::http2::Response::json(
+                    200, store.company_limits(body.at("company"))->dump());
+            }
+            return result.status == "notFound"
+                       ? provisioning::order_api::company_not_found()
+                       : provisioning::order_api::order_rejected(*result.error);
+        });
+    server.add_route("GET",
+                     "/provisioning/v1/companyLimit/{company}",
+                     [&store](const sbi_core::http2::Request& req) {
+                         const auto limits = store.company_limits(req.path_params.at("company"));
+                         return limits.has_value()
+                                    ? sbi_core::http2::Response::json(200, limits->dump())
+                                    : provisioning::order_api::company_not_found();
                      });
 
     server.add_route("GET",
@@ -387,6 +418,31 @@ int main() {
                          resp.status = 204;
                          return resp;
                      });
+
+    // ADR-0986: bought products end by themselves.
+    const auto product_end_check = std::chrono::seconds(nf_config::require<int>(
+        config, "product_end_check_seconds", "PROVISIONING_PRODUCT_END_CHECK_SECONDS"));
+    if (product_end_check < std::chrono::seconds(1)) {
+        nf_config::fatal("provisioning: product_end_check_seconds must be 1 or more");
+    }
+    const std::jthread product_ends([&store, product_end_check](const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!stop.stop_requested()) {
+            wake.wait_for(lock, stop, product_end_check, [] { return false; });
+            if (stop.stop_requested()) {
+                return;
+            }
+            try {
+                if (const auto ended = store.end_expired_products(); ended > 0) {
+                    spdlog::info("provisioning: {} bought product(s) ended", ended);
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("provisioning: ended products are looked for again: {}", e.what());
+            }
+        }
+    });
 
     spdlog::info("provisioning: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     server.start();

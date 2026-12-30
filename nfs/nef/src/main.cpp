@@ -172,6 +172,7 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
+#include "ambient_iot.hpp"
 #include "area_count.hpp"
 #include "expiry.hpp"
 #include "exposure_charging.hpp"
@@ -193,7 +194,7 @@
 #include "TS29256_Nnef_Authentication.hpp"
 #include "TS29522_5GLANParameterProvision.hpp"  // ADR-0323
 #include "TS29522_ACSParameterProvision.hpp"    // ADR-0322
-#include "TS29522_AIoT.hpp"                     // ADR-0327
+#include "TS29522_AIoT_grp.hpp"                 // ADR-0327
 #include "TS29522_AKMA.hpp"                     // ADR-0327
 #include "TS29522_ASTI.hpp"                     // ADR-0324
 #include "TS29522_AddressingParamProvision.hpp" // ADR-0323
@@ -236,6 +237,7 @@
 #include "TS29591_Nnef_UEId.hpp"
 #include "TS29591_Nnef_VFLInference.hpp"
 #include "TS29591_Nnef_VFLTraining.hpp"
+#include "analytics_exposure.hpp"
 #include "ims_events.hpp"
 #include "influence.hpp"
 #include "li_poi.hpp"
@@ -1069,6 +1071,39 @@ int main() {
                 spdlog::warn("nef: IMS event notification for AF {} dropped: queue full", af_id);
             }
         });
+    // ADR-0937: analytics of the NWDAF.
+    const auto analytics_config = config.value("analytics_exposure", json::object());
+    sbi_core::http2::Client nwdaf_client(ims_tls);
+    sbi_core::BoundedWorker analytics_notifier(10'000);
+    nef::AnalyticsExposure analytics_exposure(
+        {.nwdaf_base =
+             nf_config::optional<std::string>(config, "nwdaf_base_url", "NEF_NWDAF_BASE_URL")
+                 .value_or(""),
+         .udm_base = udm_base_url,
+         .self_base = self_base_url,
+         .hide_dnn_and_slice = analytics_config.value("hide_dnn_and_slice", true),
+         .hide_network_area = analytics_config.value("hide_network_area", true)},
+        af_analytics,
+        [&nwdaf_client](const std::string& method,
+                        const std::string& url,
+                        const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = nwdaf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&](const std::string& af_id, const std::string& url, const json& notification) {
+            if (!analytics_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
+                    notify_af(af_id, kAfAnalyticsApiRoot, url, body, "analytics notification");
+                })) {
+                spdlog::warn("nef: analytics notification for AF {} dropped: queue full", af_id);
+            }
+        });
     // ADR-0921: network time over the radio, by the TSCTSF.
     sbi_core::http2::Client tsctsf_client(ims_tls);
     nef::TimeDistribution time_distribution(
@@ -1094,6 +1129,30 @@ int main() {
                 spdlog::warn("nef: time distribution notification for AF {} dropped: queue full",
                              af_id);
             }
+        });
+    // ADR-0981: Ambient IoT, by the AIOTFs.
+    const auto ambient_iot_settings =
+        nef::parse_ambient_iot(config.value("ambient_iot", json::object()));
+    if (!ambient_iot_settings.has_value()) {
+        nf_config::fatal("nef: ambient_iot: " + ambient_iot_settings.error());
+    }
+    sbi_core::http2::Client aiotf_client(ims_tls);
+    nef::AmbientIot ambient_iot(
+        *ambient_iot_settings,
+        self_base_url + "/nnef-callback/v1/aiot-notify",
+        [&aiotf_client](const std::string& url,
+                        const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = "POST";
+            out.url = url;
+            out.headers.emplace("content-type", "application/json");
+            out.body = body.dump();
+            auto resp = aiotf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&notify_af](const std::string& af_id, const std::string& url, const json& notification) {
+            notify_af(
+                af_id, kAfAiotApiRoot, url, notification.dump(), "AIoT operations notification");
         });
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
@@ -1840,11 +1899,22 @@ int main() {
             }
             uav_auth_counter->Add(1);
 
-            const auto ongoing = uuaa_contexts.find(info.gpsi, info.serviceLevelId);
+            const auto ongoing =
+                uuaa_contexts.find(info.gpsi, info.serviceLevelId, info.authNotificationURI);
+            const auto known = uuaa_contexts.find_any(info.gpsi, info.serviceLevelId);
+            const bool only_c2 = nef::uav::only_c2(info);
+            if (only_c2 && (!known.has_value() || !known->authorized)) {
+                // TS 23.256 5.2.5.2.3 step 3: only a UAV with a valid UUAA.
+                return uav_failure(403,
+                                   "AUTHENTICATION_FAILURE",
+                                   "C2 authorization of a UAV without a valid UUAA",
+                                   std::nullopt);
+            }
             const auto uss = nef::uav::resolve_uss(
                 uss_routing,
                 info.authServerAddress,
                 ongoing.has_value() ? std::optional<std::string>(ongoing->uss_base_url)
+                : known.has_value() ? std::optional<std::string>(known->uss_base_url)
                                     : std::nullopt);
             if (!uss.has_value()) {
                 return uav_failure(403,
@@ -1863,9 +1933,9 @@ int main() {
                 ctx.service_level_id = info.serviceLevelId;
             }
             ctx.nf_type = info.nfType.value;
-            if (info.authNotificationURI.has_value()) {
-                ctx.consumer_notify_uri = info.authNotificationURI;
-            }
+            ctx.consumer_notify_uri = info.authNotificationURI;
+            // A refused C2 authorization leaves the UUAA of the same PDU session as it is.
+            const bool keeps_uuaa = only_c2 && ctx.authorized;
 
             nef::uav::Message out_msg;
             out_msg.root = json(nef::uav::to_uss_request(
@@ -1889,7 +1959,9 @@ int main() {
                                    std::nullopt);
             }
             if (uss_resp->status == 403) {
-                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                if (!keeps_uuaa) {
+                    uuaa_contexts.erase(ctx);
+                }
                 const auto problem = json::parse(uss_resp->body, nullptr, false);
                 std::optional<bool> release;
                 if (problem.is_object() && problem.contains("uasResRelInd") &&
@@ -1927,13 +1999,20 @@ int main() {
             if (result.has_value() &&
                 *result != sbi_gen::AuthResult_Naf_Authentication::AUTH_SUCCESS) {
                 // TS 29.256 5.2.2.2.1 2b: a failed UAV authentication is a 403.
-                uuaa_contexts.erase(info.gpsi, info.serviceLevelId);
+                if (!keeps_uuaa) {
+                    uuaa_contexts.erase(ctx);
+                }
                 return uav_failure(403,
                                    "AUTHENTICATION_FAILURE",
                                    "the USS returned authResult " + *result,
                                    std::nullopt);
             }
-            ctx.authorized = result.has_value();
+            ctx.authorized = result.has_value() || keeps_uuaa;
+            if (result.has_value() && uss_answer.serviceLevelId.has_value() &&
+                *uss_answer.serviceLevelId != ctx.service_level_id) {
+                uuaa_contexts.erase(ctx); // the UAV goes by the identity the USS gives it
+                ctx.service_level_id = *uss_answer.serviceLevelId;
+            }
             if (!uuaa_contexts.put(ctx)) {
                 return sbi_core::http2::problem_response(500,
                                                          "Internal Server Error",
@@ -1978,7 +2057,7 @@ int main() {
             }
             auto ctx = notify.notifyCorrId.has_value()
                            ? uuaa_contexts.find_by_corr(*notify.notifyCorrId)
-                           : uuaa_contexts.find(notify.gpsi, notify.serviceLevelId);
+                           : uuaa_contexts.find_any(notify.gpsi, notify.serviceLevelId);
             if (!ctx.has_value() || !ctx->authorized) {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
@@ -2015,7 +2094,7 @@ int main() {
             }
             if (out->notifType.value == sbi_gen::NotifType::REVOKE) {
                 // TS 29.256 5.2.2.3.1 step 2a: on revocation the NEF removes the UUAA context.
-                uuaa_contexts.erase(ctx->gpsi, ctx->service_level_id);
+                uuaa_contexts.erase(*ctx);
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
@@ -3599,34 +3678,35 @@ int main() {
             return sbi_core::http2::Response::json(200, j.dump());
         });
     // --- TS29522_AIoT : /3gpp-aiot/v1 (ADR-0327) ---
+    server.add_route("POST",
+                     std::string(kAfAiotApiRoot) + "/request-cmd",
+                     [&ambient_iot](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::CommandReq_AIoT>(req, err);
+                         return body ? ambient_iot.request("request-cmd", json(*body)) : err;
+                     });
+    server.add_route("POST",
+                     std::string(kAfAiotApiRoot) + "/request-inv",
+                     [&ambient_iot](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::InventoryReq_AIoT>(req, err);
+                         return body ? ambient_iot.request("request-inv", json(*body)) : err;
+                     });
     server.add_route(
         "POST",
-        std::string(kAfAiotApiRoot) + "/request-cmd",
-        [](const sbi_core::http2::Request& req) {
+        "/nnef-callback/v1/aiot-notify/{operation}/{part}",
+        [&ambient_iot](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::CommandReq>(req, err).has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "Ambient IoT request: no downstream is wired for this operation in this core",
-                std::nullopt);
-        });
-    server.add_route(
-        "POST",
-        std::string(kAfAiotApiRoot) + "/request-inv",
-        [](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::InventoryReq>(req, err).has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "Ambient IoT request: no downstream is wired for this operation in this core",
-                std::nullopt);
-        });
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AIoTNotif_Naiotf_AIoT>(req, err);
+            return body ? ambient_iot.notified(req.path_params.at("operation"),
+                                               req.path_params.at("part"),
+                                               json(*body))
+                        : err;
+        },
+        sbi_core::http2::RouteAuth::None); // TS 33.501 13.4.1.0
     // --- TS29522_AKMA : /3gpp-akma/v1 (ADR-0327) ---
     // ADR-0496, TS 33.535 6.3: the AF outside the operator's network gets KAF via the NEF. The NEF
     // asks the AAnF (Naanf_AKMA_ApplicationKey_Get) with its own token -- the SUPI comes back to
@@ -6145,19 +6225,14 @@ int main() {
     // The request is parsed against the real AnalyticsRequest. The response is 501: AnalyticsData
     // has to come from NWDAF, which is Phase 5 and not built. Synthesising a plausible-looking
     // analytics payload here would be the one failure mode this project cannot afford.
+    // ADR-0937: from the NWDAF.
     server.add_route("POST",
                      std::string(kAfAnalyticsApiRoot) + "/{afId}/fetch",
-                     [](const sbi_core::http2::Request& req) {
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         if (!sbi_core::http2::parse_json_body<sbi_gen::AnalyticsRequest>(req, err)
-                                  .has_value()) {
-                             return err;
-                         }
-                         return sbi_core::http2::problem_response(
-                             501,
-                             "Not Implemented",
-                             "Analytics fetch requires NWDAF, which is not deployed in this core",
-                             std::nullopt);
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::AnalyticsRequest>(req, err);
+                         return body ? analytics_exposure.fetch(json(*body)) : err;
                      });
 
     server.add_route("GET",
@@ -6170,31 +6245,17 @@ int main() {
                          return sbi_core::http2::Response::json(200, out.dump());
                      });
 
-    server.add_route(
-        "POST",
-        std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions",
-        [&af_analytics](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            const auto af_id = req.path_params.at("afId");
-            json j = *body;
-            const auto id_created = af_analytics.create(af_id, j, req.token_sub);
-            if (!id_created) {
-                return nef_store_refused(req, id_created.error());
-            }
-            const auto& id = *id_created;
-            sbi_core::http2::Response resp;
-            resp.status = 201;
-            resp.headers.emplace("content-type", "application/json");
-            resp.headers.emplace("location",
-                                 std::string(kAfAnalyticsApiRoot) + "/" + af_id +
-                                     "/subscriptions/" + id);
-            resp.body = j.dump();
-            return resp;
-        });
+    server.add_route("POST",
+                     std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions",
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req,
+                                                                                               err);
+                         return body ? analytics_exposure.create(
+                                           req.path_params.at("afId"), req.token_sub, json(*body))
+                                     : err;
+                     });
 
     server.add_route(
         "GET",
@@ -6214,38 +6275,38 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_analytics](const sbi_core::http2::Request& req) {
+        [&analytics_exposure](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_analytics.put(
-                    req.path_params.at("afId"), req.path_params.at("subscriptionId"), j)) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such analytics exposure subscription",
-                                                         "SUBSCRIPTION_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::AnalyticsExposureSubsc>(req, err);
+            return body ? analytics_exposure.replace(req.path_params.at("afId"),
+                                                     req.path_params.at("subscriptionId"),
+                                                     json(*body))
+                        : err;
         });
 
     server.add_route("DELETE",
                      std::string(kAfAnalyticsApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-                     [&af_analytics](const sbi_core::http2::Request& req) {
-                         if (!af_analytics.remove(req.path_params.at("afId"),
-                                                  req.path_params.at("subscriptionId"))) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No such analytics exposure subscription",
-                                 "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                     [&analytics_exposure](const sbi_core::http2::Request& req) {
+                         return analytics_exposure.remove(req.path_params.at("afId"),
+                                                          req.path_params.at("subscriptionId"));
                      });
+
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/analytics-notify/{afId}/{subscriptionId}",
+        [&analytics_exposure](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::NnwdafEventsSubscriptionNotification>(
+                    req, err);
+            return body ? analytics_exposure.notified(req.path_params.at("afId"),
+                                                      req.path_params.at("subscriptionId"),
+                                                      json(*body))
+                        : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     // Registered BEFORE the item routes below on purpose: sbi_core's matcher is
     // first-registered-wins with no preference for a literal segment over a parameter one
@@ -9267,7 +9328,8 @@ int main() {
     // ADR-0538 (REVIEW-5ae0ef1 SUS-02): the expiries the APIs make mandatory, swept on a timer.
     // A removed monitoring subscription's UDM ee-subscription is deleted there too; nothing else
     // swept here has a peer-side resource. Declared after the stores, so it stops first.
-    std::jthread expiry_sweeper([&event_exposure_subs,
+    std::jthread expiry_sweeper([&ambient_iot,
+                                 &event_exposure_subs,
                                  &af_monitoring_subs,
                                  &af_time_sync,
                                  &af_np_config,
@@ -9301,6 +9363,7 @@ int main() {
                 removed += count.removed;
                 rewritten += count.rewritten;
             };
+            ambient_iot.expire();
             tally(af_time_sync.sweep([now](json& d) { return nef::expire_time_sync(d, now); }));
             tally(af_np_config.sweep(
                 [now](json& d) { return nef::expire_np_configuration(d, now); }));

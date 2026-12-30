@@ -45,6 +45,12 @@ nlohmann::json usage_training_series(const std::vector<UsageSeries>& usage,
                                      std::int64_t test_from,
                                      std::int64_t end);
 
+// How far the first and the last window of a series must be apart, in seconds, for
+// usage_training_series to get anything out of it.
+constexpr std::int64_t trainable_span(std::int64_t window_seconds) {
+    return (static_cast<std::int64_t>(kNfLoadLags) - 1) * window_seconds;
+}
+
 // Where the newest `share`th of the windows of use starts.
 std::int64_t newest_part(const std::vector<UsageSeries>& usage, std::size_t share);
 

@@ -51,6 +51,23 @@
 
 namespace nwdaf {
 
+// One stay of a UE: where it entered (its NR TAI and NCGI) and when.
+struct LocationStay {
+    std::chrono::system_clock::time_point at;
+    nlohmann::json where; // {"tai": ..., "ncgi": ...}
+};
+
+// ADR-0652: the TS 29.518 LOCATION_REPORTs with an `nrLocation` and a parseable `timeStamp`, per
+// SUPI, in time order, with consecutive reports of the same TAI and NCGI merged into one stay.
+// `only_supi` restricts it to one UE.
+std::map<std::string, std::vector<LocationStay>>
+nr_location_stays(const std::vector<nlohmann::json>& amf_event_notifications,
+                  const std::string* only_supi);
+
+// A TAI as a comparable key: MCC, MNC and the TAC in upper-case hex (TS 29.571 Tai; the TAC
+// pattern accepts either case).
+std::string tai_key(const nlohmann::json& tai);
+
 // The subset of chf_features.subscriber_features an analytic reads.
 struct FeatureRow {
     std::string feature_date; // YYYY-MM-DD
@@ -178,10 +195,23 @@ energy_efficiency(const std::vector<nlohmann::json>& qos_mon_reports,
 struct SliceQuota {
     std::int64_t max_ues = 0;          // 0: not configured
     std::int64_t max_pdu_sessions = 0; // 0: not configured
+    std::string nsi_id{}; // ADR-0943: of the slice's one network slice instance; empty: not told
 };
 
 // Key for a quota and for grouping: the S-NSSAI as "sst" or "sst-sd" (sd lower-case hex).
 std::string slice_key(const sbi_gen::Snssai& snssai);
+
+// ADR-0943: the same, with the counts in the reports, for NSI_LOAD_LEVEL too.
+struct SliceLoad {
+    sbi_gen::Snssai snssai;
+    std::int64_t level = 0; // percent
+    std::vector<double> ues;
+    std::vector<double> pdu_sessions;
+};
+std::vector<SliceLoad>
+slice_loads(const std::vector<nlohmann::json>& sac_event_reports,
+            const std::map<std::string, SliceQuota>& quotas,
+            const std::optional<std::vector<sbi_gen::Snssai>>& snssai_filter);
 
 std::vector<sbi_gen::SliceLoadLevelInformation>
 slice_load_level(const std::vector<nlohmann::json>& sac_event_reports,

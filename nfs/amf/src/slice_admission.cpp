@@ -323,6 +323,33 @@ SliceSubscriptions::gpsi(const std::string& supi) {
     return std::nullopt;
 }
 
+tl::expected<nlohmann::json, std::string> SliceSubscriptions::v2x(const std::string& supi) {
+    const auto body = ask(peer_uris::udm_v2x_data(udm_base_, supi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    return body->value_or(nlohmann::json::object());
+}
+
+tl::expected<SliceSubscriptions::Aerial, std::string>
+SliceSubscriptions::aerial(const std::string& supi) {
+    const auto body = ask(peer_uris::udm_am_data(udm_base_, supi));
+    if (!body.has_value()) {
+        return tl::make_unexpected(body.error());
+    }
+    Aerial out;
+    if (body->has_value()) {
+        out.allowed = (**body).value("/aerialUeSubInfo/aerialUeInd"_json_pointer, std::string{}) ==
+                      "AERIAL_UE_ALLOWED";
+        for (const auto& gpsi : (**body).value("gpsis", nlohmann::json::array())) {
+            if (gpsi.is_string() && out.gpsi.empty()) {
+                out.gpsi = gpsi.get<std::string>();
+            }
+        }
+    }
+    return out;
+}
+
 tl::expected<std::optional<std::string>, std::string>
 SliceSubscriptions::supi_of(const std::string& gpsi) {
     const auto body = ask(peer_uris::udm_id_translation(udm_base_, gpsi));

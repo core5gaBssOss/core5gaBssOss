@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { call, type Me } from './api';
-import { ApprovalsScreen, CatalogScreen, ConfigScreen, OnboardingScreen } from './screens';
+import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConfigScreen, OnboardingScreen } from './screens';
 
 type Tab = 'onboarding' | 'catalog' | 'approvals' | 'config';
 
@@ -28,6 +28,7 @@ export function App() {
   const has = (p: string) => me.permissions.includes(p);
   const tabs: [Tab, string, boolean][] = [
     ['onboarding', 'Onboarding', has('customer_order:create') || has('customer_order:read')],
+    ['company', 'Company limits', has('company_limit:manage')],
     ['catalog', 'Catalog', has('product_offering:read')],
     [
       'approvals',
@@ -60,6 +61,7 @@ export function App() {
         ))}
       </nav>
       {current === 'onboarding' && <OnboardingScreen />}
+      {current === 'company' && <CompanyLimitsScreen />}
       {current === 'catalog' && (
         <CatalogScreen canPropose={has('product_offering:create') || has('product_offering_price:create')} />
       )}

@@ -1731,12 +1731,33 @@ int main() {
             // is exactly what generated DTOs are for.
             profile["lastKnownAiotfInfo"] = json{{"lastKnownAiotfInfoInd", true}};
             aiot_device_profile_data.seed("YWlvdC1kZXYtMQ==", profile);
+            // ADR-0979: four with identifiers of TS 23.003 31.2, whose keys the lab's ADM has
+            // (scripts/gen-lab-pki.sh): PLMN 999-70, 32 bits unstructured, 1 to 4. The one above,
+            // older, is no such identifier.
+            for (const auto* device :
+                 {"iJmfcAAAAAE=", "iJmfcAAAAAI=", "iJmfcAAAAAM=", "iJmfcAAAAAQ="}) {
+                aiot_device_profile_data.seed(
+                    device,
+                    {{"aiotDevPermId", device},
+                     {"lastKnownAiotfInfo", {{"lastKnownAiotfInfoInd", false}}}});
+            }
 
             json af_auth;
             // `afId` is IndividualAfAuthorizationData's ONLY required field. An empty object here
             // would be a stored document that violates its own schema -- and the GET route returns
             // this map opaquely, so no round-trip would have caught it.
-            af_auth["afAuthData"] = json{{"af-app-1", json{{"afId", "af-app-1"}}}};
+            // ADR-0981: the second one may only look for and read the devices 1 and 2 above, at the
+            // gate of its warehouse.
+            const json lab_plmn{{"mcc", "999"}, {"mnc", "70"}};
+            af_auth["afAuthData"] = {
+                {"af-app-1", {{"afId", "af-app-1"}}},
+                {"warehouse-app",
+                 {{"afId", "warehouse-app"},
+                  {"allowedArea",
+                   {{"areaIds", {{{"plmnId", lab_plmn}, {"aiotAreaCode", "000002"}}}}}},
+                  {"allowedServiceOperations", {"INVENTORY", "READ"}},
+                  {"allowedTargetAiotDevices",
+                   {{{"aiotDevPermId", "iJmfcAAAAAE="}}, {{"aiotDevPermId", "iJmfcAAAAAI="}}}}}}};
             aiot_af_authorization_data.seed(af_auth);
         }
 

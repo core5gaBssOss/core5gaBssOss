@@ -31,7 +31,8 @@ struct ExposureChargingSettings {
     bool ask_first = false;            // `mode`: "PEC", or "IEC" for true
     bool serve_without_answer = false; // `no_answer`, for IEC: "allow" for true, or "reject"
     std::int64_t rating_group = 0;     // 0: recorded without a price
-    std::set<std::string> apis;        // API names, e.g. "3gpp-monitoring-event"; empty: all
+    std::map<std::string, std::int64_t> rating_groups; // of an API that has its own, by API name
+    std::set<std::string> apis; // API names, e.g. "3gpp-monitoring-event"; empty: all
     std::set<std::string> charge{"INVOCATION", "NOTIFICATION"}; // APIDirection of TS 32.291
     sbi_core::ChargingEventSettings sending;
 };
@@ -46,7 +47,7 @@ using ApplicationFunctions = std::map<std::string, std::set<std::string>>;
 tl::expected<ApplicationFunctions, std::string>
 parse_application_functions(const nlohmann::json& setting);
 
-// Whether the caller of `req` may use the AF identifier in the path of `route`.
+// Whether the caller of `req` may use the AF identifier that it names, on `route`.
 bool may_act_as(const ApplicationFunctions& functions,
                 const sbi_core::http2::Request& req,
                 const std::string& route);
@@ -90,6 +91,7 @@ public:
 
 private:
     bool is_charged(const ApiEvent& event) const;
+    std::int64_t rating_group_of(const ApiEvent& event) const;
     // The answer to an AF whose call is not granted; nothing when it goes on.
     std::optional<sbi_core::http2::Response> refused(const ApiEvent& event, const std::string& key);
     void report(const ApiEvent& event, const std::string& key, int result);

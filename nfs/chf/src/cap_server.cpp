@@ -224,6 +224,35 @@ void CapServer::accept_loop() {
     }
 }
 
+namespace {
+
+constexpr std::size_t kMaxCalls = 65536; // at once on one association
+
+struct CapCall {
+    std::string ref; // of the charging session
+    std::string supi;
+    std::int64_t rating_group = 0;
+    std::int64_t reported_seconds = 0; // the periodic reports so far (ADR-0955)
+    std::int64_t sequence = 1;         // of its CDR rows
+    nlohmann::json attributes = nlohmann::json::object();
+    std::vector<std::uint8_t> peer_transaction_id;
+};
+
+// Ends the call and its dialogue.
+void release_call(ss7_core::SctpSocket& socket, const std::vector<std::uint8_t>& peer) {
+    tcap_core::Invoke release;
+    release.invoke_id = 1;
+    release.operation_code.local = cap_core::Opcode::kReleaseCall;
+    // Cause of Q.850: 31, normal unspecified, the value that TS 29.078 names for ReleaseCall.
+    release.parameter = cap_core::encode_release_call_arg({0x80, 0x9F});
+    tcap_core::TcEnd end;
+    end.destination_transaction_id = peer;
+    end.components.push_back(tcap_core::encode_invoke(release));
+    send_tcap(socket, tcap_core::encode_tc_end(end));
+}
+
+} // namespace
+
 void CapServer::handle_connection(ss7_core::SctpSocket socket) {
     spdlog::info("chf: real CAP (gsmSSF) peer connected");
 
@@ -235,23 +264,59 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
     sbi_core::http2::Client catalog_client(client_tls_);
     sbi_core::http2::Client balance_client(client_tls_);
 
-    // Real dialogue state, persisted across this association's own real multi-message CAP
-    // dialogue (InitialDP -> ... -> ApplyChargingReport) -- the same thread-per-association shape
-    // as everything else here, just remembering the charging ref/SUPI/peer transaction id between
-    // loop iterations instead of only within one iteration.
-    std::optional<std::string> current_ref;
-    std::optional<std::string> current_supi;
-    // ADR-0298: remembered so a mid-call re-authorization rates against the SAME rating group the
-    // InitialDP did, rather than re-deriving it from a serviceKey no later message carries.
-    std::optional<std::int64_t> current_rating_group;
-    std::int64_t reported_seconds = 0; // of the call, the periodic reports so far (ADR-0955)
-    std::int64_t current_sequence = 0; // of the CDR rows of this call; an invoke ID can come again
-    // ADR-0351: and for the same reason, the InitialDP's own scopable attributes -- an
-    // ApplyChargingReport carries no serviceKey or party numbers, so a renewal that rebuilt them
-    // from the report alone would rate the second period against a different (empty) scope than
-    // the first.
-    nlohmann::json current_attributes = nlohmann::json::object();
-    std::vector<std::uint8_t> peer_transaction_id;
+    // ADR-0985: an MSC has all its calls on one association; each is a TCAP dialogue, known here by
+    // the transaction ID that the CHF gave it.
+    std::map<std::vector<std::uint8_t>, CapCall> calls;
+    std::uint32_t last_transaction = 0;
+
+    // Settles the call at `elapsed_seconds` and writes its final CDR.
+    const auto settle = [&](CapCall& call, std::int64_t elapsed_seconds) {
+        chf::CdrRecord cdr{};
+        cdr.charging_data_ref = call.ref;
+        cdr.invocation_sequence_number = ++call.sequence;
+        cdr.service_type = "ConvergedCharging";
+        cdr.operation = "Release";
+        cdr.subscriber_identifier = call.supi;
+        cdr.nf_consumer_node_functionality = "CAP-gsmSSF";
+        cdr.charging_information_type = "CAP";
+        cdr.rating_group = call.rating_group;
+        cdr.invocation_time_stamp =
+            std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        if (credit_sessions_.claim(call.ref, /*expired_only=*/false)) {
+            const auto grants = charging_data_store_.get_grants(call.ref);
+            // Without a time grant nothing is proportioned: all that is held is charged. A call
+            // that nobody answered, or that was refused, costs nothing.
+            const auto granted_time = elapsed_seconds > 0
+                                          ? grants.total.granted_time
+                                          : std::max(grants.total.granted_time, 1.0);
+            const chf::SettlementInputs settlement{.reserved = grants.total.reserved,
+                                                   .granted_time = granted_time,
+                                                   .used_time =
+                                                       static_cast<double>(elapsed_seconds)};
+            const auto debit =
+                chf::settle_credit_session(balance_client,
+                                           charging_data_store_,
+                                           cdr_writer_,
+                                           rating_decision_store_,
+                                           {settlement},
+                                           {},
+                                           "CAP-gsmSSF ApplyChargingReport " + call.ref,
+                                           std::move(cdr));
+            spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used "
+                         "{}s of {}s granted)",
+                         call.ref,
+                         grants.total.reserved,
+                         debit,
+                         elapsed_seconds,
+                         grants.total.granted_time);
+            credit_sessions_.usage().erase(call.ref);
+            credit_sessions_.closed(call.ref);
+        } else {
+            spdlog::warn("chf: CAP final report for {}, which was closed before: its "
+                         "time was over",
+                         call.ref);
+        }
+    };
 
     while (!stop_) {
         const auto msg = receive_m3ua(socket);
@@ -284,13 +349,32 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
         }
         const auto tag = tcap_core::peek_tc_message_tag(udt->data);
 
-        if (tag.has_value() && *tag == tcap_core::MessageTag::kContinue) {
-            const auto cont = tcap_core::decode_tc_continue(udt->data);
-            if (!cont.has_value()) {
-                spdlog::warn("chf: CAP peer sent a malformed TC-Continue, ignoring");
+        if (tag == tcap_core::MessageTag::kAbort) {
+            // The supervision of ADR-0955 closes the session with what was reported so far.
+            if (const auto abort = tcap_core::decode_tc_abort(udt->data)) {
+                calls.erase(abort->destination_transaction_id);
+            }
+            continue;
+        }
+        if (tag == tcap_core::MessageTag::kContinue || tag == tcap_core::MessageTag::kEnd) {
+            const bool peer_ended = tag == tcap_core::MessageTag::kEnd;
+            std::vector<std::uint8_t> own_id;
+            std::vector<tcap_core::Tlv> components;
+            if (const auto cont = tcap_core::decode_tc_continue(udt->data); !peer_ended && cont) {
+                own_id = cont->destination_transaction_id;
+                components = cont->components;
+            } else if (const auto end = tcap_core::decode_tc_end(udt->data); peer_ended && end) {
+                own_id = end->destination_transaction_id;
+                components = end->components;
+            }
+            const auto known = calls.find(own_id);
+            if (known == calls.end()) {
+                spdlog::warn("chf: CAP message for no open call, ignoring");
                 continue;
             }
-            for (const auto& comp_tlv : cont->components) {
+            auto& call = known->second;
+            bool over = peer_ended;
+            for (const auto& comp_tlv : components) {
                 const auto comp = tcap_core::decode_component(comp_tlv);
                 if (!comp.has_value() || !comp->invoke.has_value() ||
                     !comp->invoke->operation_code.local.has_value()) {
@@ -309,16 +393,14 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                 } else if (opcode == cap_core::Opcode::kApplyChargingReport) {
                     const auto report =
                         cap_core::decode_apply_charging_report_arg(evt_invoke.parameter);
-                    if (!report.has_value() || !current_ref.has_value() ||
-                        !current_supi.has_value()) {
-                        spdlog::warn("chf: real CAP ApplyChargingReport received but no decodable "
-                                     "report or no open InitialDP dialogue, ignoring");
+                    if (!report.has_value()) {
+                        spdlog::warn("chf: CAP ApplyChargingReport cannot be read, ignoring");
                         continue;
                     }
                     const auto elapsed_seconds = report->elapsed_hundred_ms_units / 10;
                     spdlog::info("chf: real CAP ApplyChargingReport received (SUPI={}, "
                                  "elapsedSeconds={}, legActive={})",
-                                 *current_supi,
+                                 call.supi,
                                  elapsed_seconds,
                                  report->leg_active);
 
@@ -328,28 +410,30 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     // one. Before this, every report was treated as call end, so a call longer
                     // than one charging period was finalized while it was still running and then
                     // carried on unmonitored and unbilled.
-                    if (report->leg_active && current_rating_group.has_value()) {
+                    if (report->leg_active && !peer_ended) {
                         // ADR-0955: a call that was closed gets no further period, and what it
                         // reported is what it costs when no more reports come. A report counts
                         // from the call's start.
-                        if (!credit_sessions_.refresh(*current_ref, current_sequence + 1)) {
+                        if (!credit_sessions_.refresh(call.ref, call.sequence + 1)) {
                             spdlog::warn("chf: CAP report for {}, which was closed before: no "
                                          "further charging period granted",
-                                         *current_ref);
-                            continue;
+                                         call.ref);
+                            release_call(socket, call.peer_transaction_id);
+                            over = true;
+                            break;
                         }
                         chf::UsedUnits period;
-                        period.time = std::max<std::int64_t>(0, elapsed_seconds - reported_seconds);
-                        period.groups[*current_rating_group].time = period.time;
-                        credit_sessions_.usage().add_interval(
-                            *current_ref, current_sequence + 1, period);
-                        reported_seconds += period.time;
+                        period.time =
+                            std::max<std::int64_t>(0, elapsed_seconds - call.reported_seconds);
+                        period.groups[call.rating_group].time = period.time;
+                        credit_sessions_.usage().add_interval(call.ref, call.sequence + 1, period);
+                        call.reported_seconds += period.time;
                         // Rate a fresh period against the same rating group, exactly as the
                         // InitialDP did: the same charge_one_usage shared code path, so the
                         // reservation, CDR row and RatingDecision audit all happen for the renewal
                         // too rather than only for the first period.
                         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging renewal{};
-                        renewal.ratingGroup = static_cast<sbi_gen::Uint32>(*current_rating_group);
+                        renewal.ratingGroup = static_cast<sbi_gen::Uint32>(call.rating_group);
                         const auto renewed = chf::charge_one_usage(catalog_client,
                                                                    balance_client,
                                                                    cdr_writer_,
@@ -357,17 +441,17 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                                    charging_data_store_,
                                                                    grant_counter_,
                                                                    reserve_rejected_counter_,
-                                                                   *current_ref,
+                                                                   call.ref,
                                                                    "Update",
-                                                                   *current_supi,
+                                                                   call.supi,
                                                                    "CHF",
                                                                    "",
-                                                                   ++current_sequence,
+                                                                   ++call.sequence,
                                                                    renewal,
                                                                    nullptr,
                                                                    nullptr,
                                                                    std::nullopt,
-                                                                   current_attributes,
+                                                                   call.attributes,
                                                                    &catalog_snapshot_);
 
                         std::int32_t renewed_duration = 0;
@@ -377,25 +461,19 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                 static_cast<std::int32_t>(*renewed.rating.grant->time) * 10;
                         }
 
-                        if (!renewed.reserved) {
-                            // Out of money mid-call. The honest action is to stop granting, not to
-                            // keep the call up on credit: no further ApplyCharging is sent, and
-                            // `releaseIfDurationExceeded` on the period already granted is what
-                            // makes the gsmSSF tear the call down. Disclosed rather than papered
-                            // over -- a real gsmSCF would typically also send ReleaseCall here,
-                            // which this build does not implement (cap_operations has the encoder,
-                            // nothing calls it).
-                            spdlog::warn("chf: CAP re-authorization REFUSED for SUPI={} (no "
-                                         "balance) -- no further charging period granted",
-                                         *current_supi);
-                            continue;
+                        if (renewed_duration <= 0) {
+                            // Out of money: the call ends here, and with it the dialogue.
+                            spdlog::warn("chf: CAP call of {} is released: no further period",
+                                         call.supi);
+                            settle(call, elapsed_seconds);
+                            release_call(socket, call.peer_transaction_id);
+                            over = true;
+                            break;
                         }
 
-                        credit_sessions_.refresh(
-                            *current_ref, current_sequence, renewed_duration / 10);
+                        credit_sessions_.refresh(call.ref, call.sequence, renewed_duration / 10);
                         cap_core::ApplyChargingArg renewed_ac;
                         renewed_ac.max_call_period_duration = renewed_duration;
-                        renewed_ac.release_if_duration_exceeded = true;
 
                         tcap_core::Invoke renewed_invoke;
                         renewed_invoke.invoke_id = evt_invoke.invoke_id + 1;
@@ -403,8 +481,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                         renewed_invoke.parameter = cap_core::encode_apply_charging_arg(renewed_ac);
 
                         tcap_core::TcContinue renewal_cont;
-                        renewal_cont.originating_transaction_id = {0x00, 0x00, 0x00, 0x01};
-                        renewal_cont.destination_transaction_id = peer_transaction_id;
+                        renewal_cont.originating_transaction_id = own_id;
+                        renewal_cont.destination_transaction_id = call.peer_transaction_id;
                         renewal_cont.components.push_back(tcap_core::encode_invoke(renewed_invoke));
                         send_tcap(socket, tcap_core::encode_tc_continue(renewal_cont));
                         if (apply_charging_counter_ != nullptr) {
@@ -414,8 +492,6 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                      "ApplyCharging sent (maxCallPeriodDuration={} = {}s)",
                                      renewed_duration,
                                      renewed_duration / 10);
-                        // The dialogue stays open: current_ref/current_supi are deliberately NOT
-                        // cleared, so the next report lands on the same session.
                         continue;
                     }
 
@@ -432,71 +508,26 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                     // mismatch is real and unchanged, and the full reservation is still finalized
                     // -- so the honest behaviour is preserved for exactly the case that used to be
                     // the only case.
-                    chf::CdrRecord cdr{};
-                    cdr.charging_data_ref = *current_ref;
-                    cdr.invocation_sequence_number = ++current_sequence;
-                    cdr.service_type = "ConvergedCharging";
-                    cdr.operation = "Release";
-                    cdr.subscriber_identifier = *current_supi;
-                    cdr.nf_consumer_node_functionality = "CAP-gsmSSF";
-                    cdr.charging_information_type = "CAP";
-                    cdr.rating_group = current_rating_group;
-                    cdr.invocation_time_stamp =
-                        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-                    if (credit_sessions_.claim(*current_ref, /*expired_only=*/false)) {
-                        const auto grants = charging_data_store_.get_grants(*current_ref);
-                        // Without a time grant nothing is proportioned: all that is held is
-                        // charged.
-                        const chf::SettlementInputs settlement{
-                            .reserved = grants.total.reserved,
-                            .granted_time = grants.total.granted_time,
-                            .used_time = static_cast<double>(elapsed_seconds)};
-                        const auto debit = chf::settle_credit_session(
-                            balance_client,
-                            charging_data_store_,
-                            cdr_writer_,
-                            rating_decision_store_,
-                            {settlement},
-                            {},
-                            "CAP-gsmSSF ApplyChargingReport " + *current_ref,
-                            std::move(cdr));
-                        spdlog::info("chf: CAP finalize for {} -- reserved {}, debiting {} (used "
-                                     "{}s of {}s granted)",
-                                     *current_ref,
-                                     grants.total.reserved,
-                                     debit,
-                                     elapsed_seconds,
-                                     grants.total.granted_time);
-                        credit_sessions_.usage().erase(*current_ref);
-                        credit_sessions_.closed(*current_ref);
-                    } else {
-                        spdlog::warn("chf: CAP final report for {}, which was closed before: its "
-                                     "time was over",
-                                     *current_ref);
-                    }
-
+                    settle(call, elapsed_seconds);
                     // Real Q.773/TS 29.078 fact: applyChargingReport's real operation definition
                     // is "RESULT FALSE" (Class 2, only ERROR is defined) -- there is no real
                     // successful RESULT payload to send back, so the dialogue closes with an
                     // empty real TC-End, not a ReturnResultLast.
-                    tcap_core::TcEnd end;
-                    end.destination_transaction_id = peer_transaction_id;
-                    send_tcap(socket, tcap_core::encode_tc_end(end));
-
-                    current_ref.reset();
-                    current_supi.reset();
-                    current_rating_group.reset();
-                    // ADR-0351: cleared with the rest of the dialogue state. Nothing reads it
-                    // unguarded today -- the renewal path is gated on current_rating_group, which
-                    // is reset just above -- but leaving one piece of per-dialogue state behind
-                    // while its siblings are cleared is how the NEXT call on this association ends
-                    // up silently scoped by the PREVIOUS call's called-party number.
-                    current_attributes = nlohmann::json::object();
+                    if (!peer_ended) {
+                        tcap_core::TcEnd end;
+                        end.destination_transaction_id = call.peer_transaction_id;
+                        send_tcap(socket, tcap_core::encode_tc_end(end));
+                    }
+                    over = true;
+                    break;
                 } else {
                     spdlog::info("chf: CAP peer's TC-Continue carried opcode {} (not implemented), "
                                  "ignoring",
                                  opcode);
                 }
+            }
+            if (over) {
+                calls.erase(known);
             }
             continue;
         }
@@ -542,6 +573,11 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
             initial_dp_counter_->Add(1);
         }
 
+        if (calls.size() >= kMaxCalls) {
+            spdlog::warn("chf: {} CAP calls are open on this association: no more", kMaxCalls);
+            release_call(socket, begin->originating_transaction_id);
+            continue;
+        }
         const auto arg = cap_core::decode_initial_dp_arg(invoke.parameter);
         if (!arg.has_value() || !arg->imsi.has_value()) {
             spdlog::warn("chf: real InitialDP missing a decodable arg or IMSI -- real "
@@ -561,7 +597,6 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
         spdlog::info(
             "chf: real CAP InitialDP received (SUPI={}, serviceKey={})", supi, arg->service_key);
 
-        peer_transaction_id = begin->originating_transaction_id;
         const auto ref = charging_data_store_.create(supi);
         credit_sessions_.open(
             ref,
@@ -570,17 +605,14 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
              .attributes = chf::cap_attributes(
                  arg->service_key, arg->called_party_number, arg->calling_party_number, supi),
              .sequence = 1});
-        current_ref = ref;
-        reported_seconds = 0;
-        current_supi = supi;
-        current_sequence = 1;
-        current_rating_group = static_cast<std::int64_t>(arg->service_key);
-        // ADR-0351: without this the CAP path passed NO attributes at all, so every CAMEL call --
-        // the whole legacy voice estate -- could only ever match an unscoped offering. ADR-0346
-        // built cap_attributes() to close exactly that gap and then never called it from anywhere
-        // but its own test, so the gap stayed open in the shipped binary.
-        current_attributes = chf::cap_attributes(
-            arg->service_key, arg->called_party_number, arg->calling_party_number, supi);
+        CapCall call{
+            .ref = ref,
+            .supi = supi,
+            .rating_group = arg->service_key,
+            // ADR-0351: a renewal is rated in the scope of the InitialDP.
+            .attributes = chf::cap_attributes(
+                arg->service_key, arg->called_party_number, arg->calling_party_number, supi),
+            .peer_transaction_id = begin->originating_transaction_id};
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
         usage.ratingGroup = static_cast<sbi_gen::Uint32>(arg->service_key);
         const auto charged = chf::charge_one_usage(catalog_client,
@@ -603,7 +635,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                    // effect here, not threaded through CapServer's
                                                    // own constructor for that reason.
                                                    "",
-                                                   current_sequence,
+                                                   call.sequence,
                                                    usage,
                                                    // AI quota sizing and the feature store are
                                                    // N40-only today; passed explicitly rather than
@@ -612,7 +644,7 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                    nullptr,
                                                    nullptr,
                                                    std::nullopt,
-                                                   current_attributes,
+                                                   call.attributes,
                                                    &catalog_snapshot_);
 
         std::int32_t max_call_period_duration = 0; // 100ms units, real ApplyChargingArg field
@@ -621,7 +653,14 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
             max_call_period_duration = static_cast<std::int32_t>(*charged.rating.grant->time) * 10;
         }
 
-        credit_sessions_.refresh(ref, current_sequence, max_call_period_duration / 10);
+        credit_sessions_.refresh(ref, call.sequence, max_call_period_duration / 10);
+
+        if (max_call_period_duration <= 0) {
+            spdlog::info("chf: CAP call of {} is refused: no time granted", supi);
+            settle(call, 0);
+            release_call(socket, call.peer_transaction_id);
+            continue;
+        }
 
         cap_core::RequestReportBcsmEventArg rrbe;
         cap_core::BcsmEvent answer_evt;
@@ -639,12 +678,18 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
 
         cap_core::ApplyChargingArg ac;
         ac.max_call_period_duration = max_call_period_duration;
-        ac.release_if_duration_exceeded = true;
+        // ADR-0985: not released when the time is over: the MSC reports, and gets more time or a
+        // ReleaseCall.
 
         tcap_core::Invoke ac_invoke;
         ac_invoke.invoke_id = 3;
         ac_invoke.operation_code.local = cap_core::Opcode::kApplyCharging;
         ac_invoke.parameter = cap_core::encode_apply_charging_arg(ac);
+
+        // The MSC holds the call until it hears this (TS 29.078 11.11).
+        tcap_core::Invoke go_on;
+        go_on.invoke_id = 4;
+        go_on.operation_code.local = cap_core::Opcode::kContinue;
 
         // Real AARE (dialogue response), sent only when the gsmSSF peer opened with a real,
         // structured AARQ -- ACSE only expects a dialogue response when a dialogue was actually
@@ -653,7 +698,11 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
         // different one) with ResultType::kAccepted and a real
         // DialogServiceUserType::kNoReasonGiven diagnostic (no real reason needed for an accept).
         tcap_core::TcContinue cont;
-        cont.originating_transaction_id = {0x00, 0x00, 0x00, 0x01};
+        ++last_transaction;
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            cont.originating_transaction_id.push_back(
+                static_cast<std::uint8_t>(last_transaction >> shift));
+        }
         cont.destination_transaction_id = begin->originating_transaction_id;
         if (begin->dialogue_portion.has_value()) {
             tcap_core::DialogueResponse aare;
@@ -665,6 +714,8 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
         }
         cont.components.push_back(tcap_core::encode_invoke(rrbe_invoke));
         cont.components.push_back(tcap_core::encode_invoke(ac_invoke));
+        cont.components.push_back(tcap_core::encode_invoke(go_on));
+        calls.insert_or_assign(cont.originating_transaction_id, std::move(call));
 
         send_tcap(socket, tcap_core::encode_tc_continue(cont));
         if (apply_charging_counter_ != nullptr) {

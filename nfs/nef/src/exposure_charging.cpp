@@ -21,6 +21,7 @@ using nlohmann::json;
 namespace {
 
 constexpr std::string_view kNorthbound = "/3gpp-";
+constexpr std::string_view kAmbientIot = "/3gpp-aiot/";
 
 std::string prefixed(const std::string& value, std::string_view prefix) {
     return value.starts_with(prefix) ? value : std::string(prefix) + value;
@@ -51,8 +52,14 @@ json user_of(const std::string& body) {
     return out;
 }
 
-// The AF identifier in the path, empty when the API has none.
-std::string af_in_path(const sbi_core::http2::Request& req) {
+// The AF identifier in the path, or in the body for Ambient IoT (ADR-0981); empty when the API has
+// none.
+std::string af_of(const sbi_core::http2::Request& req, const std::string& route) {
+    if (route.starts_with(kAmbientIot)) {
+        const auto body = json::parse(req.body, nullptr, false);
+        const auto it = body.is_object() ? body.find("afId") : body.end();
+        return it != body.end() && it->is_string() ? it->get<std::string>() : std::string{};
+    }
     for (const auto* name : {"afId", "scsAsId"}) {
         if (const auto it = req.path_params.find(name); it != req.path_params.end()) {
             return it->second;
@@ -87,7 +94,7 @@ tl::expected<ApplicationFunctions, std::string> parse_application_functions(cons
 bool may_act_as(const ApplicationFunctions& functions,
                 const sbi_core::http2::Request& req,
                 const std::string& route) {
-    const auto af = af_in_path(req);
+    const auto af = af_of(req, route);
     if (functions.empty() || af.empty() || !route.starts_with(kNorthbound)) {
         return true;
     }
@@ -105,6 +112,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
                                               "mode",
                                               "no_answer",
                                               "rating_group",
+                                              "rating_groups",
                                               "apis",
                                               "charge",
                                               "timeout_ms",
@@ -137,6 +145,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
         out.ask_first = one_of("mode", "PEC", "IEC");
         out.serve_without_answer = one_of("no_answer", "reject", "allow");
         out.rating_group = setting.value("rating_group", out.rating_group);
+        out.rating_groups = setting.value("rating_groups", out.rating_groups);
         out.apis = setting.value("apis", out.apis);
         const auto directions = std::exchange(out.charge, setting.value("charge", out.charge));
         for (const auto& direction : out.charge) {
@@ -159,6 +168,11 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
     if (out.rating_group < 0 || out.rating_group > 0xFFFFFFFFLL) {
         return tl::unexpected("rating_group is out of range");
     }
+    for (const auto& [api, group] : out.rating_groups) {
+        if (group < 1 || group > 0xFFFFFFFFLL) {
+            return tl::unexpected("rating_groups: " + api + " is out of range");
+        }
+    }
     // Without units the CHF has nothing to check the account for.
     if (out.enabled && out.ask_first && out.rating_group == 0) {
         return tl::unexpected("mode IEC needs a rating_group");
@@ -172,7 +186,7 @@ std::optional<ApiEvent> invocation_of(const sbi_core::http2::Request& req,
         return std::nullopt;
     }
     ApiEvent out;
-    out.af_id = af_in_path(req);
+    out.af_id = af_of(req, route);
     if (out.af_id.empty()) {
         out.af_id = req.token_sub; // an API whose path does not name the AF
     }
@@ -230,10 +244,15 @@ bool ExposureCharging::is_charged(const ApiEvent& event) const {
            (settings_.apis.empty() || settings_.apis.contains(event.api));
 }
 
+std::int64_t ExposureCharging::rating_group_of(const ApiEvent& event) const {
+    const auto own = settings_.rating_groups.find(event.api);
+    return own != settings_.rating_groups.end() ? own->second : settings_.rating_group;
+}
+
 void ExposureCharging::report(const ApiEvent& event, const std::string& key, int result) {
     events_.report(
         {.chf_base_url = settings_.chf_base_url,
-         .body = charging_request(event, nef_instance_id_, settings_.rating_group, result).dump(),
+         .body = charging_request(event, nef_instance_id_, rating_group_of(event), result).dump(),
          .idempotency_key = key,
          .what = event.api + " of " + event.af_id});
 }
@@ -243,7 +262,7 @@ std::optional<sbi_core::http2::Response> ExposureCharging::refused(const ApiEven
     const auto answer = events_.ask(
         {.chf_base_url = settings_.chf_base_url,
          .body =
-             charging_request(event, nef_instance_id_, settings_.rating_group, std::nullopt).dump(),
+             charging_request(event, nef_instance_id_, rating_group_of(event), std::nullopt).dump(),
          .idempotency_key = key,
          .what = {}});
     if (answer.has_value() && answer->status == 201) {

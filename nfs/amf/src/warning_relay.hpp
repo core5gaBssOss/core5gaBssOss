@@ -53,7 +53,6 @@ private:
                 const std::string& nf_id,
                 const nlohmann::json& pws_info,
                 const std::vector<std::uint8_t>& pdu);
-    void send(const std::string& uri, const nlohmann::json& data, const std::string& pdu);
 
     ngap::GnbAssociationRegistry& gnbs_;
     NonUeN2SubscriptionStore& subscriptions_;

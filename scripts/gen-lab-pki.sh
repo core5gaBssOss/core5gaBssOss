@@ -68,9 +68,15 @@ extra_sans() {
         # ADR-0906: NFType AF at the NRF, and the FQDN that the UE and the AAnF know it by.
         printf ',DNS:af,DNS:%s' "${LAB_AKMA_AF_FQDN:-self-care.operator.test}"
     fi
-    if [ "$1" = "mmsc" ] || [ "$1" = "ees" ]; then
-        # ADR-0926, ADR-0927: TS 29.510 has no NFType for an MMS node or an EES: NFType AF.
+    if [ "$1" = "mmsc" ] || [ "$1" = "ees" ] || [ "$1" = "uae" ] ||
+        [ "$1" = "vae" ]; then
+        # ADR-0926, ADR-0927: TS 29.510 has no NFType for an MMS node, an EES or a
+        # UAE or VAE server (ADR-0972, ADR-0978): NFType AF.
         printf ',DNS:af'
+    fi
+    if [ "$1" = "uae" ]; then
+        # ADR-0973: the FQDN that drones and the AAnF know it by.
+        printf ',DNS:%s' "${LAB_UAE_FQDN:-drones.operator.test}"
     fi
     if [ "$1" = "ddnmf" ]; then
         # ADR-0928: NFType 5G_DDNMF ("_" as "-"), and the FQDN that the phone (TS 23.003 28.3.2.11)
@@ -106,6 +112,20 @@ for nf in "${NF_NAMES[@]}"; do
         # ADR-0887: what the TNGF and the Wi-Fi access points share (RFC 2865 3).
         (umask 027 && openssl rand -hex 32 > "${nf_dir}/radius-secret")
         echo "  generated ${nf_dir}/radius-secret"
+    fi
+    if [ "${nf}" = "adm" ] && [ ! -s "${nf_dir}/device-keys.json" ]; then
+        # ADR-0979: the root keys KAIOT_root of the four Ambient IoT devices that the lab's UDR
+        # knows: 88 (PLMN ID, 32 bits unstructured), PLMN 999-70, 1 to 4 (TS 23.003 31.2).
+        (
+            umask 027
+            sep="{"
+            for device in iJmfcAAAAAE= iJmfcAAAAAI= iJmfcAAAAAM= iJmfcAAAAAQ=; do
+                printf '%s\n  "%s": "%s"' "${sep}" "${device}" "$(openssl rand -hex 16)"
+                sep=","
+            done > "${nf_dir}/device-keys.json"
+            printf '\n}\n' >> "${nf_dir}/device-keys.json"
+        )
+        echo "  generated ${nf_dir}/device-keys.json"
     fi
     if [ "${nf}" = "nssaaf" ] && [ ! -s "${nf_dir}/radius-secret" ]; then
         # ADR-0907: what the NSSAAF and the AAA server of a slice share.
@@ -259,7 +279,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ddnmf nssms nsms)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees uae vae ddnmf nssms nsms)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()
@@ -282,7 +302,7 @@ if [ ${#valkey_users[@]} -gt 0 ]; then
             # Confined to its own keys (the CCF's in logical database 2, ADR-0794).
             rules="resetkeys ~${nf}:* resetchannels +@all -@admin -@dangerous"
         elif [ "${nf}" = "smf" ] || [ "${nf}" = "nrf" ] || [ "${nf}" = "ucmf" ] ||
-            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ] || [ "${nf}" = "ddnmf" ] ||
+            [ "${nf}" = "cbcf" ] || [ "${nf}" = "ees" ] || [ "${nf}" = "uae" ] || [ "${nf}" = "vae" ] || [ "${nf}" = "ddnmf" ] ||
             [ "${nf}" = "nssms" ] || [ "${nf}" = "nsms" ]; then
             # ADR-0873: its own state, the keys "<state_name>:...".
             rules="resetkeys ~${nf}* resetchannels +@all -@admin -@dangerous -select -move -copy"

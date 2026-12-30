@@ -22,7 +22,8 @@
 //   - UES_IN_AREA_REPORT: only as an immediate report from the last known locations (ADR-0899).
 //   - triggers: ONE_TIME (also when options is absent, TS 29.518 6.2.6.2.2 options: "absence ...
 //   shall be
-//     interpreted as ONE_TIME") and CONTINUOUS. PERIODIC is stored and never reported.
+//     interpreted as ONE_TIME") and CONTINUOUS. PERIODIC only for
+//     SIGNALLING_MEASUREMENT_UE_RELATED_REPORT (ADR-0945); else it is stored and never reported.
 //   - immediateFlag for other events than UES_IN_AREA_REPORT and PRESENCE_IN_AOI_REPORT, and the
 //   ONE_TIME LOCATION_REPORT
 //     "current location after the subscription", are not served.
@@ -32,6 +33,7 @@
 
 #include "sbi_core/http2_client.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -128,6 +130,48 @@ build_notification(const sbi_gen::AmfEventSubscription& sub,
                    bool& last,
                    std::vector<sbi_gen::AmfEventReport> presence = {});
 
+// ADR-0945, TS 29.518 6.2.6.2.42 and 6.2.6.2.43: how many requests each UE sent and how many the
+// AMF refused, for the subscriptions to SIGNALLING_MEASUREMENT_UE_RELATED_REPORT, once per their
+// repPeriod. Only requests whose UE is known for certain (authenticated, or integrity protected)
+// count: one that merely names a UE could come from anybody. Counted from the moment the
+// notifier sees a subscription.
+class SignallingCounts {
+public:
+    struct Notice {
+        std::string id;
+        std::vector<sbi_gen::AmfEventNotification> notifications; // at most kUes UEs in each
+        bool last = false;                                        // remove the subscription
+    };
+    static constexpr std::size_t kUes = 1000;
+
+    // `type`: a UeSignallingType. With `rejected`, the answer to a request that is counted already.
+    void note(const std::string& supi, const std::string& type, bool rejected = false);
+
+    // What is due at `now` among all the subscriptions there are.
+    std::vector<Notice>
+    due(const std::vector<std::pair<std::string, sbi_gen::AmfEventSubscription>>& subscriptions,
+        const std::string& amf_instance_id,
+        std::chrono::system_clock::time_point now);
+
+private:
+    struct Count {
+        std::int64_t requests = 0;
+        std::int64_t rejected = 0;
+    };
+    struct Open {
+        sbi_gen::AmfEventSubscription sub;
+        std::chrono::system_clock::time_point since;
+        std::int64_t reports = 0;
+        std::map<std::string, std::map<std::string, Count>> ues;
+    };
+    std::atomic<bool> any_{false}; // so that the signalling path takes no lock without one
+    std::mutex mutex_;
+    std::unordered_map<std::string, Open> open_;
+};
+
+// Why a subscription to that report cannot be served.
+std::optional<std::string> signalling_error(const sbi_gen::AmfEventSubscription& sub);
+
 // Delivers notifications off the NGAP threads: one worker thread, bounded queue (REVIEW-5ae0ef1
 // SUS-02). A full queue drops the event with a warning, never blocks the NGAP procedure. The
 // notification carries no access token: TS 33.501 13.4.1.0 exempts notifications.
@@ -145,16 +189,24 @@ public:
     ~EventExposureNotifier();
 
     void on_event(UeEvent event);
+    SignallingCounts& signalling() { return signalling_; }
 
 private:
     void run(std::stop_token st);
     void deliver(const UeEvent& event);
     void deliver_from(AmfEventSubscriptionStore& store, const UeEvent& event);
+    void deliver_signalling();
+    // Whether the consumer has ended the subscription by its answer.
+    bool send(const std::string& id,
+              const sbi_gen::AmfEventSubscription& sub,
+              const sbi_gen::AmfEventNotification& notification,
+              const std::string& about);
 
     AmfEventSubscriptionStore& subscriptions_;
     AmfEventSubscriptionStore& set_subscriptions_;
     UeLocations& locations_;
     AreaPresence& presence_;
+    SignallingCounts signalling_;
     sbi_core::http2::Client client_;
     const std::string amf_instance_id_;
     const std::size_t capacity_;

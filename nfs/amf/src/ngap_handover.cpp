@@ -324,6 +324,7 @@ void handle_handover_required(const HandoverServices& services,
     request.amf_pointer = services.amf_pointer;
     request.source_to_target = required->source_to_target;
     request.time = access_time_of(ue_context);
+    request.v2x = v2x_of(ue_context);
     const auto request_bytes = encode_handover_request(request);
     if (request_bytes.empty()) {
         give_up(target_failure, "the HandoverRequest could not be encoded");
@@ -567,6 +568,7 @@ std::optional<ArrivedUe> handle_path_switch_request(const HandoverServices& serv
     acknowledge.keys = services.ue_security_contexts.next_as_keys(ue->tmsi, ue->context);
     acknowledge.allowed_nssai = allowed_slices(services, ue->context);
     acknowledge.time = access_time_of(ue_context);
+    acknowledge.v2x = v2x_of(ue_context);
     // TS 33.501 6.7.3.1: the source gNB may have lied to the target about the UE.
     if (const auto known = ngap_security_capabilities(ue->context.ue_security_capability);
         known.has_value() && *known != request->security_capabilities) {

@@ -29,3 +29,7 @@ The user does not want that again: the cases are to cover all 100,000 customers,
 **Limits.** Equal shares are for coverage; they are not the mix of a real network, where data and SMS outnumber the rest. The radio side stays simulated: 250 phones at once, so most cases reach the CHF as the network functions' requests, not from a phone.
 
 **Verified.** `test_product_round.py` fails when the table of cases differs from the cases, or a later release has fewer. The equal traffic itself is not built yet. The v0.4.0 run keeps its own mix.
+
+**Update 2026-12-30.** The equal traffic is built: `scripts/e2e-voice/equal_plan.py` makes the plan and `equal_traffic.py` sends and checks it.
+In containers, with the real CHF, product catalogue, balances and Doris (`scripts/test/equal-traffic-in-containers.sh`): all 135 cases for consumers and for enterprise customers, 4 customers and 84 CDRs each, together 1,080 customers and 22,680 CDRs.
+0 charges and 0 balances were wrong. Not tried yet: 100,000 customers.

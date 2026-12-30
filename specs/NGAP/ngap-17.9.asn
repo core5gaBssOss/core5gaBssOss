@@ -164,7 +164,17 @@ FROM NGAP-CommonDataTypes
 	WriteReplaceWarningRequest,
 	WriteReplaceWarningResponse,
 	UplinkRIMInformationTransfer,
-	DownlinkRIMInformationTransfer
+	DownlinkRIMInformationTransfer,
+	InventoryRequest,
+	InventoryResponse,
+	InventoryFailure,
+	InventoryReport,
+	CommandRequest,
+	CommandResponse,
+	CommandFailure,
+	AIOTSessionReleaseCommand,
+	AIOTSessionReleaseComplete,
+	AIOTSessionReleaseRequest
 
 FROM NGAP-PDU-Contents
 
@@ -243,7 +253,12 @@ FROM NGAP-PDU-Contents
 	id-UplinkUEAssociatedNRPPaTransport,
 	id-WriteReplaceWarning,
 	id-UplinkRIMInformationTransfer,
-	id-DownlinkRIMInformationTransfer
+	id-DownlinkRIMInformationTransfer,
+	id-InventoryRequest,
+	id-InventoryReport,
+	id-CommandRequest,
+	id-AIOTSessionRelease,
+	id-AIOTSessionReleaseRequest
 
 FROM NGAP-Constants;
 
@@ -341,7 +356,10 @@ NGAP-ELEMENTARY-PROCEDURES-CLASS-1 NGAP-ELEMENTARY-PROCEDURE ::= {
 	uEContextSuspend							|
 	uERadioCapabilityCheck			|
 	uERadioCapabilityIDMapping		|
-	writeReplaceWarning,
+	writeReplaceWarning				|
+	inventoryRequest				|
+	commandRequest					|
+	aIOTSessionRelease,
 	...
 }
 
@@ -392,7 +410,9 @@ NGAP-ELEMENTARY-PROCEDURES-CLASS-2 NGAP-ELEMENTARY-PROCEDURE ::= {
 	uplinkRANEarlyStatusTransfer				|
 	uplinkRANStatusTransfer			|
 	uplinkRIMInformationTransfer				|
-	uplinkUEAssociatedNRPPaTransport,
+	uplinkUEAssociatedNRPPaTransport				|
+	inventoryReport					|
+	aIOTSessionReleaseRequest,
 	...
 
 }
@@ -904,6 +924,47 @@ downlinkRIMInformationTransfer NGAP-ELEMENTARY-PROCEDURE ::= {
 	CRITICALITY				ignore
 }
 
+-- **************************************************************
+--
+-- Ambient IoT procedures: from TS 38.413 V19.4.0 (Release 19), ADR-0980
+--
+-- **************************************************************
+
+inventoryRequest NGAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		InventoryRequest
+	SUCCESSFUL OUTCOME		InventoryResponse
+	UNSUCCESSFUL OUTCOME	InventoryFailure
+	PROCEDURE CODE			id-InventoryRequest
+	CRITICALITY				reject
+}
+
+inventoryReport NGAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		InventoryReport
+	PROCEDURE CODE			id-InventoryReport
+	CRITICALITY				reject
+}
+
+commandRequest NGAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		CommandRequest
+	SUCCESSFUL OUTCOME		CommandResponse
+	UNSUCCESSFUL OUTCOME	CommandFailure
+	PROCEDURE CODE			id-CommandRequest
+	CRITICALITY				reject
+}
+
+aIOTSessionRelease NGAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		AIOTSessionReleaseCommand
+	SUCCESSFUL OUTCOME		AIOTSessionReleaseComplete
+	PROCEDURE CODE			id-AIOTSessionRelease
+	CRITICALITY				reject
+}
+
+aIOTSessionReleaseRequest NGAP-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		AIOTSessionReleaseRequest
+	PROCEDURE CODE			id-AIOTSessionReleaseRequest
+	CRITICALITY				reject
+}
+
 END
 
 -- **************************************************************
@@ -1139,7 +1200,20 @@ IMPORTS
 	WarningSecurityInfo,
 	WarningType,
 	WUS-Assistance-Information,
-	RIMInformationTransfer
+	RIMInformationTransfer,
+	AIOTFIdentifier,
+	AIoT-CorrelationIdentifier,
+	RAN-AIOT-Device-NGAP-ID,
+	InventoryRequestTransfer,
+	InventoryResponseTransfer,
+	InventoryFailureTransfer,
+	InventoryReportTransfer,
+	CommandRequestTransfer,
+	CommandResponseTransfer,
+	CommandFailureTransfer,
+	AIOTSessionReleaseCommandTransfer,
+	AIOTSessionReleaseCompleteTransfer,
+	AIOTSessionReleaseRequestTransfer
 
 FROM NGAP-IEs
 
@@ -1381,7 +1455,20 @@ FROM NGAP-Containers
 	id-WarningSecurityInfo,
 	id-WarningType,
 	id-WUS-Assistance-Information,
-	id-RIMInformationTransfer
+	id-RIMInformationTransfer,
+	id-AIOTFIdentifier,
+	id-AIoT-CorrelationIdentifier,
+	id-RAN-AIOT-Device-NGAP-ID,
+	id-InventoryRequestTransfer,
+	id-InventoryResponseTransfer,
+	id-InventoryFailureTransfer,
+	id-InventoryReportTransfer,
+	id-CommandRequestTransfer,
+	id-CommandResponseTransfer,
+	id-CommandFailureTransfer,
+	id-AIOTSessionReleaseCommandTransfer,
+	id-AIOTSessionReleaseCompleteTransfer,
+	id-AIOTSessionReleaseRequestTransfer
 
 FROM NGAP-Constants;
 
@@ -4219,6 +4306,142 @@ MulticastGroupPagingIEs NGAP-PROTOCOL-IES ::= {
 }
 
 
+-- **************************************************************
+--
+-- Ambient IoT messages: from TS 38.413 V19.4.0 (Release 19), ADR-0980
+--
+-- **************************************************************
+
+InventoryRequest ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InventoryRequestIEs below, ADR-0031/ADR-0980
+	...
+}
+
+InventoryRequestIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY reject	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-InventoryRequestTransfer	CRITICALITY reject	TYPE OCTET STRING (CONTAINING InventoryRequestTransfer)		PRESENCE mandatory	},
+	...
+}
+
+InventoryResponse ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InventoryResponseIEs below, ADR-0031/ADR-0980
+	...
+}
+
+InventoryResponseIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY reject	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-InventoryResponseTransfer	CRITICALITY reject	TYPE OCTET STRING (CONTAINING InventoryResponseTransfer)	PRESENCE mandatory	}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics											PRESENCE optional		},
+	...
+}
+
+InventoryFailure ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InventoryFailureIEs below, ADR-0031/ADR-0980
+	...
+}
+
+InventoryFailureIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY ignore	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY ignore	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-InventoryFailureTransfer	CRITICALITY ignore	TYPE OCTET STRING (CONTAINING InventoryFailureTransfer	)	PRESENCE mandatory	}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause															PRESENCE mandatory	}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics											PRESENCE optional		},
+	...
+}
+
+InventoryReport ::= SEQUENCE {
+	protocolIEs			ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InventoryReportIEs below, ADR-0031/ADR-0980
+	...
+}
+
+InventoryReportIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY reject	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-InventoryReportTransfer		CRITICALITY reject	TYPE OCTET STRING (CONTAINING InventoryReportTransfer	)	PRESENCE mandatory	},
+	...
+}
+
+CommandRequest ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per CommandRequestIEs below, ADR-0031/ADR-0980
+	...
+}
+
+CommandRequestIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY reject	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-RAN-AIOT-Device-NGAP-ID		CRITICALITY reject	TYPE RAN-AIOT-Device-NGAP-ID										PRESENCE mandatory	}|
+	{ ID id-CommandRequestTransfer		CRITICALITY reject	TYPE OCTET STRING (CONTAINING CommandRequestTransfer)		PRESENCE mandatory	},
+	...
+}
+
+CommandResponse ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per CommandResponseIEs below, ADR-0031/ADR-0980
+	...
+}
+
+CommandResponseIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY reject	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-RAN-AIOT-Device-NGAP-ID		CRITICALITY reject	TYPE RAN-AIOT-Device-NGAP-ID										PRESENCE mandatory	}|
+	{ ID id-CommandResponseTransfer		CRITICALITY reject	TYPE OCTET STRING (CONTAINING CommandResponseTransfer)		PRESENCE mandatory	}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics											PRESENCE optional		},
+	...
+}
+
+CommandFailure ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per CommandFailureIEs below, ADR-0031/ADR-0980
+	...
+}
+
+CommandFailureIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier				CRITICALITY ignore	TYPE AIOTFIdentifier												PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier	CRITICALITY ignore	TYPE AIoT-CorrelationIdentifier										PRESENCE mandatory	}|
+	{ ID id-RAN-AIOT-Device-NGAP-ID		CRITICALITY ignore	TYPE RAN-AIOT-Device-NGAP-ID										PRESENCE mandatory	}|
+	{ ID id-CommandFailureTransfer		CRITICALITY ignore	TYPE OCTET STRING (CONTAINING CommandFailureTransfer	)		PRESENCE mandatory	}|
+	{ ID id-Cause						CRITICALITY ignore	TYPE Cause															PRESENCE mandatory	}|
+	{ ID id-CriticalityDiagnostics		CRITICALITY ignore	TYPE CriticalityDiagnostics											PRESENCE optional		},
+	...
+}
+
+AIOTSessionReleaseCommand ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AIOTSessionReleaseCommandIEs below, ADR-0031/ADR-0980
+	...
+}
+
+AIOTSessionReleaseCommandIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier						CRITICALITY reject	TYPE AIOTFIdentifier									PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier			CRITICALITY reject	TYPE AIoT-CorrelationIdentifier						PRESENCE mandatory	}|
+	{ ID id-AIOTSessionReleaseCommandTransfer	CRITICALITY reject	TYPE OCTET STRING (CONTAINING AIOTSessionReleaseCommandTransfer)		PRESENCE mandatory	},
+	...
+}
+
+AIOTSessionReleaseComplete ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AIOTSessionReleaseCompleteIEs below, ADR-0031/ADR-0980
+	...
+}
+
+AIOTSessionReleaseCompleteIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier						CRITICALITY ignore	TYPE AIOTFIdentifier									PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier			CRITICALITY ignore	TYPE AIoT-CorrelationIdentifier						PRESENCE mandatory	}|
+	{ ID id-AIOTSessionReleaseCompleteTransfer	CRITICALITY ignore	TYPE OCTET STRING (CONTAINING AIOTSessionReleaseCompleteTransfer)	PRESENCE mandatory	}|
+	{ ID id-CriticalityDiagnostics				CRITICALITY ignore	TYPE CriticalityDiagnostics								PRESENCE optional		},
+	...
+}
+
+AIOTSessionReleaseRequest ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AIOTSessionReleaseRequestIEs below, ADR-0031/ADR-0980
+	...
+}
+
+AIOTSessionReleaseRequestIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIOTFIdentifier						CRITICALITY reject	TYPE AIOTFIdentifier									PRESENCE mandatory	}|
+	{ ID id-AIoT-CorrelationIdentifier			CRITICALITY reject	TYPE AIoT-CorrelationIdentifier						PRESENCE mandatory	}|
+	{ ID id-AIOTSessionReleaseRequestTransfer	CRITICALITY reject	TYPE OCTET STRING (CONTAINING AIOTSessionReleaseRequestTransfer)		PRESENCE mandatory	},
+	...
+}
+
 END
 
 -- **************************************************************
@@ -4469,7 +4692,19 @@ IMPORTS
 	maxnoofXnExtTLAs,
 	maxnoofXnGTP-TLAs,
 	maxnoofXnTLAs,
-	maxnoofThresholdsForExcessPacketDelay
+	maxnoofThresholdsForExcessPacketDelay,
+	id-AIoT-CorrelationIdentifier,
+	id-RAN-AIOT-Device-NGAP-ID,
+	id-AIoT-NASPDU,
+	id-AIoT-CommandAssistanceInformation,
+	id-AIoT-DeviceIdentificationRequested,
+	id-AIoT-RequestedServiceAreaInformation,
+	id-AIoT-InventoryAssistanceInformation,
+	id-AIoT-FollowonCommandIndication,
+	id-AIoT-SecurityInfo,
+	maxnoofAIoTAreas,
+	maxnoofDevices,
+	maxnoofReaders
 
 FROM NGAP-Constants
 
@@ -11208,6 +11443,253 @@ XnTNLConfigurationInfo-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
 -- Y
 -- Z
 
+-- **************************************************************
+--
+-- Ambient IoT information elements: from TS 38.413 V19.4.0 (Release 19), ADR-0980
+--
+-- **************************************************************
+
+AIoTAreaID ::= SEQUENCE {
+	pLMNidentity		PLMNIdentity,
+	nID					NID							OPTIONAL,
+	aIoTAreaCode		OCTET STRING (SIZE (3)),
+	iE-Extensions		ProtocolExtensionContainer { { AIoTAreaID-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoTAreaID-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIoT-CorrelationIdentifier ::= INTEGER (0..65535, ...)
+
+AIoT-FollowonCommandIndication ::= ENUMERATED {true, ...}
+
+RAN-AIOT-Device-NGAP-ID ::= INTEGER (0..4294967295)
+
+AIoT-CommandAssistanceInformation ::= SEQUENCE {
+	estimateofExpectedD2RMsgSize		INTEGER (1..256, ...),
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-CommandAssistanceInformation-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoT-CommandAssistanceInformation-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIoT-DeviceIdentificationRequested ::= CHOICE {
+	singleDevice					BIT STRING (SIZE(1..1024, ...)),
+	groupDevices					BIT STRING (SIZE(1..1024, ...)),
+	allDevices						NULL,
+	choice-Extensions		ProtocolIE-SingleContainer { { AIoT-DeviceIdentificationRequested-ExtIEs} }
+}
+
+AIoT-DeviceIdentificationRequested-ExtIEs NGAP-PROTOCOL-IES ::= {
+	...
+}
+
+AIoT-DeviceReportList ::= SEQUENCE (SIZE(1..maxnoofDevices)) OF AIoT-DeviceReportItem
+
+AIoT-DeviceReportItem ::= SEQUENCE {
+	aIoT-NASPDU					AIoT-NASPDU,
+	rAN-AIOT-Device-NGAP-ID		RAN-AIOT-Device-NGAP-ID									OPTIONAL,
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-DeviceReportItem-ExtIEs} }	OPTIONAL,
+	...
+}
+
+AIoT-DeviceReportItem-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIOTFIdentifier ::= OCTET STRING (SIZE(16..36, ...))
+
+AIoT-InventoryAssistanceInformation ::= SEQUENCE {
+	expectedD2RMsgSize							INTEGER (1..256, ...),
+	approximateNoofTargetDevices				INTEGER (1..65535, ...)				OPTIONAL,
+	timeInterval								INTEGER (1..256, ...) 				OPTIONAL,
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-InventoryAssistanceInformation-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoT-InventoryAssistanceInformation-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIoT-NASPDU  ::= OCTET STRING
+
+AIoT-SecurityInfo ::= CHOICE {
+	a-IoT-RAND-n			BIT STRING (SIZE(128, ...)),
+	choice-Extensions		ProtocolIE-SingleContainer { {AIoT-SecurityInfo-ExtIEs} }
+}
+
+AIoT-SecurityInfo-ExtIEs NGAP-PROTOCOL-IES ::= {
+	...
+}
+
+AIoT-ReaderReportList ::= SEQUENCE (SIZE(1..maxnoofReaders)) OF AIoT-ReaderReportItem
+
+AIoT-ReaderReportItem ::= SEQUENCE {
+	readerIndex					AIoT-ReaderIndex,
+	deviceReportList			AIoT-DeviceReportList,
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-ReaderReportItem-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoT-ReaderReportItem-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIoT-ReaderIndex ::= INTEGER (1..65535, ...)
+
+AIoT-RequestedReaderList ::= SEQUENCE (SIZE(1..maxnoofReaders)) OF AIoT-RequestedReaderItem
+
+AIoT-RequestedReaderItem ::= SEQUENCE {
+	globalgNB-ID				GlobalGNB-ID,
+	readerIndex					AIoT-ReaderIndex,
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-RequestedReaderItem-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoT-RequestedReaderItem-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIoT-RequestedAIoTAreaList ::= SEQUENCE (SIZE(1..maxnoofAIoTAreas)) OF AIoTAreaID
+
+AIoT-RequestedServiceAreaInformation ::= SEQUENCE {
+	requestedReaderList				AIoT-RequestedReaderList					OPTIONAL,
+	requestedAIoTAreaList			AIoT-RequestedAIoTAreaList					OPTIONAL,
+	iE-Extensions		ProtocolExtensionContainer { { AIoT-RequestedServiceAreaInformation-ExtIEs} } OPTIONAL,
+	...
+}
+
+AIoT-RequestedServiceAreaInformation-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+InventoryRequestTransfer ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per InventoryRequestTransferIEs below, ADR-0031/ADR-0980
+	...
+}
+
+InventoryRequestTransferIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIoT-CorrelationIdentifier				CRITICALITY reject	TYPE AIoT-CorrelationIdentifier							PRESENCE	mandatory	}|
+	{ ID id-AIoT-DeviceIdentificationRequested		CRITICALITY reject	TYPE AIoT-DeviceIdentificationRequested				PRESENCE	mandatory	}|
+	{ ID id-AIoT-RequestedServiceAreaInformation	CRITICALITY reject	TYPE AIoT-RequestedServiceAreaInformation			PRESENCE mandatory	}|
+	{ ID id-AIoT-InventoryAssistanceInformation		CRITICALITY reject	TYPE AIoT-InventoryAssistanceInformation				PRESENCE	mandatory	}|
+	{ ID id-AIoT-FollowonCommandIndication			CRITICALITY reject	TYPE AIoT-FollowonCommandIndication					PRESENCE	optional		}|
+	{ ID id-AIoT-SecurityInfo						CRITICALITY reject	TYPE AIoT-SecurityInfo										PRESENCE	mandatory	},
+	...
+}
+
+InventoryResponseTransfer ::= SEQUENCE {
+	correlationIdentifier		AIoT-CorrelationIdentifier,
+	criticalityDiagnostics		CriticalityDiagnostics													OPTIONAL,
+	iE-Extensions				ProtocolExtensionContainer { { InventoryResponseTransfer-ExtIEs} }	OPTIONAL,
+	...
+}
+
+InventoryResponseTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+InventoryFailureTransfer ::= SEQUENCE {
+	correlationIdentifier		AIoT-CorrelationIdentifier,
+	cause						Cause,
+	criticalityDiagnostics		CriticalityDiagnostics													OPTIONAL,
+	iE-Extensions				ProtocolExtensionContainer { { InventoryFailureTransfer-ExtIEs} }		OPTIONAL,
+	...
+}
+
+InventoryFailureTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+InventoryReportTransfer ::= SEQUENCE {
+	correlationIdentifier			AIoT-CorrelationIdentifier,
+	globalgNB-ID					GlobalGNB-ID,
+	readerReportList				AIoT-ReaderReportList													OPTIONAL,
+	inventoryCompleteIndication		ENUMERATED {true, ...}													OPTIONAL,
+	iE-Extensions					ProtocolExtensionContainer { { InventoryReportTransfer-ExtIEs} }		OPTIONAL,
+	...
+}
+
+InventoryReportTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+CommandRequestTransfer ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per CommandRequestTransferIEs below, ADR-0031/ADR-0980
+	...
+}
+
+CommandRequestTransferIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIoT-CorrelationIdentifier				CRITICALITY reject	TYPE AIoT-CorrelationIdentifier				PRESENCE	mandatory	}|
+	{ ID id-RAN-AIOT-Device-NGAP-ID					CRITICALITY reject	TYPE RAN-AIOT-Device-NGAP-ID					PRESENCE	mandatory	}|
+	{ ID id-AIoT-NASPDU								CRITICALITY reject	TYPE AIoT-NASPDU								PRESENCE mandatory	}|
+	{ ID id-AIoT-CommandAssistanceInformation		CRITICALITY reject	TYPE AIoT-CommandAssistanceInformation	PRESENCE	mandatory		},
+	...
+}
+
+CommandResponseTransfer ::= SEQUENCE {
+	correlationIdentifier			AIoT-CorrelationIdentifier,
+	rAN-AIOT-Device-NGAP-ID			RAN-AIOT-Device-NGAP-ID,
+	aIoT-NASPDU						AIoT-NASPDU,
+	criticalityDiagnostics			CriticalityDiagnostics												OPTIONAL,
+	iE-Extensions					ProtocolExtensionContainer { { CommandResponseTransfer-ExtIEs} }	OPTIONAL,
+	...
+}
+
+CommandResponseTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+CommandFailureTransfer ::= SEQUENCE {
+	correlationIdentifier			AIoT-CorrelationIdentifier,
+	rAN-AIOT-Device-NGAP-ID			RAN-AIOT-Device-NGAP-ID,
+	cause							Cause,
+	criticalityDiagnostics			CriticalityDiagnostics												OPTIONAL,
+	iE-Extensions					ProtocolExtensionContainer { { CommandFailureTransfer-ExtIEs} }	OPTIONAL,
+	...
+}
+
+CommandFailureTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIOTSessionReleaseCommandTransfer ::= SEQUENCE {
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per AIOTSessionReleaseCommandTransferIEs below, ADR-0031/ADR-0980
+	...
+}
+
+AIOTSessionReleaseCommandTransferIEs NGAP-PROTOCOL-IES ::= {
+	{ ID id-AIoT-CorrelationIdentifier		CRITICALITY reject	TYPE AIoT-CorrelationIdentifier										PRESENCE	mandatory	}|
+	{ ID id-Cause							CRITICALITY ignore	TYPE Cause															PRESENCE mandatory	},
+	...
+}
+
+AIOTSessionReleaseCompleteTransfer ::= SEQUENCE {
+	correlationIdentifier		AIoT-CorrelationIdentifier,
+	criticalityDiagnostics		CriticalityDiagnostics													OPTIONAL,
+	iE-Extensions				ProtocolExtensionContainer { {AIOTSessionReleaseCompleteTransfer-ExtIEs} }	OPTIONAL,
+	...
+}
+
+AIOTSessionReleaseCompleteTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
+AIOTSessionReleaseRequestTransfer ::= SEQUENCE {
+	correlationIdentifier		AIoT-CorrelationIdentifier,
+	cause						Cause,
+	iE-Extensions				ProtocolExtensionContainer { {AIOTSessionReleaseRequestTransfer-ExtIEs} }	OPTIONAL,
+	...
+}
+
+AIOTSessionReleaseRequestTransfer-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
+	...
+}
+
 END
 
 -- **************************************************************
@@ -11352,6 +11834,11 @@ id-MulticastSessionDeactivation 			ProcedureCode ::= 72
 id-MulticastSessionUpdate 					ProcedureCode ::= 73
 id-MulticastGroupPaging						ProcedureCode ::= 74
 id-BroadcastSessionReleaseRequired			ProcedureCode ::= 75
+id-InventoryRequest							ProcedureCode ::= 82
+id-InventoryReport							ProcedureCode ::= 83
+id-CommandRequest							ProcedureCode ::= 84
+id-AIOTSessionRelease						ProcedureCode ::= 85
+id-AIOTSessionReleaseRequest				ProcedureCode ::= 86
 
 -- **************************************************************
 --
@@ -11448,6 +11935,9 @@ maxProtocolIEs							INTEGER ::= 65535
 	maxNRARFCN									INTEGER ::= 3279165
 	maxnoofCellIDforQMC							INTEGER ::= 32
 	maxnoofPLMNforQMC							INTEGER ::= 16
+	maxnoofReaders								INTEGER ::= 65535
+	maxnoofDevices								INTEGER ::= 65535
+	maxnoofAIoTAreas							INTEGER ::= 256
 	maxnoofUEAppLayerMeas						INTEGER ::= 16
 	maxnoofSNSSAIforQMC							INTEGER ::= 16
 	maxnoofTAforQMC								INTEGER ::= 8
@@ -11820,6 +12310,26 @@ maxProtocolIEs							INTEGER ::= 65535
 	id-TargetHomeENB-ID										ProtocolIE-ID ::= 364
 	id-HashedUEIdentityIndexValue							ProtocolIE-ID ::= 365
 	id-ExtendedMobilityInformation							ProtocolIE-ID ::= 366
+	id-AIOTFIdentifier									ProtocolIE-ID ::= 467
+	id-AIoT-CorrelationIdentifier							ProtocolIE-ID ::= 466
+	id-RAN-AIOT-Device-NGAP-ID								ProtocolIE-ID ::= 472
+	id-InventoryRequestTransfer							ProtocolIE-ID ::= 456
+	id-InventoryResponseTransfer						ProtocolIE-ID ::= 457
+	id-InventoryFailureTransfer							ProtocolIE-ID ::= 458
+	id-InventoryReportTransfer							ProtocolIE-ID ::= 459
+	id-CommandRequestTransfer							ProtocolIE-ID ::= 460
+	id-CommandResponseTransfer							ProtocolIE-ID ::= 461
+	id-CommandFailureTransfer							ProtocolIE-ID ::= 462
+	id-AIOTSessionReleaseCommandTransfer					ProtocolIE-ID ::= 463
+	id-AIOTSessionReleaseCompleteTransfer					ProtocolIE-ID ::= 464
+	id-AIOTSessionReleaseRequestTransfer				ProtocolIE-ID ::= 465
+	id-AIoT-NASPDU										ProtocolIE-ID ::= 474
+	id-AIoT-CommandAssistanceInformation					ProtocolIE-ID ::= 473
+	id-AIoT-DeviceIdentificationRequested					ProtocolIE-ID ::= 468
+	id-AIoT-RequestedServiceAreaInformation					ProtocolIE-ID ::= 469
+	id-AIoT-InventoryAssistanceInformation					ProtocolIE-ID ::= 470
+	id-AIoT-FollowonCommandIndication						ProtocolIE-ID ::= 471
+	id-AIoT-SecurityInfo									ProtocolIE-ID ::= 496
 
 
 END

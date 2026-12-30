@@ -827,7 +827,8 @@ DiameterServer::DiameterServer(
     opentelemetry::metrics::Counter<std::uint64_t>* acr_stop_counter,
     opentelemetry::metrics::Counter<std::uint64_t>* slr_initial_counter,
     opentelemetry::metrics::Counter<std::uint64_t>* slr_intermediate_counter,
-    opentelemetry::metrics::Counter<std::uint64_t>* str_counter)
+    opentelemetry::metrics::Counter<std::uint64_t>* str_counter,
+    std::size_t lanes_per_connection)
     : next_request_id_(
           static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(
                                          std::chrono::system_clock::now().time_since_epoch())
@@ -846,7 +847,8 @@ DiameterServer::DiameterServer(
       ccr_termination_counter_(ccr_termination_counter), acr_event_counter_(acr_event_counter),
       acr_start_counter_(acr_start_counter), acr_interim_counter_(acr_interim_counter),
       acr_stop_counter_(acr_stop_counter), slr_initial_counter_(slr_initial_counter),
-      slr_intermediate_counter_(slr_intermediate_counter), str_counter_(str_counter) {
+      slr_intermediate_counter_(slr_intermediate_counter), str_counter_(str_counter),
+      lanes_per_connection_(std::max<std::size_t>(1, lanes_per_connection)) {
     accept_thread_ = std::thread(&DiameterServer::accept_loop, this);
 }
 
@@ -924,9 +926,7 @@ std::optional<std::int32_t> DiameterServer::send_reauth_request(const std::strin
     }
 
     {
-        std::lock_guard<std::mutex> write_lock(conn->write_mutex);
-        boost::system::error_code ec;
-        boost::asio::write(*conn->socket, boost::asio::buffer(rar_bytes), ec);
+        const auto ec = conn->write(rar_bytes);
         if (ec) {
             spdlog::warn("chf: RAR write failed for session {}: {}", session_id, ec.message());
             return std::nullopt; // peer gone -- real, valid outcome
@@ -979,6 +979,656 @@ void DiameterServer::accept_loop() {
             }
         }).detach();
     }
+}
+
+boost::system::error_code DiameterServer::answer_too_busy(PeerConnection& peer,
+                                                          const Header& header) {
+    std::vector<std::uint8_t> busy_avps_bytes;
+    Avp busy_result;
+    busy_result.code = dictionary::Avp::kResultCode;
+    busy_result.flags = AvpFlag::kMandatory;
+    busy_result.data = encode_integer32(dictionary::ResultCode::kDiameterTooBusy);
+    encode_avp(busy_avps_bytes, busy_result);
+
+    Header busy_header{};
+    busy_header.command_code = header.command_code;
+    busy_header.application_id = header.application_id;
+    busy_header.hop_by_hop_id = header.hop_by_hop_id; // echoed, as every answer does
+    busy_header.end_to_end_id = header.end_to_end_id;
+    auto busy = encode_header(busy_header, static_cast<std::uint32_t>(busy_avps_bytes.size()));
+    busy.insert(busy.end(), busy_avps_bytes.begin(), busy_avps_bytes.end());
+    return peer.write(busy);
+}
+
+// One request of the peer, on the thread of its lane. False: the connection is of no use any more.
+bool DiameterServer::serve_request(Lane& lane,
+                                   const Header& header,
+                                   const std::vector<std::uint8_t>& message,
+                                   const std::vector<Avp>& avps) {
+    boost::system::error_code ec;
+    const auto forget = [&](std::unordered_map<std::string, std::string>::iterator it) {
+        const std::lock_guard<std::mutex> lock(sessions_mutex_);
+        session_to_connection_.erase(it->first);
+        return lane.session_to_ref.erase(it);
+    };
+
+    if (header.command_code == dictionary::Command::kAccounting) {
+        // ADR-0488: the CHF IRI-POI sees every ACR as received (TS 33.128 7.19.3.9).
+        AcrObserver observer;
+        {
+            const std::lock_guard<std::mutex> lock(acr_observer_mutex_);
+            observer = acr_observer_;
+        }
+        if (observer) {
+            observer(message, avps);
+        }
+        // P4.5/ADR-0059 Stage 4 (Rf half): real ACR dispatched onto
+        // Nchf_OfflineOnlyCharging's own real Create/Update/Release (offline_charging_data_
+        // store) -- no rating engine involved (Nchf_OfflineOnlyCharging never had one, see
+        // main.cpp's own header), so unlike CCR there is no chf::charge_one_usage call here.
+        const auto acr = decode_acr(avps);
+        if (!acr.has_value()) {
+            spdlog::warn("chf: Diameter ACR missing a mandatory AVP (Session-Id/"
+                         "Accounting-Record-Type/Accounting-Record-Number)");
+            std::string best_effort_session_id;
+            if (const auto* sid = find_avp(avps, dictionary::Avp::kSessionId); sid != nullptr) {
+                best_effort_session_id = decode_octet_string(sid->data).value_or("");
+            }
+            const auto aca = build_aca(header,
+                                       origin_host_,
+                                       origin_realm_,
+                                       best_effort_session_id,
+                                       0,
+                                       0,
+                                       dictionary::ResultCode::kDiameterMissingAvp);
+            ec = lane.peer->write(aca);
+            if (ec) {
+                spdlog::warn("chf: failed to send ACA: {}", ec.message());
+                return false;
+            }
+            return true;
+        }
+
+        spdlog::info("chf: real ACR received (Session-Id={}, Accounting-Record-Type={}, "
+                     "Accounting-Record-Number={})",
+                     acr->session_id,
+                     acr->accounting_record_type,
+                     acr->accounting_record_number);
+
+        std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
+        using dictionary::BaseAccounting::AccountingRecordType::kEvent;
+        using dictionary::BaseAccounting::AccountingRecordType::kInterim;
+        using dictionary::BaseAccounting::AccountingRecordType::kStart;
+        using dictionary::BaseAccounting::AccountingRecordType::kStop;
+
+        if (acr->accounting_record_type == kStart) {
+            lane.offline_session_to_ref[acr->session_id] = offline_charging_data_store_.create();
+            if (acr_start_counter_ != nullptr) {
+                acr_start_counter_->Add(1);
+            }
+        } else if (acr->accounting_record_type == kEvent) {
+            // Real RFC 6733 semantics: EVENT_RECORD is a single, self-contained accounting
+            // event, not part of a Start/Interim/Stop session -- create then immediately
+            // release, matching Nchf_OfflineOnlyCharging's own Create/Release pair rather
+            // than leaving a session open with nothing to ever close it.
+            const auto ref = offline_charging_data_store_.create();
+            offline_charging_data_store_.release(ref);
+            if (acr_event_counter_ != nullptr) {
+                acr_event_counter_->Add(1);
+            }
+        } else if (acr->accounting_record_type == kInterim) {
+            const auto it = lane.offline_session_to_ref.find(acr->session_id);
+            if (it == lane.offline_session_to_ref.end() ||
+                !offline_charging_data_store_.is_active(it->second)) {
+                spdlog::warn("chf: Diameter ACR (INTERIM_RECORD) for unknown Session-Id={}",
+                             acr->session_id);
+                result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
+            } else if (acr_interim_counter_ != nullptr) {
+                acr_interim_counter_->Add(1);
+            }
+        } else if (acr->accounting_record_type == kStop) {
+            const auto it = lane.offline_session_to_ref.find(acr->session_id);
+            if (it == lane.offline_session_to_ref.end() ||
+                !offline_charging_data_store_.release(it->second)) {
+                spdlog::warn("chf: Diameter ACR (STOP_RECORD) for unknown Session-Id={}",
+                             acr->session_id);
+                result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
+            } else {
+                lane.offline_session_to_ref.erase(it);
+                if (acr_stop_counter_ != nullptr) {
+                    acr_stop_counter_->Add(1);
+                }
+            }
+        } else {
+            spdlog::warn("chf: Diameter ACR with unrecognized Accounting-Record-Type={}",
+                         acr->accounting_record_type);
+            result_code = dictionary::ResultCode::kDiameterUnableToComply;
+        }
+
+        const auto aca = build_aca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   acr->session_id,
+                                   acr->accounting_record_type,
+                                   acr->accounting_record_number,
+                                   result_code);
+        ec = lane.peer->write(aca);
+        if (ec) {
+            spdlog::warn("chf: failed to send ACA: {}", ec.message());
+            return false;
+        }
+        return true;
+    }
+
+    if (header.command_code == dictionary::Command::kSpendingLimit) {
+        // P4.5/ADR-0059 Stage 4 (Sy half): real SLR dispatched onto
+        // Nchf_SpendingLimitControl's own real Subscribe/Update (spending_limit_store_) and
+        // chf::build_spending_limit_status (charging_engine.hpp) -- the same single-code-path
+        // property Gy/Rf already established, applied to Sy.
+        const auto slr = decode_slr(avps);
+        if (!slr.has_value()) {
+            spdlog::warn("chf: Diameter SLR missing a mandatory AVP (Session-Id/"
+                         "SL-Request-Type)");
+            std::string best_effort_session_id;
+            if (const auto* sid = find_avp(avps, dictionary::Avp::kSessionId); sid != nullptr) {
+                best_effort_session_id = decode_octet_string(sid->data).value_or("");
+            }
+            const auto sla = build_sla(header,
+                                       origin_host_,
+                                       origin_realm_,
+                                       best_effort_session_id,
+                                       dictionary::ResultCode::kDiameterMissingAvp,
+                                       {});
+            ec = lane.peer->write(sla);
+            if (ec) {
+                spdlog::warn("chf: failed to send SLA: {}", ec.message());
+                return false;
+            }
+            return true;
+        }
+
+        spdlog::info("chf: real SLR received (Session-Id={}, SL-Request-Type={}, SUPI={}, "
+                     "{} Policy-Counter-Identifier(s))",
+                     slr->session_id,
+                     slr->sl_request_type,
+                     slr->supi.empty() ? "?" : slr->supi,
+                     slr->policy_counter_ids.size());
+
+        sbi_gen::SpendingLimitContext context{};
+        if (!slr->supi.empty()) {
+            context.supi = slr->supi;
+        }
+        if (!slr->policy_counter_ids.empty()) {
+            context.policyCounterIds = slr->policy_counter_ids;
+        }
+
+        std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
+        std::vector<std::pair<std::string, std::string>> policy_counter_status;
+        const auto status = chf::build_spending_limit_status(context, policy_counter_config_store_);
+        if (status.statusInfos.has_value() && status.statusInfos->is_object()) {
+            for (const auto& [counter_id, info] : status.statusInfos->items()) {
+                policy_counter_status.emplace_back(
+                    counter_id, info.value("currentStatus", std::string("unknown")));
+            }
+        }
+
+        if (slr->sl_request_type == dictionary::Sy::SlRequestType::kInitial) {
+            lane.sl_session_to_id[slr->session_id] = spending_limit_store_.create(context);
+            if (slr_initial_counter_ != nullptr) {
+                slr_initial_counter_->Add(1);
+            }
+        } else if (slr->sl_request_type == dictionary::Sy::SlRequestType::kIntermediate) {
+            const auto it = lane.sl_session_to_id.find(slr->session_id);
+            if (it == lane.sl_session_to_id.end() ||
+                !spending_limit_store_.update(it->second, context)) {
+                spdlog::warn("chf: Diameter SLR (INTERMEDIATE_REQUEST) for unknown "
+                             "Session-Id={}",
+                             slr->session_id);
+                result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
+            } else if (slr_intermediate_counter_ != nullptr) {
+                slr_intermediate_counter_->Add(1);
+            }
+        } else {
+            spdlog::warn("chf: Diameter SLR with unrecognized SL-Request-Type={}",
+                         slr->sl_request_type);
+            result_code = dictionary::ResultCode::kDiameterUnableToComply;
+        }
+
+        const auto sla = build_sla(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   slr->session_id,
+                                   result_code,
+                                   result_code == dictionary::ResultCode::kDiameterSuccess
+                                       ? policy_counter_status
+                                       : std::vector<std::pair<std::string, std::string>>{});
+        ec = lane.peer->write(sla);
+        if (ec) {
+            spdlog::warn("chf: failed to send SLA: {}", ec.message());
+            return false;
+        }
+        return true;
+    }
+
+    if (header.command_code == dictionary::Command::kSessionTermination) {
+        // P4.5/ADR-0059 Stage 4 (Sy half): real STR (TS 29.219's own real Final Spending
+        // Limit Report Request, §4.5.3.1) dispatched onto Nchf_SpendingLimitControl's own
+        // real Unsubscribe (spending_limit_store_.remove).
+        const auto str = decode_str(avps);
+        if (!str.has_value()) {
+            spdlog::warn("chf: Diameter STR missing a mandatory AVP (Session-Id/"
+                         "Termination-Cause)");
+            std::string best_effort_session_id;
+            if (const auto* sid = find_avp(avps, dictionary::Avp::kSessionId); sid != nullptr) {
+                best_effort_session_id = decode_octet_string(sid->data).value_or("");
+            }
+            const auto sta = build_sta(header,
+                                       origin_host_,
+                                       origin_realm_,
+                                       best_effort_session_id,
+                                       dictionary::ResultCode::kDiameterMissingAvp);
+            ec = lane.peer->write(sta);
+            if (ec) {
+                spdlog::warn("chf: failed to send STA: {}", ec.message());
+                return false;
+            }
+            return true;
+        }
+
+        spdlog::info("chf: real STR received (Session-Id={}, Termination-Cause={})",
+                     str->session_id,
+                     str->termination_cause);
+
+        std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
+        const auto it = lane.sl_session_to_id.find(str->session_id);
+        if (it == lane.sl_session_to_id.end() || !spending_limit_store_.remove(it->second)) {
+            spdlog::warn("chf: Diameter STR for unknown Session-Id={}", str->session_id);
+            result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
+        } else {
+            lane.sl_session_to_id.erase(it);
+            if (str_counter_ != nullptr) {
+                str_counter_->Add(1);
+            }
+        }
+
+        const auto sta =
+            build_sta(header, origin_host_, origin_realm_, str->session_id, result_code);
+        ec = lane.peer->write(sta);
+        if (ec) {
+            spdlog::warn("chf: failed to send STA: {}", ec.message());
+            return false;
+        }
+        return true;
+    }
+
+    const auto ccr = decode_ccr(avps);
+    if (!ccr.has_value()) {
+        spdlog::warn("chf: Diameter CCR missing a mandatory AVP (Session-Id/CC-Request-Type/"
+                     "CC-Request-Number)");
+        // Best-effort echo: a real Session-Id may still be present even if CC-Request-Type/
+        // Number are not (or vice versa) -- send back whatever can be recovered rather than
+        // nothing, same "answer every request" real Diameter peer expectation the loop's other
+        // error paths follow.
+        std::string best_effort_session_id;
+        if (const auto* sid = find_avp(avps, dictionary::Avp::kSessionId); sid != nullptr) {
+            best_effort_session_id = decode_octet_string(sid->data).value_or("");
+        }
+        const auto cca = build_cca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   best_effort_session_id,
+                                   0,
+                                   0,
+                                   dictionary::ResultCode::kDiameterMissingAvp,
+                                   {});
+        ec = lane.peer->write(cca);
+        return true;
+    }
+
+    spdlog::info("chf: real CCR received (Session-Id={}, CC-Request-Type={}, "
+                 "CC-Request-Number={}, SUPI={})",
+                 ccr->session_id,
+                 ccr->cc_request_type,
+                 ccr->cc_request_number,
+                 ccr->supi.empty() ? "?" : ccr->supi);
+
+    // ADR-0839: an IMS node's CCR (Service-Context-Id ...32260@3gpp.org) is Ro: priced as its
+    // own protocol, and its CDRs carry the IMS charging information.
+    const bool ro = chf::is_ims_service_context(ccr->service_context_id);
+    const std::string node_name = ro ? "Diameter-Ro" : "Diameter-Gy";
+    const auto attributes =
+        ro ? chf::ro_attributes(avps, ccr->supi) : chf::gy_attributes(avps, ccr->supi);
+
+    if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kInitial) {
+        if (lane.session_to_ref.size() >= lane.forget_closed_at) {
+            for (auto it = lane.session_to_ref.begin(); it != lane.session_to_ref.end();) {
+                it = charging_data_store_.is_active(it->second) ? std::next(it) : forget(it);
+            }
+            lane.forget_closed_at = std::max<std::size_t>(1024, 2 * lane.session_to_ref.size());
+        }
+        const auto ref = charging_data_store_.create(ccr->supi);
+        credit_sessions_.open(ref,
+                              {.node = node_name,
+                               .charging_information_type = ro ? "IMS" : "",
+                               .attributes = attributes,
+                               .sequence = ccr->cc_request_number});
+        lane.session_to_ref[ccr->session_id] = ref;
+        // ADR-0447: registers this session against THIS connection's own PeerConnection, so a
+        // later send_reauth_request(ccr->session_id) can find the right live socket.
+        {
+            std::lock_guard<std::mutex> lock(sessions_mutex_);
+            session_to_connection_[ccr->session_id] = lane.peer;
+        }
+        if (ccr_initial_counter_ != nullptr) {
+            ccr_initial_counter_->Add(1);
+        }
+
+        std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
+        std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
+        std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
+        std::int64_t longest_validity = 0;
+        for (const auto& mscc : ccr->mscc) {
+            sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
+            usage.ratingGroup = mscc.rating_group;
+            add_requested_time(usage, mscc); // ADR-0839
+            // The single, shared code path -- identical to Nchf_ConvergedCharging's own HTTP
+            // Create handler (main.cpp), per CHARGING_PROMPT.md's explicit P4.5 requirement.
+            const auto charged =
+                chf::charge_one_usage(lane.catalog_client,
+                                      lane.balance_client,
+                                      cdr_writer_,
+                                      rating_decision_store_,
+                                      charging_data_store_,
+                                      grant_counter_,
+                                      reserve_rejected_counter_,
+                                      ref,
+                                      "Create",
+                                      ccr->supi,
+                                      node_name,
+                                      // Real, disclosed: same reasoning as cap_server.cpp's
+                                      // own call site -- "Diameter-Gy" is a protocol-identity
+                                      // label, not a real TS 32.298 NetworkFunctionality
+                                      // value, so this call path's own asn1_cdr blob is
+                                      // already empty regardless of this field's value.
+                                      "",
+                                      static_cast<std::int64_t>(ccr->cc_request_number),
+                                      usage,
+                                      // AI quota sizing and the feature store are N40-only
+                                      // today; passed explicitly rather than defaulted so the
+                                      // attributes argument lands in the right position.
+                                      nullptr,
+                                      nullptr,
+                                      std::nullopt,
+                                      // ADR-0346: every AVP the peer sent, as scopable
+                                      // attributes. Without this a Gy session could only ever
+                                      // match an unscoped offering, so 4G voice, data, SMS and
+                                      // content were unproductisable.
+                                      attributes,
+                                      &catalog_snapshot_);
+            granted.emplace_back(mscc.rating_group,
+                                 charged.reserved ? charged.rating.grant : std::nullopt);
+            if (granted.back().second.has_value()) {
+                const auto valid =
+                    charged.rating.validityTimeSec.value_or(credit_sessions_.validity().count());
+                validity[mscc.rating_group] = valid;
+                longest_validity = std::max<std::int64_t>(longest_validity, valid);
+            }
+            if (charged.balance_refused) {
+                refused[mscc.rating_group] = // ADR-0839, ADR-0876
+                    charged.service_denied ? dictionary::ResultCode::kDiameterEndUserServiceDenied
+                                           : dictionary::ResultCode::kDiameterCreditLimitReached;
+            }
+        }
+        credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
+        const auto cca = build_cca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   ccr->session_id,
+                                   ccr->cc_request_type,
+                                   ccr->cc_request_number,
+                                   dictionary::ResultCode::kDiameterSuccess,
+                                   granted,
+                                   refused,
+                                   validity);
+        ec = lane.peer->write(cca);
+    } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kUpdate) {
+        auto it = lane.session_to_ref.find(ccr->session_id);
+        if (it != lane.session_to_ref.end() &&
+            !credit_sessions_.refresh(it->second, ccr->cc_request_number)) {
+            forget(it); // ADR-0955: closed, its time was over
+            it = lane.session_to_ref.end();
+        }
+        if (it == lane.session_to_ref.end()) {
+            spdlog::warn("chf: Diameter CCR-Update for unknown Session-Id={}", ccr->session_id);
+            const auto cca = build_cca(header,
+                                       origin_host_,
+                                       origin_realm_,
+                                       ccr->session_id,
+                                       ccr->cc_request_type,
+                                       ccr->cc_request_number,
+                                       dictionary::ResultCode::kDiameterUnknownSessionId,
+                                       {});
+            ec = lane.peer->write(cca);
+            return true;
+        }
+        const auto& ref = it->second;
+        const auto supi = charging_data_store_.get_supi(ref).value_or(ccr->supi);
+        if (ccr_update_counter_ != nullptr) {
+            ccr_update_counter_->Add(1);
+        }
+
+        chf::UsedUnits interval;
+        for (const auto& mscc : ccr->mscc) {
+            add_reported(interval, mscc);
+        }
+        credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, interval);
+
+        std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
+        std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
+        std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
+        std::int64_t longest_validity = 0;
+        for (const auto& mscc : ccr->mscc) {
+            sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
+            usage.ratingGroup = mscc.rating_group;
+            if (mscc.used_total_octets.has_value() || mscc.used_time_s.has_value()) {
+                sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used{};
+                if (mscc.used_total_octets.has_value()) {
+                    used.totalVolume = static_cast<std::int64_t>(*mscc.used_total_octets);
+                }
+                if (mscc.used_time_s.has_value()) {
+                    used.time = *mscc.used_time_s; // ADR-0839
+                }
+                // Real, disclosed mapping: RFC 4006 has no per-container sequence-number AVP
+                // equivalent to TS 32.291's localSequenceNumber -- CC-Request-Number (this
+                // session's own real Diameter monotonic counter) is the closest real
+                // available value, not fabricated.
+                used.localSequenceNumber = static_cast<std::int64_t>(ccr->cc_request_number);
+                usage.usedUnitContainer =
+                    std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
+            }
+            add_requested_time(usage, mscc); // ADR-0839
+            const auto charged =
+                chf::charge_one_usage(lane.catalog_client,
+                                      lane.balance_client,
+                                      cdr_writer_,
+                                      rating_decision_store_,
+                                      charging_data_store_,
+                                      grant_counter_,
+                                      reserve_rejected_counter_,
+                                      ref,
+                                      "Update",
+                                      supi,
+                                      node_name,
+                                      "", // real, disclosed -- see the Create call site's own
+                                          // comment above.
+                                      static_cast<std::int64_t>(ccr->cc_request_number),
+                                      usage,
+                                      // AI quota sizing and the feature store are N40-only
+                                      // today; passed explicitly rather than defaulted so the
+                                      // attributes argument lands in the right position.
+                                      nullptr,
+                                      nullptr,
+                                      std::nullopt,
+                                      // ADR-0346: every AVP the peer sent, as scopable
+                                      // attributes. Without this a Gy session could only ever
+                                      // match an unscoped offering, so 4G voice, data, SMS and
+                                      // content were unproductisable.
+                                      attributes,
+                                      &catalog_snapshot_,
+                                      std::nullopt,
+                                      /*used_is_interval=*/true);
+            granted.emplace_back(mscc.rating_group,
+                                 charged.reserved ? charged.rating.grant : std::nullopt);
+            if (granted.back().second.has_value()) {
+                const auto valid =
+                    charged.rating.validityTimeSec.value_or(credit_sessions_.validity().count());
+                validity[mscc.rating_group] = valid;
+                longest_validity = std::max<std::int64_t>(longest_validity, valid);
+            }
+            if (charged.balance_refused) {
+                refused[mscc.rating_group] = // ADR-0839, ADR-0876
+                    charged.service_denied ? dictionary::ResultCode::kDiameterEndUserServiceDenied
+                                           : dictionary::ResultCode::kDiameterCreditLimitReached;
+            }
+        }
+        credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
+        const auto cca = build_cca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   ccr->session_id,
+                                   ccr->cc_request_type,
+                                   ccr->cc_request_number,
+                                   dictionary::ResultCode::kDiameterSuccess,
+                                   granted,
+                                   refused,
+                                   validity);
+        ec = lane.peer->write(cca);
+    } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kTermination) {
+        auto it = lane.session_to_ref.find(ccr->session_id);
+        if (it != lane.session_to_ref.end() &&
+            !credit_sessions_.claim(it->second, /*expired_only=*/false)) {
+            forget(it); // ADR-0955: closed, its time was over
+            it = lane.session_to_ref.end();
+        }
+        if (it == lane.session_to_ref.end()) {
+            spdlog::warn("chf: Diameter CCR-Termination for unknown Session-Id={}",
+                         ccr->session_id);
+            const auto cca = build_cca(header,
+                                       origin_host_,
+                                       origin_realm_,
+                                       ccr->session_id,
+                                       ccr->cc_request_type,
+                                       ccr->cc_request_number,
+                                       dictionary::ResultCode::kDiameterUnknownSessionId,
+                                       {});
+            ec = lane.peer->write(cca);
+            return true;
+        }
+        const auto ref = it->second;
+
+        // RFC 4006's CCR-Termination reports the final usage and asks for no new units: the
+        // session is settled on all that its requests reported (Gy octets, Ro seconds), as
+        // Nchf_ConvergedCharging_Release does.
+        chf::UsedUnits last_used;
+        for (const auto& mscc : ccr->mscc) {
+            add_reported(last_used, mscc);
+        }
+        credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, last_used);
+        const auto used = credit_sessions_.usage().total(ref);
+        const auto grants = charging_data_store_.get_grants(ref);
+        // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
+        // logs a warning -- it never throws, so no try/catch is needed here (unlike the
+        // pre-migration version; see ADR-0192).
+        chf::CdrRecord cdr{};
+        cdr.charging_data_ref = ref;
+        cdr.invocation_sequence_number = static_cast<std::int64_t>(ccr->cc_request_number);
+        cdr.service_type = "ConvergedCharging";
+        cdr.operation = "Release";
+        cdr.subscriber_identifier = charging_data_store_.get_supi(ref).value_or("");
+        cdr.nf_consumer_node_functionality = node_name;
+        if (ro) { // ADR-0839: as charge_one_usage does for the Initial and the Updates
+            cdr.charging_information_type = "IMS";
+            if (const auto p = attributes.find("_chargingInformationPayload");
+                p != attributes.end()) {
+                cdr.service_charging_information = p->dump();
+            }
+        }
+        // ADR-0853: as on Nchf: the rating group when there was one.
+        for (const auto& mscc : ccr->mscc) {
+            if (cdr.rating_group.has_value() && *cdr.rating_group != mscc.rating_group) {
+                cdr.rating_group.reset();
+                break;
+            }
+            cdr.rating_group = mscc.rating_group;
+        }
+        chf::set_serving_network(cdr, attributes);
+        // Real, disclosed fallback (not the HTTP path's behavior): RFC 4006 carries an
+        // Event-Timestamp AVP, but this build's CCR decoding does not extract one, so there
+        // is no consumer-supplied event time to record here and write time is used instead.
+        // The SBI path records the real TS 32.291 invocationTimeStamp -- see
+        // write_converged_charging_cdr's own header comment.
+        cdr.invocation_time_stamp =
+            std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        const auto debit =
+            chf::settle_credit_session(lane.balance_client,
+                                       charging_data_store_,
+                                       cdr_writer_,
+                                       rating_decision_store_,
+                                       chf::settlement_parts(grants, used), // ADR-0890
+                                       used,
+                                       node_name + " CCR-Termination " + ref,
+                                       std::move(cdr));
+        spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
+                     "of {} octets, {} of {} s)",
+                     ro ? "Ro" : "Gy",
+                     ref,
+                     grants.total.reserved,
+                     debit,
+                     used.volume,
+                     grants.total.granted_volume,
+                     used.time,
+                     grants.total.granted_time);
+        credit_sessions_.usage().erase(ref);
+        credit_sessions_.closed(ref);
+        forget(it); // ADR-0447: nor can a RAR go to it any more
+        if (ccr_termination_counter_ != nullptr) {
+            ccr_termination_counter_->Add(1);
+        }
+
+        const auto cca = build_cca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   ccr->session_id,
+                                   ccr->cc_request_type,
+                                   ccr->cc_request_number,
+                                   dictionary::ResultCode::kDiameterSuccess,
+                                   {});
+        ec = lane.peer->write(cca);
+    } else {
+        // CC-Request-Type EVENT_REQUEST (4) or any other value: real, disclosed gap -- this
+        // Stage's scope (task-tracked, ADR-0060) is CCR-I/U/T only, mirroring
+        // Nchf_ConvergedCharging's own Create/Update/Release shape. Event-based (one-shot,
+        // sessionless) credit-control has no HTTP-path analogue in this codebase to share a
+        // code path with, so it is not implemented here rather than given a fabricated one.
+        spdlog::warn("chf: Diameter CCR with unsupported CC-Request-Type={} (only "
+                     "INITIAL/UPDATE/TERMINATION are handled, ADR-0060 Stage 3)",
+                     ccr->cc_request_type);
+        const auto cca = build_cca(header,
+                                   origin_host_,
+                                   origin_realm_,
+                                   ccr->session_id,
+                                   ccr->cc_request_type,
+                                   ccr->cc_request_number,
+                                   dictionary::ResultCode::kDiameterUnableToComply,
+                                   {});
+        ec = lane.peer->write(cca);
+    }
+
+    if (ec) {
+        spdlog::warn("chf: failed to send CCA: {}", ec.message());
+        return false;
+    }
+    return true;
 }
 
 void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
@@ -1051,34 +1701,6 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     spdlog::info("chf: real CEA sent (DIAMETER_SUCCESS) -- connection stays open for real CCR/CCA "
                  "(P4.5/ADR-0060 Stage 3)");
 
-    // P4.5/ADR-0060 Stage 3: CHF as a real HTTP client of bss/product-catalog and
-    // bss/balance-management, dedicated to THIS connection's own thread -- see
-    // diameter_server.hpp's own header for why this can't reuse main()'s HTTP-route-handler
-    // catalog_client/balance_client (sbi_core::http2::Client's real "one instance per thread"
-    // contract).
-    sbi_core::http2::Client catalog_client(client_tls_);
-    sbi_core::http2::Client balance_client(client_tls_);
-
-    // Real Diameter Session-Id -> this project's own ChargingDataRef, scoped to this connection
-    // (a real Diameter peer may multiplex many concurrent Gy sessions over one long-lived
-    // transport connection, RFC 6733's own expected deployment shape) -- populated on CCR-Initial,
-    // consulted on CCR-Update/CCR-Termination, erased on CCR-Termination. No cross-connection
-    // sharing: a real peer reconnect starts fresh sessions, same as a real OCS would see.
-    std::unordered_map<std::string, std::string> session_to_ref;
-    // ADR-0839: RFC 4006 has each request's Used-Service-Unit cover the time since the previous
-    // one, so the session is settled on the sum. It is in Valkey (CreditSessions::usage), for the
-    // CHF that closes the session when this one is gone (ADR-0955).
-
-    // Same real per-connection Session-Id -> ref scoping as session_to_ref above, for the real Rf
-    // ACR/ACA path (ADR-0059 Stage 4) onto Nchf_OfflineOnlyCharging's own OfflineChargingDataStore
-    // refs -- a separate map since Gy and Rf are real, independent Diameter sessions/applications,
-    // never sharing a ref even if a peer happened to reuse the same Session-Id string.
-    std::unordered_map<std::string, std::string> offline_session_to_ref;
-
-    // Same real per-connection Session-Id -> id scoping as the two maps above, for the real Sy
-    // SLR/STR path (ADR-0059 Stage 4) onto Nchf_SpendingLimitControl's own subscriptionId.
-    std::unordered_map<std::string, std::string> sl_session_to_id;
-
     // ADR-0447: this connection's own entry for send_reauth_request's registry -- Destination-
     // Host/Realm for any RAR sent back on it are this peer's own real Origin-Host/Origin-Realm,
     // learned above from its real CER, never invented. Registered against a session_id only once
@@ -1089,27 +1711,26 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
     peer_connection->socket = &socket;
     peer_connection->destination_host = decode_octet_string(peer_origin_host->data).value_or("");
     peer_connection->destination_realm = decode_octet_string(peer_origin_realm->data).value_or("");
-    // RAII, not a cleanup call at every one of this function's many `return` paths -- a single
-    // forgotten one would leave send_reauth_request able to look up a session and find a
-    // dangling socket pointer, undefined behaviour on the next RAR this process ever sends.
-    struct SessionCleanupGuard {
-        std::mutex& sessions_mutex;
-        std::unordered_map<std::string, std::shared_ptr<PeerConnection>>& session_to_connection;
-        const std::unordered_map<std::string, std::string>& my_sessions;
-        ~SessionCleanupGuard() {
-            std::lock_guard<std::mutex> lock(sessions_mutex);
-            for (const auto& [sid, ref] : my_sessions) {
-                session_to_connection.erase(sid);
+    // RAII, not a cleanup at each of the `return`s below: first the lanes serve what the peer had
+    // sent before it went away, then their threads end, then no RAR can find the socket any more.
+    struct Lanes : std::vector<std::unique_ptr<Lane>> {
+        DiameterServer& server;
+        explicit Lanes(DiameterServer& s) : server(s) {}
+        ~Lanes() {
+            for (auto& lane : *this) {
+                lane->finish();
+            }
+            const std::lock_guard<std::mutex> lock(server.sessions_mutex_);
+            for (const auto& lane : *this) {
+                for (const auto& [sid, ref] : lane->session_to_ref) {
+                    server.session_to_connection_.erase(sid);
+                }
             }
         }
-    } session_cleanup_guard{sessions_mutex_, session_to_connection_, session_to_ref};
-    // ADR-0955: sessions whose client never ended them are forgotten here, now and then.
-    std::size_t forget_closed_at = 1024;
-    const auto forget = [&](std::unordered_map<std::string, std::string>::iterator it) {
-        const std::lock_guard<std::mutex> lock(sessions_mutex_);
-        session_to_connection_.erase(it->first);
-        return session_to_ref.erase(it);
-    };
+    } lanes(*this);
+    for (std::size_t i = 0; i < lanes_per_connection_; ++i) {
+        lanes.push_back(std::make_unique<Lane>(client_tls_, peer_connection));
+    }
 
     while (!stop_) {
         std::vector<std::uint8_t> next_header_bytes(20);
@@ -1171,10 +1792,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
              next_header->command_code == dictionary::Command::kDisconnectPeer) &&
             (next_header->flags & CommandFlag::kRequest) != 0) {
             const auto answer = build_base_answer(*next_header, origin_host_, origin_realm_);
-            {
-                const std::lock_guard<std::mutex> write_lock(peer_connection->write_mutex);
-                boost::asio::write(socket, boost::asio::buffer(answer), ec);
-            }
+            ec = peer_connection->write(answer);
             if (ec) {
                 return;
             }
@@ -1217,22 +1835,7 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             spdlog::warn("chf: Diameter request shed at the configured TPS ceiling "
                          "(command_code={})",
                          next_header->command_code);
-            std::vector<std::uint8_t> busy_avps_bytes;
-            Avp busy_result;
-            busy_result.code = dictionary::Avp::kResultCode;
-            busy_result.flags = AvpFlag::kMandatory;
-            busy_result.data = encode_integer32(dictionary::ResultCode::kDiameterTooBusy);
-            encode_avp(busy_avps_bytes, busy_result);
-
-            Header busy_header{};
-            busy_header.command_code = next_header->command_code;
-            busy_header.application_id = next_header->application_id;
-            busy_header.hop_by_hop_id = next_header->hop_by_hop_id; // echoed, as every answer does
-            busy_header.end_to_end_id = next_header->end_to_end_id;
-            auto busy =
-                encode_header(busy_header, static_cast<std::uint32_t>(busy_avps_bytes.size()));
-            busy.insert(busy.end(), busy_avps_bytes.begin(), busy_avps_bytes.end());
-            boost::asio::write(socket, boost::asio::buffer(busy), ec);
+            ec = answer_too_busy(*peer_connection, *next_header);
             if (ec) {
                 return;
             }
@@ -1246,630 +1849,40 @@ void DiameterServer::handle_connection(boost::asio::ip::tcp::socket socket) {
             return;
         }
 
-        if (next_header->command_code == dictionary::Command::kAccounting) {
-            // ADR-0488: the CHF IRI-POI sees every ACR as received (TS 33.128 7.19.3.9).
-            AcrObserver observer;
-            {
-                const std::lock_guard<std::mutex> lock(acr_observer_mutex_);
-                observer = acr_observer_;
-            }
-            if (observer) {
-                std::vector<std::uint8_t> message = next_header_bytes;
-                message.insert(message.end(), next_avps_bytes.begin(), next_avps_bytes.end());
-                observer(message, *next_avps);
-            }
-            // P4.5/ADR-0059 Stage 4 (Rf half): real ACR dispatched onto
-            // Nchf_OfflineOnlyCharging's own real Create/Update/Release (offline_charging_data_
-            // store) -- no rating engine involved (Nchf_OfflineOnlyCharging never had one, see
-            // main.cpp's own header), so unlike CCR there is no chf::charge_one_usage call here.
-            const auto acr = decode_acr(*next_avps);
-            if (!acr.has_value()) {
-                spdlog::warn("chf: Diameter ACR missing a mandatory AVP (Session-Id/"
-                             "Accounting-Record-Type/Accounting-Record-Number)");
-                std::string best_effort_session_id;
-                if (const auto* sid = find_avp(*next_avps, dictionary::Avp::kSessionId);
-                    sid != nullptr) {
-                    best_effort_session_id = decode_octet_string(sid->data).value_or("");
+        // ADR-0974: a session has one lane, so its requests are served in their order; another
+        // session does not wait for them. The peer matches answers by their Hop-by-Hop Identifier.
+        std::string session_id;
+        if (const auto* sid = find_avp(*next_avps, dictionary::Avp::kSessionId); sid != nullptr) {
+            session_id = decode_octet_string(sid->data).value_or("");
+        }
+        auto& lane = *lanes[std::hash<std::string>{}(session_id) % lanes.size()];
+        std::vector<std::uint8_t> message = std::move(next_header_bytes);
+        message.insert(message.end(), next_avps_bytes.begin(), next_avps_bytes.end());
+        if (!lane.worker.try_post([this,
+                                   &lane,
+                                   header = *next_header,
+                                   message = std::move(message),
+                                   avps = std::move(*next_avps)] {
+                bool good = false;
+                try {
+                    good = serve_request(lane, header, message, avps);
+                } catch (const std::exception& e) {
+                    // ADR-0450: this connection only, not the whole process.
+                    spdlog::error("chf: a Diameter request failed unexpectedly, its connection is "
+                                  "closed: {}",
+                                  e.what());
+                } catch (...) {
+                    spdlog::error("chf: a Diameter request failed with no std::exception, its "
+                                  "connection is closed");
                 }
-                const auto aca = build_aca(*next_header,
-                                           origin_host_,
-                                           origin_realm_,
-                                           best_effort_session_id,
-                                           0,
-                                           0,
-                                           dictionary::ResultCode::kDiameterMissingAvp);
-                boost::asio::write(socket, boost::asio::buffer(aca), ec);
-                if (ec) {
-                    spdlog::warn("chf: failed to send ACA: {}", ec.message());
-                    return;
+                if (!good) {
+                    lane.peer->hang_up();
                 }
-                continue;
-            }
-
-            spdlog::info("chf: real ACR received (Session-Id={}, Accounting-Record-Type={}, "
-                         "Accounting-Record-Number={})",
-                         acr->session_id,
-                         acr->accounting_record_type,
-                         acr->accounting_record_number);
-
-            std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
-            using dictionary::BaseAccounting::AccountingRecordType::kEvent;
-            using dictionary::BaseAccounting::AccountingRecordType::kInterim;
-            using dictionary::BaseAccounting::AccountingRecordType::kStart;
-            using dictionary::BaseAccounting::AccountingRecordType::kStop;
-
-            if (acr->accounting_record_type == kStart) {
-                offline_session_to_ref[acr->session_id] = offline_charging_data_store_.create();
-                if (acr_start_counter_ != nullptr) {
-                    acr_start_counter_->Add(1);
-                }
-            } else if (acr->accounting_record_type == kEvent) {
-                // Real RFC 6733 semantics: EVENT_RECORD is a single, self-contained accounting
-                // event, not part of a Start/Interim/Stop session -- create then immediately
-                // release, matching Nchf_OfflineOnlyCharging's own Create/Release pair rather
-                // than leaving a session open with nothing to ever close it.
-                const auto ref = offline_charging_data_store_.create();
-                offline_charging_data_store_.release(ref);
-                if (acr_event_counter_ != nullptr) {
-                    acr_event_counter_->Add(1);
-                }
-            } else if (acr->accounting_record_type == kInterim) {
-                const auto it = offline_session_to_ref.find(acr->session_id);
-                if (it == offline_session_to_ref.end() ||
-                    !offline_charging_data_store_.is_active(it->second)) {
-                    spdlog::warn("chf: Diameter ACR (INTERIM_RECORD) for unknown Session-Id={}",
-                                 acr->session_id);
-                    result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
-                } else if (acr_interim_counter_ != nullptr) {
-                    acr_interim_counter_->Add(1);
-                }
-            } else if (acr->accounting_record_type == kStop) {
-                const auto it = offline_session_to_ref.find(acr->session_id);
-                if (it == offline_session_to_ref.end() ||
-                    !offline_charging_data_store_.release(it->second)) {
-                    spdlog::warn("chf: Diameter ACR (STOP_RECORD) for unknown Session-Id={}",
-                                 acr->session_id);
-                    result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
-                } else {
-                    offline_session_to_ref.erase(it);
-                    if (acr_stop_counter_ != nullptr) {
-                        acr_stop_counter_->Add(1);
-                    }
-                }
-            } else {
-                spdlog::warn("chf: Diameter ACR with unrecognized Accounting-Record-Type={}",
-                             acr->accounting_record_type);
-                result_code = dictionary::ResultCode::kDiameterUnableToComply;
-            }
-
-            const auto aca = build_aca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       acr->session_id,
-                                       acr->accounting_record_type,
-                                       acr->accounting_record_number,
-                                       result_code);
-            boost::asio::write(socket, boost::asio::buffer(aca), ec);
+            })) {
+            ec = answer_too_busy(*peer_connection, *next_header);
             if (ec) {
-                spdlog::warn("chf: failed to send ACA: {}", ec.message());
                 return;
             }
-            continue;
-        }
-
-        if (next_header->command_code == dictionary::Command::kSpendingLimit) {
-            // P4.5/ADR-0059 Stage 4 (Sy half): real SLR dispatched onto
-            // Nchf_SpendingLimitControl's own real Subscribe/Update (spending_limit_store_) and
-            // chf::build_spending_limit_status (charging_engine.hpp) -- the same single-code-path
-            // property Gy/Rf already established, applied to Sy.
-            const auto slr = decode_slr(*next_avps);
-            if (!slr.has_value()) {
-                spdlog::warn("chf: Diameter SLR missing a mandatory AVP (Session-Id/"
-                             "SL-Request-Type)");
-                std::string best_effort_session_id;
-                if (const auto* sid = find_avp(*next_avps, dictionary::Avp::kSessionId);
-                    sid != nullptr) {
-                    best_effort_session_id = decode_octet_string(sid->data).value_or("");
-                }
-                const auto sla = build_sla(*next_header,
-                                           origin_host_,
-                                           origin_realm_,
-                                           best_effort_session_id,
-                                           dictionary::ResultCode::kDiameterMissingAvp,
-                                           {});
-                boost::asio::write(socket, boost::asio::buffer(sla), ec);
-                if (ec) {
-                    spdlog::warn("chf: failed to send SLA: {}", ec.message());
-                    return;
-                }
-                continue;
-            }
-
-            spdlog::info("chf: real SLR received (Session-Id={}, SL-Request-Type={}, SUPI={}, "
-                         "{} Policy-Counter-Identifier(s))",
-                         slr->session_id,
-                         slr->sl_request_type,
-                         slr->supi.empty() ? "?" : slr->supi,
-                         slr->policy_counter_ids.size());
-
-            sbi_gen::SpendingLimitContext context{};
-            if (!slr->supi.empty()) {
-                context.supi = slr->supi;
-            }
-            if (!slr->policy_counter_ids.empty()) {
-                context.policyCounterIds = slr->policy_counter_ids;
-            }
-
-            std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
-            std::vector<std::pair<std::string, std::string>> policy_counter_status;
-            const auto status =
-                chf::build_spending_limit_status(context, policy_counter_config_store_);
-            if (status.statusInfos.has_value() && status.statusInfos->is_object()) {
-                for (const auto& [counter_id, info] : status.statusInfos->items()) {
-                    policy_counter_status.emplace_back(
-                        counter_id, info.value("currentStatus", std::string("unknown")));
-                }
-            }
-
-            if (slr->sl_request_type == dictionary::Sy::SlRequestType::kInitial) {
-                sl_session_to_id[slr->session_id] = spending_limit_store_.create(context);
-                if (slr_initial_counter_ != nullptr) {
-                    slr_initial_counter_->Add(1);
-                }
-            } else if (slr->sl_request_type == dictionary::Sy::SlRequestType::kIntermediate) {
-                const auto it = sl_session_to_id.find(slr->session_id);
-                if (it == sl_session_to_id.end() ||
-                    !spending_limit_store_.update(it->second, context)) {
-                    spdlog::warn("chf: Diameter SLR (INTERMEDIATE_REQUEST) for unknown "
-                                 "Session-Id={}",
-                                 slr->session_id);
-                    result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
-                } else if (slr_intermediate_counter_ != nullptr) {
-                    slr_intermediate_counter_->Add(1);
-                }
-            } else {
-                spdlog::warn("chf: Diameter SLR with unrecognized SL-Request-Type={}",
-                             slr->sl_request_type);
-                result_code = dictionary::ResultCode::kDiameterUnableToComply;
-            }
-
-            const auto sla = build_sla(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       slr->session_id,
-                                       result_code,
-                                       result_code == dictionary::ResultCode::kDiameterSuccess
-                                           ? policy_counter_status
-                                           : std::vector<std::pair<std::string, std::string>>{});
-            boost::asio::write(socket, boost::asio::buffer(sla), ec);
-            if (ec) {
-                spdlog::warn("chf: failed to send SLA: {}", ec.message());
-                return;
-            }
-            continue;
-        }
-
-        if (next_header->command_code == dictionary::Command::kSessionTermination) {
-            // P4.5/ADR-0059 Stage 4 (Sy half): real STR (TS 29.219's own real Final Spending
-            // Limit Report Request, §4.5.3.1) dispatched onto Nchf_SpendingLimitControl's own
-            // real Unsubscribe (spending_limit_store_.remove).
-            const auto str = decode_str(*next_avps);
-            if (!str.has_value()) {
-                spdlog::warn("chf: Diameter STR missing a mandatory AVP (Session-Id/"
-                             "Termination-Cause)");
-                std::string best_effort_session_id;
-                if (const auto* sid = find_avp(*next_avps, dictionary::Avp::kSessionId);
-                    sid != nullptr) {
-                    best_effort_session_id = decode_octet_string(sid->data).value_or("");
-                }
-                const auto sta = build_sta(*next_header,
-                                           origin_host_,
-                                           origin_realm_,
-                                           best_effort_session_id,
-                                           dictionary::ResultCode::kDiameterMissingAvp);
-                boost::asio::write(socket, boost::asio::buffer(sta), ec);
-                if (ec) {
-                    spdlog::warn("chf: failed to send STA: {}", ec.message());
-                    return;
-                }
-                continue;
-            }
-
-            spdlog::info("chf: real STR received (Session-Id={}, Termination-Cause={})",
-                         str->session_id,
-                         str->termination_cause);
-
-            std::int32_t result_code = dictionary::ResultCode::kDiameterSuccess;
-            const auto it = sl_session_to_id.find(str->session_id);
-            if (it == sl_session_to_id.end() || !spending_limit_store_.remove(it->second)) {
-                spdlog::warn("chf: Diameter STR for unknown Session-Id={}", str->session_id);
-                result_code = dictionary::ResultCode::kDiameterUnknownSessionId;
-            } else {
-                sl_session_to_id.erase(it);
-                if (str_counter_ != nullptr) {
-                    str_counter_->Add(1);
-                }
-            }
-
-            const auto sta =
-                build_sta(*next_header, origin_host_, origin_realm_, str->session_id, result_code);
-            boost::asio::write(socket, boost::asio::buffer(sta), ec);
-            if (ec) {
-                spdlog::warn("chf: failed to send STA: {}", ec.message());
-                return;
-            }
-            continue;
-        }
-
-        const auto ccr = decode_ccr(*next_avps);
-        if (!ccr.has_value()) {
-            spdlog::warn("chf: Diameter CCR missing a mandatory AVP (Session-Id/CC-Request-Type/"
-                         "CC-Request-Number)");
-            // Best-effort echo: a real Session-Id may still be present even if CC-Request-Type/
-            // Number are not (or vice versa) -- send back whatever can be recovered rather than
-            // nothing, same "answer every request" real Diameter peer expectation the loop's other
-            // error paths follow.
-            std::string best_effort_session_id;
-            if (const auto* sid = find_avp(*next_avps, dictionary::Avp::kSessionId);
-                sid != nullptr) {
-                best_effort_session_id = decode_octet_string(sid->data).value_or("");
-            }
-            const auto cca = build_cca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       best_effort_session_id,
-                                       0,
-                                       0,
-                                       dictionary::ResultCode::kDiameterMissingAvp,
-                                       {});
-            boost::asio::write(socket, boost::asio::buffer(cca), ec);
-            continue;
-        }
-
-        spdlog::info("chf: real CCR received (Session-Id={}, CC-Request-Type={}, "
-                     "CC-Request-Number={}, SUPI={})",
-                     ccr->session_id,
-                     ccr->cc_request_type,
-                     ccr->cc_request_number,
-                     ccr->supi.empty() ? "?" : ccr->supi);
-
-        // ADR-0839: an IMS node's CCR (Service-Context-Id ...32260@3gpp.org) is Ro: priced as its
-        // own protocol, and its CDRs carry the IMS charging information.
-        const bool ro = chf::is_ims_service_context(ccr->service_context_id);
-        const std::string node_name = ro ? "Diameter-Ro" : "Diameter-Gy";
-        const auto attributes = ro ? chf::ro_attributes(*next_avps, ccr->supi)
-                                   : chf::gy_attributes(*next_avps, ccr->supi);
-
-        if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kInitial) {
-            if (session_to_ref.size() >= forget_closed_at) {
-                for (auto it = session_to_ref.begin(); it != session_to_ref.end();) {
-                    it = charging_data_store_.is_active(it->second) ? std::next(it) : forget(it);
-                }
-                forget_closed_at = std::max<std::size_t>(1024, 2 * session_to_ref.size());
-            }
-            const auto ref = charging_data_store_.create(ccr->supi);
-            credit_sessions_.open(ref,
-                                  {.node = node_name,
-                                   .charging_information_type = ro ? "IMS" : "",
-                                   .attributes = attributes,
-                                   .sequence = ccr->cc_request_number});
-            session_to_ref[ccr->session_id] = ref;
-            // ADR-0447: registers this session against THIS connection's own PeerConnection, so a
-            // later send_reauth_request(ccr->session_id) can find the right live socket.
-            {
-                std::lock_guard<std::mutex> lock(sessions_mutex_);
-                session_to_connection_[ccr->session_id] = peer_connection;
-            }
-            if (ccr_initial_counter_ != nullptr) {
-                ccr_initial_counter_->Add(1);
-            }
-
-            std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
-            std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
-            std::int64_t longest_validity = 0;
-            for (const auto& mscc : ccr->mscc) {
-                sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
-                usage.ratingGroup = mscc.rating_group;
-                add_requested_time(usage, mscc); // ADR-0839
-                // The single, shared code path -- identical to Nchf_ConvergedCharging's own HTTP
-                // Create handler (main.cpp), per CHARGING_PROMPT.md's explicit P4.5 requirement.
-                const auto charged =
-                    chf::charge_one_usage(catalog_client,
-                                          balance_client,
-                                          cdr_writer_,
-                                          rating_decision_store_,
-                                          charging_data_store_,
-                                          grant_counter_,
-                                          reserve_rejected_counter_,
-                                          ref,
-                                          "Create",
-                                          ccr->supi,
-                                          node_name,
-                                          // Real, disclosed: same reasoning as cap_server.cpp's
-                                          // own call site -- "Diameter-Gy" is a protocol-identity
-                                          // label, not a real TS 32.298 NetworkFunctionality
-                                          // value, so this call path's own asn1_cdr blob is
-                                          // already empty regardless of this field's value.
-                                          "",
-                                          static_cast<std::int64_t>(ccr->cc_request_number),
-                                          usage,
-                                          // AI quota sizing and the feature store are N40-only
-                                          // today; passed explicitly rather than defaulted so the
-                                          // attributes argument lands in the right position.
-                                          nullptr,
-                                          nullptr,
-                                          std::nullopt,
-                                          // ADR-0346: every AVP the peer sent, as scopable
-                                          // attributes. Without this a Gy session could only ever
-                                          // match an unscoped offering, so 4G voice, data, SMS and
-                                          // content were unproductisable.
-                                          attributes,
-                                          &catalog_snapshot_);
-                granted.emplace_back(mscc.rating_group,
-                                     charged.reserved ? charged.rating.grant : std::nullopt);
-                if (granted.back().second.has_value()) {
-                    const auto valid = charged.rating.validityTimeSec.value_or(
-                        credit_sessions_.validity().count());
-                    validity[mscc.rating_group] = valid;
-                    longest_validity = std::max<std::int64_t>(longest_validity, valid);
-                }
-                if (charged.balance_refused) {
-                    refused[mscc.rating_group] = // ADR-0839, ADR-0876
-                        charged.service_denied
-                            ? dictionary::ResultCode::kDiameterEndUserServiceDenied
-                            : dictionary::ResultCode::kDiameterCreditLimitReached;
-                }
-            }
-            credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
-            const auto cca = build_cca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       ccr->session_id,
-                                       ccr->cc_request_type,
-                                       ccr->cc_request_number,
-                                       dictionary::ResultCode::kDiameterSuccess,
-                                       granted,
-                                       refused,
-                                       validity);
-            boost::asio::write(socket, boost::asio::buffer(cca), ec);
-        } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kUpdate) {
-            auto it = session_to_ref.find(ccr->session_id);
-            if (it != session_to_ref.end() &&
-                !credit_sessions_.refresh(it->second, ccr->cc_request_number)) {
-                forget(it); // ADR-0955: closed, its time was over
-                it = session_to_ref.end();
-            }
-            if (it == session_to_ref.end()) {
-                spdlog::warn("chf: Diameter CCR-Update for unknown Session-Id={}", ccr->session_id);
-                const auto cca = build_cca(*next_header,
-                                           origin_host_,
-                                           origin_realm_,
-                                           ccr->session_id,
-                                           ccr->cc_request_type,
-                                           ccr->cc_request_number,
-                                           dictionary::ResultCode::kDiameterUnknownSessionId,
-                                           {});
-                boost::asio::write(socket, boost::asio::buffer(cca), ec);
-                continue;
-            }
-            const auto& ref = it->second;
-            const auto supi = charging_data_store_.get_supi(ref).value_or(ccr->supi);
-            if (ccr_update_counter_ != nullptr) {
-                ccr_update_counter_->Add(1);
-            }
-
-            chf::UsedUnits interval;
-            for (const auto& mscc : ccr->mscc) {
-                add_reported(interval, mscc);
-            }
-            credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, interval);
-
-            std::vector<std::pair<std::uint32_t, std::optional<sbi_gen::GrantedUnit>>> granted;
-            std::map<std::uint32_t, std::int32_t> refused;  // ADR-0839: rating group, Result-Code
-            std::map<std::uint32_t, std::int64_t> validity; // ADR-0955: rating group, seconds
-            std::int64_t longest_validity = 0;
-            for (const auto& mscc : ccr->mscc) {
-                sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
-                usage.ratingGroup = mscc.rating_group;
-                if (mscc.used_total_octets.has_value() || mscc.used_time_s.has_value()) {
-                    sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging used{};
-                    if (mscc.used_total_octets.has_value()) {
-                        used.totalVolume = static_cast<std::int64_t>(*mscc.used_total_octets);
-                    }
-                    if (mscc.used_time_s.has_value()) {
-                        used.time = *mscc.used_time_s; // ADR-0839
-                    }
-                    // Real, disclosed mapping: RFC 4006 has no per-container sequence-number AVP
-                    // equivalent to TS 32.291's localSequenceNumber -- CC-Request-Number (this
-                    // session's own real Diameter monotonic counter) is the closest real
-                    // available value, not fabricated.
-                    used.localSequenceNumber = static_cast<std::int64_t>(ccr->cc_request_number);
-                    usage.usedUnitContainer =
-                        std::vector<sbi_gen::UsedUnitContainer_Nchf_ConvergedCharging>{used};
-                }
-                add_requested_time(usage, mscc); // ADR-0839
-                const auto charged =
-                    chf::charge_one_usage(catalog_client,
-                                          balance_client,
-                                          cdr_writer_,
-                                          rating_decision_store_,
-                                          charging_data_store_,
-                                          grant_counter_,
-                                          reserve_rejected_counter_,
-                                          ref,
-                                          "Update",
-                                          supi,
-                                          node_name,
-                                          "", // real, disclosed -- see the Create call site's own
-                                              // comment above.
-                                          static_cast<std::int64_t>(ccr->cc_request_number),
-                                          usage,
-                                          // AI quota sizing and the feature store are N40-only
-                                          // today; passed explicitly rather than defaulted so the
-                                          // attributes argument lands in the right position.
-                                          nullptr,
-                                          nullptr,
-                                          std::nullopt,
-                                          // ADR-0346: every AVP the peer sent, as scopable
-                                          // attributes. Without this a Gy session could only ever
-                                          // match an unscoped offering, so 4G voice, data, SMS and
-                                          // content were unproductisable.
-                                          attributes,
-                                          &catalog_snapshot_,
-                                          std::nullopt,
-                                          /*used_is_interval=*/true);
-                granted.emplace_back(mscc.rating_group,
-                                     charged.reserved ? charged.rating.grant : std::nullopt);
-                if (granted.back().second.has_value()) {
-                    const auto valid = charged.rating.validityTimeSec.value_or(
-                        credit_sessions_.validity().count());
-                    validity[mscc.rating_group] = valid;
-                    longest_validity = std::max<std::int64_t>(longest_validity, valid);
-                }
-                if (charged.balance_refused) {
-                    refused[mscc.rating_group] = // ADR-0839, ADR-0876
-                        charged.service_denied
-                            ? dictionary::ResultCode::kDiameterEndUserServiceDenied
-                            : dictionary::ResultCode::kDiameterCreditLimitReached;
-                }
-            }
-            credit_sessions_.refresh(ref, ccr->cc_request_number, longest_validity);
-            const auto cca = build_cca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       ccr->session_id,
-                                       ccr->cc_request_type,
-                                       ccr->cc_request_number,
-                                       dictionary::ResultCode::kDiameterSuccess,
-                                       granted,
-                                       refused,
-                                       validity);
-            boost::asio::write(socket, boost::asio::buffer(cca), ec);
-        } else if (ccr->cc_request_type == dictionary::Dcc::CcRequestType::kTermination) {
-            auto it = session_to_ref.find(ccr->session_id);
-            if (it != session_to_ref.end() &&
-                !credit_sessions_.claim(it->second, /*expired_only=*/false)) {
-                forget(it); // ADR-0955: closed, its time was over
-                it = session_to_ref.end();
-            }
-            if (it == session_to_ref.end()) {
-                spdlog::warn("chf: Diameter CCR-Termination for unknown Session-Id={}",
-                             ccr->session_id);
-                const auto cca = build_cca(*next_header,
-                                           origin_host_,
-                                           origin_realm_,
-                                           ccr->session_id,
-                                           ccr->cc_request_type,
-                                           ccr->cc_request_number,
-                                           dictionary::ResultCode::kDiameterUnknownSessionId,
-                                           {});
-                boost::asio::write(socket, boost::asio::buffer(cca), ec);
-                continue;
-            }
-            const auto ref = it->second;
-
-            // RFC 4006's CCR-Termination reports the final usage and asks for no new units: the
-            // session is settled on all that its requests reported (Gy octets, Ro seconds), as
-            // Nchf_ConvergedCharging_Release does.
-            chf::UsedUnits last_used;
-            for (const auto& mscc : ccr->mscc) {
-                add_reported(last_used, mscc);
-            }
-            credit_sessions_.usage().add_interval(ref, ccr->cc_request_number, last_used);
-            const auto used = credit_sessions_.usage().total(ref);
-            const auto grants = charging_data_store_.get_grants(ref);
-            // ADR-0192: CdrWriter::write() catches every real Doris error surface internally and
-            // logs a warning -- it never throws, so no try/catch is needed here (unlike the
-            // pre-migration version; see ADR-0192).
-            chf::CdrRecord cdr{};
-            cdr.charging_data_ref = ref;
-            cdr.invocation_sequence_number = static_cast<std::int64_t>(ccr->cc_request_number);
-            cdr.service_type = "ConvergedCharging";
-            cdr.operation = "Release";
-            cdr.subscriber_identifier = charging_data_store_.get_supi(ref).value_or("");
-            cdr.nf_consumer_node_functionality = node_name;
-            if (ro) { // ADR-0839: as charge_one_usage does for the Initial and the Updates
-                cdr.charging_information_type = "IMS";
-                if (const auto p = attributes.find("_chargingInformationPayload");
-                    p != attributes.end()) {
-                    cdr.service_charging_information = p->dump();
-                }
-            }
-            // ADR-0853: as on Nchf: the rating group when there was one.
-            for (const auto& mscc : ccr->mscc) {
-                if (cdr.rating_group.has_value() && *cdr.rating_group != mscc.rating_group) {
-                    cdr.rating_group.reset();
-                    break;
-                }
-                cdr.rating_group = mscc.rating_group;
-            }
-            chf::set_serving_network(cdr, attributes);
-            // Real, disclosed fallback (not the HTTP path's behavior): RFC 4006 carries an
-            // Event-Timestamp AVP, but this build's CCR decoding does not extract one, so there
-            // is no consumer-supplied event time to record here and write time is used instead.
-            // The SBI path records the real TS 32.291 invocationTimeStamp -- see
-            // write_converged_charging_cdr's own header comment.
-            cdr.invocation_time_stamp =
-                std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-            const auto debit =
-                chf::settle_credit_session(balance_client,
-                                           charging_data_store_,
-                                           cdr_writer_,
-                                           rating_decision_store_,
-                                           chf::settlement_parts(grants, used), // ADR-0890
-                                           used,
-                                           node_name + " CCR-Termination " + ref,
-                                           std::move(cdr));
-            spdlog::info("chf: {} CCR-T finalize for {} -- reserved {}, debiting {} (used {} "
-                         "of {} octets, {} of {} s)",
-                         ro ? "Ro" : "Gy",
-                         ref,
-                         grants.total.reserved,
-                         debit,
-                         used.volume,
-                         grants.total.granted_volume,
-                         used.time,
-                         grants.total.granted_time);
-            credit_sessions_.usage().erase(ref);
-            credit_sessions_.closed(ref);
-            forget(it); // ADR-0447: nor can a RAR go to it any more
-            if (ccr_termination_counter_ != nullptr) {
-                ccr_termination_counter_->Add(1);
-            }
-
-            const auto cca = build_cca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       ccr->session_id,
-                                       ccr->cc_request_type,
-                                       ccr->cc_request_number,
-                                       dictionary::ResultCode::kDiameterSuccess,
-                                       {});
-            boost::asio::write(socket, boost::asio::buffer(cca), ec);
-        } else {
-            // CC-Request-Type EVENT_REQUEST (4) or any other value: real, disclosed gap -- this
-            // Stage's scope (task-tracked, ADR-0060) is CCR-I/U/T only, mirroring
-            // Nchf_ConvergedCharging's own Create/Update/Release shape. Event-based (one-shot,
-            // sessionless) credit-control has no HTTP-path analogue in this codebase to share a
-            // code path with, so it is not implemented here rather than given a fabricated one.
-            spdlog::warn("chf: Diameter CCR with unsupported CC-Request-Type={} (only "
-                         "INITIAL/UPDATE/TERMINATION are handled, ADR-0060 Stage 3)",
-                         ccr->cc_request_type);
-            const auto cca = build_cca(*next_header,
-                                       origin_host_,
-                                       origin_realm_,
-                                       ccr->session_id,
-                                       ccr->cc_request_type,
-                                       ccr->cc_request_number,
-                                       dictionary::ResultCode::kDiameterUnableToComply,
-                                       {});
-            boost::asio::write(socket, boost::asio::buffer(cca), ec);
-        }
-
-        if (ec) {
-            spdlog::warn("chf: failed to send CCA: {}", ec.message());
-            return;
         }
     }
 }

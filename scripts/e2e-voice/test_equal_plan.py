@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Tests of equal_plan.py: all cases get the same, nothing is lost by rounding, and what cannot be done is named."""
+import unittest
+import unittest.mock
+
+import equal_plan as ep
+import equal_traffic as et
+import product_round as pr
+
+
+class Plan(unittest.TestCase):
+    def test_shares_add_up_and_differ_by_one_at_most(self):
+        for total, parts in ((2000000, 214), (50000, 107), (7, 3), (8000, 8000)):
+            shares = ep.shares(total, parts)
+            self.assertEqual((sum(shares), len(shares)), (total, parts))
+            self.assertLessEqual(max(shares) - min(shares), 1)
+
+    def test_every_case_and_segment_gets_the_same(self):
+        cells, wrong = ep.plan(10000000, 100000)
+        self.assertEqual(wrong, [])
+        self.assertEqual(len(cells), 2 * len(pr.CASES))
+        self.assertEqual((sum(c["customers"] for c in cells), sum(c["rows"] for c in cells)), (100000, 10000000))
+        for key in ("customers", "rows"):
+            self.assertLessEqual(max(c[key] for c in cells) - min(c[key] for c in cells), 1)
+        for segment in pr.SEGMENTS:
+            self.assertEqual(sum(c["customers"] for c in cells if c["segment"] == segment), 50000)
+
+    def test_the_visits_give_exactly_the_rows_and_every_customer_has_one(self):
+        for c in ep.plan(10000000, 100000)[0]:
+            self.assertEqual(c["visits"] * c["each"] + c["more"], c["rows"])
+            self.assertLessEqual(c["more"], c["visits"])
+            self.assertGreaterEqual(c["visits"], c["customers"])
+
+    def test_the_rows_of_a_round_are_those_that_the_chf_wrote(self):
+        # Retest of v0.4.0 on the test machine, 2026-12-29: 83,400 rows for 200 customers of each case.
+        # Calls were granted a minute at a time then (ADR-0989).
+        prices = [{**price, "at_once": 1} for price in pr.OFFERINGS["calls"]]
+        with unittest.mock.patch.dict(pr.OFFERINGS, {"calls": prices}):
+            rows = [ep.rows_of_visit(offering, act) for _, offering, act, _ in pr.CASES[:107]]
+        self.assertEqual(200 * sum(rows), 83400)
+
+    def test_the_first_part_of_a_release_test_fits(self):
+        self.assertEqual(ep.plan(2110000, 100000)[1], [])
+
+    def test_a_case_with_too_many_rows_for_each_customer_is_named(self):
+        _, wrong = ep.plan(2000000, 100000)
+        self.assertIn("Data 10 GB | all 10 GB", {case for case, _, _ in wrong})
+        with self.assertRaises(ValueError):
+            ep.cell(100, 50, 3)
+
+
+class Traffic(unittest.TestCase):
+    def setUp(self):
+        self.cells, _ = ep.plan(10000000, 100000)
+        self.customers = et.customers_of(self.cells, 999700800000001)
+
+    def test_the_rounds_send_exactly_the_planned_cdrs(self):
+        rows = {}
+        for number in range(max(c["visits"] for c in self.customers)):
+            case_of = {}
+            for (supi, act, more), c in zip(et.uses_of(self.customers, number),
+                                            [c for c in self.customers if number < c["visits"]]):
+                self.assertEqual(supi, c["supi"])
+                key = (c["case"], more)
+                if key not in case_of:
+                    case_of[key] = ep.rows_of_visit(pr.CASES[c["case"]][1], act) + more
+                rows[c["case"], c["segment"]] = rows.get((c["case"], c["segment"]), 0) + case_of[key]
+        self.assertEqual(rows, {(c["case"], c["segment"]): c["rows"] for c in self.cells})
+
+    def test_nobody_runs_out_of_money(self):
+        for c in self.customers:
+            self.assertGreaterEqual(c["start"], c["visits"] * c["eur"] + (0 if c["limited"] else 100))
+
+    def test_a_session_that_reports_once_more_uses_the_same(self):
+        for case, _, act, _ in pr.CASES:
+            if act[0] == "session":
+                for more in (0, 1, 2):
+                    used = [list(act[2]("imsi-1", n, more)["multipleUnitUsage"][0]["usedUnitContainer"][0].values())[1]
+                            for n in range(2, act[3] + more + 1)]
+                    self.assertEqual(used, sorted(used), case)
+                    self.assertEqual(used[-1], list(act[2]("imsi-1", act[3])["multipleUnitUsage"][0]["usedUnitContainer"][0]
+                                                    .values())[1])
+
+    def test_the_check_finds_a_missing_cdr_a_wrong_charge_and_a_wrong_balance(self):
+        cdrs, left = {}, {}
+        for c in self.customers:
+            offering, act = pr.CASES[c["case"]][1:3]
+            cdrs[c["supi"]] = (c["visits"] * ep.rows_of_visit(offering, act) + c["more"], c["visits"], c["visits"] * c["eur"])
+            if c["prepaid"]:
+                left[c["bucket"]] = left.get(c["bucket"], 0) + c["start"] - c["visits"] * c["eur"] - c["once"]
+        balances = {b: (v, 0.0) for b, v in left.items()}
+
+        def bad(cdrs, balances):
+            cells, wrong = et.check(self.customers, cdrs, balances)
+            return sum(plan != rows for _, _, _, plan, rows, _ in cells), sum(c[5] for c in cells), wrong
+        self.assertEqual(bad(cdrs, balances), (0, 0, 0))
+        first = self.customers[0]["supi"]
+        rows, finals, cost = cdrs[first]
+        self.assertEqual(bad({**cdrs, first: (rows - 1, finals, cost)}, balances), (1, 0, 0))
+        self.assertEqual(bad({**cdrs, first: (rows, finals, cost + 0.01)}, balances), (0, 1, 0))
+        self.assertEqual(bad(cdrs, {**balances, first: (balances[first][0], 0.5)}), (0, 0, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

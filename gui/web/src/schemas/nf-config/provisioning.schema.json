@@ -39,6 +39,12 @@
       "x-env-override": "PROVISIONING_DB_POOL_SIZE",
       "x-cpp-type": "int"
     },
+    "product_end_check_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer",
+      "x-parsed-by": "bss/provisioning/src/main.cpp"
+    },
     "udr_base_url": {
       "type": "string"
     },
@@ -189,6 +195,7 @@
     "metrics_bind_address",
     "orchestration_database_url",
     "port",
+    "product_end_check_seconds",
     "sbi_bind_address"
   ],
   "x-config-file": "config/provisioning.json",

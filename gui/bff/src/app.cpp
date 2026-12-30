@@ -83,6 +83,12 @@ bool csrf_ok(const Request& req) {
            header(req, "content-type").rfind("application/json", 0) == 0;
 }
 
+// Empty when the member is missing or no string.
+std::string string_member(const json& body, const char* name) {
+    const auto it = body.find(name);
+    return it != body.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
 std::optional<json> parse_body(const Request& req) {
     try {
         auto j = json::parse(req.body);
@@ -593,6 +599,51 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
             return json_resp(static_cast<int>(r->status),
                              mask_pii(resp, c.d.iam.field_rules("customer_order_response"),
                                       {supi, digits(supi)}));
+        }));
+
+    // ADR-0987: the limits of a company's departments and employees. An employee's number stays
+    // readable: the operator sets the limit for that number, and every call is in the trail.
+    server.add_route(
+        "POST", "/api/provisioning/companyLimit",
+        api(d, "/api/provisioning/companyLimit", "company_limit:manage", [](Ctx& c) {
+            constexpr const char* kPerm = "company_limit:manage";
+            if (!c.can(kPerm, c.who.active_unit)) return c.deny(kPerm, 403, "missing permission");
+            const auto body = parse_body(c.req);
+            if (!body) return c.deny(kPerm, 400, "body is not a JSON object");
+            const std::string company = string_member(*body, "company");
+            const std::string party = string_member(*body, "party");
+            if (!is_safe_id(company) || !is_safe_id(party)) {
+                return c.deny(kPerm, 400, "company or party missing or malformed");
+            }
+            c.audit(kPerm, "ALLOWED", 0, "decision", "companyLimit/" + company, party, nullptr,
+                    *body);
+            const auto r = c.upstream("POST",
+                                      c.d.config.provisioning_base_url + kProvisioningRoot +
+                                          "/companyLimit",
+                                      body->dump());
+            c.audit(kPerm, r && r->status < 300 ? "ALLOWED" : "ERROR",
+                    r ? static_cast<int>(r->status) : 502, "result", "companyLimit/" + company,
+                    party);
+            if (!r) return problem(502, "Bad Gateway", "provisioning unreachable");
+            const auto resp = json::parse(r->body, nullptr, false);
+            return json_resp(static_cast<int>(r->status),
+                             resp.is_discarded() ? json::object() : resp);
+        }));
+
+    server.add_route(
+        "GET", "/api/provisioning/companyLimit/{company}",
+        api(d, "/api/provisioning/companyLimit/{company}", "company_limit:manage", [](Ctx& c) {
+            constexpr const char* kPerm = "company_limit:manage";
+            if (!c.can(kPerm, c.who.active_unit)) return c.deny(kPerm, 403, "missing permission");
+            const auto& company = c.req.path_params.at("company");
+            if (!is_safe_id(company)) return c.deny(kPerm, 400, "invalid company");
+            c.audit(kPerm, "ALLOWED", 0, "decision", "companyLimit/" + company);
+            const auto r = c.upstream("GET", c.d.config.provisioning_base_url + kProvisioningRoot +
+                                                 "/companyLimit/" + company);
+            if (!r) return problem(502, "Bad Gateway", "provisioning unreachable");
+            const auto resp = json::parse(r->body, nullptr, false);
+            return json_resp(static_cast<int>(r->status),
+                             resp.is_discarded() ? json::object() : resp);
         }));
 
     server.add_route(

@@ -435,6 +435,84 @@
       },
       "x-parsed-by": "nfs/smf/src/vn_groups.cpp"
     },
+    "congestion_control": {
+      "type": "array",
+      "title": "Congestion: how many new sessions a data network or a slice may have, and how long phones wait",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessions_per_minute",
+          "back_off_seconds"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "dnn"
+            ]
+          },
+          {
+            "required": [
+              "snssai"
+            ]
+          }
+        ],
+        "properties": {
+          "dnn": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Data network (DNN); without it: all"
+          },
+          "snssai": {
+            "type": "object",
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              }
+            },
+            "required": [
+              "sst"
+            ],
+            "x-yaml": "TS29571_CommonData.yaml#/components/schemas/Snssai"
+          },
+          "sessions_per_minute": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "New sessions a minute at this SMF; 0 refuses all"
+          },
+          "back_off_seconds": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ],
+            "title": "A refused phone waits a random time from this range",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1116000,
+                "title": "Shortest wait, seconds"
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1116000,
+                "title": "Longest wait, seconds"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/congestion.cpp"
+    },
     "handover": {
       "type": "object",
       "additionalProperties": false,
@@ -512,6 +590,76 @@
         }
       },
       "x-parsed-by": "nfs/smf/src/edge_discovery.cpp"
+    },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "NEF that asks the USS of a drone (N29)",
+      "x-parsed-by": "nfs/smf/src/main.cpp"
+    },
+    "uas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Authenticate drones when they set up a session (N29)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Authenticate drones"
+        },
+        "services": {
+          "type": "array",
+          "title": "The DNNs for drone services",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dnn"
+            ],
+            "properties": {
+              "dnn": {
+                "type": "string",
+                "minLength": 1,
+                "title": "DNN"
+              },
+              "snssai": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sst"
+                ],
+                "title": "Slice; empty: every slice",
+                "properties": {
+                  "sst": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "title": "SST"
+                  },
+                  "sd": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{6}$",
+                    "title": "SD"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Wait for the USS (ms)"
+        },
+        "t3594_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Ask a silent drone again after (ms), T3594"
+        }
+      },
+      "x-parsed-by": "nfs/smf/src/main.cpp"
     },
     "edge_discovery": {
       "type": "object",
@@ -679,6 +827,7 @@
     "amf_base_url",
     "chf_base_url",
     "metrics_bind_address",
+    "nef_base_url",
     "nrf_base_url",
     "nsacf_base_url",
     "pcf_base_url",

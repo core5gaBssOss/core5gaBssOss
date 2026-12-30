@@ -5,6 +5,7 @@
 
 #include "bss_sid/rating.hpp"
 #include "cdr.hpp"
+#include "customer_products.hpp"
 
 // ADR-0311: native CDR -> TMF678 billing line items.
 //
@@ -43,5 +44,9 @@ namespace chf {
 // subscriber's balance for it, so billing it would charge for usage that was never rated.
 std::vector<bss_sid::AppliedCustomerBillingRate>
 cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs);
+
+// ADR-0986: one line for each product that was bought for a price of its own.
+std::vector<bss_sid::AppliedCustomerBillingRate>
+purchases_to_billing_items(const std::vector<ProductCharge>& charges);
 
 } // namespace chf

@@ -89,6 +89,7 @@ extern "C" {
 #include <QosFlowSetupRequestList.h>
 #include <RAN-UE-NGAP-ID.h>
 #include <RRCEstablishmentCause.h>
+#include <RedCapIndication.h>
 #include <S-NSSAI.h>
 #include <SecurityContext.h>
 #include <SecurityKey.h>
@@ -817,6 +818,15 @@ std::vector<std::uint8_t> NgapTestGnb::build_initial_ue_message(
                                    Criticality_ignore,
                                    &asn_DEF_RRCEstablishmentCause,
                                    &cause));
+    if (reduced_capability_ie != 0) {
+        // ERedCapIndication, newer than our ASN.1, is encoded the same: the first of an
+        // extensible enumeration with one value.
+        RedCapIndication_t indication = RedCapIndication_redcap;
+        ::ngap::add_ie(
+            msg.protocolIEs,
+            ::ngap::make_ie(
+                reduced_capability_ie, Criticality_ignore, &asn_DEF_RedCapIndication, &indication));
+    }
 
     NGAP_PDU_t pdu{};
     pdu.present = NGAP_PDU_PR_initiatingMessage;
