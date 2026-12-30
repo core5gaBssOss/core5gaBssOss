@@ -266,6 +266,13 @@ protected:
         ASSERT_FALSE(token("nbsp-gba", "GBA_BSF").empty());
         ASSERT_FALSE(token("nhss-gba-ueau", "HSS").empty());
         ASSERT_FALSE(token("nudm-ueau", "UDM").empty());
+        // The UDR listens before it is registered, and until then the UDM gets no keys from it.
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [] {
+                Phone phone{.impi = *sbi_core::impi::from_imsi("999700000000001", 2)};
+                return phone.first().status != 503;
+            },
+            15s));
     }
     // The application with this test ("hello-nf") as the messaging system that may push keys.
     // nf_config names the variable after the function, hyphen included.

@@ -12,6 +12,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include "trust_anchors.hpp"
@@ -77,7 +78,8 @@ std::string write_pem(const std::filesystem::path& dir, const std::string& name,
 }
 
 struct Pki {
-    std::filesystem::path dir = std::filesystem::path(::testing::TempDir()) / "sepp_anchors";
+    std::filesystem::path dir = std::filesystem::path(::testing::TempDir()) /
+                                ("sepp_anchors-" + std::to_string(::getpid()));
     Key ca1_key = new_key(), ca2_key = new_key(), leaf_key = new_key();
     Cert ca1 = make_cert("CA-1", ca1_key.get(), nullptr, ca1_key.get(), {}, true);
     Cert ca2 = make_cert("CA-2", ca2_key.get(), nullptr, ca2_key.get(), {}, true);
