@@ -32,6 +32,7 @@ struct V2xForGnb {
     std::vector<std::uint8_t> pc5_qos; // PC5QoSParameters (9.3.1.150), encoded
 };
 V2xForGnb v2x_of(const nlohmann::json& ue_context);
+std::string pc5_qos_hex(const std::vector<std::uint8_t>& encoded); // as kV2xPc5Qos
 
 namespace ngap {
 
@@ -40,6 +41,11 @@ void add_v2x(ConcreteProtocolIE_Container*& ies, const V2xForGnb& v2x);
 
 // Whether these are the PC5QoSParameters of TS 38.413.
 bool is_pc5_qos(const std::vector<std::uint8_t>& encoded);
+
+// The same as Pc5QoSPara (TS29571_CommonData.yaml), for another AMF, and back (ADR-0998). Null or
+// empty when they cannot be read.
+nlohmann::json pc5_qos_to_json(const std::vector<std::uint8_t>& encoded);
+std::vector<std::uint8_t> pc5_qos_from_json(const nlohmann::json& parameters);
 
 // UE CONTEXT MODIFICATION REQUEST with them; empty for a UE without authorization.
 std::vector<std::uint8_t>

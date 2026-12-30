@@ -401,6 +401,7 @@ int main() {
     const auto smf_selection =
         nf_config::optional<std::string>(config, "smf_selection", "AMF_SMF_SELECTION")
             .value_or("configured");
+    peers.amf_instance_id = amf_instance_id;
     if (smf_selection == "nrf") {
         peers.smf_selector = std::make_shared<amf::SmfSelector>(
             amf::SmfSelector::Settings{
@@ -704,6 +705,23 @@ int main() {
         });
         ue_ngap_registry.watch_idle(peers.idle_phones);
     }
+    // ADR-0998: the PCFs that want to hear of a UE's connection.
+    peers.ue_policy_reports =
+        std::make_shared<amf::UePolicyReports>(peers.pcf_base,
+                                               nrf_base,
+                                               amf_instance_id,
+                                               sbi_core::http2::TlsConfig{
+                                                   .cert_path = CERTS_DIR "/amf/cert.pem",
+                                                   .key_path = CERTS_DIR "/amf/key.pem",
+                                                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                                               });
+    ue_contexts.for_each([&](const std::string& supi, const json& context) {
+        const auto registration = context.value("registration", json::object());
+        if (registration.value(amf::kWantsConnectionState, false)) {
+            peers.ue_policy_reports->set(supi, registration.value("uePolAssoId", ""), true);
+        }
+    });
+    ue_ngap_registry.watch_idle(peers.ue_policy_reports);
     // ADR-0905, N18: a copy of each registered UE's context in the UDSF, for the AMFs of the set.
     const auto context_backup =
         amf::parse_context_backup(config.value("context_backup", json::object()));
@@ -1427,22 +1445,43 @@ int main() {
         sbi_core::http2::RouteAuth::None);
 
     // ADR-0976, TS 29.525 4.2.4.2. What this PCF changes for a UE comes with N1N2MessageTransfer;
-    // the update tells its triggers alone, none of which this AMF reports yet.
+    // the update tells its triggers alone. This AMF reports CON_STATE_CH (ADR-0998).
     server.add_route(
         "POST",
         "/namf-callback/v1/ue-policy-notify/{supi}/update",
-        [&ue_contexts](const sbi_core::http2::Request& req) {
+        [&ue_contexts, &peers](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = parse_json_body<sbi_gen::PolicyUpdate_Npcf_UEPolicyControl>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
             const auto& supi = req.path_params.at("supi");
-            const auto context = ue_contexts.get(supi);
-            if (!context.has_value() ||
-                !context->value("registration", json::object()).contains("uePolAssoId")) {
-                return problem_response(
-                    404, "Not Found", "No UE policy association of " + supi, "CONTEXT_NOT_FOUND");
+            const auto update = json::parse(req.body); // with its nulls, which remove a member
+            const auto& uri = body->resourceUri;
+            const auto id = uri.substr(uri.rfind('/') + 1);
+            bool known = false;
+            ue_contexts.change(supi, [&](json& context) {
+                const auto registration = context.find("registration");
+                known = registration != context.end() && !id.empty() &&
+                        registration->value("uePolAssoId", "") == id;
+                if (known) {
+                    const bool wanted = amf::wants_connection_state(
+                        update, registration->value(amf::kWantsConnectionState, false));
+                    (*registration)[amf::kWantsConnectionState] = wanted;
+                    peers.ue_policy_reports->set(supi, id, wanted);
+                }
+            });
+            if (!known) {
+                return problem_response(404,
+                                        "Not Found",
+                                        "No such UE policy association of " + supi,
+                                        "CONTEXT_NOT_FOUND");
             }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;
-        });
+        },
+        sbi_core::http2::RouteAuth::None);
 
     // ADR-0917, TS 29.507 4.2.4.2: the PCF changed the access policy of a UE.
     server.add_route(
@@ -1688,6 +1727,68 @@ int main() {
                                         "not found in the multipart body",
                                         "INVALID_MSG_FORMAT");
             }
+            // ADR-0656, TS 23.502 4.2.3.3: pages an idle UE and keeps what it is to get.
+            const auto page =
+                [&](const amf::paging::PagingTarget& target,
+                    amf::paging::PendingTransfer pending) -> sbi_core::http2::Response {
+                // 4.2.3.3 step 3b: a request while the UE is paged is rejected. This AMF does not
+                // compare ARPs, so the ongoing paging has the same priority.
+                if (paging_store.paging(ue_context_id)) {
+                    return problem_response(409,
+                                            "Conflict",
+                                            "Paging of this UE is already ongoing",
+                                            "HIGHER_PRIORITY_REQUEST_ONGOING");
+                }
+                // Case A 5xx: no TAI to page in, or no gNB to page through.
+                if (!target.last_tai.has_value()) {
+                    return problem_response(504,
+                                            "Gateway Timeout",
+                                            "No NR tracking area is known for this UE",
+                                            "UE_NOT_REACHABLE");
+                }
+                pending.location = peers.self_base + std::string(kApiRoot) + "/ue-contexts/" +
+                                   ue_context_id + "/n1-n2-messages/" +
+                                   paging_store.next_message_id();
+                pending.failure_notify_uri = body->n1n2FailureTxfNotifURI;
+                pending.deadline = std::chrono::steady_clock::now() + paging_t3513;
+                const auto location = pending.location;
+                // Stored before the Paging goes out, so a Service Request that answers it at once
+                // finds the information.
+                switch (paging_store.start(ue_context_id, std::move(pending))) {
+                    case amf::paging::PagingStore::Start::PagingOngoing:
+                        return problem_response(409,
+                                                "Conflict",
+                                                "Paging of this UE is already ongoing",
+                                                "HIGHER_PRIORITY_REQUEST_ONGOING");
+                    case amf::paging::PagingStore::Start::Full:
+                        return problem_response(503,
+                                                "Service Unavailable",
+                                                "Too many UEs are being paged",
+                                                "NF_CONGESTION");
+                    case amf::paging::PagingStore::Start::Started:
+                        break;
+                }
+                const auto ue = ue_contexts.get(ue_context_id);
+                const auto for_paging =
+                    ue.has_value() && ue->contains("radio")
+                        ? amf::radio_from_json(ue->at("radio")).capability.for_paging
+                        : std::vector<std::uint8_t>{};
+                const auto paging_pdu =
+                    amf::paging::encode_paging(target.s_tmsi, {*target.last_tai}, for_paging);
+                if (paging_pdu.empty() || gnb_associations.send_to_all(paging_pdu) == 0) {
+                    paging_store.take(ue_context_id);
+                    return problem_response(504,
+                                            "Gateway Timeout",
+                                            "No NG-RAN node is connected to page the UE through",
+                                            "UE_NOT_REACHABLE");
+                }
+                n1n2_counter->Add(1);
+                sbi_gen::N1N2MessageTransferRspData attempting;
+                attempting.cause.value = sbi_gen::N1N2MessageTransferCause::ATTEMPTING_TO_REACH_UE;
+                auto resp = sbi_core::http2::Response::json(202, json(attempting).dump());
+                resp.headers.emplace("location", location);
+                return resp;
+            };
             // ADR-0486: TS 23.502 4.13.3.3 steps 2c-2d / 6a-6b -- the SMSF's CP-ACK and RP reply
             // (n1MessageClass SMS) go to the UE as DL NAS TRANSPORT with payload container type
             // SMS; no PDU session is involved. lastMsgIndication is accepted but its AMF
@@ -1706,10 +1807,22 @@ int main() {
                 sms_resp.cause.value = sbi_gen::N1N2MessageTransferCause::N1_N2_TRANSFER_INITIATED;
                 return sbi_core::http2::Response::json(200, json(sms_resp).dump());
             }
-            // ADR-0976, TS 23.502 4.2.4.3 steps 2 and 3. An idle UE is not paged for its policy.
+            // ADR-0976, TS 23.502 4.2.4.3 steps 2 and 3: an idle UE is paged (ADR-0998).
             if (body->n1MessageContainer.has_value() &&
                 body->n1MessageContainer->n1MessageClass.value == sbi_gen::N1MessageClass::UPDP) {
                 if (!ue_ngap_registry.send_dl_nas_ue_policy(ue_context_id, *n1_bytes)) {
+                    if (body->skipInd.value_or(false)) {
+                        sbi_gen::N1N2MessageTransferRspData skipped;
+                        skipped.cause.value =
+                            sbi_gen::N1N2MessageTransferCause::N1_MSG_NOT_TRANSFERRED;
+                        return sbi_core::http2::Response::json(200, json(skipped).dump());
+                    }
+                    if (const auto target = paging_store.target(ue_context_id)) {
+                        amf::paging::PendingTransfer pending;
+                        pending.ue_policy = true;
+                        pending.n1 = *n1_bytes;
+                        return page(*target, std::move(pending));
+                    }
                     return problem_response(
                         504, "Gateway Timeout", "The UE is not connected", "UE_NOT_REACHABLE");
                 }
@@ -1741,10 +1854,7 @@ int main() {
                                             "n2Pc5Pol has no PC5 QoS parameters of TS 38.413",
                                             "INVALID_MSG_FORMAT");
                 }
-                std::string hex;
-                for (const auto octet : qos) {
-                    hex += fmt::format("{:02x}", octet);
-                }
+                const auto hex = amf::pc5_qos_hex(qos);
                 amf::V2xForGnb now;
                 ue_contexts.change(ue_context_id, [&](json& context) {
                     context[amf::kV2xPc5Qos] = hex;
@@ -1886,26 +1996,7 @@ int main() {
             // with a Service Request.
             const auto target = cm_idle ? paging_store.target(ue_context_id) : std::nullopt;
             if (target.has_value()) {
-                // 4.2.3.3 step 3b: a request while the UE is paged is rejected. This AMF does not
-                // compare ARPs, so the ongoing paging has the same priority.
-                if (paging_store.paging(ue_context_id)) {
-                    return problem_response(409,
-                                            "Conflict",
-                                            "Paging of this UE is already ongoing",
-                                            "HIGHER_PRIORITY_REQUEST_ONGOING");
-                }
-                // Case A 5xx: no TAI to page in, or no gNB to page through.
-                if (!target->last_tai.has_value()) {
-                    return problem_response(504,
-                                            "Gateway Timeout",
-                                            "No NR tracking area is known for this UE",
-                                            "UE_NOT_REACHABLE");
-                }
                 amf::paging::PendingTransfer pending;
-                pending.location = peers.self_base + std::string(kApiRoot) + "/ue-contexts/" +
-                                   ue_context_id + "/n1-n2-messages/" +
-                                   paging_store.next_message_id();
-                pending.failure_notify_uri = body->n1n2FailureTxfNotifURI;
                 pending.pdu_session_id = static_cast<std::uint8_t>(*body->pduSessionId);
                 pending.n1 = n1;
                 // A PDU_RES_MOD_REQ or PDU_RES_REL_CMD is about radio resources an idle UE does not
@@ -1917,44 +2008,7 @@ int main() {
                         pending.sd = amf::ngap::parse_sd(*n2_snssai->sd);
                     }
                 }
-                pending.deadline = std::chrono::steady_clock::now() + paging_t3513;
-                const auto location = pending.location;
-                // Stored before the Paging goes out, so a Service Request that answers it at once
-                // finds the information.
-                switch (paging_store.start(ue_context_id, std::move(pending))) {
-                    case amf::paging::PagingStore::Start::PagingOngoing:
-                        return problem_response(409,
-                                                "Conflict",
-                                                "Paging of this UE is already ongoing",
-                                                "HIGHER_PRIORITY_REQUEST_ONGOING");
-                    case amf::paging::PagingStore::Start::Full:
-                        return problem_response(503,
-                                                "Service Unavailable",
-                                                "Too many UEs are being paged",
-                                                "NF_CONGESTION");
-                    case amf::paging::PagingStore::Start::Started:
-                        break;
-                }
-                const auto ue = ue_contexts.get(ue_context_id);
-                const auto for_paging =
-                    ue.has_value() && ue->contains("radio")
-                        ? amf::radio_from_json(ue->at("radio")).capability.for_paging
-                        : std::vector<std::uint8_t>{};
-                const auto paging_pdu =
-                    amf::paging::encode_paging(target->s_tmsi, {*target->last_tai}, for_paging);
-                if (paging_pdu.empty() || gnb_associations.send_to_all(paging_pdu) == 0) {
-                    paging_store.take(ue_context_id);
-                    return problem_response(504,
-                                            "Gateway Timeout",
-                                            "No NG-RAN node is connected to page the UE through",
-                                            "UE_NOT_REACHABLE");
-                }
-                n1n2_counter->Add(1);
-                sbi_gen::N1N2MessageTransferRspData attempting;
-                attempting.cause.value = sbi_gen::N1N2MessageTransferCause::ATTEMPTING_TO_REACH_UE;
-                auto resp = sbi_core::http2::Response::json(202, json(attempting).dump());
-                resp.headers.emplace("location", location);
-                return resp;
+                return page(*target, std::move(pending));
             }
             if (!delivered) {
                 return problem_response(404,

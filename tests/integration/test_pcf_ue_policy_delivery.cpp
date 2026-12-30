@@ -466,9 +466,21 @@ TEST(PcfUePolicyDelivery, CreateSendsTheV2xpCommandAndUdrChangesResendIt) {
         ASSERT_TRUE(bad.has_value());
         EXPECT_EQ(bad->status, 400) << "non-array ApplicationDataChangeNotif accepted";
     }
+    // Of a subscription that an earlier PCF left: this one's own tells the same.
+    auto other = client.send(post_json(
+        std::string(kCallbacks) + "/udr-app-data",
+        json::array({{{"serParamData", {{"supi", kSupi}}}, {"notifId", "of-another"}}}).dump()));
+    ASSERT_TRUE(other.has_value());
+    EXPECT_EQ(other->status, 204);
     auto notified =
         client.send(post_json(std::string(kCallbacks) + "/udr-app-data",
-                              json::array({{{"serParamData", {{"supi", kSupi}}}}}).dump()));
+                              json::array({{{"serParamData", {{"supi", kSupi}}},
+                                            {"notifId",
+                                             [&] {
+                                                 const std::lock_guard lock(rec.mutex);
+                                                 return rec.udr_subscriptions[0].at("notifId");
+                                             }()}}})
+                                  .dump()));
     ASSERT_TRUE(notified.has_value());
     EXPECT_EQ(notified->status, 204) << notified->body;
     ASSERT_TRUE(rec.wait_for([&] { return rec.updp_transfers.size() == 2; }, 5000ms))
@@ -560,9 +572,8 @@ TEST(PcfUePolicyDelivery, CreateSendsTheV2xpCommandAndUdrChangesResendIt) {
                   u.at("triggers").end())
             << u.dump();
     }
-    // ... and re-delivers when the AMF reports the UE CONNECTED. The AMF still cannot reach it
-    // (504): the PCF keeps the failure pending, and CON_STATE_CH is already provisioned, so no
-    // second UpdateNotify.
+    // ... and re-delivers when the AMF reports the UE CONNECTED, and asks for no more reports
+    // (ADR-0998). The AMF still cannot reach it (504): the PCF asks for them again.
     const auto connected = [&] {
         sbi_core::http2::ClientRequest u =
             post_json(std::string(kPcfBase) + "/policies/" + pol_id + "/update",
@@ -574,13 +585,14 @@ TEST(PcfUePolicyDelivery, CreateSendsTheV2xpCommandAndUdrChangesResendIt) {
     auto up1 = connected();
     ASSERT_TRUE(up1.has_value());
     EXPECT_EQ(up1->status, 200) << up1->body;
+    EXPECT_TRUE(json::parse(up1->body).at("triggers").is_null()) << up1->body;
     ASSERT_TRUE(rec.wait_for([&] { return rec.updp_transfers.size() == 8; }, 5000ms))
         << "CON_STATE_CH CONNECTED did not re-send the undelivered UE policy";
     std::this_thread::sleep_for(500ms);
     {
         std::lock_guard lock(rec.mutex);
-        EXPECT_EQ(rec.update_notifies.size(), 1u) << "CON_STATE_CH provisioned twice";
-        EXPECT_EQ(rec.original_update_hits, 1u);
+        EXPECT_EQ(rec.update_notifies.size(), 2u) << "the reports are not asked for again";
+        EXPECT_EQ(rec.original_update_hits, 2u);
     }
     // The UE is reachable now: a fresh MANAGE UE POLICY COMMAND goes out.
     amf_status = 200;

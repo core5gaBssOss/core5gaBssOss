@@ -20,6 +20,7 @@
 #include "udm_registration.hpp"
 #include "ue_context_backup.hpp"
 #include "ue_context_transfer.hpp"
+#include "ue_policy_reports.hpp"
 #include "uuaa.hpp"
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #109, ADR-0077): AMF's peer NF base URLs,
@@ -75,6 +76,7 @@ struct PeerEndpoints {
     amf::NasAlgorithmPriority nas_algorithm_priority;
 
     // ADR-0870: set when `smf_selection` is "nrf"; null, every session goes to smf_base.
+    std::string amf_instance_id;
     std::shared_ptr<amf::SmfSelector> smf_selector;
 
     // ADR-0871: the slices of this network that this AMF serves, told to every gNB at NG Setup.
@@ -116,6 +118,8 @@ struct PeerEndpoints {
     // ADR-0960: null when `reachability` is off.
     std::shared_ptr<amf::IdlePhones> idle_phones;
     std::optional<std::uint8_t> t3512; // for the REGISTRATION ACCEPT
+
+    std::shared_ptr<amf::UePolicyReports> ue_policy_reports; // ADR-0998: null only in tests
 
     // ADR-0962: null only in tests.
     std::shared_ptr<amf::SessionReleases> session_releases;

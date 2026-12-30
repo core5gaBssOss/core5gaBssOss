@@ -15,6 +15,7 @@
 #include "../../nfs/pcf/src/influence_service.hpp"
 #include "../../nfs/pcf/src/stores.hpp"
 #include "../../nfs/udr/src/influence.hpp"
+#include "../../nfs/udr/src/service_param.hpp"
 
 #include <gtest/gtest.h>
 
@@ -93,6 +94,37 @@ TEST(UdrInfluence, TheQueryIsReadAndAWrongSliceIsNamed) {
     EXPECT_FALSE(udr::influence::matches(
         *filter, json{{"dnn", "internet"}}, udr::influence::ListRule::Includes));
     EXPECT_EQ(udr::influence::filter_of_query({{"snssais", "x"}}).error(), "snssais");
+}
+
+// ADR-0998.
+TEST(UdrServiceParam, WhoAsksForTheDataIsToldOfItsChange) {
+    const json policy{{"supi", "imsi-1"}, {"paramOverPc5", "VjJY"}};
+    const auto car = std::make_optional(policy);
+    const auto other = std::make_optional(json{{"supi", "imsi-3"}});
+    const auto sub = [](json filter) {
+        filter["dataInd"] = "SVC_PARAM";
+        return json{{"notificationUri", "https://pcf/told"}, {"dataFilters", {filter}}};
+    };
+    const auto told = [&](const json& s, std::optional<json> before, std::optional<json> after) {
+        const auto all = udr::service_param::notifications({s}, "/r/1", before, after);
+        return all.empty() ? json() : all.at(0).body;
+    };
+    const auto mine = sub({{"supis", {"imsi-1", "imsi-2"}}});
+    const json gone = json::array({{{"resUri", "/r/1"}}});
+    EXPECT_EQ(told(mine, std::nullopt, car),
+              json::array({{{"resUri", "/r/1"}, {"serParamData", policy}}}));
+    EXPECT_EQ(told(mine, car, std::nullopt), gone);
+    EXPECT_EQ(told(mine, car, other), gone);
+    EXPECT_TRUE(told(mine, car, car).is_null());
+    EXPECT_TRUE(told(sub({{"supis", {"imsi-3"}}}), std::nullopt, car).is_null());
+    EXPECT_TRUE(told(sub({{"supis", {"imsi-1"}}, {"dnns", {"v2x"}}}), std::nullopt, car).is_null());
+    EXPECT_TRUE(told(sub({{"anyUeInd", true}}), std::nullopt, car).is_null());
+    auto others = mine;
+    others["dataFilters"][0]["dataInd"] = "AM";
+    EXPECT_TRUE(told(others, std::nullopt, car).is_null());
+    auto named = mine;
+    named["notifId"] = "n-1";
+    EXPECT_EQ(told(named, std::nullopt, car).at(0).at("notifId"), "n-1");
 }
 
 TEST(PcfInfluence, TheDataBecomesARuleWithTheAllowedLocationOnly) {

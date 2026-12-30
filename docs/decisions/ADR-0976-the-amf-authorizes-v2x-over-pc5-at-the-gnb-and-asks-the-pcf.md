@@ -40,3 +40,5 @@ again after idle), `V2xOverPc5.APhoneThatDoesNotSayItGetsNothing`, `V2xOverPc5.T
 policy from the UDR reaches the phone; its own request is answered). `AmfV2x.OnlyWhatThePhoneHasAndTheSubscriptionAllows`
 and `AmfV2x.GoesWithBothHandovers` check the mapping and the two handover messages without a network. Not verified: a
 real handover of a V2X phone.
+
+**Update 2026-12-30:** ADR-0998 pages an idle phone for its policy, reports `CON_STATE_CH`, and keeps the authorization at a new AMF.

@@ -1,5 +1,6 @@
 // ADR-0903, N14: a UE's context between two AMFs (TS 29.518 UeContext).
 
+#include "../../nfs/amf/src/v2x.hpp"
 #include "TS26510_CommonData_grp.hpp"
 #include "ue_context_backup.hpp"
 #include "ue_context_transfer.hpp"
@@ -24,6 +25,14 @@ TEST(AmfUeContextTransfer, TheUeIsNamedByItsGuti) {
     EXPECT_FALSE(amf::tmsi_of("5g-guti-", kOwn).has_value());
 }
 
+// Pc5QoSPara of TS29571_CommonData.yaml.
+const json kPc5Qos{{"pc5QosFlowList",
+                    {{{"pqi", 55}},
+                     {{"pqi", 21},
+                      {"pc5FlowBitRates", {{"guaFbr", "2000000 bps"}, {"maxFbr", "4000000 bps"}}},
+                      {"range", 200}}}},
+                   {"pc5LinkAmbr", "8000000 bps"}};
+
 TEST(AmfUeContextTransfer, WhatOneAmfWritesTheOtherReads) {
     amf::UeSecurityContext context;
     context.supi = "imsi-999700000000001";
@@ -37,7 +46,11 @@ TEST(AmfUeContextTransfer, WhatOneAmfWritesTheOtherReads) {
     const json known{
         {"smContextRefs", {{"5", "ref-5"}, {"6", "https://smf2/x/ref-6"}, {"7", "ref-7"}}},
         {"smContextSnssais", {{"5", {{"sst", 1}}}, {"6", {{"sst", 2}}}}},
-        {"smContextDnns", {{"5", "internet"}, {"6", "ims"}}}};
+        {"smContextDnns", {{"5", "internet"}, {"6", "ims"}}},
+        {"v2xContext",
+         {{"nrV2xServicesAuth", {{"vehicleUeAuth", "AUTHORIZED"}}},
+          {"nrUeSidelinkAmbr", "10 Mbps"}}},
+        {"v2xPc5Qos", amf::pc5_qos_hex(amf::ngap::pc5_qos_from_json(kPc5Qos))}};
     const auto sent =
         amf::ue_context_for_transfer(context, 17, 9, known, "https://smf/sm-contexts");
     EXPECT_NO_THROW((void)sent.get<sbi_gen::UeContext>()); // has what the YAML requires
@@ -58,6 +71,14 @@ TEST(AmfUeContextTransfer, WhatOneAmfWritesTheOtherReads) {
     EXPECT_EQ(read->sessions.at("smContextRefs"),
               (json{{"5", "https://smf/sm-contexts/ref-5"}, {"6", "https://smf2/x/ref-6"}}));
     EXPECT_EQ(read->sessions.at("smContextDnns").at("6"), "ims");
+    // ADR-0998: V2X over PC5, with the PC5 QoS parameters as the YAML has them.
+    EXPECT_EQ(sent.at("v2xContext").at("pc5QoSPara"), kPc5Qos);
+    EXPECT_EQ(read->v2x.at("v2xContext"), known.at("v2xContext"));
+    EXPECT_EQ(read->v2x.at("v2xPc5Qos"), known.at("v2xPc5Qos"));
+    EXPECT_FALSE(known.at("v2xPc5Qos").get<std::string>().empty());
+    EXPECT_TRUE(
+        amf::ngap::pc5_qos_from_json({{"pc5QosFlowList", {{{"pqi", 1}, {"range", 60}}}}}).empty())
+        << "no such Range in NGAP";
 }
 
 TEST(AmfUeContextTransfer, AContextThatCannotBeUsedIsRefused) {

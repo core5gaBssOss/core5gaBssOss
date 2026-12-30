@@ -142,6 +142,7 @@ protected:
     void begin(const json& setting = {{"enabled", true}}) {
         amf_config = config("amf");
         amf_config["radio_capability_ids"].update(setting);
+        amf_config["paging_t3513_seconds"] = 1;
         ucmf_config = config("ucmf");
         // A dictionary of its own for each test.
         ucmf_config["state_name"] =
@@ -251,6 +252,9 @@ protected:
     // Idle and back; gives the message that sets up the context at the gNB.
     Bytes idle_and_back() {
         go_idle();
+        return come_back();
+    }
+    Bytes come_back() {
         gnb.send_raw(gnb.build_initial_ue_message(
             kRanUeId, nf_test::build_service_request(keys, uplink++, guti, /*service_type=*/0)));
         auto pdu = gnb.receive_raw();
@@ -538,13 +542,23 @@ Pc5 pc5_in(const Bytes& bytes) {
     return out;
 }
 
-class V2xOverPc5 : public RadioCapability {};
+constexpr const char* kPolicy =
+    "https://127.0.0.1:7781/nudr-dr/v2/application-data/serviceParamData/v2x-over-pc5-test";
+
+class V2xOverPc5 : public RadioCapability {
+protected:
+    // Without the policy of a test that did not come to its end.
+    void begin_vehicle() {
+        ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+        (void)ask("DELETE", kPolicy);
+    }
+};
 
 } // namespace
 
 TEST_F(V2xOverPc5, AVehicleIsAuthorizedAtItsGnb) {
     can = 0x18; // V2XCNPC5 and V2XCEPC5
-    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    ASSERT_NO_FATAL_FAILURE(begin_vehicle());
     register_phone();
     const auto first = pc5_in(setup);
     EXPECT_EQ(first.vehicle, 0);
@@ -566,7 +580,7 @@ TEST_F(V2xOverPc5, AVehicleIsAuthorizedAtItsGnb) {
 
 TEST_F(V2xOverPc5, APhoneThatDoesNotSayItGetsNothing) {
     can = 0;
-    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    ASSERT_NO_FATAL_FAILURE(begin_vehicle());
     register_phone();
     EXPECT_FALSE(pc5_in(setup).vehicle.has_value());
     const auto back = pc5_in(idle_and_back()); // the next message there is
@@ -578,10 +592,8 @@ TEST_F(V2xOverPc5, APhoneThatDoesNotSayItGetsNothing) {
 // PCF and the phone, which the AMF carries.
 TEST_F(V2xOverPc5, ThePhoneGetsItsPolicyAndAsksForIt) {
     can = 0x10; // V2XCNPC5
-    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
-    const std::string policy =
-        "https://127.0.0.1:7781/nudr-dr/v2/application-data/serviceParamData/v2x-over-pc5-test";
-    const auto put = ask("PUT", policy, {{"supi", nf_test::kTestSupi}, {"paramOverPc5", "VjJY"}});
+    ASSERT_NO_FATAL_FAILURE(begin_vehicle());
+    const auto put = ask("PUT", kPolicy, {{"supi", nf_test::kTestSupi}, {"paramOverPc5", "VjJY"}});
     ASSERT_TRUE(put.status == 200 || put.status == 201 || put.status == 204) << put.body;
     register_phone();
     EXPECT_EQ(pc5_in(gnb.receive_raw()).message, "change");
@@ -602,12 +614,50 @@ TEST_F(V2xOverPc5, ThePhoneGetsItsPolicyAndAsksForIt) {
     EXPECT_EQ(answer[6], 0x21);
     EXPECT_EQ(answer[7], 1);
     EXPECT_TRUE(holds(answer, {'V', '2', 'X'}));
-    EXPECT_EQ(ask("DELETE", policy).status, 204);
+    EXPECT_EQ(ask("DELETE", kPolicy).status, 204);
+}
+
+// ADR-0998, TS 23.502 4.2.4.3: a changed policy pages an idle phone. When it does not answer, the
+// PCF asks the AMF to say when it is there again.
+TEST_F(V2xOverPc5, AnIdlePhoneIsPagedForItsPolicyOrGetsItWhenItComesBack) {
+    can = 0x10; // V2XCNPC5
+    ASSERT_NO_FATAL_FAILURE(begin_vehicle());
+    const auto set = [&](const char* text) {
+        const auto put =
+            ask("PUT", kPolicy, {{"supi", nf_test::kTestSupi}, {"paramOverPc5", text}});
+        ASSERT_TRUE(put.status == 200 || put.status == 201 || put.status == 204) << put.body;
+    };
+    ASSERT_NO_FATAL_FAILURE(set("VjJY")); // "V2X"
+    register_phone();
+    EXPECT_EQ(pc5_in(gnb.receive_raw()).message, "change");
+    const auto first = hear();
+    ASSERT_TRUE(holds(first, {'V', '2', 'X'}));
+    say({0x7E, 0, 0x67, 5, 0, 2, first.at(6), 2}); // MANAGE UE POLICY COMPLETE
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    constexpr long kPaging = 24;
+    go_idle();
+    ASSERT_NO_FATAL_FAILURE(set("TkVX")); // "NEW"
+    EXPECT_EQ(NgapTestGnb::summarize(gnb.receive_raw()).procedure_code, kPaging);
+    EXPECT_EQ(pc5_in(come_back()).message, "setup");
+    const auto paged = hear();
+    ASSERT_TRUE(holds(paged, {'N', 'E', 'W'}));
+    say({0x7E, 0, 0x67, 5, 0, 2, paged.at(6), 2});
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+    go_idle();
+    ASSERT_NO_FATAL_FAILURE(set("RU5E")); // "END"
+    EXPECT_EQ(NgapTestGnb::summarize(gnb.receive_raw()).procedure_code, kPaging);
+    std::this_thread::sleep_for(std::chrono::seconds(3)); // T3513, and the PCF asks
+    EXPECT_EQ(pc5_in(come_back()).message, "setup");
+    const auto late = hear();
+    ASSERT_TRUE(holds(late, {'E', 'N', 'D'})) << "the PCF did not hear that the phone is back";
+    EXPECT_EQ(ask("DELETE", kPolicy).status, 204);
 }
 
 // ADR-0977, TS 29.510 table 6.2.3.2.3.1-1.
 TEST_F(V2xOverPc5, ThePcfIsFoundByItsSupport) {
-    ASSERT_NO_FATAL_FAILURE(begin({{"enabled", false}}));
+    ASSERT_NO_FATAL_FAILURE(begin_vehicle());
     const auto search = [](const std::string& query) {
         return ask("GET",
                    "https://127.0.0.1:7777/nnrf-disc/v1/"

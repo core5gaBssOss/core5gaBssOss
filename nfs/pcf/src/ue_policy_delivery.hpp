@@ -136,9 +136,13 @@ parts_from_service_params(const std::vector<nlohmann::json>& params, bool v2x, b
 struct Association {
     std::string supi;
     Plmn plmn;
+    std::string serving_amf{}; // its NF instance ID, when the AMF named itself
     bool v2x = false;
     bool a2x = false;
     std::string udr_subscription; // Location of the UDR subs-to-notify resource
+    // Its Notification Correlation ID: one of an association that is gone, or of a PCF before a
+    // restart, is told of the same change.
+    std::string notif_id{};
     std::string amf_subscription; // n1n2NotifySubscriptionId at the AMF
     std::optional<std::uint8_t> pending_pti;
     bool pending_requested = false; // pending_pti came from a UE POLICY PROVISIONING REQUEST
@@ -178,6 +182,7 @@ public:
     // P6a: records the request's PTI as the pending one (TS 24.501 D.1.2: the COMMAND carries
     // it). Replaces any other pending PTI of the association; false when it is gone.
     bool claim_requested_pti(const std::string& pol_asso_id, std::uint8_t pti);
+    void set_notif_id(const std::string& pol_asso_id, const std::string& notif_id);
     void set_subscriptions(const std::string& pol_asso_id,
                            std::optional<std::string> udr,
                            std::optional<std::string> amf);
@@ -195,7 +200,8 @@ struct DeliveryDeps {
     sbi_core::http2::Client& amf_client;
     sbi_core::OAuth2Client& amf_oauth;
     std::string udr_base_url;
-    std::string amf_base_url;
+    // The AMF with an NF instance ID (empty: the configured one).
+    std::function<std::string(const std::string& nf_instance_id)> amf_at;
     std::string self_base_url;
     std::string nf_instance_id;
     // N24: sends a PolicyUpdate to the PCF of another network. False: not taken.
@@ -219,6 +225,7 @@ enum class N1Send { kOk, kNotDelivered, kError };
 // association the AMF reports a later failure for it. Blocking.
 N1Send send_to_ue(DeliveryDeps& deps,
                   const std::string& supi,
+                  const std::string& serving_amf,
                   const std::string& pol_asso_id,
                   const Bytes& nas);
 

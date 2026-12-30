@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <functional>
 #include <string>
 #include <tl/expected.hpp>
 #include <vector>
@@ -76,7 +77,8 @@ struct ProvisionDeps {
     sbi_core::http2::Client& amf_client;
     sbi_core::OAuth2Client& amf_oauth;
     std::string udm_base_url;
-    std::string amf_base_url;
+    // The AMF with an NF instance ID (empty: the configured one).
+    std::function<std::string(const std::string& nf_instance_id)> amf_at;
     Pc5Config pc5;
 };
 
@@ -93,8 +95,10 @@ enum class ProvisionResult {
 // parameters to the AMF as the N2 PC5 policy in Namf_Communication_N1N2MessageTransfer
 // (TS 29.525 §4.2.2.3, TS 29.518). Blocking: run it on the PCF's bounded worker, never on an SBI
 // server thread.
-ProvisionResult
-provision_v2x(ProvisionDeps& deps, const std::string& supi, const std::string& supp_feat);
+ProvisionResult provision_v2x(ProvisionDeps& deps,
+                              const std::string& supi,
+                              const std::string& supp_feat,
+                              const std::string& serving_amf);
 // The eligibility alone, for a UE in another network (ADR-0918).
 ProvisionResult check_v2x(ProvisionDeps& deps, const std::string& supi);
 ProvisionResult check_a2x(ProvisionDeps& deps, const std::string& supi);

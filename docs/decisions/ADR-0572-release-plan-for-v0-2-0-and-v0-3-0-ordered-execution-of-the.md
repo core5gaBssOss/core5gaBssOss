@@ -658,3 +658,5 @@ Update 2026-12-30: ADR-0993, ADR-0994 and ADR-0995 (the whole of CAPIF: the core
 Update 2026-12-30: ADR-0996 (all APIs of the UAE server, messages to drones, the product drone traffic management) goes into v0.5.0.
 
 Update 2026-12-30: ADR-0997 (ten APIs of the VAE server, messages to vehicles, QoS by reference, the product connected vehicle services) goes into v0.5.0.
+
+Update 2026-12-30: ADR-0998 (V2X at a new AMF, paging for a UE policy) goes into v0.5.0.

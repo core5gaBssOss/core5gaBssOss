@@ -14,6 +14,7 @@
 
 #include "reduced_capability.hpp"
 #include "udm_registration.hpp"
+#include "v2x.hpp"
 
 namespace amf {
 
@@ -118,6 +119,13 @@ json ue_context_for_transfer(const UeSecurityContext& security,
     } else if (rat == "NR_EREDCAP") {
         out["eRedCapInd"] = true;
     }
+    // ADR-0998, TS 23.287 6.5.2: V2xContext, with the PC5 QoS parameters in it.
+    if (const auto v2x = v2x_of(known); !v2x.context.empty()) {
+        out[kV2xContext] = v2x.context;
+        if (const auto qos = ngap::pc5_qos_to_json(v2x.pc5_qos); !qos.is_null()) {
+            out[kV2xContext]["pc5QoSPara"] = qos;
+        }
+    }
     const auto snssais = known.value("smContextSnssais", json::object());
     const auto dnns = known.value("smContextDnns", json::object());
     const auto refs = known.value("smContextRefs", json::object());
@@ -196,6 +204,13 @@ tl::expected<TransferredUe, std::string> read_transferred_ue(const json& ue_cont
         }
         if (ue_context.contains("pei")) {
             security.pei = ue_context.at("pei").get<std::string>();
+        }
+        if (auto v2x = ue_context.value(kV2xContext, json::object()); !v2x.empty()) {
+            if (const auto qos = v2x.find("pc5QoSPara"); qos != v2x.end()) {
+                out.v2x[kV2xPc5Qos] = pc5_qos_hex(ngap::pc5_qos_from_json(*qos));
+                v2x.erase(qos);
+            }
+            out.v2x[kV2xContext] = std::move(v2x);
         }
         for (const auto& session : ue_context.value("sessionContextList", json::array())) {
             const auto psi = std::to_string(session.at("pduSessionId").get<int>());

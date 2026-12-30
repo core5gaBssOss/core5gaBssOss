@@ -246,6 +246,14 @@ void deliver_paged_transfer(NgapUeRegistry& ue_ngap_registry,
     if (!pending.has_value()) {
         return;
     }
+    if (pending->ue_policy) {
+        const bool policy_sent = ue_ngap_registry.send_dl_nas_ue_policy(supi, pending->n1);
+        spdlog::info("amf-paging: SUPI {} answered paging; its UE policy is {} ({})",
+                     supi,
+                     policy_sent ? "sent" : "lost",
+                     pending->location);
+        return;
+    }
     if (std::ranges::find(activated, pending->pdu_session_id) != activated.end()) {
         pending->n2.reset();
     }
@@ -1592,18 +1600,17 @@ std::string tac_of(const std::optional<std::string>& pei) {
     return {};
 }
 
-// TS 23.287 6.5.2: the V2xContext of a UE that can use PC5. Without an answer of the UDM the UE is
-// registered and not authorized.
-nlohmann::json v2x_at_registration(const PeerEndpoints& peers,
-                                   const std::string& supi,
-                                   const amf::Pc5Radio& radio) {
+// TS 23.287 6.5.2: the V2xContext of a UE that can use PC5; empty when it is not authorized,
+// nothing without an answer of the UDM.
+std::optional<nlohmann::json>
+v2x_subscribed(const PeerEndpoints& peers, const std::string& supi, const amf::Pc5Radio& radio) {
     if ((!radio.lte && !radio.nr) || peers.slice_subscriptions == nullptr) {
         return nlohmann::json::object();
     }
     const auto subscription = peers.slice_subscriptions->v2x(supi);
     if (!subscription.has_value()) {
         spdlog::warn("amf-ngap: no V2X subscription of SUPI {}: {}", supi, subscription.error());
-        return nlohmann::json::object();
+        return std::nullopt;
     }
     auto out = amf::v2x_context(*subscription, radio);
     spdlog::info(
@@ -2317,6 +2324,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
                             std::uint32_t tmsi,
                             unsigned long amf_ue_id,
                             const UeAuthState& connection,
+                            const nlohmann::json& v2x,
                             amf::UeSecurityContext& context) {
     const auto& supi = context.supi;
     const auto supported = peers.supported_slices->now();
@@ -2352,6 +2360,7 @@ bool take_over_from_old_amf(const PeerEndpoints& peers,
         supi,
         [&](nlohmann::json& c) {
             c = sessions;
+            c.update(v2x);
             c["registration"] = registration_json(known, registration_id);
         },
         /*create=*/true);
@@ -2545,6 +2554,23 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                  known_tmsi,
                  info->nas_message_container_present ? ", NAS message container deciphered" : "");
 
+    // ADR-0998, TS 23.287 6.5.2: what the UE may do over PC5 comes from the UDM, or as the old AMF
+    // had it; the PC5 QoS stays until the PCF of this AMF sends it again.
+    auto v2x = nlohmann::json::object();
+    if (from_old_amf.has_value()) {
+        v2x = from_old_amf->ue.v2x;
+        const auto had = v2x.value(amf::kV2xContext, nlohmann::json::object());
+        // A periodic update has no 5GMM capability.
+        auth_state.pc5.lte = info->pc5.lte || had.contains("lteV2xServicesAuth");
+        auth_state.pc5.nr = info->pc5.nr || had.contains("nrV2xServicesAuth");
+        if (const auto now = v2x_subscribed(peers, ctx->supi, auth_state.pc5)) {
+            v2x[amf::kV2xContext] = *now;
+        }
+        auth_state.v2x = v2x.value(amf::kV2xContext, nlohmann::json::object());
+        if (auth_state.v2x.empty()) {
+            v2x.clear();
+        }
+    }
     if (from_old_amf.has_value() && !take_over_from_old_amf(peers,
                                                             smf_client,
                                                             smf_oauth,
@@ -2554,6 +2580,7 @@ void handle_guti_registration_request(const PeerEndpoints& peers,
                                                             known_tmsi,
                                                             fresh_amf_ue_id,
                                                             auth_state,
+                                                            v2x,
                                                             *ctx)) {
         ue_security_contexts.remove(known_tmsi);
         note_signalling(ctx->supi, update, /*rejected=*/true);
@@ -4219,7 +4246,9 @@ void finish_registration(const PeerEndpoints& peers,
                           accept_extras);
     auth_state.pc5.lte = auth_state.pc5.lte || outcome.pc5.lte;
     auth_state.pc5.nr = auth_state.pc5.nr || outcome.pc5.nr;
-    auth_state.v2x = v2x_at_registration(peers, auth_state.supi, auth_state.pc5);
+    // Without an answer of the UDM the UE is registered and not authorized.
+    auth_state.v2x =
+        v2x_subscribed(peers, auth_state.supi, auth_state.pc5).value_or(nlohmann::json::object());
     const auto reg_accept_nas = amf::nas::encode_registration_accept(*auth_state.knas_int,
                                                                      *auth_state.knas_enc,
                                                                      smc_count + 1,
@@ -4713,13 +4742,16 @@ void establish_ue_policy(const PeerEndpoints& peers,
     req.headers.emplace("content-type", "application/json");
     req.headers.emplace("authorization", "Bearer " + *token);
     // TS 29.525 5.8: feature 4, V2X.
-    req.body = nlohmann::json{
+    nlohmann::json asked{
         {"notificationUri", amf::peer_uris::ue_policy_callback(peers.self_base, auth_state.supi)},
         {"supi", auth_state.supi},
         {"accessType", amf::sbi_name(auth_state.access)},
         {"pc5Capab", pc5.lte && pc5.nr ? "LTE_NR_PC5" : (pc5.lte ? "LTE_PC5" : "NR_PC5")},
-        {"suppFeat",
-         "8"}}.dump();
+        {"suppFeat", "8"}};
+    if (!peers.amf_instance_id.empty()) { // the PCF sends the UE's messages to this AMF
+        asked["servingNfId"] = peers.amf_instance_id;
+    }
+    req.body = asked.dump();
     const auto resp = pcf_client.send(req);
     if (!resp.has_value() || resp->status != 201) {
         spdlog::warn("amf-ngap: no UE Policy Association for SUPI {}: {}",
@@ -4733,8 +4765,15 @@ void establish_ue_policy(const PeerEndpoints& peers,
         return;
     }
     const auto id = location->second.substr(location->second.rfind('/') + 1);
-    ue_contexts.change(auth_state.supi,
-                       [&](nlohmann::json& c) { c["registration"]["uePolAssoId"] = id; });
+    const bool wanted =
+        amf::wants_connection_state(nlohmann::json::parse(resp->body, nullptr, false), false);
+    ue_contexts.change(auth_state.supi, [&](nlohmann::json& c) {
+        c["registration"]["uePolAssoId"] = id;
+        c["registration"][amf::kWantsConnectionState] = wanted;
+    });
+    if (peers.ue_policy_reports != nullptr) {
+        peers.ue_policy_reports->set(auth_state.supi, id, wanted);
+    }
     spdlog::info("amf-ngap: UE Policy Association with the PCF for SUPI {}", auth_state.supi);
 }
 
@@ -6608,6 +6647,7 @@ void handle_association(const PeerEndpoints& peers,
                     if (ue_state->from_other_amf && ue_state->phase == UeAuthState::Phase::Done) {
                         ue_state->from_other_amf = false;
                         establish_am_policy(peers, pcf_client, pcf_oauth, ue_contexts, *ue_state);
+                        establish_ue_policy(peers, pcf_client, pcf_oauth, ue_contexts, *ue_state);
                     }
                     break;
                 case UeAuthState::Phase::AwaitingPduSessionEstablishmentRequest:
@@ -7022,6 +7062,9 @@ void handle_association(const PeerEndpoints& peers,
 void NgapUeRegistry::register_ue(const std::string& supi, Entry entry) {
     std::lock_guard<std::mutex> lock(mutex_);
     release_unless(supi, entry.amf_ue_id);
+    if (reports_ != nullptr && !entries_.contains(supi)) {
+        reports_->connection(supi, /*connected=*/true);
+    }
     auto& kept = entries_[supi] = entry;
     if (idle_ != nullptr) {
         idle_->has_connection(supi);
@@ -7030,6 +7073,9 @@ void NgapUeRegistry::register_ue(const std::string& supi, Entry entry) {
 }
 
 void NgapUeRegistry::forget(std::unordered_map<std::string, Entry>::iterator it) {
+    if (reports_ != nullptr) {
+        reports_->connection(it->first, /*connected=*/false);
+    }
     if (idle_ != nullptr) {
         idle_->lost_connection(
             it->first, Access{it->second.knas_int.nas_connection}, IdlePhones::Clock::now());

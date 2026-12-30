@@ -252,8 +252,10 @@ get_udm(ProvisionDeps& d, const std::string& supi, const char* resource) {
 
 } // namespace
 
-ProvisionResult
-provision_v2x(ProvisionDeps& d, const std::string& supi, const std::string& supp_feat) {
+ProvisionResult provision_v2x(ProvisionDeps& d,
+                              const std::string& supi,
+                              const std::string& supp_feat,
+                              const std::string& serving_amf) {
     const auto data = get_udm(d, supi, "v2x-data");
     if (!data) {
         return ProvisionResult::kFailed;
@@ -289,7 +291,7 @@ provision_v2x(ProvisionDeps& d, const std::string& supi, const std::string& supp
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = d.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = d.amf_at(serving_amf) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(supi) + "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
     r.headers.emplace("authorization", "Bearer " + *token);

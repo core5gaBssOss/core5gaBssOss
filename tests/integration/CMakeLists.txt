@@ -1664,6 +1664,7 @@ add_executable(amf_reallocation_tests test_amf_reallocation.cpp ngap_test_gnb.cp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/udm_registration.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/amf_reallocation.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/ue_context_transfer.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/v2x.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/li_location.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)
