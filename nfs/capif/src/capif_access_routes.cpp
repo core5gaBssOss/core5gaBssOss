@@ -63,10 +63,6 @@ std::vector<std::string> strings(const std::set<std::string>& s) {
     return {s.begin(), s.end()};
 }
 
-std::set<std::string> revoked_in(const json& context) {
-    return context.value("revoked", std::set<std::string>{});
-}
-
 // TS 33.122 6.1 and 6.6: what the CCF sends goes over TLS only.
 bool https(const std::string& uri) {
     return uri.starts_with("https://") && uri.size() > 8;
@@ -212,22 +208,22 @@ AccessApis::allowed(const std::string& invoker_id) {
     return out;
 }
 
-Scope AccessApis::scope_of(const std::string& invoker_id, const json& context) {
+Scope AccessApis::scope_of(const std::string& invoker_id, const json& context, bool tokens_only) {
     Scope out;
     const auto apis = allowed(invoker_id);
     if (!apis) {
         return out;
     }
-    const auto revoked = revoked_in(context);
+    const auto revoked = store_.revoked(invoker_id);
     const auto security = context.at("security").get<sbi_gen::ServiceSecurity>();
     for (const auto& info : security.securityInfo) {
         const auto now = choose(info, *apis, settings_.security_methods);
-        if (now.method != sbi_gen::SecurityMethod::OAUTH) {
+        if (!now.method || (tokens_only && now.method != sbi_gen::SecurityMethod::OAUTH)) {
             continue;
         }
         for (const auto& api : *apis) {
             if (now.api_ids.contains(*api.apiId) && !revoked.contains(*api.apiId)) {
-                out[now.aef_id].insert(api.apiName);
+                out[now.aef_id].try_emplace(api.apiName);
             }
         }
     }
@@ -289,10 +285,9 @@ AccessApis::set_context(const std::string& invoker_id, const http2::Request& req
     if (body->supportedFeatures) {
         body->supportedFeatures = features;
     }
-    // A new negotiation does not give back what was revoked: that was the AEF's decision.
-    const auto revoked = before ? revoked_in(*before) : std::set<std::string>{};
-    store_.set_security_context(invoker_id,
-                                json{{"security", json(*body)}, {"revoked", revoked}});
+    // A new negotiation does not give back what was revoked (CapifStore::revoked): that was the
+    // AEF's decision.
+    store_.set_security_context(invoker_id, json{{"security", json(*body)}});
     auto r = json_response(create ? 201 : 200, json(*body));
     if (create) {
         r.headers.emplace("location",
@@ -386,7 +381,7 @@ void AccessApis::add_security(http2::Server& server) {
         }
         const auto wants_it = [&req](const char* name) { return param(req, name) == "true"; };
         auto out = context->at("security").get<sbi_gen::ServiceSecurity>();
-        const auto scope = scope_of(id, *context);
+        const auto scope = scope_of(id, *context, false);
         std::vector<sbi_gen::SecurityInformation> mine;
         for (auto& info : out.securityInfo) {
             if (choose(info, *apis, settings_.security_methods).aef_id != req.peer_cert_cn) {
@@ -438,6 +433,7 @@ void AccessApis::add_security(http2::Server& server) {
             }
             ids.insert(c.api_ids.begin(), c.api_ids.end());
         }
+        store_.add_revoked(id, ids);
         store_.delete_security_context(id);
         revoke(id, *context, ids, sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON,
                req.peer_cert_cn, true);
@@ -473,15 +469,12 @@ void AccessApis::add_security(http2::Server& server) {
                                   "not a service API that this API provider domain published");
             }
         }
-        auto context = store_.security_context(id);
+        const auto context = store_.security_context(id);
         if (!context) {
             return not_found("the security context of " + id);
         }
-        auto revoked = revoked_in(*context);
         const std::set<std::string> now(body->apiIds.begin(), body->apiIds.end());
-        revoked.insert(now.begin(), now.end());
-        (*context)["revoked"] = revoked;
-        store_.set_security_context(id, *context);
+        store_.add_revoked(id, now);
         revoke(id, *context, now, body->cause.value, req.peer_cert_cn, true);
         return no_content();
     });
@@ -525,7 +518,7 @@ void AccessApis::add_security(http2::Server& server) {
                 return token_error("unauthorized_client",
                                    "no security context: negotiate the security method first");
             }
-            auto granted = scope_of(id, *context);
+            auto granted = scope_of(id, *context, true);
             if (const auto asked = field("scope")) {
                 const auto want = parse_scope(*asked);
                 if (!want) {
@@ -533,13 +526,8 @@ void AccessApis::add_security(http2::Server& server) {
                 }
                 // All that was asked for, or nothing: the API invoker is not left to find out
                 // which part is missing.
-                for (const auto& [aef, names] : *want) {
-                    const auto have = granted.find(aef);
-                    if (have == granted.end() ||
-                        !std::ranges::includes(have->second, names)) {
-                        return token_error("invalid_scope",
-                                           "a service API of it is not allowed at " + aef);
-                    }
+                if (!covers(granted, *want)) {
+                    return token_error("invalid_scope", "a service API of it is not allowed");
                 }
                 granted = *want;
             }
@@ -578,6 +566,7 @@ void AccessApis::offboarded(const std::string& invoker_id) {
             ids.insert(p.api.apiId.value_or(""));
         }
         store_.delete_security_context(invoker_id);
+        store_.delete_revoked(invoker_id);
         revoke(invoker_id, *context, ids, sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON, "",
                false);
     }

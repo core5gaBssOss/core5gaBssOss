@@ -4,7 +4,7 @@ find_package(OpenSSL REQUIRED)
 find_package(redis++ CONFIG REQUIRED)
 add_library(capif_core STATIC src/capif_logic.cpp src/capif_access.cpp src/cert_issuer.cpp src/capif_store.cpp)
 target_include_directories(capif_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(capif_core PUBLIC sbi_core sbi_generated OpenSSL::Crypto redis++::redis++_static)
+target_link_libraries(capif_core PUBLIC sbi_core sbi_generated capif_aef OpenSSL::Crypto redis++::redis++_static)
 
 add_executable(capif src/main.cpp src/capif_access_routes.cpp src/outbox.cpp)
 target_link_libraries(capif PRIVATE capif_core sbi_core sbi_generated aka_crypto nf_config redis++::redis++_static)

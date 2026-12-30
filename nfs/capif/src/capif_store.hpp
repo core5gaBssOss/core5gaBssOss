@@ -1,10 +1,13 @@
 #pragma once
 
+#include <map>
+#include <chrono>
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <vector>
@@ -85,6 +88,39 @@ public:
     void set_security_context(const std::string& invoker_id, const nlohmann::json& doc);
     std::optional<nlohmann::json> security_context(const std::string& invoker_id);
     bool delete_security_context(const std::string& invoker_id);
+
+    // The service APIs that an API invoker lost by a revocation: they outlive its security context,
+    // or negotiating anew would give them back.
+    void add_revoked(const std::string& invoker_id, const std::set<std::string>& api_ids);
+    std::set<std::string> revoked(const std::string& invoker_id);
+    bool restore_revoked(const std::string& invoker_id, const std::string& api_id);
+    void delete_revoked(const std::string& invoker_id);
+
+    // ADR-0995. What a peer CAPIF core function has of this one's service APIs, by their apiId.
+    std::map<std::string, std::string> shared_at(const std::string& ccf_id);
+    void set_shared(const std::string& ccf_id, const std::string& api_id, const std::string& doc);
+    void forget_shared(const std::string& ccf_id, const std::string& api_id);
+    // API invokers of a peer that have, or had, a token for service APIs here.
+    void set_foreign_invoker(const std::string& invoker_id, const nlohmann::json& doc);
+    std::optional<nlohmann::json> foreign_invoker(const std::string& invoker_id);
+    void delete_foreign_invoker(const std::string& invoker_id);
+    std::vector<nlohmann::json> foreign_invokers();
+
+    // ADR-0995. What resource owners allow (RNAA): by GPSI, then by API invoker.
+    void set_consent(const std::string& gpsi, const std::string& invoker_id, const std::string& doc);
+    std::map<std::string, std::string> consents(const std::string& gpsi);
+    bool delete_consent(const std::string& gpsi, const std::string& invoker_id);
+    // An authorization code: good once, for `ttl`.
+    void
+    set_code(const std::string& code, const nlohmann::json& doc, std::chrono::seconds ttl);
+    std::optional<nlohmann::json> take_code(const std::string& code);
+    // The access tokens a resource owner stands behind, so that they can be revoked.
+    void add_owner_token(const std::string& gpsi,
+                         const std::string& invoker_id,
+                         const std::string& token,
+                         std::chrono::seconds ttl);
+    std::vector<std::string> take_owner_tokens(const std::string& gpsi,
+                                               const std::string& invoker_id);
 
     // Event subscriptions. create: false at `limit`.
     bool create_event_subscription(const std::string& id,

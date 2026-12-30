@@ -13,6 +13,7 @@
 // those the operator gives for the cell. Of the link to the drones themselves (U1-AE, TS 24.257
 // V19.4.0; XML, no OpenAPI YAML) it has the registration only (ADR-0973). No other UAE servers.
 
+#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
@@ -343,12 +344,25 @@ int main() {
     }
 
     boost::asio::io_context ioc;
-    sbi_core::http2::Server server(ioc, bind_address, port, uae_tls());
+    // ADR-0994: the API invokers of CAPIF beside the callers with a token of the NRF.
+    auto server_tls = uae_tls();
+    std::unique_ptr<capif::Exposer> capif_exposer;
+    try {
+        capif_exposer = capif::make_exposer(config, CERTS_DIR, "uae", {"/uae-"}, server_tls);
+    } catch (const std::exception& e) {
+        spdlog::critical("{}", e.what());
+        return 1;
+    }
+    sbi_core::http2::Server server(ioc, bind_address, port, server_tls);
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
             .required = nf_config::require<bool>(config, "oauth2_required"),
             .nf_type = "AF",
             .nf_instance_id = instance_id,
+            .first = [&capif_exposer](const sbi_core::http2::Request& req)
+                -> std::optional<sbi_core::http2::Authorization> {
+                return capif_exposer ? capif_exposer->authorize(req) : std::nullopt;
+            },
         },
         std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
                                                   kNrfInstanceId)));
@@ -633,6 +647,9 @@ int main() {
               sbi_core::nrf::service_entry("uae-udi", "v1", "1.1.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("uae-frs", "v1", "1.0.0", profile_ipv4, port)})},
     };
+    if (capif_exposer) {
+        capif_exposer->start(server);
+    }
     server.start();
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     // What the NEF did not take, or has ended, is asked for again.

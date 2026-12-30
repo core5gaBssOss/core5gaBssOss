@@ -12,6 +12,7 @@
 #include "TS29222_CAPIF_Events_API.hpp"
 #include "TS29222_CAPIF_Logging_API_Invocation_API.hpp"
 #include "TS29222_CAPIF_Publish_Service_API_grp.hpp"
+#include "capif_aef/scope.hpp"
 
 // ADR-0993. The decisions of CAPIF_Security_API, CAPIF_Events_API, CAPIF_Access_Control_Policy_API,
 // CAPIF_Auditing_API and CAPIF_Open_Discover_Service_API that need neither the network nor the
@@ -19,25 +20,18 @@
 namespace capif {
 
 // Features this CCF supports:
-//  - Security (TS 29.222 table 8.5.6-1): 3 SecurityInfoPerAPI -> 0x4. Not RNAA, not CAPIF_Ext1/2.
+//  - Security (TS 29.222 table 8.5.6-1): 3 SecurityInfoPerAPI, 4 RNAA, 5 CAPIF_Ext1 -> 0x1C.
+//    CAPIF_Ext2 is another form of the scope than CAPIF_Ext1's and excludes it.
 //  - Events (table 8.3.6-1): 3 Enhanced_event_report, 4 ApiStatusMonitoring -> 0xC.
 //  - Auditing (table 8.8.6-1): 1 EnQueryInvokeLog -> 0x1.
-inline constexpr unsigned long kSecurityFeatures = 0x4;
+inline constexpr unsigned long kSecurityFeatures = 0x1C;
 inline constexpr unsigned long kEventFeatures = 0xC;
 inline constexpr unsigned long kAuditFeatures = 0x1;
 inline constexpr unsigned kFeatureSecurityInfoPerApi = 3;
+inline constexpr unsigned kFeatureRnaa = 4;
 inline constexpr unsigned kFeatureEnhancedEventReport = 3;
 inline constexpr unsigned kFeatureApiStatusMonitoring = 4;
 inline constexpr unsigned kFeatureEnQueryInvokeLog = 1;
-
-// ---- The scope of an access token (TS 29.222 table 8.5.4.2.6-1) --------------------------------
-
-// AEF identifier -> the names of its service APIs.
-using Scope = std::map<std::string, std::set<std::string>>;
-
-// '3gpp#aefId1:apiName1,apiName2;aefId2:apiName1'. nullopt when the text is not of that form.
-[[nodiscard]] std::optional<Scope> parse_scope(std::string_view text);
-[[nodiscard]] std::string format_scope(const Scope& scope);
 
 // ---- Security methods (TS 29.222 5.6.2.2, TS 33.122 6.3.1.2) -----------------------------------
 

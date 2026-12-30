@@ -279,6 +279,30 @@ if has_nf capif; then
             -out "${CERTS_DIR}/capif-token/public.pem" 2>/dev/null
         echo "  generated ${CERTS_DIR}/capif-token/{private,public}.pem"
     fi
+    # ADR-0994: what the NFs with northbound APIs (NEF, UAE, VAE, EES) need as API provider
+    # domains: the CCF CA and the bundle to verify API invokers by, the key to verify their tokens
+    # by, and a registration credential ("regSec") of the lab issuer, valid for as long as the
+    # certificates. Each NF keeps its own keys below in capif-provider/<nf>.
+    PROVIDER_DIR="${CERTS_DIR}/capif-provider"
+    mkdir -p "${PROVIDER_DIR}"
+    cp "${CCF_CA_DIR}/ca.crt" "${PROVIDER_DIR}/ccf-ca.crt"
+    cp "${CERTS_DIR}/capif/trust-bundle.pem" "${PROVIDER_DIR}/trust-bundle.pem"
+    cp "${CERTS_DIR}/capif-token/public.pem" "${PROVIDER_DIR}/token-public.pem"
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    capif_credential() {
+        local now claims signed sig
+        now="$(date +%s)"
+        claims="{\"iss\":\"capif-lab-credential-issuer\",\"aud\":\"capif-ccf-lab\",\"sub\":\"api-provider\",\"iat\":${now},\"exp\":$((now + 365 * 86400))}"
+        signed="$(printf '{"alg":"ES256","typ":"JWT"}' | b64url).$(printf '%s' "${claims}" | b64url)"
+        # The two integers of the DER signature, each as 32 octets (RFC 7518 3.4).
+        sig="$(printf '%s' "${signed}" | openssl dgst -sha256 -sign "${CERTS_DIR}/capif-issuer/private.pem" |
+            openssl asn1parse -inform DER | sed -n 's/.*INTEGER *://p' |
+            while read -r n; do printf '%64s' "${n}" | tr ' ' '0'; done |
+            { while read -rn2 b; do [ -n "${b}" ] && printf "\\x${b}"; done; } | b64url)"
+        printf '%s.%s\n' "${signed}" "${sig}"
+    }
+    (umask 077 && capif_credential > "${PROVIDER_DIR}/credential.jwt")
+    echo "  wrote ${PROVIDER_DIR}"
 fi
 
 # ADR-0514: one Valkey ACL user per NF that uses the lab's single-node Valkey, each with its own

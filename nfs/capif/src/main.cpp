@@ -134,22 +134,6 @@ std::optional<std::string> check_credential(const std::string& token,
     return why;
 }
 
-std::optional<std::string> bearer_token(const http2::Request& req) {
-    const auto it = req.headers.find("authorization");
-    if (it == req.headers.end()) {
-        return std::nullopt;
-    }
-    constexpr std::string_view kBearer = "Bearer ";
-    if (it->second.size() <= kBearer.size() ||
-        !std::equal(kBearer.begin(), kBearer.end(), it->second.begin(), [](char a, char b) {
-            return std::tolower(static_cast<unsigned char>(a)) ==
-                   std::tolower(static_cast<unsigned char>(b));
-        })) {
-        return std::nullopt;
-    }
-    return it->second.substr(kBearer.size());
-}
-
 // RFC 6750 3.1: a request without credentials gets a challenge without an error code.
 http2::Response credential_missing(const std::string& api_uri) {
     auto r = http2::problem_response(

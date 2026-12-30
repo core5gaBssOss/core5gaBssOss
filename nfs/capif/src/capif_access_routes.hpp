@@ -79,8 +79,10 @@ private:
     // The published APIs in the API invoker's "apiList"; nullopt when it is not onboarded.
     std::optional<std::vector<sbi_gen::ServiceAPIDescription>>
     allowed(const std::string& invoker_id);
-    // What the API invoker may still call by OAuth, from its security context.
-    Scope scope_of(const std::string& invoker_id, const nlohmann::json& context);
+    // What the API invoker may still call, from its security context: with a token, or by any
+    // method.
+    Scope
+    scope_of(const std::string& invoker_id, const nlohmann::json& context, bool tokens_only);
     std::vector<sbi_gen::ApiInvokerPolicy> policies_of(const PublishedApi& api);
 
     void add_security(sbi_core::http2::Server& server);

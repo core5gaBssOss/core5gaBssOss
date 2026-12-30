@@ -54,6 +54,9 @@ struct Request {
     // Empty when the certificate carries no CN / no dNSName SAN.
     std::string peer_cert_cn;
     std::vector<std::string> peer_cert_dns_names;
+    // The CN of the authority that signed it (ADR-0994): an API invoker's comes from the CAPIF core
+    // function, an NF's from the operator's own.
+    std::string peer_cert_issuer_cn;
     // The TCP peer's IP address (ADR-0423: the operator GUI's audit trail records "from where").
     // Empty if the socket could not report it.
     std::string peer_address;
@@ -68,6 +71,8 @@ struct Request {
     // once the Authorizer accepts the request; empty on a route it does not guard or for a request
     // it accepted without a token. ADR-0535: per-consumer store quotas (REVIEW-5ae0ef1 SUS-02).
     std::string token_sub;
+    // The resource owner (a GPSI) that a CAPIF access token is about (RNAA, TS 33.122 6.5.3).
+    std::string token_owner;
 };
 
 // A TLS exporter to run on every accepted connection: label, empty context, `length` octets.
@@ -135,6 +140,9 @@ public:
     // a rejection is answered without calling the handler. Not called (null): no check, today's
     // behaviour, until each NF is switched on (ADR-0499 phase 4). Call before start().
     void set_authorizer(std::shared_ptr<const Authorizer> authorizer);
+
+    // The method and the path pattern of each route added so far.
+    std::vector<std::pair<std::string, std::string>> route_patterns() const;
 
     // ADR-0897: the NEF charges API calls here. Call after the routes are added, before start().
     void set_interceptor(const Interceptor& interceptor);

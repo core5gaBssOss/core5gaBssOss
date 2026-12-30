@@ -136,6 +136,7 @@
 // NEFAFSessionWithQoSProvision (TS 33.128 clause 7.7.6.1.2) on the AsSessionWithQoS
 // create/update/patch/revoke handlers; the other NEF LI cases and why they wait are in ADR-0487.
 
+#include "capif_aef/exposer.hpp"
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
@@ -1299,11 +1300,19 @@ int main() {
 
     boost::asio::io_context ioc;
     // 0.0.0.0: same Docker-reachability reasoning as NRF's bind -- see docs/DECISIONS.md ADR-0014.
+    // ADR-0994: the API invokers of CAPIF beside the AFs with a token of the NRF.
+    std::unique_ptr<capif::Exposer> capif_exposer;
+    try {
+        capif_exposer = capif::make_exposer(config, CERTS_DIR, "nef", {"/3gpp-"}, server_tls);
+    } catch (const std::exception& e) {
+        nf_config::fatal(e.what());
+    }
     sbi_core::http2::Server server(ioc, sbi_bind_address, port, server_tls);
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) unless
     // `oauth2_required` is false -- the nnef-* SBI APIs also need their scope; the northbound
     // 3gpp-* APIs declare none in their YAMLs (`scopes: {}`), so only the token is checked there
-    // (NRF-issued in this lab, not CAPIF's TS 33.122 token: decided by the user, 2026-10-17). The
+    // (NRF-issued in this lab, not CAPIF's TS 33.122 token: decided by the user, 2026-10-17; both
+    // since ADR-0994, when the setting `capif` is on). The
     // two /nnef-callback notification routes are exempt (below).
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
@@ -1311,6 +1320,10 @@ int main() {
                             .value_or(true),
             .nf_type = kNfType,
             .nf_instance_id = nef_instance_id,
+            .first = [&capif_exposer](const sbi_core::http2::Request& req)
+                -> std::optional<sbi_core::http2::Authorization> {
+                return capif_exposer ? capif_exposer->authorize(req) : std::nullopt;
+            },
         },
         std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
                                                   kNrfInstanceId)));
@@ -9391,6 +9404,9 @@ int main() {
         }
         return charging ? charging->on_request(req, route, handler) : handler(req);
     });
+    if (capif_exposer) {
+        capif_exposer->start(server);
+    }
     server.start();
     spdlog::info("nef: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nef: Prometheus metrics at http://{}/metrics", metrics_bind_address);

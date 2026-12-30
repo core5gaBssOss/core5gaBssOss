@@ -69,7 +69,8 @@ struct VerifyResult {
     // caller decides, e.g. ACCESS_TOKEN_CLAIM_MISSING (TS 29.500 Table 5.2.7.2-1).
     std::vector<std::string> missing_claims;
     std::string scope; // scope, only meaningful if valid
-    std::string error; // only meaningful if !valid
+    nlohmann::json claims; // all of them, only meaningful if valid
+    std::string error;     // only meaningful if !valid
 };
 
 class Verifier {
@@ -77,6 +78,8 @@ public:
     // public_key_pem_path: the EC P-256 public key matching the Issuer's private key. While that
     // key is being changed the file holds two, the old and the new one, and a token of either is
     // good (ADR-0875). The file is read again when it changes.
+    // kAnyIssuer: the "iss" is not checked (that of a CAPIF token is the API invoker it is for).
+    static constexpr const char* kAnyIssuer = "*";
     Verifier(std::string public_key_pem_path, std::string expected_issuer_nf_instance_id);
 
     VerifyResult verify(const std::string& token);

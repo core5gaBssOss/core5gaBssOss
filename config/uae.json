@@ -36,5 +36,25 @@
     "timeout_ms": 3000,
     "max_drones": 10000,
     "registration_max_lifetime_seconds": 86400
+  },
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://127.0.0.1:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/uae",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://127.0.0.1:7849",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
   }
 }

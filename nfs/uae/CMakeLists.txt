@@ -9,5 +9,5 @@ target_link_libraries(uae_core
     PRIVATE LibXml2::LibXml2)
 
 add_executable(uae src/main.cpp)
-target_link_libraries(uae PRIVATE uae_core)
+target_link_libraries(uae PRIVATE uae_core capif_aef)
 target_compile_definitions(uae PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs" CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")

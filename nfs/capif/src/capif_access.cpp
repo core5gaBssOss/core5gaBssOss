@@ -9,24 +9,6 @@ namespace capif {
 
 namespace {
 
-constexpr std::string_view kDiscriminator = "3gpp#";
-
-std::vector<std::string_view> split(std::string_view text, char by) {
-    std::vector<std::string_view> out;
-    while (true) {
-        const auto at = text.find(by);
-        out.push_back(text.substr(0, at));
-        if (at == std::string_view::npos) {
-            return out;
-        }
-        text.remove_prefix(at + 1);
-    }
-}
-
-bool plain(std::string_view name) {
-    return !name.empty() && name.find_first_of("#:,; ") == std::string_view::npos;
-}
-
 std::set<std::string> values(const std::vector<sbi_gen::SecurityMethod>& methods) {
     std::set<std::string> out;
     for (const auto& m : methods) {
@@ -58,48 +40,6 @@ bool of_own_apis(const std::string& e) {
 }
 
 } // namespace
-
-std::optional<Scope> parse_scope(std::string_view text) {
-    if (!text.starts_with(kDiscriminator)) {
-        return std::nullopt;
-    }
-    text.remove_prefix(kDiscriminator.size());
-    Scope out;
-    for (const auto section : split(text, ';')) {
-        const auto colon = section.find(':');
-        if (colon == std::string_view::npos || !plain(section.substr(0, colon))) {
-            return std::nullopt;
-        }
-        auto& names = out[std::string(section.substr(0, colon))];
-        for (const auto name : split(section.substr(colon + 1), ',')) {
-            if (!plain(name)) {
-                return std::nullopt;
-            }
-            names.emplace(name);
-        }
-    }
-    return out;
-}
-
-std::string format_scope(const Scope& scope) {
-    std::string out(kDiscriminator);
-    bool first_aef = true;
-    for (const auto& [aef, names] : scope) {
-        if (names.empty()) {
-            continue;
-        }
-        out += first_aef ? "" : ";";
-        first_aef = false;
-        out += aef;
-        char sep = ':';
-        for (const auto& name : names) {
-            out += sep;
-            out += name;
-            sep = ',';
-        }
-    }
-    return out;
-}
 
 bool same_interface(const sbi_gen::InterfaceDescription& a,
                     const sbi_gen::InterfaceDescription& b) {

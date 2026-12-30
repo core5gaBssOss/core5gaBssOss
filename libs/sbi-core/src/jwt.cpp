@@ -105,10 +105,12 @@ VerifyResult Verifier::verify(const std::string& token) {
         const auto keys = this->keys();
         for (std::size_t i = 0; i < keys.size(); ++i) {
             try {
-                ::jwt::verify<Traits>()
-                    .allow_algorithm(::jwt::algorithm::es256(keys[i], "", "", ""))
-                    .with_issuer(expected_issuer_)
-                    .verify(decoded);
+                auto rules = ::jwt::verify<Traits>().allow_algorithm(
+                    ::jwt::algorithm::es256(keys[i], "", "", ""));
+                if (expected_issuer_ != kAnyIssuer) {
+                    rules.with_issuer(expected_issuer_);
+                }
+                rules.verify(decoded);
                 break;
             } catch (const ::jwt::error::signature_verification_exception&) {
                 if (i + 1 == keys.size()) {
@@ -118,6 +120,7 @@ VerifyResult Verifier::verify(const std::string& token) {
         }
 
         result.valid = true;
+        result.claims = nlohmann::json::parse(decoded.get_payload(), nullptr, false);
         if (decoded.has_subject()) {
             result.subject = decoded.get_subject();
         } else {
