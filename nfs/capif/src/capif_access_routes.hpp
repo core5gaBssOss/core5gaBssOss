@@ -15,6 +15,7 @@
 
 #include "capif_access.hpp"
 #include "capif_store.hpp"
+#include "interconnect.hpp"
 #include "outbox.hpp"
 
 // ADR-0993. The CAPIF APIs that follow onboarding and publishing (TS 29.222): CAPIF_Security_API
@@ -30,6 +31,11 @@ struct AccessSettings {
     std::string ca_cert_pem; // of the CCF, which signed the certificates of the API invokers
     std::chrono::seconds token_validity{600};
     std::vector<PolicyRule> policies;
+    // The certificates (CN) of the resource owner functions: who may say what a resource owner
+    // allows (CAPIF-8), and of the operator's own tools.
+    std::set<std::string> resource_owner_functions;
+    std::set<std::string> operators;
+    std::chrono::seconds code_validity{60};
     std::size_t max_event_subscriptions = 1000;
     std::size_t max_invocation_logs = 100000;
 };
@@ -41,6 +47,7 @@ public:
                sbi_core::jwt::Issuer& tokens,
                Outbox& notices, // to subscribers and API invokers
                Outbox& aefs,    // to the AEFs: not held up by a subscriber that does not answer
+               Interconnect& others,
                AccessSettings settings,
                Count count);
 
@@ -55,7 +62,9 @@ public:
     void invoker_event(const std::string& type, const std::string& invoker_id);
 
     // The API invoker is no more (TS 33.122 6.8): its security context goes, its AEFs are told.
-    void offboarded(const std::string& invoker_id);
+    void offboarded(const std::string& invoker_id, const std::set<std::string>& api_ids);
+    // The API provider domain is no more: nor are its subscriptions.
+    void domain_gone(const std::string& provider_domain);
     // Tells each access control policy that is not the one last told: the configuration changed,
     // or the service API is new.
     void tell_policies();
@@ -84,12 +93,34 @@ private:
     Scope
     scope_of(const std::string& invoker_id, const nlohmann::json& context, bool tokens_only);
     std::vector<sbi_gen::ApiInvokerPolicy> policies_of(const PublishedApi& api);
+    std::string domain_of_publisher(const std::string& apf_id);
+    // The grant types (RNAA) negotiated for the AEF.
+    std::set<std::string> grants_at(const std::string& aef_id, const nlohmann::json& context);
 
     void add_security(sbi_core::http2::Server& server);
     void add_events(sbi_core::http2::Server& server);
     void add_logs(sbi_core::http2::Server& server);
     void add_policies_and_routing(sbi_core::http2::Server& server);
     void add_open_discovery(sbi_core::http2::Server& server);
+    void add_resource_owner(sbi_core::http2::Server& server);
+    void add_operation(sbi_core::http2::Server& server);
+
+    sbi_core::http2::Response token(const sbi_core::http2::Request& req);
+    sbi_core::http2::Response issue(const std::string& invoker_id,
+                                    const Scope& scope,
+                                    const std::string& owner);
+    // Interconnection: the token of a peer's API invoker, and of ours at a peer.
+    sbi_core::http2::Response token_for_peer(const Peer& peer,
+                                             const std::string& invoker_id,
+                                             const std::optional<std::string>& scope,
+                                             const std::string& owner);
+    // What a peer says of its API invoker `invoker_id` for the AEF; nullopt when no peer has it.
+    std::optional<nlohmann::json> info_from_peers(const std::string& invoker_id,
+                                                  const std::string& aef_id);
+    // What the API invoker of `peer` may call here of `scope`.
+    Scope open_to(const Peer& peer, const std::string& invoker_id, const Scope& scope);
+    // Ends what a resource owner allowed the API invoker. False: nothing was.
+    bool withdraw(const std::string& gpsi, const std::string& invoker_id);
 
     sbi_core::http2::Response set_context(const std::string& invoker_id,
                                           const sbi_core::http2::Request& req,
@@ -107,6 +138,7 @@ private:
     sbi_core::jwt::Issuer& tokens_;
     Outbox& notices_;
     Outbox& aefs_;
+    Interconnect& others_;
     AccessSettings settings_;
     Count count_;
 };

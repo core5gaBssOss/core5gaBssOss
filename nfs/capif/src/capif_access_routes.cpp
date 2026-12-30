@@ -53,12 +53,6 @@ http2::Response forbidden(const std::string& why) {
 }
 
 // RFC 6749 5.2, AccessTokenErr.
-http2::Response token_error(const char* error, const std::string& why) {
-    auto r = json_response(400, json{{"error", error}, {"error_description", why}});
-    r.headers.emplace("cache-control", "no-store");
-    return r;
-}
-
 std::vector<std::string> strings(const std::set<std::string>& s) {
     return {s.begin(), s.end()};
 }
@@ -125,9 +119,10 @@ AccessApis::AccessApis(CapifStore& store,
                        sbi_core::jwt::Issuer& tokens,
                        Outbox& notices,
                        Outbox& aefs,
+                       Interconnect& others,
                        AccessSettings settings,
                        Count count)
-    : store_(store), tokens_(tokens), notices_(notices), aefs_(aefs),
+    : store_(store), tokens_(tokens), notices_(notices), aefs_(aefs), others_(others),
       settings_(std::move(settings)), count_(std::move(count)) {}
 
 void AccessApis::add_routes(http2::Server& mutual, http2::Server& open) {
@@ -135,6 +130,8 @@ void AccessApis::add_routes(http2::Server& mutual, http2::Server& open) {
     add_events(mutual);
     add_logs(mutual);
     add_policies_and_routing(mutual);
+    add_resource_owner(mutual);
+    add_operation(mutual);
     add_open_discovery(open);
 }
 
@@ -166,12 +163,19 @@ std::optional<AccessApis::Function> AccessApis::caller(const http2::Request& req
     return f;
 }
 
+std::string AccessApis::domain_of_publisher(const std::string& apf_id) {
+    if (const auto* peer = others_.by_ccf_id(apf_id)) {
+        return domain_of(*peer);
+    }
+    return store_.domain_of_function(apf_id).value_or("");
+}
+
 std::vector<AccessApis::PublishedApi> AccessApis::published() {
     std::vector<PublishedApi> out;
     for (const auto& doc : store_.service_apis()) {
         try {
             out.push_back({doc.at("api").get<sbi_gen::ServiceAPIDescription>(),
-                           store_.domain_of_function(doc.value("apfId", "")).value_or("")});
+                           domain_of_publisher(doc.value("apfId", ""))});
         } catch (const json::exception&) {
             spdlog::warn("capif: a stored service API does not parse; skipped");
         }
@@ -186,7 +190,7 @@ std::optional<AccessApis::PublishedApi> AccessApis::published(const std::string&
     }
     try {
         return PublishedApi{doc->at("api").get<sbi_gen::ServiceAPIDescription>(),
-                            store_.domain_of_function(doc->value("apfId", "")).value_or("")};
+                            domain_of_publisher(doc->value("apfId", ""))};
     } catch (const json::exception&) {
         return std::nullopt;
     }
@@ -274,10 +278,19 @@ AccessApis::set_context(const std::string& invoker_id, const http2::Request& req
         }
         info.authenticationInfo = std::nullopt;
         info.authorizationInfo = std::nullopt;
-        info.grantType = std::nullopt; // RNAA
         info.selSecurityMethod = std::nullopt;
-        if (const auto c = choose(info, *apis, settings_.security_methods); c.method) {
+        const auto c = choose(info, *apis, settings_.security_methods);
+        if (c.method) {
             info.selSecurityMethod = sbi_gen::SecurityMethod{*c.method};
+        }
+        // RNAA (TS 33.122 6.5.3.1): of the flows the API invoker has, those the AEF has too.
+        if (info.grantType) {
+            std::erase_if(*info.grantType,
+                          [&c](const auto& g) { return !c.grants.contains(g.value); });
+            if (!has_feature(features, kFeatureRnaa) || info.grantType->empty() ||
+                c.method != sbi_gen::SecurityMethod::OAUTH) {
+                info.grantType = std::nullopt;
+            }
         }
     }
     body->requestTestNotification = std::nullopt;
@@ -333,6 +346,22 @@ void AccessApis::revoke(const std::string& invoker_id,
         }
         const auto api = std::ranges::find_if(
             apis, [&ids = ids](const auto& a) { return ids.contains(a.apiId.value_or("")); });
+        const auto here = published(api == apis.end() ? "" : api->apiId.value_or(""));
+        if (const auto* peer = others_.by_domain(here ? here->domain : "")) {
+            // Its own CAPIF core function tells it.
+            if (peer->cert_cn != asked_by) {
+                aefs_.add([this, peer, path = kSecRoot + "/trustedInvokers/" + invoker_id](
+                              Outbox&) {
+                    const auto r = others_.send(*peer, "DELETE", path);
+                    if (!r || (r->status != 204 && r->status != 404)) {
+                        spdlog::warn("capif: {} was not told of a revocation: {}",
+                                     peer->ccf_id,
+                                     r ? "status " + std::to_string(r->status) : r.error());
+                    }
+                });
+            }
+            continue;
+        }
         const auto root = api == apis.end() ? std::nullopt : aef_root(*api, aef);
         if (!root) {
             spdlog::warn("capif: AEF {} has no address: not told that {} is revoked, its tokens "
@@ -371,29 +400,51 @@ void AccessApis::add_security(http2::Server& server) {
     server.add_route("GET", resource, [this](const http2::Request& req) {
         count_("GetSecIndTrustedAPIInv");
         const auto id = req.path_params.at("apiInvokerId");
-        if (!caller(req, {Role::AEF})) {
+        // A peer CAPIF core function asks for its AEFs (TS 23.222 8.25.3.10).
+        const auto* peer = others_.by_certificate(req.peer_cert_cn);
+        if (peer == nullptr && !caller(req, {Role::AEF})) {
             return not_owner("a registered API exposing function");
         }
         const auto context = store_.security_context(id);
         const auto apis = allowed(id);
         if (!context || !apis) {
+            if (peer == nullptr && !apis) {
+                if (const auto info = info_from_peers(id, req.peer_cert_cn)) {
+                    return json_response(200, *info);
+                }
+            }
             return not_found("the security context of " + id);
+        }
+        std::set<std::string> asks{req.peer_cert_cn};
+        if (peer != nullptr) {
+            asks.clear();
+            for (const auto& p : published()) {
+                if (p.domain == domain_of(*peer)) {
+                    for (const auto& profile :
+                         p.api.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
+                        asks.insert(profile.aefId);
+                    }
+                }
+            }
         }
         const auto wants_it = [&req](const char* name) { return param(req, name) == "true"; };
         auto out = context->at("security").get<sbi_gen::ServiceSecurity>();
         const auto scope = scope_of(id, *context, false);
         std::vector<sbi_gen::SecurityInformation> mine;
         for (auto& info : out.securityInfo) {
-            if (choose(info, *apis, settings_.security_methods).aef_id != req.peer_cert_cn) {
+            const auto aef = choose(info, *apis, settings_.security_methods).aef_id;
+            if (!asks.contains(aef)) {
                 continue;
             }
+            info.aefId = aef; // also of one that was asked for by its interface
+            info.interfaceDetails = std::nullopt;
             if (wants_it("authenticationInfo")) {
                 // TS 33.122 6.5.2.2 and 6.5.2.3: "may return API invoker's root CA certificate".
                 info.authenticationInfo = settings_.ca_cert_pem;
             }
             if (wants_it("authorizationInfo")) {
                 // The YAML has a string without a format: the scope this API invoker has here.
-                const auto here = scope.find(req.peer_cert_cn);
+                const auto here = scope.find(aef);
                 info.authorizationInfo =
                     here == scope.end() ? std::string{}
                                         : format_scope(Scope{{here->first, here->second}});
@@ -413,9 +464,45 @@ void AccessApis::add_security(http2::Server& server) {
     server.add_route("DELETE", resource, [this](const http2::Request& req) {
         count_("DeleteSecIndTrustedAPIInv");
         const auto id = req.path_params.at("apiInvokerId");
-        const auto who = caller(req, {Role::AEF, Role::AMF});
+        auto who = caller(req, {Role::AEF, Role::AMF});
+        const auto* peer = others_.by_certificate(req.peer_cert_cn);
+        if (peer != nullptr) {
+            who = Function{domain_of(*peer), Role::AEF}; // TS 23.222 8.25.3.8
+        }
         if (!who) {
             return not_owner("a registered API exposing or management function");
+        }
+        // A peer's API invoker that has access here.
+        if (const auto foreign = store_.foreign_invoker(id); foreign && !allowed(id)) {
+            const auto of = foreign->value("ccfId", "");
+            if (peer == nullptr || of != peer->ccf_id) {
+                return forbidden("an API invoker of " + of +
+                                 ": revoke the service APIs of this domain by /delete");
+            }
+            store_.delete_foreign_invoker(id);
+            store_.delete_revoked(id);
+            for (const auto& p : published()) {
+                for (const auto& profile :
+                     p.api.aefProfiles.value_or(std::vector<sbi_gen::AefProfile>{})) {
+                    const auto scope = parse_scope(foreign->value("scope", ""));
+                    const auto at = scope ? scope->find(profile.aefId) : Scope::const_iterator{};
+                    const auto root = aef_root(p.api, profile.aefId);
+                    if (!scope || at == scope->end() || !at->second.contains(p.api.apiName) ||
+                        !root) {
+                        continue;
+                    }
+                    sbi_gen::RevokeAuthorizationReq ask;
+                    ask.revokeInfo.apiInvokerId = id;
+                    ask.revokeInfo.aefId = profile.aefId;
+                    ask.revokeInfo.apiIds = {*p.api.apiId};
+                    ask.revokeInfo.cause.value =
+                        sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON;
+                    ask.supportedFeatures = "0";
+                    aefs_.add([url = *root + "/aef-security/v1/revoke-authorization",
+                               body = json(ask).dump()](Outbox& out) { out.send(url, body); });
+                }
+            }
+            return no_content();
         }
         const auto context = store_.security_context(id);
         const auto apis = allowed(id);
@@ -426,8 +513,11 @@ void AccessApis::add_security(http2::Server& server) {
         const auto security = context->at("security").get<sbi_gen::ServiceSecurity>();
         for (const auto& info : security.securityInfo) {
             const auto c = choose(info, *apis, settings_.security_methods);
-            const auto f = function_of(c.aef_id);
-            if (f && f->domain != who->domain) {
+            const bool others_api = std::ranges::any_of(c.api_ids, [&](const auto& api_id) {
+                const auto p = published(api_id);
+                return p && p->domain != who->domain;
+            });
+            if (others_api) {
                 return forbidden("the security context also has service APIs of another API "
                                  "provider domain: revoke those of this domain by /delete");
             }
@@ -444,7 +534,11 @@ void AccessApis::add_security(http2::Server& server) {
     server.add_route("POST", resource + "/delete", [this](const http2::Request& req) {
         count_("DeleteAuthIndAPIInvForAPIs");
         const auto id = req.path_params.at("apiInvokerId");
-        const auto who = caller(req, {Role::AEF, Role::AMF});
+        auto who = caller(req, {Role::AEF, Role::AMF});
+        const auto* peer = others_.by_certificate(req.peer_cert_cn);
+        if (peer != nullptr) {
+            who = Function{domain_of(*peer), Role::AEF}; // TS 23.222 8.25.3.8
+        }
         if (!who) {
             return not_owner("a registered API exposing or management function");
         }
@@ -469,107 +563,73 @@ void AccessApis::add_security(http2::Server& server) {
                                   "not a service API that this API provider domain published");
             }
         }
-        const auto context = store_.security_context(id);
-        if (!context) {
-            return not_found("the security context of " + id);
-        }
         const std::set<std::string> now(body->apiIds.begin(), body->apiIds.end());
+        const auto context = store_.security_context(id);
+        if (!context || !allowed(id)) {
+            const auto foreign = store_.foreign_invoker(id);
+            const auto* home = foreign ? others_.by_ccf_id(foreign->value("ccfId", "")) : nullptr;
+            if (home == nullptr) {
+                return not_found("the security context of " + id);
+            }
+            // The API invoker is onboarded at a peer: that one tells it (8.25.3.8 steps 4 to 6).
+            store_.add_revoked(id, now);
+            std::vector<std::string> theirs;
+            for (const auto& api_id : now) {
+                if (const auto there = others_.id_at(*home, api_id)) {
+                    theirs.push_back(*there);
+                }
+            }
+            if (!theirs.empty()) {
+                aefs_.add([this,
+                           home,
+                           path = kSecRoot + "/trustedInvokers/" + id + "/delete",
+                           text = json{{"apiInvokerId", id},
+                                       {"apiIds", theirs},
+                                       {"cause", body->cause.value}}
+                                      .dump()](Outbox&) {
+                    const auto r = others_.send(*home, "POST", path, text);
+                    if (!r || r->status != 204) {
+                        spdlog::warn("capif: {} was not told of a revocation: {}",
+                                     home->ccf_id,
+                                     r ? "status " + std::to_string(r->status) : r.error());
+                    }
+                });
+            }
+            auto infos = json::array();
+            for (const auto& [aef, names] :
+                 parse_scope(foreign->value("scope", "")).value_or(Scope{})) {
+                infos.push_back({{"aefId", aef}, {"prefSecurityMethods", json::array({"OAUTH"})}});
+            }
+            revoke(id,
+                   json{{"security", {{"securityInfo", infos}, {"notificationDestination", ""}}}},
+                   now,
+                   body->cause.value,
+                   req.peer_cert_cn,
+                   false);
+            return no_content();
+        }
         store_.add_revoked(id, now);
         revoke(id, *context, now, body->cause.value, req.peer_cert_cn, true);
         return no_content();
     });
 
     // Obtain_Authorization (5.6.2.3), GetOAuthIndAPIInv: the OAuth 2.0 token endpoint.
-    server.add_route(
-        "POST", kSecRoot + "/securities/{securityId}/token", [this](const http2::Request& req) {
-            count_("GetOAuthIndAPIInv");
-            const auto id = req.path_params.at("securityId");
-            if (auto r = wrong_media_type(req, "application/x-www-form-urlencoded")) {
-                return *r;
-            }
-            const auto form = http2::parse_form(req.body);
-            for (const auto& [name, value] : form) {
-                if (form.count(name) > 1) { // RFC 6749 3.2
-                    return token_error("invalid_request", name + " is there more than once");
-                }
-            }
-            const auto field = [&form](const char* name) -> std::optional<std::string> {
-                const auto it = form.find(name);
-                return it == form.end() ? std::nullopt : std::optional(it->second);
-            };
-            const auto grant = field("grant_type");
-            const auto client = field("client_id");
-            if (!grant || !client) {
-                return token_error("invalid_request", "grant_type and client_id are needed");
-            }
-            // The certificate of the TLS connection is the client's credential (TS 33.122 6.5.2.3
-            // steps 1 and 3); this CCF gave no onboarding secret, so none can be right.
-            if (*client != id || req.peer_cert_cn != id || field("client_secret")) {
-                return token_error("invalid_client", "not the API invoker of this certificate");
-            }
-            if (*grant != "client_credentials") {
-                return token_error("unsupported_grant_type", "client_credentials only (no RNAA)");
-            }
-            if (field("resOwnerId")) {
-                return token_error("invalid_request", "resOwnerId needs the feature RNAA");
-            }
-            const auto context = store_.security_context(id);
-            if (!context) {
-                return token_error("unauthorized_client",
-                                   "no security context: negotiate the security method first");
-            }
-            auto granted = scope_of(id, *context, true);
-            if (const auto asked = field("scope")) {
-                const auto want = parse_scope(*asked);
-                if (!want) {
-                    return token_error("invalid_scope", "not of the form 3gpp#aefId:apiName");
-                }
-                // All that was asked for, or nothing: the API invoker is not left to find out
-                // which part is missing.
-                if (!covers(granted, *want)) {
-                    return token_error("invalid_scope", "a service API of it is not allowed");
-                }
-                granted = *want;
-            }
-            if (granted.empty()) {
-                return token_error("invalid_scope", "no service API is allowed with OAuth");
-            }
-            const auto scope = format_scope(granted);
-            std::vector<std::string> aefs;
-            for (const auto& [aef, names] : granted) {
-                aefs.push_back(aef);
-            }
-            // Claims: "iss" is the API invoker (TS 29.222 table 8.5.4.2.8-1), "client_id" as TS
-            // 33.122 C.2.2. "sub", "aud" (the AEFs, RFC 7519) and "iat" are more than required.
-            const auto token = tokens_.issue(id,
-                                             settings_.ccf_id,
-                                             scope,
-                                             settings_.token_validity,
-                                             json{{"iss", id}, {"client_id", id}, {"aud", aefs}});
-            sbi_gen::AccessTokenRsp_CAPIF_Security_API out;
-            json answer{{"access_token", token.token},
-                        {"token_type", "Bearer"},
-                        {"expires_in", token.expires_in.count()},
-                        {"scope", scope}};
-            out = answer.get<sbi_gen::AccessTokenRsp_CAPIF_Security_API>();
-            auto r = json_response(200, json(out));
-            r.headers.emplace("cache-control", "no-store"); // RFC 6749 5.1
-            return r;
-        });
+    server.add_route("POST",
+                     kSecRoot + "/securities/{securityId}/token",
+                     [this](const http2::Request& req) { return token(req); });
 }
 
-void AccessApis::offboarded(const std::string& invoker_id) {
-    // allowed() needs the API invoker, which is gone: the AEFs come from its context.
+void AccessApis::offboarded(const std::string& invoker_id, const std::set<std::string>& api_ids) {
     if (const auto context = store_.security_context(invoker_id)) {
-        std::set<std::string> ids;
-        for (const auto& p : published()) {
-            ids.insert(p.api.apiId.value_or(""));
-        }
         store_.delete_security_context(invoker_id);
-        store_.delete_revoked(invoker_id);
-        revoke(invoker_id, *context, ids, sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON, "",
+        revoke(invoker_id,
+               *context,
+               api_ids,
+               sbi_gen::Cause_CAPIF_Security_API::UNEXPECTED_REASON,
+               "",
                false);
     }
+    store_.delete_revoked(invoker_id);
     // Its own subscriptions end with it.
     for (const auto& s : store_.event_subscriptions()) {
         if (s.value("subscriber", "") == invoker_id) {
@@ -577,6 +637,14 @@ void AccessApis::offboarded(const std::string& invoker_id) {
         }
     }
     invoker_event(E::API_INVOKER_OFFBOARDED, invoker_id);
+}
+
+void AccessApis::domain_gone(const std::string& provider_domain) {
+    for (const auto& s : store_.event_subscriptions()) {
+        if (s.value("domain", "") == provider_domain) {
+            store_.delete_event_subscription(s.at("id").get<std::string>());
+        }
+    }
 }
 
 // ---- CAPIF_Events_API --------------------------------------------------------------------------
@@ -961,6 +1029,16 @@ std::vector<sbi_gen::ApiInvokerPolicy> AccessApis::policies_of(const PublishedAp
             continue;
         }
         if (auto p = policy_of(settings_.policies, api.api.apiName, id)) {
+            out.push_back(std::move(*p));
+        }
+    }
+    for (const auto& doc : store_.foreign_invokers()) {
+        const auto scope = parse_scope(doc.value("scope", ""));
+        const auto id = doc.value("apiInvokerId", "");
+        const bool has_it = scope && std::ranges::any_of(*scope, [&](const auto& section) {
+            return section.second.contains(api.api.apiName);
+        });
+        if (auto p = has_it ? policy_of(settings_.policies, api.api.apiName, id) : std::nullopt) {
             out.push_back(std::move(*p));
         }
     }

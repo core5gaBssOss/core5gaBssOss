@@ -37,7 +37,9 @@ struct ExposerSettings {
     std::string ccf_base_url;
     std::string credential_file;
     std::string state_dir; // keeps the keys, the identity and the counts of invocations
-    std::string ccf_ca_cert_file;  // signed the certificates of the API invokers
+    // Signed the certificates of the API invokers: that of the CAPIF core function, and of those
+    // it is interconnected with.
+    std::string ccf_ca_cert_file;
     std::string trust_bundle;      // for the NF's server: its own CA and the one above
     std::string token_public_key;  // of the CAPIF core function's access tokens
     std::string callback_base_url; // where the CAPIF core function reaches this NF
@@ -125,7 +127,7 @@ private:
     const ExposerSettings settings_;
     const std::string nf_name_;
     const std::vector<std::string> prefixes_;
-    std::string ccf_ca_name_;
+    std::set<std::string> ccf_ca_names_;
     std::string callback_path_;
     ProviderDomain domain_;
     sbi_core::jwt::Verifier tokens_;
@@ -136,6 +138,9 @@ private:
     std::map<std::string, Api> apis_;
     std::map<std::string, Known> known_;
     std::deque<std::pair<std::string, nlohmann::json>> logs_; // API invoker, Log
+    // Tokens of a resource owner who took the authorization back (TS 33.122 6.5.3.4 step 4), by
+    // their SHA-256, until they end.
+    std::map<std::string, std::int64_t> revoked_tokens_;
     std::set<std::pair<std::string, std::string>> overused_;  // API invoker, API name
     bool policies_changed_ = false;
     bool log_dropped_ = false;

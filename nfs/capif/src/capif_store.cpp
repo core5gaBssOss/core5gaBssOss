@@ -4,6 +4,8 @@
 
 namespace capif {
 
+using nlohmann::json;
+
 namespace {
 
 const std::string kDomPrefix = "capif:provdom:";
@@ -304,11 +306,7 @@ void CapifStore::set_foreign_invoker(const std::string& invoker_id, const json& 
 }
 
 std::optional<json> CapifStore::foreign_invoker(const std::string& invoker_id) {
-    const auto text = redis_->get(kForeignPrefix + invoker_id);
-    if (!text) {
-        return std::nullopt;
-    }
-    return json::parse(*text);
+    return document(*redis_, kForeignPrefix + invoker_id);
 }
 
 void CapifStore::delete_foreign_invoker(const std::string& invoker_id) {
@@ -342,10 +340,7 @@ void CapifStore::set_code(const std::string& code, const json& doc, std::chrono:
 
 std::optional<json> CapifStore::take_code(const std::string& code) {
     const auto text = redis_->command<sw::redis::OptionalString>("GETDEL", kCodePrefix + code);
-    if (!text) {
-        return std::nullopt;
-    }
-    return json::parse(*text);
+    return text ? std::optional<json>(std::in_place, json::parse(*text)) : std::nullopt;
 }
 
 void CapifStore::add_owner_token(const std::string& gpsi,

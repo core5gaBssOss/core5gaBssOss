@@ -47,9 +47,10 @@ unmet_criteria(const std::vector<sbi_gen::OnboardingCriteria>& criteria,
 // Features this CCF supports (TS 29.222 tables 8.2.6-1 and 8.1.6-1):
 //  - Publish: 1 ApiSupportedFeaturePublishing, 2 PatchUpdate -> 0x3;
 //  - Discover: 1 ApiSupportedFeatureQuery, 6 MultiStepDiscovery -> 0x21.
-inline constexpr unsigned long kPublishFeatures = 0x3;
+inline constexpr unsigned long kPublishFeatures = 0x83;
 inline constexpr unsigned long kDiscoverFeatures = 0x21;
 inline constexpr unsigned kFeatureApiSupportedFeaturePublishing = 1;
+inline constexpr unsigned kFeaturePublishRnaa = 8;
 inline constexpr unsigned kFeatureApiSupportedFeatureQuery = 1;
 inline constexpr unsigned kFeatureMultiStepDiscovery = 6;
 

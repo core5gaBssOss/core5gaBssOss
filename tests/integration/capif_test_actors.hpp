@@ -132,8 +132,11 @@ struct Domain {
         return (key.dir / "cert.pem").string();
     }
     // Publishes `name` at the AEF, whose own APIs are at the receiver. Gives its apiId.
-    std::string publish(const std::string& name, const json& methods = {"OAUTH", "PKI"}) const {
-        const json api{
+    std::string publish(const std::string& name,
+                        const json& methods = {"OAUTH", "PKI"},
+                        const json& grants = json::array(),
+                        const std::vector<std::string>& share_with = {}) const {
+        json api{
             {"apiName", name},
             {"serviceAPICategory", "monitoring"},
             {"aefProfiles",
@@ -144,6 +147,13 @@ struct Domain {
                            {"securityMethods", methods},
                            {"interfaceDescriptions",
                             json::array({{{"ipv4Addr", "127.0.0.1"}, {"port", kReceiverPort}}})}}})}};
+        if (!grants.empty()) {
+            api["aefProfiles"][0]["grantTypes"] = grants;
+            api["supportedFeatures"] = "80"; // RNAA
+        }
+        if (!share_with.empty()) {
+            api["shareableInfo"] = {{"isShareable", true}, {"capifProvDoms", share_with}};
+        }
         const auto r = send(*apf.client,
                             "POST",
                             std::string(kPublished) + "/" + apf.id + "/service-apis",
@@ -158,7 +168,12 @@ struct Invoker {
     KeyPair key{"access-invoker-" + std::to_string(++count)};
     std::string id;
     std::unique_ptr<http2::Client> client;
-    explicit Invoker(const std::vector<std::string>& api_names) {
+    std::string ccf;
+    explicit Invoker(const std::vector<std::string>& api_names,
+                     const std::string& onboarding_root = "https://127.0.0.1:7827",
+                     std::string ccf_root = kCcf,
+                     const std::string& ccf_id = "capif-ccf-lab")
+        : ccf(std::move(ccf_root)) {
         auto ask = onboarding_request(key);
         json list = json::array();
         for (const auto& n : api_names) {
@@ -166,7 +181,12 @@ struct Invoker {
         }
         ask["apiList"] = {{"serviceAPIDescriptions", list}};
         auto open = onboarding_client();
-        const auto r = send(open, "POST", kOnboard, ask.dump(), "application/json", credential());
+        const auto r = send(open,
+                            "POST",
+                            onboarding_root + "/api-invoker-management/v1/onboardedInvokers",
+                            ask.dump(),
+                            "application/json",
+                            credential(ccf_id));
         EXPECT_EQ(r.status, 201) << r.body;
         const auto inv = body_of(r);
         id = inv.value("apiInvokerId", "");
@@ -179,7 +199,7 @@ struct Invoker {
         });
     }
     std::string context_url() const {
-        return std::string(kCcf) + "/capif-security/v1/trustedInvokers/" + id;
+        return ccf + "/capif-security/v1/trustedInvokers/" + id;
     }
     http2::ClientResponse negotiate(const std::string& aef_id, const json& methods) {
         return send(*client,
@@ -195,7 +215,7 @@ struct Invoker {
     http2::ClientResponse token(const std::string& more = {}) {
         return send(*client,
                     "POST",
-                    std::string(kCcf) + "/capif-security/v1/securities/" + id + "/token",
+                    ccf + "/capif-security/v1/securities/" + id + "/token",
                     "grant_type=client_credentials&client_id=" + id + more,
                     "application/x-www-form-urlencoded");
     }

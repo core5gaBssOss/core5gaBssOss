@@ -101,5 +101,25 @@
   "store_sweep_interval_seconds": 60,
   "uss_base_urls": {},
   "uss_default_base_url": "",
-  "uss_response_timeout_ms": 5000
+  "uss_response_timeout_ms": 5000,
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://capif:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/nef",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://nef:7790",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
+  }
 }

@@ -259,6 +259,9 @@ int main() {
         .token_validity =
             std::chrono::seconds(nf_config::require<int>(config, "token_validity_seconds")),
         .policies = read_policies(config),
+        .resource_owner_functions =
+            config.value("resource_owner_functions", std::set<std::string>{}),
+        .operators = config.value("operators", std::set<std::string>{}),
         .max_event_subscriptions = config.value("max_event_subscriptions", std::size_t{1000}),
         .max_invocation_logs = config.value("max_invocation_logs", std::size_t{100000}),
     };
@@ -309,10 +312,16 @@ int main() {
     sbi_core::jwt::Issuer token_issuer(token_key, ccf_id);
     capif::Outbox notices("notifications", mutual_tls, 10000);
     capif::Outbox aefs("revocations", mutual_tls, 10000);
+    const auto peers = capif::parse_peers(config.value("peers", json::array()));
+    if (!peers) {
+        nf_config::fatal("capif: peers: " + peers.error());
+    }
+    capif::Interconnect others(store, *peers, ccf_id, mutual_tls);
     capif::AccessApis apis(store,
                            token_issuer,
                            notices,
                            aefs,
+                           others,
                            std::move(access),
                            [&ops](const char* operation) { ops->Add(1, {{"operation", operation}}); });
 
@@ -594,6 +603,8 @@ int main() {
                                      doc.at("api").get<sbi_gen::ServiceAPIDescription>(), id);
                              }
                          }
+                         apis.domain_gone(id);
+                         others.changed();
                          spdlog::info("capif: API provider domain {} deregistered", id);
                          return no_content();
                      });
@@ -866,11 +877,17 @@ int main() {
                              refused->Add(1, {{"reason", "not_owner"}});
                              return not_owner("the API invoker " + id);
                          }
-                         if (!store.delete_invoker(id)) {
+                         const auto doc = store.invoker(id);
+                         if (!doc || !store.delete_invoker(id)) {
                              return not_found("onboarded API invoker " + id);
                          }
                          spdlog::info("capif: API invoker {} offboarded", id);
-                         apis.offboarded(id);
+                         std::set<std::string> api_ids;
+                         for (const auto& a : doc->value("/apiList/serviceAPIDescriptions"_json_pointer,
+                                                         json::array())) {
+                             api_ids.insert(a.value("apiId", ""));
+                         }
+                         apis.offboarded(id, api_ids);
                          return no_content();
                      });
 
@@ -900,9 +917,17 @@ int main() {
     // E1: the caller is the APF {apfId} -- its client certificate's CN, a registered function with
     // role APF. nullopt when it is, else the 403 to answer. On success `apf_domain` is its domain.
     const auto authorize_apf =
-        [&function_of](const http2::Request& req,
+        [&function_of, &others](const http2::Request& req,
                        const std::string& apf_id,
                        std::string& apf_domain) -> std::optional<http2::Response> {
+        // TS 29.222 5.3.2.2: over CAPIF-6/6e it is a CAPIF core function that publishes.
+        if (const auto* peer = others.by_ccf_id(apf_id)) {
+            if (req.peer_cert_cn != peer->cert_cn) {
+                return not_owner("the CAPIF core function " + apf_id);
+            }
+            apf_domain = capif::domain_of(*peer);
+            return std::nullopt;
+        }
         if (req.peer_cert_cn.empty() || req.peer_cert_cn != apf_id) {
             return not_owner("the API publishing function " + apf_id);
         }
@@ -921,32 +946,55 @@ int main() {
     // attributes of features the CCF does not support are removed, and "apiSuppFeats" is kept only
     // with ApiSupportedFeaturePublishing. nullopt when the description is accepted.
     const auto settle_api =
-        [&function_of](sbi_gen::ServiceAPIDescription& api,
+        [&function_of, &others, &store](sbi_gen::ServiceAPIDescription& api,
                        const std::string& apf_domain,
                        const std::string& features) -> std::optional<http2::Response> {
+        const auto* peer = others.by_domain(apf_domain);
         if (api.aefProfiles) {
             for (std::size_t i = 0; i < api.aefProfiles->size(); ++i) {
                 auto& p = (*api.aefProfiles)[i];
                 const auto f = function_of(p.aefId);
-                if (!f || f->first != apf_domain ||
+                if (peer != nullptr) {
+                    // Its AEFs are registered there. No name of one that is somebody else's.
+                    const bool taken =
+                        f || std::ranges::any_of(store.service_apis(), [&](const auto& doc) {
+                            const auto profiles = doc.value("/api/aefProfiles"_json_pointer,
+                                                            json::array());
+                            return doc.value("apfId", "") != peer->ccf_id &&
+                                   std::ranges::any_of(profiles, [&p](const auto& one) {
+                                       return one.value("aefId", "") == p.aefId;
+                                   });
+                        });
+                    if (taken) {
+                        return invalid_ie("/aefProfiles/" + std::to_string(i) + "/aefId",
+                                          "an API exposing function of another API provider "
+                                          "domain");
+                    }
+                } else if (!f || f->first != apf_domain ||
                     f->second != sbi_gen::ApiProviderFuncRole::AEF) {
                     return invalid_ie("/aefProfiles/" + std::to_string(i) + "/aefId",
                                       "not a registered API exposing function of the publishing "
                                       "function's API provider domain");
                 }
                 p.serviceKpis = std::nullopt; // EdgeApp_2
-                p.ueIpRange = std::nullopt;   // RNAA
-                p.grantTypes = std::nullopt;  // RNAA
+                if (!capif::has_feature(features, capif::kFeaturePublishRnaa)) {
+                    p.ueIpRange = std::nullopt;
+                    p.grantTypes = std::nullopt;
+                }
             }
         }
         if (!capif::has_feature(features, capif::kFeatureApiSupportedFeaturePublishing)) {
             api.apiSuppFeats = std::nullopt;
         }
         api.apiStatus = std::nullopt;    // ApiStatusMonitoring
-        api.apiProvName = std::nullopt;  // RNAA
+        if (!capif::has_feature(features, capif::kFeaturePublishRnaa)) {
+            api.apiProvName = std::nullopt;
+        }
         api.netSliceInfo = std::nullopt; // SliceBasedAPIExposure
-        api.pubApiPath = std::nullopt;   // CAPIF-6 interconnection, not served
-        api.ccfId = std::nullopt;        // CAPIF-6 interconnection, not served
+        if (peer == nullptr) { // CAPIF-6/6e only
+            api.pubApiPath = std::nullopt;
+            api.ccfId = std::nullopt;
+        }
         return std::nullopt;
     };
 
@@ -1011,6 +1059,7 @@ int main() {
                 "capif: {} published service API {} ({})", apf_id, *api->apiId, api->apiName);
             apis.api_event(sbi_gen::CAPIFEvent::SERVICE_API_AVAILABLE, *api, apf_domain);
             apis.tell_policies();
+            others.changed();
             return r;
         });
 
@@ -1071,6 +1120,7 @@ int main() {
             return not_found("published service API " + api_id);
         }
         apis.api_event(sbi_gen::CAPIFEvent::SERVICE_API_UPDATE, next, apf_domain);
+        others.changed();
         return json_response(200, json(next));
     };
 
@@ -1164,6 +1214,7 @@ int main() {
                              return not_found("published service API " + api_id);
                          }
                          apis.api_gone(*api, apf_domain);
+                         others.changed();
                          spdlog::info("capif: {} unpublished service API {}", apf_id, api_id);
                          return no_content();
                      });
@@ -1189,8 +1240,14 @@ int main() {
                     "MANDATORY_QUERY_PARAM_MISSING",
                     {sbi_core::invalid_query_param("api-invoker-id", "missing")});
             }
-            if (req.peer_cert_cn.empty() || req.peer_cert_cn != *invoker_id ||
-                !store.invoker(*invoker_id)) {
+            // TS 23.222 8.25.3.3: a peer CAPIF core function, by its CCF identifier.
+            const auto* peer = others.by_ccf_id(*invoker_id);
+            if (peer != nullptr && peer->cert_cn != req.peer_cert_cn) {
+                peer = nullptr;
+            }
+            if (peer == nullptr &&
+                (req.peer_cert_cn.empty() || req.peer_cert_cn != *invoker_id ||
+                 !store.invoker(*invoker_id))) {
                 refused->Add(1, {{"reason", "not_owner"}});
                 return not_owner("the onboarded API invoker " + *invoker_id);
             }
@@ -1238,7 +1295,8 @@ int main() {
             sbi_gen::DiscoveredAPIs out;
             std::vector<sbi_gen::ServiceAPIDescription> found;
             for (const auto& api : published_apis()) {
-                if (capif::matches(api, q)) {
+                if (capif::matches(api, q) &&
+                    (peer == nullptr || capif::shared_with(api, *peer))) {
                     found.push_back(capif::for_invoker(api));
                 }
             }
@@ -1263,6 +1321,7 @@ int main() {
                  bind,
                  onboarding_port);
     sbi_core::run_multi_threaded(ioc);
+    others.stop();
     notices.stop();
     aefs.stop();
     return 0;

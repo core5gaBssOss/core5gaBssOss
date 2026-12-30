@@ -2,6 +2,8 @@
 
 #include "sbi_core/datetime.hpp"
 
+#include <openssl/evp.h>
+
 #include <algorithm>
 #include <array>
 
@@ -53,12 +55,14 @@ SecurityChoice choose(const sbi_gen::SecurityInformation& info,
     SecurityChoice out;
     out.aef_id = info.aefId.value_or("");
     std::optional<std::set<std::string>> common;
+    std::optional<std::set<std::string>> grants;
     for (const auto& api : apis) {
         if (!api.apiId || !api.aefProfiles || (info.apiId && info.apiId != api.apiId)) {
             continue;
         }
         for (const auto& profile : *api.aefProfiles) {
             auto offered = profile.securityMethods;
+            auto offered_grants = profile.grantTypes;
             if (info.interfaceDetails) {
                 const auto& interfaces = profile.interfaceDescriptions;
                 if (!interfaces) {
@@ -73,6 +77,9 @@ SecurityChoice choose(const sbi_gen::SecurityInformation& info,
                 if (it->securityMethods) {
                     offered = it->securityMethods;
                 }
+                if (it->grantTypes) {
+                    offered_grants = it->grantTypes;
+                }
                 out.aef_id = profile.aefId;
             } else if (profile.aefId != out.aef_id) {
                 continue;
@@ -85,12 +92,83 @@ SecurityChoice choose(const sbi_gen::SecurityInformation& info,
             } else {
                 std::erase_if(*common, [&](const auto& m) { return !here.contains(m); });
             }
+            std::set<std::string> flows;
+            for (const auto& g : offered_grants.value_or(std::vector<sbi_gen::OAuthGrantType>{})) {
+                flows.insert(g.value);
+            }
+            if (!grants) {
+                grants = std::move(flows);
+            } else {
+                std::erase_if(*grants, [&](const auto& g) { return !flows.contains(g); });
+            }
         }
     }
     for (const auto& m : info.prefSecurityMethods) {
         if (common && common->contains(m.value) && supported.contains(m.value)) {
             out.method = m.value;
             break;
+        }
+    }
+    out.grants = grants.value_or(std::set<std::string>{});
+    return out;
+}
+
+std::string code_challenge(const std::string& verifier) {
+    const bool good = verifier.size() >= 43 && verifier.size() <= 128 &&
+                      std::ranges::all_of(verifier, [](char c) {
+                          return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                 (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' ||
+                                 c == '~';
+                      });
+    if (!good) {
+        return {};
+    }
+    std::array<unsigned char, 32> hash{};
+    unsigned int n = 0;
+    if (EVP_Digest(verifier.data(), verifier.size(), hash.data(), &n, EVP_sha256(), nullptr) != 1) {
+        return {};
+    }
+    std::array<unsigned char, 48> text{};
+    const int len = EVP_EncodeBlock(text.data(), hash.data(), static_cast<int>(hash.size()));
+    std::string out(text.begin(), text.begin() + len);
+    std::ranges::replace(out, '+', '-');
+    std::ranges::replace(out, '/', '_');
+    std::erase(out, '=');
+    return out;
+}
+
+nlohmann::json claims_of(std::string part) {
+    std::ranges::replace(part, '-', '+');
+    std::ranges::replace(part, '_', '/');
+    const auto padding = (4 - (part.size() % 4)) % 4;
+    part.append(padding, '=');
+    std::string out(part.size(), '\0');
+    const int n = EVP_DecodeBlock(reinterpret_cast<unsigned char*>(out.data()),
+                                  reinterpret_cast<const unsigned char*>(part.data()),
+                                  static_cast<int>(part.size()));
+    if (n < static_cast<int>(padding)) {
+        return nlohmann::json::object();
+    }
+    out.resize(static_cast<std::size_t>(n) - padding);
+    auto claims = nlohmann::json::parse(out, nullptr, false);
+    return claims.is_object() ? claims : nlohmann::json::object();
+}
+
+Scope common(const Scope& a, const Scope& b) {
+    Scope out;
+    for (const auto& [aef, apis] : a) {
+        const auto there = b.find(aef);
+        if (there == b.end()) {
+            continue;
+        }
+        for (const auto& [api, levels] : apis) {
+            const auto other = there->second.find(api);
+            if (other == there->second.end()) {
+                continue;
+            }
+            if (levels.empty() || other->second.empty() || levels == other->second) {
+                out[aef][api] = levels.empty() ? other->second : levels;
+            }
         }
     }
     return out;

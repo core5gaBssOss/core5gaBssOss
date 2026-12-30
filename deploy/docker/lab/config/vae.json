@@ -16,6 +16,26 @@
   "v2x_ues": {},
   "service_areas": {},
   "cells": [],
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://capif:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/vae",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://vae:7851",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
+  },
   "redis_user": "vae",
   "redis_password_file": "/build/certs/vae/valkey.password"
 }

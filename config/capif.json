@@ -23,6 +23,9 @@
   "max_service_apis": 10000,
   "max_event_subscriptions": 1000,
   "max_invocation_logs": 100000,
+  "resource_owner_functions": [],
+  "operators": ["oam-gui-bff"],
+  "peers": [],
   "access_control_policies": [
     {"apiName": "*", "apiInvokerId": "*", "allowedInvocationsPerSecond": 50}
   ]

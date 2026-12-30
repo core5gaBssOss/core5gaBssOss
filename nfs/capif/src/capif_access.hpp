@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
 #include <string>
@@ -29,6 +30,7 @@ inline constexpr unsigned long kEventFeatures = 0xC;
 inline constexpr unsigned long kAuditFeatures = 0x1;
 inline constexpr unsigned kFeatureSecurityInfoPerApi = 3;
 inline constexpr unsigned kFeatureRnaa = 4;
+inline constexpr unsigned kFeatureSecurityExt1 = 5; // CAPIF_Ext1
 inline constexpr unsigned kFeatureEnhancedEventReport = 3;
 inline constexpr unsigned kFeatureApiStatusMonitoring = 4;
 inline constexpr unsigned kFeatureEnQueryInvokeLog = 1;
@@ -44,6 +46,8 @@ struct SecurityChoice {
     std::string aef_id;
     std::set<std::string> api_ids;
     std::optional<std::string> method;
+    // The OAuth grant types (RNAA) that every API covered offers there; empty: none.
+    std::set<std::string> grants;
 };
 
 // `apis` are the published service APIs that the API invoker is allowed (its "apiList"). The
@@ -52,6 +56,16 @@ struct SecurityChoice {
 [[nodiscard]] SecurityChoice choose(const sbi_gen::SecurityInformation& info,
                                     const std::vector<sbi_gen::ServiceAPIDescription>& apis,
                                     const std::set<std::string>& supported);
+
+// The code challenge of RFC 7636 4.2 for a code verifier, method S256; empty when it is not one
+// (4.1: 43 to 128 unreserved characters).
+[[nodiscard]] std::string code_challenge(const std::string& verifier);
+
+// The claims in the second part of a JWT, for one this CCF issued itself: no signature is checked.
+[[nodiscard]] nlohmann::json claims_of(std::string part);
+
+// What is in both: an API only where both have it, with the levels of the narrower one.
+[[nodiscard]] Scope common(const Scope& a, const Scope& b);
 
 // The root of an AEF's own APIs (AEF_Security_API, TS 29.222 9.1): the first interface of its
 // profile in `api` with an address, else its domain name. nullopt when it published neither.

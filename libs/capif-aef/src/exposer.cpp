@@ -4,6 +4,7 @@
 #include "sbi_core/json_body.hpp"
 
 #include <openssl/bio.h>
+#include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>
@@ -36,18 +37,48 @@ struct Free {
     void operator()(X509* p) const { X509_free(p); }
 };
 
-std::string common_name_of(const std::string& cert_file) {
+// The common names of the certificates in the file.
+std::set<std::string> common_names_of(const std::string& cert_file) {
     std::ifstream in(cert_file);
     const std::string pem{std::istreambuf_iterator<char>(in), {}};
     const std::unique_ptr<BIO, Free> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())));
-    const std::unique_ptr<X509, Free> cert(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
-    std::array<char, 256> cn{};
-    const int n = cert ? X509_NAME_get_text_by_NID(X509_get_subject_name(cert.get()),
-                                                   NID_commonName,
-                                                   cn.data(),
-                                                   static_cast<int>(cn.size()))
-                       : -1;
-    return n > 0 ? std::string(cn.data(), static_cast<std::size_t>(n)) : std::string{};
+    std::set<std::string> out;
+    while (true) {
+        const std::unique_ptr<X509, Free> cert(
+            PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
+        if (!cert) {
+            return out;
+        }
+        std::array<char, 256> cn{};
+        const int n = X509_NAME_get_text_by_NID(X509_get_subject_name(cert.get()),
+                                                NID_commonName,
+                                                cn.data(),
+                                                static_cast<int>(cn.size()));
+        if (n > 0) {
+            out.emplace(cn.data(), static_cast<std::size_t>(n));
+        }
+    }
+}
+
+std::string sha256(const std::string& text) {
+    std::array<unsigned char, 32> hash{};
+    unsigned int n = 0;
+    if (EVP_Digest(text.data(), text.size(), hash.data(), &n, EVP_sha256(), nullptr) != 1) {
+        throw std::runtime_error("capif: SHA-256 failed");
+    }
+    static constexpr const char* kHex = "0123456789abcdef";
+    std::string out;
+    for (const auto b : hash) {
+        out += kHex[b >> 4U];
+        out += kHex[b & 0xFU];
+    }
+    return out;
+}
+
+std::int64_t now_seconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
 
 std::string random_name() {
@@ -216,7 +247,7 @@ Exposer::Exposer(ExposerSettings settings,
                  std::vector<std::string> prefixes,
                  const http2::TlsConfig& nf_tls)
     : settings_(std::move(settings)), nf_name_(std::move(nf_name)),
-      prefixes_(std::move(prefixes)), ccf_ca_name_(common_name_of(settings_.ccf_ca_cert_file)),
+      prefixes_(std::move(prefixes)), ccf_ca_names_(common_names_of(settings_.ccf_ca_cert_file)),
       // Not to be guessed: a notification carries no token (TS 29.222 table 7.6-1).
       callback_path_("/capif-callback/" + random_name()),
       domain_(settings_.ccf_base_url,
@@ -225,7 +256,7 @@ Exposer::Exposer(ExposerSettings settings,
               nf_name_,
               nf_tls),
       tokens_(settings_.token_public_key, sbi_core::jwt::Verifier::kAnyIssuer) {
-    if (ccf_ca_name_.empty()) {
+    if (ccf_ca_names_.empty()) {
         throw std::runtime_error("capif: no certificate with a common name in " +
                                  settings_.ccf_ca_cert_file);
     }
@@ -233,6 +264,11 @@ Exposer::Exposer(ExposerSettings settings,
     const auto totals = json::parse(in, nullptr, false);
     if (totals.is_array()) {
         gate_.restore(totals);
+    }
+    std::ifstream revoked(domain_.state_dir() / "revoked-tokens.json");
+    const auto tokens = json::parse(revoked, nullptr, false);
+    if (tokens.is_object()) {
+        revoked_tokens_ = tokens.get<std::map<std::string, std::int64_t>>();
     }
 }
 
@@ -248,7 +284,7 @@ void Exposer::stop() {
 }
 
 bool Exposer::is_api_invoker(const http2::Request& req) const {
-    return req.peer_cert_issuer_cn == ccf_ca_name_;
+    return ccf_ca_names_.contains(req.peer_cert_issuer_cn);
 }
 
 // ---- Authentication and authorization ----------------------------------------------------------
@@ -324,6 +360,12 @@ std::optional<http2::Authorization> Exposer::authorize(const http2::Request& req
         const auto t = token ? tokens_.verify(*token) : sbi_core::jwt::VerifyResult{};
         if (!t.valid || !t.claims.contains("exp")) {
             return reject(401, "invalid_token", "the access token failed verification");
+        }
+        {
+            const std::lock_guard lock(mutex_);
+            if (!revoked_tokens_.empty() && revoked_tokens_.contains(sha256(*token))) {
+                return reject(401, "invalid_token", "the access token is revoked");
+            }
         }
         if (t.claims.value("client_id", "") != caller || t.claims.value("iss", "") != caller) {
             return reject(401, "invalid_token", "the access token is another API invoker's");
@@ -600,6 +642,21 @@ void Exposer::start(http2::Server& server) {
                 const std::lock_guard lock(mutex_);
                 known_.erase(id);
             }
+            if (const auto token = info.value("accessToken", ""); !token.empty()) {
+                const auto t = tokens_.verify(token);
+                if (t.valid && t.claims.contains("exp")) {
+                    const std::lock_guard lock(mutex_);
+                    std::erase_if(revoked_tokens_, [now = now_seconds()](const auto& one) {
+                        return one.second <= now;
+                    });
+                    revoked_tokens_[sha256(token)] = t.claims.at("exp").get<std::int64_t>();
+                    if (const auto done = write_private(domain_.state_dir() / "revoked-tokens.json",
+                                                        json(revoked_tokens_).dump());
+                        !done) {
+                        spdlog::error("capif: {}", done.error());
+                    }
+                }
+            }
             spdlog::info("capif: the authorization of {} is revoked", id);
             return http2::Response::json(200, json{{"supportedFeatures", "0"}}.dump());
         },
@@ -676,7 +733,7 @@ json Exposer::description(const Api& api) const {
     json out{{"apiName", api.name},
              {"aefProfiles", json::array({profile})},
              {"description", nf_name_},
-             {"supportedFeatures", "0"},
+             {"supportedFeatures", "80"}, // RNAA: "grantTypes"
              {"shareableInfo", {{"isShareable", settings_.shareable}}}};
     if (!settings_.share_with.empty()) {
         out["shareableInfo"]["capifProvDoms"] = settings_.share_with;
