@@ -152,6 +152,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- The Compose lab opens its ports on its own machine only (`LAB_BIND` opens them), can have another network (`LAB_SUBNET`), and has logins for the operator console: `make lab-operators`
+  ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - A database without traffic for more than a week makes its daily partitions again, and Doris no longer reads the whole CDR table for its statistics
   ([ADR-1034](docs/decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md)).
 - The upgrade from v0.4.0, the way back and the second upgrade are run for real, and eleven faults are corrected; five of them would

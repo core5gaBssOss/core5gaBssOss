@@ -54,24 +54,36 @@ seed_user() { # username
 }
 seed_user shop.agent.lab
 seed_user security.admin.lab
+seed_user operator.lab
+seed_user approver.lab
 
 SHOP_AGENT_PASSWORD="$(cat "${LAB_USERS}/shop.agent.lab.password")"
 SHOP_AGENT_OTP_SECRET="$(cat "${LAB_USERS}/shop.agent.lab.otp-secret")"
 SECURITY_ADMIN_PASSWORD="$(cat "${LAB_USERS}/security.admin.lab.password")"
 SECURITY_ADMIN_OTP_SECRET="$(cat "${LAB_USERS}/security.admin.lab.otp-secret")"
+OPERATOR_PASSWORD="$(cat "${LAB_USERS}/operator.lab.password")"
+OPERATOR_OTP_SECRET="$(cat "${LAB_USERS}/operator.lab.otp-secret")"
+APPROVER_PASSWORD="$(cat "${LAB_USERS}/approver.lab.password")"
+APPROVER_OTP_SECRET="$(cat "${LAB_USERS}/approver.lab.otp-secret")"
 
 python3 - "${SCRIPT_DIR}/realm-5gc-r19-operators.json.tmpl" "${SCRIPT_DIR}/import/realm.json" \
     "${OAM_GUI_CLIENT_SECRET}" "${SHOP_AGENT_PASSWORD}" "${SHOP_AGENT_OTP_SECRET}" \
-    "${SECURITY_ADMIN_PASSWORD}" "${SECURITY_ADMIN_OTP_SECRET}" <<'PYEOF'
+    "${SECURITY_ADMIN_PASSWORD}" "${SECURITY_ADMIN_OTP_SECRET}" \
+    "${OPERATOR_PASSWORD}" "${OPERATOR_OTP_SECRET}" "${APPROVER_PASSWORD}" "${APPROVER_OTP_SECRET}" <<'PYEOF'
 import sys
-tmpl_path, out_path, client_secret, shop_pw, shop_otp, sec_pw, sec_otp = sys.argv[1:8]
+(tmpl_path, out_path, client_secret, shop_pw, shop_otp, sec_pw, sec_otp,
+ op_pw, op_otp, ap_pw, ap_otp) = sys.argv[1:12]
 text = open(tmpl_path).read()
 text = (text
         .replace("__OAM_GUI_CLIENT_SECRET__", client_secret)
         .replace("__SHOP_AGENT_PASSWORD__", shop_pw)
         .replace("__SHOP_AGENT_OTP_SECRET__", shop_otp)
         .replace("__SECURITY_ADMIN_PASSWORD__", sec_pw)
-        .replace("__SECURITY_ADMIN_OTP_SECRET__", sec_otp))
+        .replace("__SECURITY_ADMIN_OTP_SECRET__", sec_otp)
+        .replace("__OPERATOR_PASSWORD__", op_pw)
+        .replace("__OPERATOR_OTP_SECRET__", op_otp)
+        .replace("__APPROVER_PASSWORD__", ap_pw)
+        .replace("__APPROVER_OTP_SECRET__", ap_otp))
 open(out_path, "w").write(text)
 PYEOF
 
