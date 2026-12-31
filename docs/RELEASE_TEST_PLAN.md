@@ -139,6 +139,8 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **Where a real phone is, and the customer's consent, new in v0.6.0** (ADR-1064, ADR-1065): `integration_tests` `NefLocation.*`, with a phone that registers at the real AMF. In the installation, with a UERANSIM phone: an application asks for the place; the drone server, the vehicle server and "Proof of place" get it from the phone, not from a simulated core; without consent nobody gets it.
 
+**Operator console, new look in v0.6.0** (ADR-1066): `render_smoke.py` opens every page of every function. In the installation: change one setting of three functions, approve it as a second person and see it at the function; make a product from the page of the UAE, buy it and compare the charge.
+
 **A name for each application, new in v0.6.0** (ADR-1063): `integration_tests` `NefUeIdentity.*`. With a phone: two applications ask for the phone at the same address and get two names; the location service accepts the name.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.

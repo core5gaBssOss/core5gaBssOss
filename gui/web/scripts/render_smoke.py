@@ -5,7 +5,9 @@ by Playwright's router), opens each screen, and fails on any page error, console
 violation or JSON Forms "No applicable renderer/cell". It proves the bundle renders the derived
 schemas under the production CSP; it does not exercise the BFF (the gtest security suite does).
 
-Usage: render_smoke.py <dist_dir> [screenshot of the included amounts] [and of the nodes] [and of the products]   (needs the `playwright` Python package + its Chromium)
+Every page of every network function is opened with the settings that it is shipped with (ADR-1066).
+
+Usage: render_smoke.py <dist_dir> [folder for pictures]   (needs the `playwright` Python package + its Chromium)
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import json
 import mimetypes
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -26,7 +29,7 @@ ME = {"userId": "u1", "username": "agent.a", "displayName": "Agent A", "orgUnit"
       "permissions": ["customer_order:create", "customer_order:read", "product_offering:read",
                       "product_offering:create", "product_offering_price:read",
                       "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage", "customer_consent:manage",
-                      "node_status:read", "nf_restart:request", "purse:manage", "charging_fact:read", "charging_fact:set", "charge:read"]}
+                      "node_status:read", "nf_restart:request", "li_config:read", "purse:manage", "charging_fact:read", "charging_fact:set", "charge:read"]}
 NOW = int(time.time() * 1000)
 
 
@@ -40,13 +43,40 @@ def node(name, title, group, version=0, instances=()):
         for i, (running, v, db) in enumerate(instances, 1)]}
 
 
+REPO = Path(__file__).parents[3]
+SCHEMAS = {p.name.removesuffix(".schema.json"): json.loads(p.read_text())
+           for p in sorted((REPO / "gui/web/src/schemas/nf-config").glob("*.schema.json"))}
+# Two need a person, one is down, one has never started, and all of the others run.
+SPECIAL = {"udr": (3, [(True, 2, True)]), "smf": (0, [(True, 0, False)]), "chf": (1, [(True, 1, True), (False, 1, True)]),
+           "smsc": (0, [(False, 0, True)]), "gmlc": (None, []), "amf": (0, [(True, 0, True), (True, 0, True)])}
 NODES = {"central": True, "answers": True, "nodes": [
-    node("amf", "Access and mobility", "Core network", 0, [(True, 0, True), (True, 0, True)]),
-    node("udr", "Subscriber data store", "Core network", 3, [(True, 2, True)]),
-    node("smf", "Session management", "Core network", 0, [(True, 0, False)]),
-    node("chf", "Charging", "Charging and business", 1, [(True, 1, True), (False, 1, True)]),
-    node("smsc", "SMS centre", "Voice and messages", 0, [(False, 0, True)]),
-    node("gmlc", "Location gateway", "Core network", None)]}
+    node(name, schema.get("description", ""), schema.get("x-group", "Other"), *SPECIAL.get(name, (0, [(True, 0, True)])))
+    for name, schema in SCHEMAS.items()]}
+
+
+REPORTS = [0]
+
+
+def next_report():
+    """Ten seconds later: each function has answered more requests, not always as many."""
+    REPORTS[0] += 1
+    for i, one in enumerate(NODES["nodes"]):
+        for instance in one["instances"]:
+            if instance["running"]:
+                instance["seen"] += 10_000
+                instance["answers"]["good"] += (30 + 11 * (REPORTS[0] % 3)) * (len(SCHEMAS) - i)
+
+
+def shipped(name):
+    """The settings that a function is shipped with, as the server shows them."""
+    file = REPO / "config" / f"{'nwdaf' if name == 'nwdaf-mtlf' else name}.json"
+    content = {k: v for k, v in json.loads(file.read_text()).items() if not k.startswith("//")}
+    if name == "amf":
+        content["told_parameters"] = {"rules": [{}]}  # ADR-1051: one that is not filled in yet
+    return {"nf": name, "editable": True, "started": True, "apply": "restart", "content": content, "versions": [
+        {"version": 1, "createdBy": "anna", "createdAt": "2026-12-30", "appliedAt": "2026-12-30", "comment": "first"}]}
+
+
 API = {
     "/api/me": ME,
     "/api/nodes": NODES,
@@ -71,19 +101,16 @@ API = {
     "/api/provisioning/included/imsi-999700000000001": [
         {"product": "Family Circle", "productOfferingId": "p", "name": "data", "unit": "octets", "left": 12.5e9,
          "held": 512e6, "until": "2027-01-29T12:00:00Z", "leftForThisMember": 2e9}],
-    "/api/config/product-catalog": {
-        "nf": "product-catalog", "editable": True, "apply": "restart",
-        "content": {"port": 7785, "db_pool_size": 16, "advertised_ipv4": "127.0.0.1",
-                    "metrics_bind_address": "0.0.0.0:9473", "database_url": "********"},
-        "versions": [{"version": 1, "createdBy": "(imported from file)", "createdAt": "x",
-                      "appliedAt": "x", "comment": "imported from file"}]},
-    "/api/config/amf": {
-        "nf": "amf", "editable": True, "apply": "restart", "versions": [],
-        "content": {"told_parameters": {"rules": [{}]}}},
 }
 
 
 TEMPLATES = json.loads((Path(__file__).parents[1] / "src/schemas/product-templates.json").read_text())["templates"]
+
+
+def go(page, *names):
+    """Through the menu, as a person does."""
+    for name in names:
+        page.locator(".sidebar nav").get_by_role("link", name=name, exact=True).click()
 
 
 def name_people(page):
@@ -99,10 +126,14 @@ def named(template):
 
 def products(page, posted: list, problems: list[str]) -> None:
     """ADR-1043: each ready product goes through the form unchanged, and one is made by hand."""
-    page.get_by_role("button", name="Products", exact=True).click()
+    go(page, "Products")
     page.wait_for_selector("td:has-text('Old plan')")
-    page.get_by_role("button", name="Show").click()
+    page.get_by_role("button", name="Show", exact=True).click()
     page.wait_for_selector("td:has-text('3 EUR for 1 GB')")
+    go(page, "Ready products")
+    page.get_by_label("Find a ready product").fill("Family")
+    page.get_by_role("button", name="Use it").first.click()
+    page.get_by_role("heading", name="New product").wait_for()
     page.get_by_label("Change reason *").fill("test")
     propose = page.get_by_role("button", name="Propose product")
     offered = [t for t in TEMPLATES if "product" in t]
@@ -121,11 +152,6 @@ def products(page, posted: list, problems: list[str]) -> None:
         if not posted or posted[0][1] != named(template["product"]):
             said = page.locator(".errors li").all_inner_texts()
             problems.append(f"template {template['name']}: {said or posted}")
-    if len(sys.argv) > 4:
-        page.get_by_label("Product template").select_option(
-            str(next(i for i, t in enumerate(offered) if t["product"]["prices"][0].get("chargedIf"))))
-        page.screenshot(path=sys.argv[4], full_page=True)
-
     page.get_by_role("button", name="Empty form").click()
     page.get_by_label("Product Name").fill("By hand")
     page.get_by_label("Price 1 Name").fill("town data")
@@ -152,12 +178,13 @@ def products(page, posted: list, problems: list[str]) -> None:
         "chargedIf": {"fact": "arrived", "test": "is", "value": True}}]}
     if posted[0][1] != want:
         problems.append(f"the product made by hand: {posted}")
+    go(page, "Products")
     page.get_by_role("button", name="Take out of sale").click()
     page.wait_for_timeout(100)
     if posted[-1] != ("/api/products/77/sale", {"sellable": False}):
         problems.append(f"out of sale: {posted[-1]}")
 
-    page.get_by_role("button", name="Purses", exact=True).click()
+    go(page, "Purses")
     page.get_by_label("Name of the purse").fill("trip")
     page.get_by_role("button", name="Show purse").click()
     page.get_by_role("button", name="imsi-2 confirmed").wait_for()
@@ -171,7 +198,7 @@ def products(page, posted: list, problems: list[str]) -> None:
     if posted[-1] != ("/api/provisioning/purse", {**named(purses[0]), "purse": "mine"}):
         problems.append(f"purse: {posted[-1]} {page.locator('.errors li').all_inner_texts()}")
 
-    page.get_by_role("button", name="Charging", exact=True).click()
+    go(page, "What prices depend on")
     page.get_by_label("Subject").fill("slice-1")
     page.get_by_role("button", name="Show facts").click()
     page.wait_for_selector("td:has-text('Load of the slice in percent')")
@@ -189,8 +216,8 @@ def products(page, posted: list, problems: list[str]) -> None:
 
 def told(page) -> None:
     """ADR-1051: a rule offers what the function has, one level after the other."""
-    page.get_by_role("button", name="NF configuration").click()
-    page.locator("select").first.select_option("amf")
+    page.goto("https://oam.test/#/nf/amf/parameters")
+    page.locator("fieldset, .array-table-layout, .control").first.wait_for()
     field = lambda name: page.locator(f"input[id*='{name}'][list]").first
     offers = lambda name, text: page.wait_for_function(
         "([id, text]) => [...document.getElementById(id).list.options].some((o) => o.value === text)",
@@ -205,7 +232,101 @@ def told(page) -> None:
     offers("subject", "ue")
 
 
-def main(dist: Path) -> int:
+PARTS = 4  # browsers that share the functions
+WANTED = [*SCHEMAS, "nwdaf-mtlf"]
+
+
+def open_menu(page):
+    for group in page.locator(".sidebar .group[aria-expanded=false]").all_inner_texts():
+        page.locator(".sidebar .group", has_text=group.split("\n")[0]).click()
+
+
+def menu(page, problems: list[str]) -> None:
+    """ADR-1066: each function is in the menu, and the menu can be searched."""
+    page.get_by_label("Search the menu").fill("no such thing")
+    page.locator(".sidebar a.nf").first.wait_for(state="detached")
+    page.get_by_label("Search the menu").fill("")
+    open_menu(page)
+    links = page.locator(".sidebar a.nf").evaluate_all("all => all.map((a) => a.getAttribute('href'))")
+    if sorted(links) != sorted(f"#/nf/{name}" for name in WANTED):
+        problems.append(f"functions in the menu: {set(links) ^ {f'#/nf/{n}' for n in WANTED}}")
+
+
+def functions(page, names: list[str], problems: list[str]) -> int:
+    """Each entry of the menu of each function shows something."""
+    pages = 0
+    open_menu(page)
+    for name in names:
+        page.locator(f".sidebar a.nf[href='#/nf/{name}']").click()
+        page.locator(f".submenu a[href='#/nf/{name}/status'].active").wait_for()
+        entries = page.locator(".submenu a").evaluate_all("all => all.map((a) => a.getAttribute('href'))")
+        seen = set()
+        for entry in entries:
+            page.locator(f".submenu a[href='{entry}']").click()
+            page.locator(f".submenu a[href='{entry}'].active").wait_for()
+            pages += 1
+            if "/settings/" in entry:
+                page.locator(".schema-form .control, .schema-form fieldset").first.wait_for()
+                seen |= set(page.locator(".schema-form [id^='#/properties/']").evaluate_all(
+                    "all => all.map((e) => e.id.split('/')[2])"))
+            page.locator(".page .panel h3").first.wait_for()
+            text = page.locator(".page").inner_text()
+            for bad in ("Loading...", "No applicable", "undefined", "[object Object]", "not available"):
+                if bad in text and not (bad == "Loading..." and page.locator(".page", has_text=bad).count() == 0):
+                    problems.append(f"{entry}: {bad}")
+        if page.locator("aside.changes").count():
+            problems.append(f"{name}: opening its pages changed {page.locator('aside.changes').inner_text()[:200]}")
+    return pages
+
+
+def change(page, posted: list, problems: list[str]) -> None:
+    # One setting is changed, kept while I look elsewhere, and sent with a reason.
+    page.goto("https://oam.test/#/nf/amf/find/amf_set_id")
+    field = page.locator("input[id*='amf_set_id']")
+    field.fill("5")
+    page.wait_for_selector("text=1 changed setting of AMF, not sent")
+    go(page, "Reference points")
+    page.wait_for_selector("td:has-text('N4')")
+    page.goto("https://oam.test/#/nf/amf")
+    page.wait_for_selector("text=1 changed setting of AMF, not sent")
+    page.get_by_label("Change reason *").fill("a second set")
+    posted.clear()
+    page.get_by_role("button", name="Submit change for approval").click()
+    page.wait_for_selector("text=Sent. A second person decides under Approvals.")
+    if posted != [("/api/config/amf", {"content": {**shipped("amf")["content"], "amf_set_id": 5}, "reason": "a second set"})]:
+        problems.append(f"changed setting: {str(posted)[:300]}")
+    # From a function to a new product for its service.
+    page.goto("https://oam.test/#/nf/uae/products")
+    page.locator(".chip", has_text="Drone traffic").get_by_role("button", name="New product").click()
+    page.get_by_role("heading", name="New product").wait_for()
+    page.wait_for_selector("summary:has-text('Drone traffic')")
+
+
+def pictures(page, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto("https://oam.test/#/nf/amf")
+    page.reload()  # as a person finds it: nothing is changed, and the menu is closed
+    page.locator(".submenu").wait_for()
+    for theme in ("daylight", "midnight", "contrast"):
+        page.get_by_label("Colour theme").select_option(theme)
+        for name, where in (("overview", ""), ("functions", "functions"), ("amf-status", "nf/amf"), ("amf-settings", "nf/amf/settings/security"),
+                            ("chf-products", "nf/chf/products"), ("uae-products", "nf/uae/products"), ("ready", "products/ready"),
+                            ("new-product", "products/new"), ("points", "points")):
+            page.goto(f"https://oam.test/#/{where}")
+            page.wait_for_timeout(150)
+            page.locator(".sidebar").evaluate("e => e.scrollTo(0, 0)")
+            page.screenshot(path=folder / f"{name}-{theme}.png")
+    page.set_viewport_size({"width": 400, "height": 850})
+    page.goto("https://oam.test/#/nf/amf")
+    page.wait_for_timeout(150)
+    page.screenshot(path=folder / "phone.png")
+
+
+def session(dist: Path, part: int) -> tuple[list[str], int]:
+    """One browser. Part 0 walks through the screens, each other part opens its share of the functions."""
+    pages = 0
+    html = ""
     problems: list[str] = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -223,7 +344,11 @@ def main(dist: Path) -> int:
                 if route.request.method == "POST":
                     posted.append((path, route.request.post_data_json))
                     return route.fulfill(status=202, content_type="application/json", body="{}")
-                body = API.get(path)
+                if path == "/api/nodes":
+                    next_report()
+                body = shipped(path.rsplit("/", 1)[1]) if path.startswith("/api/config/") else API.get(path)
+                if body is None and path.startswith("/api/nodes/"):  # a function without anything of its own
+                    body = {"databases": [], "editable": True, "history": []}
                 return route.fulfill(status=200 if body is not None else 404,
                                      content_type="application/json",
                                      body=json.dumps(body if body is not None else {}))
@@ -236,37 +361,43 @@ def main(dist: Path) -> int:
 
         page.route("**/*", handle)
         page.goto("https://oam.test/")
-        # ADR-1022: two run, two need attention, one is down, one has never started.
-        page.wait_for_selector("text=Database connections answer")
-        for state, count in (("Running", 2), ("Needs attention", 2), ("Down", 1), ("Not started", 1)):
-            page.wait_for_selector(f"button.tile:has-text('{count} {state}')")
-        page.get_by_role("button", name="udr").click()
+        if part:
+            pages = functions(page, WANTED[part - 1::PARTS], problems)
+            browser.close()
+            return problems, pages
+        # ADR-1022: what the functions say about themselves.
+        page.wait_for_selector("text=connections answer")
+        for state, count in (("Running", len(SCHEMAS) - 4), ("Needs attention", 2), ("Down", 1), ("Not started", 1)):
+            page.locator("a.tile", has_text=state).get_by_text(str(count), exact=True).wait_for()
+        page.locator("a.tile", has_text="Down").click()
+        page.locator("a.card", has_text="SMSC").wait_for()
+        page.goto("https://oam.test/#/nf/udr")
         page.wait_for_selector("text=These changed settings take effect with a restart: udr_storage_backend.")
+        page.goto("https://oam.test/#/nf/udr/databases")
         page.wait_for_selector("td:has-text('postgres-udr:5432')")
         page.wait_for_selector("td:has-text('Answers in 0.8 ms')")
         page.get_by_role("button", name="Change", exact=True).click()
         page.wait_for_selector("text=New password (empty: it stays)")
-        if len(sys.argv) > 3:
-            page.screenshot(path=sys.argv[3], full_page=True)
-        page.get_by_role("button", name="Onboarding").click()
-        page.wait_for_selector("text=Customer onboarding")
-        for label in ("Company limits", "Catalog", "NF configuration", "Onboarding"):
-            page.get_by_role("button", name=label).click()
-            page.wait_for_timeout(300)
+        page.goto("https://oam.test/#/nf/udr/history")
+        page.wait_for_selector("td:has-text('max_tps')")
+        menu(page, problems)
+        change(page, posted, problems)
+        page.goto("https://oam.test/#/overview")
+        page.locator(".chart svg .line").wait_for(timeout=25_000, state="attached")
         told(page)
         products(page, posted, problems)
-        page.get_by_role("button", name="Catalog").click()
+        go(page, "TM Forum catalog")
         page.wait_for_selector("text=Propose a new productOffering")
         html = page.content()
-        page.get_by_role("button", name="Onboarding").click()
+        go(page, "Company limits", "Customer consent", "Approvals", "Onboarding")
         page.wait_for_selector("text=Submit order")
         html += page.content()
         page.get_by_label("SUPI", exact=True).last.fill("imsi-999700000000001")
-        page.get_by_role("button", name="Show").click()  # ADR-1006
+        page.get_by_role("button", name="Show", exact=True).click()  # ADR-1006
         for text in ("Family Circle", "12.50 GB", "0.51 GB", "2.00 GB"):
             page.wait_for_selector(f"td:has-text('{text}')")
         if len(sys.argv) > 2:
-            page.locator("table").last.screenshot(path=sys.argv[2])
+            pictures(page, Path(sys.argv[2]))
         browser.close()
     for needle in ("No applicable renderer", "No applicable cell"):
         if needle in html:
@@ -275,10 +406,19 @@ def main(dist: Path) -> int:
         problems.append("a password-type input exists (browsers would offer to save SIM keys)")
     if 'class="secret"' not in html:
         problems.append("the SIM key inputs are not rendered with the secret cell")
+    return problems, pages
+
+
+def main(dist: Path) -> int:
+    with ProcessPoolExecutor(PARTS + 1) as pool:
+        found = list(pool.map(session, [dist] * (PARTS + 1), range(PARTS + 1)))
+    problems = [one for part, _ in found for one in part]
+    pages = sum(n for _, n in found)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print("render smoke OK: all screens rendered under the production CSP, no errors")
+    print(f"render smoke OK: all screens rendered under the production CSP, no errors; "
+          f"{pages} pages of {len(SCHEMAS) + 1} network functions")
     return 0
 
 

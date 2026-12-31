@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { call, type ApiResult } from './api';
 import { prune, SchemaForm } from './forms/SchemaForm';
-import { FunctionName } from './forms/told';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
 import { ProductView } from './products';
@@ -20,10 +19,6 @@ const orderSchema = orderSchemaJson as Schema;
 const changeSchema = changeSchemaJson as Schema;
 const companyLimitSchema = companyLimitSchemaJson as Schema;
 const consentSchema = consentSchemaJson as Schema;
-const nfSchemas = import.meta.glob('./schemas/nf-config/*.schema.json', { eager: true, import: 'default' }) as Record<
-  string,
-  Schema
->;
 
 const valid = (schema: Schema, data: unknown): string[] => validate(schema, data);
 
@@ -415,132 +410,6 @@ export function ApprovalsScreen() {
           )}
         </article>
       ))}
-      <Result r={result} />
-    </section>
-  );
-}
-
-// ---- NF configuration -------------------------------------------------------------------------
-
-interface ConfigView {
-  nf: string;
-  editable: boolean;
-  started: boolean;
-  apply: string;
-  content: unknown;
-  versions: { version: number; createdBy: string; createdAt: string; appliedAt: string; comment: string }[];
-}
-
-export function ConfigScreen({ can }: { can: (permission: string) => boolean }) {
-  const all = Object.keys(nfSchemas)
-    .map((p) => p.replace(/^.*\/(.*)\.schema\.json$/, '$1'))
-    .filter((n) => can(n.startsWith('li-') ? 'li_config:read' : 'nf_config:read'))
-    .concat(can('nf_config:read') ? ['nwdaf-mtlf'] : []) // a second NWDAF with settings of its own (ADR-0517)
-    .sort();
-  const [nf, setNf] = useState(all.includes('product-catalog') ? 'product-catalog' : (all[0] ?? ''));
-  const canChange = can(nf.startsWith('li-') ? 'li_config:change' : 'nf_config:change');
-  const [view, setView] = useState<ConfigView | null>(null);
-  const [data, setData] = useState<unknown>(null);
-  const [reason, setReason] = useState('');
-  const [result, setResult] = useState<ApiResult | null>(null);
-  const schema = nfSchemas[`./schemas/nf-config/${nf === 'nwdaf-mtlf' ? 'nwdaf' : nf}.schema.json`];
-  const load = useCallback(
-    () =>
-      void call('GET', `/api/config/${nf}`).then((r) => {
-        setResult(r.ok ? null : r);
-        const v = r.ok ? (r.body as ConfigView) : null;
-        setView(v);
-        setData(v?.content ?? null);
-      }),
-    [nf],
-  );
-  useEffect(load, [load]);
-  const review = (schema as { 'x-review'?: string[] })['x-review'] ?? [];
-  return (
-    <section>
-      <h2>Network function configuration</h2>
-      <p className="note">
-        Schemas are derived from each component's config file and source. The settings are kept in one place for all
-        instances of a component. A component reads them when it starts: an approved change takes effect with the next
-        restart, which you ask for under Nodes. A component's own addresses stay in its file.
-      </p>
-      <select value={nf} onChange={(e) => setNf(e.target.value)}>
-        {all.map((n) => (
-          <option key={n}>{n}</option>
-        ))}
-      </select>
-      {review.length > 0 && (
-        <details>
-          <summary>{review.length} open review item(s) in this schema</summary>
-          <ul>
-            {review.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {view && schema && (
-        <>
-          <p>
-            {view.editable
-              ? 'Editable (four-eyes)'
-              : view.started === false
-                ? 'This component has never started: these are its shipped settings'
-                : 'Read-only'} -- applies on: {view.apply}
-          </p>
-          <FunctionName.Provider value={nf === 'nwdaf-mtlf' ? 'nwdaf' : nf}>
-            <SchemaForm schema={schema} data={data} readonly={!view.editable || !canChange} onChange={(d) => setData(d)} />
-          </FunctionName.Provider>
-          {view.editable && canChange && (
-            <>
-              <label>
-                Change reason * <input value={reason} onChange={(e) => setReason(e.target.value)} />
-              </label>
-              <button onClick={() => void call('POST', `/api/config/${nf}`, { content: data, reason }).then(setResult)}>
-                Submit change for approval
-              </button>
-            </>
-          )}
-          <h3>Versions</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>v</th>
-                <th>by</th>
-                <th>created</th>
-                <th>applied</th>
-                <th>comment</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {view.versions.map((v) => (
-                <tr key={v.version}>
-                  <td>{v.version}</td>
-                  <td>{v.createdBy}</td>
-                  <td>{v.createdAt}</td>
-                  <td>{v.appliedAt}</td>
-                  <td>{v.comment}</td>
-                  <td>
-                    {view.editable && canChange && (
-                      <button
-                        onClick={() =>
-                          void call('POST', `/api/config/${nf}/rollback`, {
-                            version: v.version,
-                            reason: reason || `rollback to v${v.version}`,
-                          }).then(setResult)
-                        }
-                      >
-                        Propose rollback
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
       <Result r={result} />
     </section>
   );

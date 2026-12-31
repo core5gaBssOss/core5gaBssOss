@@ -955,7 +955,8 @@
   "ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md",
   "ADR-1063-every-application-knows-a-phone-by-its-own-name.md",
   "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md",
-  "ADR-1065-a-customer-agrees-to-be-located-or-is-not.md"
+  "ADR-1065-a-customer-agrees-to-be-located-or-is-not.md",
+  "ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -13,6 +13,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with
   `location_consent` switched on, no application learns the place of a customer who has not agreed, and a consent that
   is taken back stops the next report ([ADR-1065](docs/decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md)).
+- Operator console with the product's logo, colour themes and detailed menus. Every network function has its own page: status,
+  settings by topic, products and prices, interfaces, databases, history and restart
+  ([ADR-1066](docs/decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md)).
 - **Every application knows a phone by its own name:** the core tells an allowed application who the phone at an
   address is, with a name that no other application can match
   ([ADR-1063](docs/decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md)).

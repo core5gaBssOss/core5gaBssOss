@@ -4,30 +4,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { call, type ApiResult } from './api';
+import { Ready } from './functions';
 import { prune, SchemaForm } from './forms/SchemaForm';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
+import { SERVICES, TEMPLATES, type Template } from './menus';
 import { ParameterPicker, useParameters, ValueInput } from './parameters';
 import productSchemaJson from './schemas/product.schema.json';
-import templatesJson from './schemas/product-templates.json';
 import purseSchemaJson from './schemas/provisioning-purse.schema.json';
 
 type Obj = Record<string, unknown>;
-interface Template {
-  group: string;
-  number?: number;
-  name: string;
-  idea?: string;
-  product?: Obj;
-  purse?: Obj;
-  members?: number;
-  memberLimits?: Obj;
-}
-
 const productSchema = productSchemaJson as unknown as Schema;
 const priceSchema = ((productSchema.properties as Record<string, Schema>).prices.items ?? {}) as Schema;
-const templates = templatesJson.templates as unknown as Template[];
-const services = templatesJson.services;
+const templates = TEMPLATES;
+const services = SERVICES;
 const words = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 const serviceName = (group: unknown) => services.find((s) => s.ratingGroup === group)?.title ?? `rating group ${String(group)}`;
 
@@ -99,7 +89,7 @@ export function ProductView({ product }: { product: Obj }) {
             const rules = Object.keys(p).filter((k) => !['name', 'services', 'amount', 'unit', 'price', 'when'].includes(k));
             return (
               <tr key={i}>
-                <td>{String(p.name)}</td>
+                <td>{String(p.name ?? '')}</td>
                 <td>{((p.services ?? []) as unknown[]).map(serviceName).join(', ')}</td>
                 <td>
                   {shown(p.price)} {currency} for {shown(p.amount)} {String(p.unit)}
@@ -358,7 +348,10 @@ function TemplateChoice({ list, label, onChoose }: { list: Template[]; label: st
   );
 }
 
-export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
+export type ProductsView = 'list' | 'ready' | 'new';
+
+export function ProductsScreen(props: { view: ProductsView; canPropose: boolean; draft: Obj | null; onDraftTaken: () => void }) {
+  const { view, canPropose, draft, onDraftTaken } = props;
   const [list, setList] = useState<{ id: string; product: Obj }[] | null>(null);
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState('');
@@ -386,6 +379,11 @@ export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
     setErrors([]);
     setResult(null);
   };
+  useEffect(() => {
+    if (!draft) return;
+    start(draft, null);
+    onDraftTaken();
+  }, [draft, onDraftTaken]);
   const send = async (path: string, body: unknown) => {
     if (!reason.trim()) return setErrors(['a change reason is required: a second person decides']);
     setErrors([]);
@@ -402,8 +400,29 @@ export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
   const setPrices = (next: Obj[]) => setProduct({ ...product, prices: next });
   return (
     <section className="products">
-      <h2>Products</h2>
-      <p>
+      <h2>{view === 'list' ? 'Products' : view === 'ready' ? 'Ready products' : 'New product'}</h2>
+      {view === 'ready' && (
+        <>
+          <p className="note">
+            The products of the release tests. Use one as it is, or change its prices and rules before you propose it. Some ask for a
+            fact that a function or a partner has to tell first.
+          </p>
+          <Ready
+            list={templates.filter((t) => t.product)}
+            onUse={
+              canPropose
+                ? (t) => {
+                    start(t.product!, t);
+                    window.location.hash = '#/products/new';
+                  }
+                : undefined
+            }
+          />
+        </>
+      )}
+      {view === 'list' && (
+      <>
+      <p className="toolbar">
         <input value={filter} placeholder="search for a product" onChange={(e) => setFilter(e.target.value)} />{' '}
         <button onClick={refresh}>Refresh</button> {list === null ? 'Loading...' : `${rows.length} of ${list.length} products`}
       </p>
@@ -434,7 +453,14 @@ export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
                   <button onClick={() => setOpen(open === id ? '' : id)}>{open === id ? 'Hide' : 'Show'}</button>
                   {canPropose && (
                     <>
-                      <button onClick={() => start(p, null)}>Copy into the form</button>
+                      <button
+                        onClick={() => {
+                          start(p, null);
+                          window.location.hash = '#/products/new';
+                        }}
+                      >
+                        Copy and change
+                      </button>
                       <button onClick={() => void send(`/api/products/${encodeURIComponent(id)}/sale`, { sellable: !p.sellable })}>
                         {p.sellable ? 'Take out of sale' : 'Sell again'}
                       </button>
@@ -447,10 +473,19 @@ export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
         </tbody>
       </table>
       {rows.length > 200 && <p className="note">The first 200 are shown: search for the others.</p>}
-      {open && rows.some((r) => r.id === open) && <ProductView product={rows.find((r) => r.id === open)!.product} />}
       {canPropose && (
+        <label className="control">
+          Change reason * <input value={reason} onChange={(e) => setReason(e.target.value)} />
+          <span className="note">It is needed to take a product out of sale, or to sell it again.</span>
+        </label>
+      )}
+      <Errors errors={errors} />
+      {open && rows.some((r) => r.id === open) && <ProductView product={rows.find((r) => r.id === open)!.product} />}
+      </>
+      )}
+      {view === 'new' && !canPropose && <p className="empty">You can look at products, not propose them.</p>}
+      {view === 'new' && canPropose && (
         <>
-          <h3>New product</h3>
           <p className="note">
             Customers keep the product they bought. To change one, copy it, propose the new one and take the old one out of sale.
           </p>
@@ -513,7 +548,7 @@ export function ProductsScreen({ canPropose }: { canPropose: boolean }) {
             Change reason * <input value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <Errors errors={errors} />
-          <button onClick={propose}>Propose product</button>
+          <button className="primary" onClick={propose}>Propose product</button>
         </>
       )}
       <Outcome r={result} />

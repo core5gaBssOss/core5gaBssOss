@@ -957,6 +957,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1063](decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md) Every application knows a phone by its own name
 - [1064](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
 - [1065](decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md) A customer agrees to be located, or is not
+- [1066](decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md) The operator console is a product: brand, themes, detailed menus and a page for every function
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
