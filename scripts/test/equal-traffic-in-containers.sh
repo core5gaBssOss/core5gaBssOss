@@ -3,7 +3,7 @@
 # balances and Doris. The load run does the same with 100,000 customers.
 #
 #   scripts/test/equal-traffic-in-containers.sh <build directory> <UERANSIM build directory> [output dir]
-#   TOTAL: CDR rows (22680), CUSTOMERS (1080): scripts/e2e-voice/equal_plan.py says whether every case fits
+#   TOTAL: CDR rows (52750), CUSTOMERS (1080): scripts/e2e-voice/equal_plan.py says whether every case fits
 set -euo pipefail
 charging=1 bss=1 phone=0
 # shellcheck source=scripts/test/phone-in-containers.sh
@@ -13,7 +13,7 @@ docker cp -q "$tools" "$id-core:/tmp/tools"
 equal() { docker exec -e CERT_DIR="$home/certs" "$id-core" python3 /tmp/tools/equal_traffic.py "$@"; }
 now=$(($(date +%s) % 10000 * 50000)) # other customers in each run, when Doris is reused
 first=$((999701000000000 + now))
-size=(--total "${TOTAL:-22680}" --customers "${CUSTOMERS:-1080}" --first-imsi "$first")
+size=(--total "${TOTAL:-52750}" --customers "${CUSTOMERS:-1080}" --first-imsi "$first")
 
 equal shared-balances "${size[@]}" > "$out/shared.sql"
 docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging < "$out/shared.sql"
