@@ -315,6 +315,7 @@ int main() {
 
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, scscf_tls());
+    server.set_nf_instance_id(instance_id);
     // Nhss_imsUECM DeregistrationNotification. A notification carries no access token (TS 33.501
     // 13.4.1.0); mutual TLS authenticates the HSS.
     server.add_route(

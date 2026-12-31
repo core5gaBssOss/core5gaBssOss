@@ -47,9 +47,12 @@ Kept kept_of(const json& stored) {
 Provisioning::Provisioning(Settings settings,
                            ue_tracking::Resources& servers,
                            ue_tracking::Resources& subscriptions,
+                           ue_tracking::Resources& of_partners,
                            nf_config::StateMap& phones,
                            const sbi_core::http2::TlsConfig& tls)
     : settings_(std::move(settings)), servers_(servers), subscriptions_(subscriptions),
+      of_partners_(of_partners),
+      partners_(settings_.partners, settings_.nrf_base, settings_.instance_id, tls),
       nef_client_(tls), asking_(tls), phones_client_(tls),
       nef_token_(asking_,
                  settings_.nrf_base + "/oauth2/token",
@@ -150,9 +153,21 @@ json Provisioning::locate(const std::string& gpsi) {
 
 json Provisioning::answer(Wanted wanted, const std::string& gpsi) {
     if (!wanted.place.known()) {
-        add_user_location(wanted.place, locate(gpsi));
+        wanted.user_location = locate(gpsi);
+        add_user_location(wanted.place, wanted.user_location);
     }
-    return edn_configuration(servers(), wanted, settings_.edns, Clock::now(), settings_.valid);
+    auto found =
+        edn_configuration(servers(), wanted, settings_.edns, Clock::now(), settings_.valid);
+    // TS 23.558 8.17.2.4: "when required to retrieve [...] from a partner ECS".
+    return found.empty() ? partners_.ask(wanted) : found;
+}
+
+json Provisioning::answer(const Partner& partner, const json& request) const {
+    return edn_configuration(shared_with(partner, servers()),
+                             wanted_by_partner(request),
+                             settings_.edns,
+                             Clock::now(),
+                             settings_.valid);
 }
 
 json Provisioning::answer(Kept& subscription) {
@@ -169,6 +184,7 @@ void Provisioning::changed() {
     if (!notices_.try_post([this] {
             telling_ = false;
             tell();
+            tell_partners();
         })) {
         telling_ = false;
     }
@@ -202,6 +218,28 @@ void Provisioning::tell() {
         if (auto latest = subscriptions_.get(id); latest.has_value()) {
             (*latest)["told"] = news;
             subscriptions_.replace(id, std::move(*latest));
+        }
+    }
+}
+
+// ServProvNotif, TS 29.558 6.5.2.6.
+void Provisioning::tell_partners() {
+    for (const auto& [id, stored] : of_partners_.all()) {
+        const auto kept = kept_of(stored);
+        const auto* partner = partner_of(partners(), kept.owner);
+        if (kept.over(Clock::now()) || partner == nullptr) {
+            continue; // the agreement may have ended
+        }
+        const auto now = answer(*partner, kept.content);
+        const auto news = without_times(now);
+        if (news == kept.told ||
+            (!now.empty() && !send(kept.content.at("notifUri").get<std::string>(),
+                                   {{"subscId", id}, {"ednConfigInfo", now}}))) {
+            continue;
+        }
+        if (auto latest = of_partners_.get(id); latest.has_value()) {
+            (*latest)["told"] = news;
+            of_partners_.replace(id, std::move(*latest));
         }
     }
 }
@@ -253,6 +291,11 @@ void Provisioning::expire() {
     for (const auto& [id, stored] : subscriptions_.all()) {
         if (kept_of(stored).over(now)) {
             phones_gone = subscriptions_.remove(id) || phones_gone;
+        }
+    }
+    for (const auto& [id, stored] : of_partners_.all()) {
+        if (kept_of(stored).over(now)) {
+            of_partners_.remove(id);
         }
     }
     if (servers_gone) {

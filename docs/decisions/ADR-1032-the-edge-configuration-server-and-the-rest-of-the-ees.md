@@ -1,6 +1,6 @@
 ## ADR-1032: The Edge Configuration Server and the rest of the EES, procedures
 
-**Date:** 2026-12-31. **Status:** Accepted: the user approved the five steps on 2026-12-31. Step 1 is built.
+**Date:** 2026-12-31. **Status:** Accepted: the user approved the five steps on 2026-12-31. Step 1 is built; step 2 but for one API (ADR-1045).
 Point 1 of ADR-1024, first part. Builds on ADR-0927 (the EES).
 
 **Step 1, built.** `nfs/ecs` serves the three APIs of step 1, and `nfs/ees` registers itself there when `ecs.enabled` is set.

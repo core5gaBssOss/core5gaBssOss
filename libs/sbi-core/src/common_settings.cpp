@@ -21,6 +21,8 @@ void apply_common_settings(http2::Server& server, const nlohmann::json& settings
         if (!scp.empty() && !scp.starts_with("https://")) {
             throw std::runtime_error("scp_base_url: no https address");
         }
+        server.set_told_parameters(settings.value("told_parameters", nlohmann::json::object()),
+                                   settings.value("nrf_base_url", std::string{}));
         http2::alternatives::use(std::move(table));
         http2::indirect::use_scp(scp);
         server.set_tps_limit(limit.sustained_tps, limit.burst);

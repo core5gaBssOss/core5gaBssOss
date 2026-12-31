@@ -23,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include "partners.hpp"
 #include "provisioning.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -221,6 +222,17 @@ protected:
             resp.status = 204;
             return resp;
         });
+        // The server of another provider, for a phone here (ADR-1045).
+        outside_.add_route("POST", "/eecs-esp/v1/request", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            asked_partner.push_back(json::parse(req.body));
+            http2::Response none;
+            none.status = 404;
+            return partner_has.is_null()
+                       ? none
+                       : http2::Response::json(
+                             200, json{{"ednConfigInfo", json::array({partner_has})}}.dump());
+        });
         outside_.start();
         for (int i = 0; i < 3; ++i) {
             threads_.emplace_back([this] { ioc_.run(); });
@@ -307,7 +319,8 @@ protected:
         req.headers.emplace("content-type", "application/x-www-form-urlencoded");
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
                    "&scope=eecs-eesregistration%20eecs-serviceprovisioning%20"
-                   "eecs-targeteesdiscovery%20eees-easregistration&targetNfType=AF";
+                   "eecs-targeteesdiscovery%20eecs-esp%20eecs-eim%20eecs-ecsdiscovery%20"
+                   "eees-easregistration&targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
                    ? json::parse(resp->body).at("access_token").get<std::string>()
@@ -381,6 +394,8 @@ protected:
     std::string follow_uri;
     int asked = 0;
     std::vector<json> told;
+    std::vector<json> asked_partner; // what our server sent it
+    json partner_has;
     http2::Client client{tls_of("hello-nf")};
 
 private:
@@ -566,6 +581,198 @@ TEST_F(Ecs, ARealEesTellsItWhichApplicationsItHas) {
     EXPECT_EQ(ask(json::object()).status, 200) << "the server itself is there still";
     stop_ees();
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return ask(json::object()).status == 204; }, 20s));
+}
+
+// ADR-1045. The partner's server is played by `other`.
+constexpr const char* kPartner = "6c9e5f3a-1d2b-4c8e-9a10-000000001032";
+constexpr const char* kPartnerSubscriptions = "/eecs-esp/v1/subscriptions";
+
+TEST(EcsPartners, WhatAnAgreementSays) {
+    const auto parsed = ecs::parse_partners(json::parse(R"([
+        {"name": "a", "ecs_base_url": "https://a.test", "caller": "id-a", "federation_id": "f",
+         "shares": ["edge-one"], "networks": [{"mcc": "001", "mnc": "01"}],
+         "offers": {"p": ["film.example.com"]}, "snssai": {"sst": 1}, "dnn": "edge"},
+        {"name": "b", "ecs_base_url": "https://b.test"}])"));
+    ASSERT_TRUE(parsed.has_value()) << parsed.error();
+    const auto& a = parsed->at(0);
+    EXPECT_EQ(ecs::partner_of(*parsed, "id-a"), &a);
+    EXPECT_EQ(ecs::partner_of(*parsed, ""), nullptr) << "b may not ask";
+    EXPECT_EQ(ecs::shared_with(a, {{.profile = harbour()}, {.profile = airport()}}).size(), 1U);
+    EXPECT_EQ(
+        ecs::shared_with(parsed->at(1), {{.profile = harbour()}, {.profile = airport()}}).size(),
+        2U);
+    const auto wanted = [](const char* server, const json& plmn) {
+        return ecs::wanted_of(
+            {{"acProfs", {client_of(server)}}, {"connInfo", {{{"plmnId", plmn}}}}});
+    };
+    EXPECT_TRUE(ecs::may_serve(a, wanted("film.example.com", kOtherPlmn)));
+    EXPECT_FALSE(ecs::may_serve(a, wanted("film.example.com", kPlmn)));
+    EXPECT_FALSE(ecs::may_serve(a, wanted("game.example.com", kOtherPlmn)));
+    EXPECT_TRUE(ecs::may_serve(parsed->at(1), wanted("game.example.com", kPlmn)));
+    EXPECT_TRUE(ecs::in_federation(a, json::object()));
+    EXPECT_FALSE(ecs::in_federation(a, {{"fedInfo", {{{"federationId", "g"}}}}}));
+    EXPECT_EQ(ecs::ecs_profile(a), json::parse(R"({"endPt": {"uri": "https://a.test"},
+        "suppPlmns": [{"plmnId": {"mcc": "001", "mnc": "01"},
+                       "suppEcsps": [{"ecspId": "p", "easIds": ["film.example.com"]}],
+                       "pduConf": {"snssai": {"sst": 1}, "dnn": "edge"}}]})"));
+    for (const auto* wrong :
+         {R"({})",
+          R"([{"name": "a"}])",
+          R"([{"name": "a", "ecs_base_url": "http://a"}])",
+          R"([{"name": "a", "ecs_base_url": "https://a", "dnn": "x"}])",
+          R"([{"name": "a", "ecs_base_url": "https://a", "offers": {"p": []}}])",
+          R"([{"name": "a", "ecs_base_url": "https://a", "caller": "x"},
+                                  {"name": "b", "ecs_base_url": "https://b", "caller": "x"}])"}) {
+        EXPECT_FALSE(ecs::parse_partners(json::parse(wrong)).has_value()) << wrong;
+    }
+}
+
+TEST_F(Ecs, APartnerSeesOnlyWhatTheAgreementShares) {
+    start({{"partners",
+            {{{"name", "north"},
+              {"ecs_base_url", outside_base},
+              {"caller", kPartner},
+              {"federation_id", "north-south"},
+              {"shares", {"edge-one"}}}}}});
+    ASSERT_EQ(add(airport()).status, 201);
+    const auto request = [&](json body, const std::string& token) {
+        return call("POST", "/eecs-esp/v1/request", body, token);
+    };
+    EXPECT_EQ(request(json::object(), mine).status, 403) << "no agreement with this caller";
+    EXPECT_EQ(request({{"fedInfo", {{{"federationId", "x"}}}}}, other).status, 403);
+    EXPECT_EQ(request(json::object(), other).status, 404) << "the airport is not shared";
+
+    const json subscription{{"notifUri", outside_base + "/phone"},
+                            {"fedInfo", {{{"federationId", "north-south"}}}},
+                            {"acProfs", {client_of("game.example.com")}}};
+    const auto created = call("POST", kPartnerSubscriptions, subscription, other);
+    ASSERT_EQ(created.status, 201) << created.body;
+    EXPECT_TRUE(json::parse(created.body).contains("expTime"));
+    const auto uri = location_of(created);
+
+    ASSERT_EQ(add(harbour()).status, 201);
+    ASSERT_TRUE(told_times(1));
+    EXPECT_EQ(news()[0].at("subscId"), uri.substr(uri.rfind('/') + 1));
+    const auto networks = news()[0].at("ednConfigInfo");
+    ASSERT_EQ(networks.size(), 1U);
+    ASSERT_EQ(networks[0].at("eess").size(), 1U);
+    EXPECT_EQ(networks[0].at("eess")[0].at("eesId"), "ees-harbour");
+    const auto found = request({{"locInfo", {{"userLocation", at("000001")}}}}, other);
+    ASSERT_EQ(found.status, 200) << found.body;
+    EXPECT_EQ(json::parse(found.body)["ednConfigInfo"][0]["eess"][0]["eesId"], "ees-harbour");
+    EXPECT_TRUE(asked_partner.empty()) << "a partner's question is not passed on";
+
+    EXPECT_EQ(call("GET", uri, nullptr, mine).status, 403);
+    EXPECT_EQ(call("PATCH", uri, json{{"expTime", "2000-01-01T00:00:00Z"}}, other).status, 415);
+    const auto patched = call("PATCH",
+                              uri,
+                              json{{"acProfs", {client_of("film.example.com")}}},
+                              other,
+                              "application/merge-patch+json");
+    ASSERT_EQ(patched.status, 200) << patched.body;
+    EXPECT_EQ(json::parse(patched.body)["acProfs"][0]["eass"][0]["easId"], "film.example.com");
+    EXPECT_EQ(call("PUT", uri, subscription, other).status, 200);
+    EXPECT_EQ(call("DELETE", uri, nullptr, other).status, 204);
+    EXPECT_EQ(call("GET", uri, nullptr, other).status, 404);
+}
+
+TEST_F(Ecs, APartnerIsAskedWhenNoServerHereServesThePhone) {
+    start({{"partners",
+            {{{"name", "north"},
+              {"ecs_base_url", outside_base},
+              {"federation_id", "north-south"},
+              {"provider", "north"},
+              {"networks", {kPlmn}},
+              {"offers", {{"edge-north", {"film.example.com"}}}}}}}});
+    ASSERT_EQ(add(harbour()).status, 201);
+    const json game{{"acProfs", {client_of("game.example.com")}},
+                    {"locInf", {{"userLocation", at("000001")}}}};
+    const json film{{"acProfs", {client_of("film.example.com")}},
+                    {"locInf", {{"userLocation", at("000001")}}}};
+    EXPECT_EQ(ask(game).status, 200);
+    EXPECT_TRUE(asked_partner.empty()) << "we have one ourselves";
+    EXPECT_EQ(ask(film).status, 204) << "the partner has none either";
+    ASSERT_EQ(asked_partner.size(), 1U);
+    EXPECT_EQ(asked_partner[0].at("fedInfo")[0].at("federationId"), "north-south");
+    EXPECT_EQ(asked_partner[0].at("locInfo").at("userLocation"), at("000001"));
+    EXPECT_EQ(asked_partner[0].at("acProfs")[0].at("eass")[0].at("easId"), "film.example.com");
+
+    partner_has = {{"ednConInfo", {{"dnn", "edge-north"}}},
+                   {"eess", {{{"eesId", "ees-north"}, {"endPt", {{"uri", "https://n.test"}}}}}}};
+    const auto found = ask(film);
+    ASSERT_EQ(found.status, 200) << found.body;
+    EXPECT_EQ(servers_in(json::parse(found.body)), Names{"ees-north"});
+
+    const auto discover = [&](json body) {
+        body["ecsAddr"] = {{"uri", "https://asking.test"}};
+        return call("POST", "/eecs-ecsdiscovery/v1/ecs-info/discover", body);
+    };
+    const auto partners = discover({{"acProfs", {client_of("film.example.com")}}});
+    ASSERT_EQ(partners.status, 200) << partners.body;
+    const auto info = json::parse(partners.body)["ecsInfo"][0]["ecs"];
+    EXPECT_EQ(info["ecspId"], "north");
+    EXPECT_EQ(info["endPt"]["uri"], outside_base);
+    EXPECT_EQ(discover({{"acProfs", {client_of("game.example.com")}}}).status, 404);
+    EXPECT_EQ(discover({{"notifUri", "https://a.test"}}).status, 400);
+}
+
+TEST_F(Ecs, AGroupOfPhonesHasOneCommonServer) {
+    start();
+    const std::string bindings = "/eecs-eim/v1/bindings";
+    json binding{{"appGroupId", "team-1"},
+                 {"easId", "game.example.com"},
+                 {"easEndpoints", {{{"uri", "https://first.test"}}}},
+                 {"ednInfo", {{"dnn", "edge"}}}};
+    const auto store = [&](const json& what, const std::string& token) {
+        return call("POST", bindings, {{"requestorId", "ees"}, {"binding", what}}, token);
+    };
+    const auto find = [&](const std::string& more, const std::string& token) {
+        return call(
+            "GET", bindings + "?requestor-id=ees&eas-id=game.example.com" + more, nullptr, token);
+    };
+    EXPECT_EQ(store(binding, mine).status, 404) << "it is not registered";
+    EXPECT_EQ(find("&app-group-id=team-1", mine).status, 403);
+    const auto registered = add(harbour());
+    ASSERT_EQ(registered.status, 201);
+    ASSERT_EQ(add(airport(), other).status, 201);
+
+    EXPECT_EQ(find("&app-group-id=team-1", mine).status, 204);
+    const auto created = store(binding, mine);
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto uri = location_of(created);
+    auto second = binding;
+    second["easEndpoints"] = {{{"uri", "https://second.test"}}};
+    const auto refused = store(second, other);
+    ASSERT_EQ(refused.status, 403) << refused.body;
+    const auto problem = json::parse(refused.body);
+    EXPECT_EQ(problem.at("cause"), "EXISTING_COMMON_EAS");
+    EXPECT_EQ(problem.at("easEndpoints"), binding.at("easEndpoints"));
+    const auto found = find("&app-group-id=team-1", other);
+    ASSERT_EQ(found.status, 200) << found.body;
+    EXPECT_EQ(json::parse(found.body).at("binding"), binding);
+    EXPECT_EQ(find("", mine).status, 400);
+    EXPECT_EQ(find("&app-group-id=team-1&eas-bdl-id=b", mine).status, 204);
+    second["ednInfo"]["dnn"] = "other-edge";
+    EXPECT_EQ(store(second, other).status, 201) << "in another data network";
+    second["commEasBdlInfo"] = {{"easIdsList", {"a"}}, {"easEndpoints", {{"b", {{"fqdn", "b"}}}}}};
+    EXPECT_EQ(store(second, other).status, 400);
+
+    EXPECT_EQ(call("DELETE", uri, nullptr, other).status, 403);
+    const json moved{{"easEndpoints", {{{"uri", "https://moved.test"}}}}};
+    EXPECT_EQ(call("PATCH", uri, moved).status, 415);
+    const auto patched = call("PATCH", uri, moved, mine, "application/merge-patch+json");
+    ASSERT_EQ(patched.status, 200) << patched.body;
+    EXPECT_EQ(json::parse(patched.body).at("easEndpoints"), moved.at("easEndpoints"));
+    auto renamed = binding;
+    renamed["appGroupId"] = "team-2";
+    EXPECT_EQ(call("PUT", uri, renamed).status, 400);
+    EXPECT_EQ(call("PUT", uri, binding).status, 200);
+    restart();
+    EXPECT_EQ(call("GET", uri).status, 200) << "it is kept";
+
+    // The server that stored it goes away.
+    ASSERT_EQ(call("DELETE", location_of(registered)).status, 204);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return call("GET", uri).status == 404; }, 15s));
 }
 
 } // namespace

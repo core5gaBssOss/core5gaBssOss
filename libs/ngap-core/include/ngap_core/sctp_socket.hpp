@@ -3,8 +3,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Thin RAII wrapper around a kernel one-to-one style SCTP socket (AF_INET, IPPROTO_SCTP, via the
@@ -75,6 +77,11 @@ public:
     // unlike a TCP stream -- no length-prefixing needed). Throws std::runtime_error on failure.
     void send(const std::vector<std::uint8_t>& data, std::uint16_t stream = 0);
 
+    // Called after each send() that worked, on its thread. Set before the socket is shared.
+    void on_sent(std::function<void(const std::vector<std::uint8_t>&)> hook) {
+        sent_ = std::move(hook);
+    }
+
     // Bounds how long receive() blocks. Zero -- the default -- means block indefinitely, which is
     // what every production caller relies on (each association gets its own thread, ADR-0030, and
     // an idle gNB legitimately sends nothing for hours). Set by tests that must fail rather than
@@ -109,6 +116,7 @@ private:
     void close_if_open();
 
     std::atomic<int> fd_{-1};
+    std::function<void(const std::vector<std::uint8_t>&)> sent_;
 };
 
 } // namespace ngap_core

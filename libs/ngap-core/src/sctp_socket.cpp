@@ -77,12 +77,14 @@ SctpSocket::~SctpSocket() {
     close_if_open();
 }
 
-SctpSocket::SctpSocket(SctpSocket&& other) noexcept : fd_(other.fd_.exchange(-1)) {}
+SctpSocket::SctpSocket(SctpSocket&& other) noexcept
+    : fd_(other.fd_.exchange(-1)), sent_(std::move(other.sent_)) {}
 
 SctpSocket& SctpSocket::operator=(SctpSocket&& other) noexcept {
     if (this != &other) {
         close_if_open();
         fd_ = other.fd_.exchange(-1);
+        sent_ = std::move(other.sent_);
     }
     return *this;
 }
@@ -165,6 +167,9 @@ void SctpSocket::send(const std::vector<std::uint8_t>& data, std::uint16_t strea
         fd_, data.data(), data.size(), nullptr, 0, htonl(kNgapPpid), 0, stream, 0, 0);
     if (result < 0) {
         throw_errno("sctp_sendmsg() failed");
+    }
+    if (sent_) {
+        sent_(data);
     }
 }
 

@@ -4,6 +4,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <nlohmann/json_fwd.hpp>
 
 #include <cstdint>
 #include <functional>
@@ -26,6 +27,11 @@
 // "/nnrf-nfm/v1/nf-instances/{nfInstanceId}"), which is what Nnrf_NFManagement needs; it is not a
 // general-purpose router and isn't meant to become one -- Phase 1's generated server stubs may
 // replace this matcher entirely once real per-NF path sets exist.
+
+namespace sbi_core {
+struct ToldProtocol;
+class ToldParameters;
+} // namespace sbi_core
 
 namespace sbi_core::http2 {
 
@@ -164,6 +170,20 @@ public:
     // Keying material to export from every connection's TLS session once its handshake completes,
     // handed to handlers as Request::tls_exports (ADR-0493). Call before start().
     void set_tls_exporters(std::vector<TlsExport> exporters);
+
+    // Who this server is at the NRF, for one that has no Authorizer to say so. Before start().
+    void set_nf_instance_id(std::string id);
+    // ADR-1044: tells the CHF the parameters that `setting` (`told_parameters`) names. Throws
+    // std::runtime_error, and then has changed nothing, for one that cannot work or names an
+    // operation that this server does not have. At any time after the routes are added. start()
+    // takes the setting that nf_config::load read, and there logs what cannot work.
+    void set_told_parameters(const nlohmann::json& setting, const std::string& nrf_base);
+
+    // ADR-1046: rules may also name messages of `protocol`, which the function gives to
+    // told_parameters()->tell_message(). Before set_told_parameters() and start().
+    void add_told_protocol(ToldProtocol protocol);
+    // Null: nothing is to be told now. From any thread.
+    std::shared_ptr<const ToldParameters> told_parameters() const;
 
     // Requests shed by the limit above. 0 when no limit is set.
     std::uint64_t shed_count() const;

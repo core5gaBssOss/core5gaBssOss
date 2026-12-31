@@ -1,6 +1,6 @@
 # Edge Configuration Server (ADR-1032): tells phones and edge enabler servers which EES to use.
 find_package(redis++ CONFIG REQUIRED)
-add_library(ecs_core STATIC src/provisioning.cpp src/subscriptions.cpp)
+add_library(ecs_core STATIC src/partners.cpp src/provisioning.cpp src/subscriptions.cpp)
 target_include_directories(ecs_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ecs_core
     PUBLIC sbi_core sbi_generated nf_config ue_tracking redis++::redis++_static)

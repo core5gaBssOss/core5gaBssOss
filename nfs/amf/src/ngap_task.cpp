@@ -6338,6 +6338,8 @@ void handle_association(const PeerEndpoints& peers,
                         NgapShutdownCoordinator& shutdown_coordinator,
                         UeQueues& ue_queues) {
     spdlog::info("amf-ngap: gNB association established");
+    ToldMessages told_messages(peers.told); // ADR-1046
+    assoc.on_sent([&told_messages](const auto& bytes) { told_messages.message(bytes); });
 
     // ADR-0394: brackets this exact SctpSocket object (a by-value parameter, never moved again
     // after this point -- every helper this file passes it to takes it by reference) for the
@@ -6901,6 +6903,7 @@ void handle_association(const PeerEndpoints& peers,
                 auto queue = known != nullptr && initial_ue ? known->queue
                                                             : queue_of_known_ue(ue_queues, *pdu);
                 known = std::make_shared<UeAuthState>();
+                told_messages.starts(*ran_ue_id);
                 known->ran_ue_id = *ran_ue_id;
                 known->queue = queue != nullptr ? std::move(queue) : ue_queues.make();
                 known->reached_by = [&ue_queues, own = std::weak_ptr(known->queue)](auto tmsi) {
@@ -6922,6 +6925,10 @@ void handle_association(const PeerEndpoints& peers,
                              *ran_ue_id);
                 continue;
             }
+        }
+
+        if (peers.told) {
+            told_messages.message(*pdu);
         }
 
         // ADR-0666: a send on an association the gNB has already dropped throws (sctp_sendmsg
@@ -7031,6 +7038,8 @@ void handle_association(const PeerEndpoints& peers,
                    ue_state,
                    queue,
                    session_message,
+                   &told_messages,
+                   told_ue = ue_state != nullptr ? told_messages.of(*ran_ue_id) : nullptr,
                    access = this_access,
                    n3iwf_id = this_n3iwf_id,
                    rat_type = this_rat_type,
@@ -7045,6 +7054,9 @@ void handle_association(const PeerEndpoints& peers,
                           ue_state->ran_node_id = ran_node_id;
                       }
                       handle(pdu.get(), bytes, ue_state);
+                      if (told_ue != nullptr) {
+                          told_messages.is(*told_ue, ue_state->supi);
+                      }
                       if (ue_state != nullptr && !*ue_state->left) {
                           queue->ue_state = ue_state;
                           ue_queues.remember(ue_state->amf_ue_id, ue_state->tmsi, queue);
@@ -7057,6 +7069,7 @@ void handle_association(const PeerEndpoints& peers,
                       }
                   });
         if (ends) {
+            told_messages.ends(*ran_ue_id);
             ues.erase(*ran_ue_id); // ADR-0666: this UE's context is gone
         }
     }

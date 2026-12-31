@@ -219,6 +219,12 @@ target_link_libraries(alternatives_tests PRIVATE sbi_core GTest::gtest GTest::gt
 target_compile_definitions(alternatives_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(alternatives_tests PROPERTIES TIMEOUT 60)
 
+# ADR-1044: a program of its own, as a server reads the setting from the environment when it starts.
+add_executable(told_parameters_tests test_told_parameters.cpp)
+target_link_libraries(told_parameters_tests PRIVATE sbi_core ngap_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(told_parameters_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(told_parameters_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0993 to ADR-0995: the decisions of CAPIF. Its own small target, so it builds without
 # conformance_tests.
 add_executable(capif_access_tests test_capif_access.cpp)

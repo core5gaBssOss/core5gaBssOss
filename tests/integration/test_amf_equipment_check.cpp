@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "enabler_peers.hpp"
 #include "ngap_test_gnb.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -52,8 +53,13 @@ private:
 };
 
 struct Lab {
-    explicit Lab(const json& equipment_check, bool with_eir = true)
-        : amf_config("amf", "AMF_CONFIG_FILE", json{{"equipment_check", equipment_check}}) {
+    explicit Lab(const json& equipment_check,
+                 bool with_eir = true,
+                 const json& told_parameters = json::object())
+        : amf_config(
+              "amf",
+              "AMF_CONFIG_FILE",
+              json{{"equipment_check", equipment_check}, {"told_parameters", told_parameters}}) {
         if (with_eir) {
             eir = std::make_unique<nf_test::SpawnedProcess>(EIR_PATH);
         }
@@ -194,4 +200,42 @@ TEST(AmfEquipmentCheck, WithoutA5gEirTheOperatorsChoiceHolds) {
 TEST(AmfEquipmentCheck, SwitchedOffNobodyIsAsked) {
     const Lab lab(json{{"enabled", false}});
     check(lab, {{kProhibited, kRegistrationAccept}}, /*asked=*/false);
+}
+
+// ADR-1046: the CHF is told parameters of the radio's messages, about the customer of the phone.
+// Those of the first message wait until the AMF knows who it is.
+TEST(AmfToldMessages, ThePriceKnowsWhyAndWhereAPhoneCame) {
+    nf_test::Peers chf;
+    const auto rule = [](const char* message, const char* parameter, const char* fact) {
+        return json{{"operation", std::string("NGAP ") + message},
+                    {"parameter", parameter},
+                    {"subject", "ue"},
+                    {"fact", fact}};
+    };
+    const Lab lab(
+        json{{"enabled", false}},
+        /*with_eir=*/false,
+        {{"chf_base_url", chf.base()},
+         {"rules",
+          {rule("InitialUEMessage", "message:/RRCEstablishmentCause", "why"),
+           rule("InitialUEMessage",
+                "message:/UserLocationInformation/userLocationInformationNR/tAI/tAC",
+                "area"),
+           rule("InitialUEMessage",
+                "message:/UserLocationInformation/userLocationInformationNR/tAI/pLMNIdentity",
+                "network"),
+           rule("DownlinkNASTransport", "message:/RAN-UE-NGAP-ID", "sent")}}});
+    ASSERT_TRUE(nf_test::wait_until_ready([] { return nf_test::register_chf(); },
+                                          std::chrono::seconds(20)));
+    check(lab, {{kPermitted, kRegistrationAccept}}, /*asked=*/false);
+    const auto told = [&](const char* fact) {
+        nf_test::wait_until_ready([&] { return !chf.facts(nf_test::kTestSupi, fact).empty(); },
+                                  std::chrono::seconds(10));
+        const auto all = chf.facts(nf_test::kTestSupi, fact);
+        return all.empty() ? json() : all.front();
+    };
+    EXPECT_EQ(told("why"), "mo-Signalling");
+    EXPECT_EQ(told("area"), "000001");
+    EXPECT_EQ(told("network"), "999-70");
+    EXPECT_EQ(told("sent"), 1);
 }

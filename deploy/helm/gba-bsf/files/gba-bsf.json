@@ -4,6 +4,10 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9536",
   "nrf_base_url": "https://nrf:7777",
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
   "oauth2_required": true,
   "ub_bind_address": "0.0.0.0",
   "ub_port": 7838,

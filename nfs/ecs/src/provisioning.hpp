@@ -48,6 +48,7 @@ struct Wanted {
     std::string dnai;
     std::string not_ees; // the source server, when a target is looked for
     Place place;
+    nlohmann::json user_location = nlohmann::json::object(); // UserLocation, for a partner
 };
 // The part of a request or subscription that does not depend on the place.
 Wanted wanted_of(const nlohmann::json& request);
@@ -69,5 +70,11 @@ nlohmann::json edn_configuration(const std::vector<Server>& servers,
                                  std::chrono::seconds valid);
 // The same without the times, to see whether a phone has to be told.
 nlohmann::json without_times(nlohmann::json configuration);
+
+// Whether the stored CommonEASBinding is the common server that `wanted` (another one, or what a
+// query says) is about: TS 23.558 8.20.2.2 and 8.20.2.3.
+bool same_common(const nlohmann::json& stored, const nlohmann::json& wanted);
+// Why the commEasBdlInfo in it cannot be used, or nothing.
+std::optional<std::string> wrong_bundle(const nlohmann::json& binding);
 
 } // namespace ecs

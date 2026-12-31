@@ -94,6 +94,7 @@
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/rate_limit.hpp"
 #include "sbi_core/sbi_headers.hpp"
+#include "sbi_core/told_parameters.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -131,6 +132,7 @@
 #include "nf_config/redis.hpp"
 #include "nf_config/redis_router.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "ngap_core/ngap_json.hpp"
 #include "ngap_task.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
@@ -2764,6 +2766,8 @@ int main() {
     // the associations are done.
     std::atomic<bool> stopping = false;
     sbi_core::on_shutdown_signal([&stopping] { stopping = true; });
+    server.add_told_protocol({"NGAP", ::ngap::unknown_parameter}); // ADR-1046
+    peers.told = [&server] { return server.told_parameters(); };
     std::thread ngap_thread([&] {
         amf::ngap::run_ngap_lifecycle(ngap_bind_address,
                                       ngap_bind_port,

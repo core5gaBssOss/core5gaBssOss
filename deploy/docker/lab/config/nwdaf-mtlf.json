@@ -4,6 +4,10 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9485",
   "nrf_base_url": "https://nrf:7777",
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
   "scp_base_url": "",
   "sbi_alternatives": [],
   "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",

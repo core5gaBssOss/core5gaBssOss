@@ -10,7 +10,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Prices by what the radio says:** why a phone connects, its cell or why a connection ends; any parameter of the readable NGAP messages ([ADR-1046](docs/decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md)).
+- **Edge abroad and team play:** edge configuration servers of two operators answer each other by an agreement, and a group of phones gets one common server ([ADR-1045](docs/decisions/ADR-1045-the-edge-configuration-server-works-with-partners-and-keeps.md), step 2 of 5).
 - **Products on the operator's screens:** one form for a whole product with every rule of its prices, 146 ready products and 12 ready purses to start from, screens for purses and for what prices depend on ([ADR-1043](docs/decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md)).
+- **Every network function can feed a price:** a setting names an operation and a parameter, and a price can ask for it; no program changes ([ADR-1044](docs/decisions/ADR-1044-any-parameter-of-any-network-function-can-decide-a-price-by.md)).
 - **Every parameter in a price:** any member of an N40, Gy/Ro or CAP message can decide a price, with tests such as "at least", "starts with" or "is missing" ([ADR-1042](docs/decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md)).
 - **Edge near you:** a new function, the Edge Configuration Server `nfs/ecs`, tells a phone which edge site serves its place and has its application, and tells it again when it moves or a site changes ([ADR-1032](docs/decisions/ADR-1032-the-edge-configuration-server-and-the-rest-of-the-ees.md), step 1 of 5). The EES registers itself there (`ecs.enabled`).
 - **Installation in Kubernetes with one command** ([ADR-1030](docs/decisions/ADR-1030-one-command-installs-the-core-in-kubernetes-with-its.md), [guide](docs/operations/kubernetes-installation.md)): the settings store, PostgreSQL and Valkey with takeover, and 14 nodes. First step, run in a cluster of one machine.

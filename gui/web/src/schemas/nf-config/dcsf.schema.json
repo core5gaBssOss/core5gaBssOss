@@ -32,6 +32,88 @@
       "x-env-override": "DCSF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "told_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chf_base_url",
+        "rules"
+      ],
+      "title": "Parameters that prices can depend on (ADR-1044)",
+      "description": "Each rule tells the charging function a parameter of an operation of this component. A price can then ask for it as fact.<name>.",
+      "properties": {
+        "chf_base_url": {
+          "type": "string",
+          "pattern": "^https://[^/ ]+$",
+          "title": "Address of the charging function"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Longest wait for its answer, in ms (3000)"
+        },
+        "retry_interval_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Wait before it is told again, in ms (2000)"
+        },
+        "max_queued": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "title": "Most values that wait for it (10000)"
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "parameter",
+              "subject",
+              "fact"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+)$",
+                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio, e.g. NGAP InitialUEMessage"
+              },
+              "parameter": {
+                "type": "string",
+                "pattern": "^((request|response|message):/.*|(path|query|header):.+)$",
+                "title": "Which parameter: request:/anType, response:/..., path:supi, query:..., header:...; of a message: message:/RRCEstablishmentCause"
+              },
+              "subject": {
+                "type": "string",
+                "pattern": "^((request|response|message):/.*|(path|query|header):.+|[A-Za-z0-9._@-]{1,128})$",
+                "title": "Who or what it is true for: a parameter such as request:/supi or request:/sNssai, network, or ue for the customer of a message"
+              },
+              "fact": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "title": "Its name in a price"
+              },
+              "forget_after_minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 525600,
+                "title": "Forgotten after so many minutes (empty: it stays until it changes)"
+              },
+              "first": {
+                "type": "boolean",
+                "title": "Tell it before the operation is carried out, for the price of what it starts"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "libs/sbi-core/src/told_parameters.cpp"
+    },
     "self_base_url": {
       "type": "string",
       "x-env-override": "DCSF_SELF_BASE_URL",

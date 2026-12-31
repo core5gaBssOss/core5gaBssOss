@@ -112,7 +112,14 @@
       "type": "integer"
     },
     "resource_owner_functions": {
-      "type": "array"
+      "type": "array",
+      "title": "Functions that may ask for the consent of a customer (name in the certificate)",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/capif/src/main.cpp"
     },
     "operators": {
       "type": "array",
@@ -121,7 +128,47 @@
       }
     },
     "peers": {
-      "type": "array"
+      "type": "array",
+      "title": "Other CAPIF core functions (CAPIF-6)",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ccf_id",
+          "base_url",
+          "certificate_cn",
+          "provider_domain",
+          "same_provider"
+        ],
+        "title": "CAPIF core function",
+        "properties": {
+          "ccf_id": {
+            "type": "string",
+            "title": "Its identity",
+            "minLength": 1
+          },
+          "base_url": {
+            "type": "string",
+            "title": "Its address",
+            "pattern": "^https://.*[^/]$"
+          },
+          "certificate_cn": {
+            "type": "string",
+            "title": "Name in its certificate",
+            "minLength": 1
+          },
+          "provider_domain": {
+            "type": "string",
+            "title": "Name of its provider domain",
+            "minLength": 1
+          },
+          "same_provider": {
+            "type": "boolean",
+            "title": "Of the same provider (CAPIF-6, else CAPIF-6e)"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/capif/src/interconnect.cpp"
     },
     "access_control_policies": {
       "type": "array",
@@ -179,8 +226,6 @@
   "x-apply": "restart",
   "x-review": [
     "credential_issuers[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "resource_owner_functions: empty array, item type unknown",
-    "peers: empty array, item type unknown",
     "access_control_policies[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

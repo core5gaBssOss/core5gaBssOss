@@ -932,6 +932,9 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1039](decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md) A read is asked again when the peer ended the connection
 - [1042](decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md) Every parameter of a protocol can be used in a price
 - [1043](decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md) Products, purses and what prices depend on are set on the operator's screens
+- [1044](decisions/ADR-1044-any-parameter-of-any-network-function-can-decide-a-price-by.md) Any parameter of any network function can decide a price, by a setting
+- [1045](decisions/ADR-1045-the-edge-configuration-server-works-with-partners-and-keeps.md) The edge configuration server works with partners and keeps one common server per group
+- [1046](decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md) A price can ask for any parameter of an NGAP message
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -67,6 +67,8 @@ public:
     // std::nullopt: authorized, run the handler. Otherwise the 401/403 to answer instead.
     [[nodiscard]] std::optional<Response> check(const Request& req) const;
 
+    [[nodiscard]] const std::string& nf_instance_id() const { return config_.nf_instance_id; }
+
     // The service-level scope a request to `path` needs ("" for a path with no apiName segment).
     [[nodiscard]] static std::string required_scope(const std::string& path);
 

@@ -4,6 +4,10 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9532",
   "nrf_base_url": "https://nrf:7777",
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
   "aanf_base_url": "https://aanf:7824",
   "gba_bsf_base_url": "https://gba-bsf:7837",
   "push_port": 7839,

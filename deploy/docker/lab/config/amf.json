@@ -4,6 +4,10 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9465",
   "nrf_base_url": "https://nrf:7777",
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
   "scp_base_url": "",
   "sbi_alternatives": [],
   "ausf_base_url": "https://ausf:7782",

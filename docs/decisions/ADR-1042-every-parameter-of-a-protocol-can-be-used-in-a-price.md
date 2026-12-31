@@ -14,7 +14,7 @@
 - **The list for the screens** is made, not written: `gui/schema-gen/derive_charging_parameters.py` reads the YAML, the AVP dictionary and the CHF's own table (3,812 names of N40, 613 AVPs, 59 of CAP, 13 of the CHF, 25 facts). CI fails when it is out of date. A name that is not in it can be typed.
 
 **Not done:**
-- Parameters that never reach the CHF: those of NGAP, NAS, PFCP, SIP and of the SBI between other functions. Next: a setting at each function, "this operation, this member, tell the CHF as this fact about this subject" (facts: ADR-1003). Until then a price can use only the facts that are told already.
+- Parameters that never reach the CHF: those of NGAP, NAS, PFCP, SIP and of the SBI between other functions. ADR-1044 adds those of the SBI by a setting.
 - ISUP numbers in CAP are only offered in hex. The scope of an AVP is offered in four forms because the dictionary has no types.
 - `usedUnitContainer` describes what was used, and a price is chosen for what is granted next.
 - `refuseIf`, `chargedIf` and `chargedWhile` depend on facts only. What is counted is the unit of the service; up and down separately, and the time of day, are not there.

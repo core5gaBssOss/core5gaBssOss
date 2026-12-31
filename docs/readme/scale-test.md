@@ -73,4 +73,4 @@ What this run does **not** show:
 - **A real 2G or 3G exchange (MSC).** 2G and 3G calls were charged for this project's test client only. A real exchange packs two CAP parameters in another way and cannot be charged with v0.4.0; the correction comes with v0.5.0.
 - **The mix of the later rule.** From v0.5.0 half of the customers are enterprise and all cases are equal ([test plan](../RELEASE_TEST_PLAN.md)).
 
-**Since the first release: 1,642,998 customers set up and 85,335,442 CDRs** ([register](../RELEASE_TEST_PLAN.md#total-since-the-first-release)).
+**Since the first release: 1,642,998 customers set up and 93,345,763 CDRs** ([register](../RELEASE_TEST_PLAN.md#total-since-the-first-release)).

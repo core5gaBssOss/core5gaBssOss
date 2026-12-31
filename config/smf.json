@@ -17,6 +17,10 @@
   "sepp_base_url": "",
   "inter_plmn_api_root": "",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "told_parameters": {
+    "chf_base_url": "https://127.0.0.1:7784",
+    "rules": []
+  },
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://127.0.0.1:7779",

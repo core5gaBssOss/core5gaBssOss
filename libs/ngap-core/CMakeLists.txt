@@ -16,9 +16,13 @@ endif()
 # (it builds a real PDUSessionResourceSetupRequestTransfer for N2 handover). CLAUDE.md forbids one
 # NF including another NF's private headers, so the correct fix is promoting shared protocol code
 # into the shared library rather than duplicating ~60 lines of ASN.1 boilerplate into a second NF.
+find_package(nlohmann_json CONFIG REQUIRED)
+
 add_library(ngap_core STATIC
     src/sctp_socket.cpp
     src/ngap_codec.cpp
+    src/ngap_json.cpp
+    src/ngap_names.cpp # tools/ngap/gen_message_names.py
     src/warning.cpp
     src/aiot.cpp
 )
@@ -30,6 +34,7 @@ target_include_directories(ngap_core PUBLIC
 target_link_libraries(ngap_core PUBLIC
     5gc_project_options
     ngap_generated
+    nlohmann_json::nlohmann_json
     ${SCTP_LIBRARY}
 )
 

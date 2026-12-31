@@ -4,6 +4,10 @@
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9565",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "told_parameters": {
+    "chf_base_url": "https://127.0.0.1:7784",
+    "rules": []
+  },
   "nef_base_url": "https://127.0.0.1:7790",
   "self_base_url": "https://127.0.0.1:7859",
   "oauth2_required": true,
@@ -18,6 +22,8 @@
   "answer_lifetime_seconds": 3600,
   "edge_data_networks": [],
   "providers": {},
+  "partners": [],
+  "max_common_servers": 10000,
   "consumers": [],
   "capif": {
     "enabled": false,

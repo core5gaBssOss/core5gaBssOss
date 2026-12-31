@@ -192,6 +192,7 @@ int main() {
 
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, tls);
+    server.set_nf_instance_id(instance_id);
     if (const auto tps_limit = sbi_core::read_tps_limit(config); tps_limit.enabled()) {
         server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
     }

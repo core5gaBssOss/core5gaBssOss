@@ -17,6 +17,7 @@
 #include "slice_authentication.hpp"
 #include "smf_selection.hpp"
 #include "subscriptions.hpp"
+#include "told_messages.hpp"
 #include "udm_registration.hpp"
 #include "ue_context_backup.hpp"
 #include "ue_context_transfer.hpp"
@@ -49,6 +50,7 @@ class WarningRelay;
 namespace amf::ngap {
 
 struct PeerEndpoints {
+    ToldMessages::Told told; // ADR-1046: what a price wants of the NGAP messages
     std::string ausf_base;
     std::string pcf_base;
     std::string smf_base;

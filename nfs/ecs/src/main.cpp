@@ -50,6 +50,9 @@
 #include <utility>
 
 #include "TS24558_Eecs_ServiceProvisioning.hpp"
+#include "TS29558_Eecs_EASInfoManagement.hpp"
+#include "TS29558_Eecs_ECSDiscovery.hpp"
+#include "TS29558_Eecs_ECSServiceProvisioning.hpp"
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "capif_aef/exposer.hpp"
 #include "nf_config/nf_config.hpp"
@@ -79,6 +82,10 @@ constexpr const char* kRegistrations = "/eecs-eesregistration/v1/registrations";
 constexpr const char* kProfiles = "/eecs-targeteesdiscovery/v1/ees-profiles";
 constexpr const char* kRequest = "/eecs-serviceprovisioning/v1/request";
 constexpr const char* kSubscriptions = "/eecs-serviceprovisioning/v1/subscriptions";
+constexpr const char* kPartnerRequest = "/eecs-esp/v1/request";
+constexpr const char* kPartnerSubscriptions = "/eecs-esp/v1/subscriptions";
+constexpr const char* kBindings = "/eecs-eim/v1/bindings";
+constexpr const char* kDiscover = "/eecs-ecsdiscovery/v1/ecs-info/discover";
 constexpr const char* kCallback = "/ecs-callback/v1/monitoring";
 constexpr const char* kMergePatch = "application/merge-patch+json";
 
@@ -270,6 +277,7 @@ int main() {
     const auto servers_longest =
         std::chrono::seconds(nf_config::require<int>(config, "registration_max_lifetime_seconds"));
     const auto most_phones = nf_config::require<std::size_t>(config, "max_subscriptions");
+    const auto most_bindings = nf_config::require<std::size_t>(config, "max_common_servers");
     const auto phones_longest =
         std::chrono::seconds(nf_config::require<int>(config, "subscription_max_lifetime_seconds"));
     const auto valid =
@@ -279,8 +287,13 @@ int main() {
         nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
     const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
     const auto edns = ecs::parse_edns(nf_config::require<json>(config, "edge_data_networks"));
-    if (!edns.has_value() || most_servers < 1 || most_phones < 1 || servers_longest.count() < 0 ||
-        phones_longest.count() < 0 || valid.count() < 0) {
+    auto partners = ecs::parse_partners(nf_config::require<json>(config, "partners")); // ADR-1045
+    if (!partners.has_value()) {
+        spdlog::critical("ecs: the settings cannot be used: partners: {}", partners.error());
+        return 1;
+    }
+    if (!edns.has_value() || most_servers < 1 || most_phones < 1 || most_bindings < 1 ||
+        servers_longest.count() < 0 || phones_longest.count() < 0 || valid.count() < 0) {
         spdlog::critical("ecs: the settings cannot be used: {}",
                          edns.has_value() ? "a limit or a lifetime"
                                           : "edge_data_networks: " + edns.error());
@@ -307,18 +320,24 @@ int main() {
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
     std::optional<ue_tracking::Resources> servers;
     std::optional<ue_tracking::Resources> subscriptions;
+    std::optional<ue_tracking::Resources> of_partners;
+    std::optional<ue_tracking::Resources> bindings;
     std::optional<ecs::Provisioning> provisioning;
     try {
         servers.emplace(*state.map("servers"), most_servers);
         subscriptions.emplace(*state.map("subscriptions"), most_phones);
+        bindings.emplace(*state.map("common-servers"), most_bindings);
+        of_partners.emplace(*state.map("partner-subscriptions"), most_phones);
         provisioning.emplace(ecs::Settings{.edns = *edns,
                                            .valid = valid,
                                            .nef_base = nef_base,
                                            .nrf_base = nrf_base,
                                            .instance_id = instance_id,
-                                           .callback_base = self_base + kCallback},
+                                           .callback_base = self_base + kCallback,
+                                           .partners = std::move(*partners)},
                              *servers,
                              *subscriptions,
+                             *of_partners,
                              *state.map("phones"),
                              ecs_tls());
     } catch (const std::exception& e) {
@@ -536,8 +555,8 @@ int main() {
             return *refused;
         }
         auto wanted = ecs::wanted_of(request);
-        ecs::add_user_location(wanted.place,
-                               request.value("/locInf/userLocation"_json_pointer, json::object()));
+        wanted.user_location = request.value("/locInf/userLocation"_json_pointer, json::object());
+        ecs::add_user_location(wanted.place, wanted.user_location);
         const auto found = provisioning->answer(std::move(wanted), request.value("ueId", ""));
         // "do not match any EDN configuration information [...] 204 No Content"
         return found.empty() ? no_content()
@@ -672,6 +691,321 @@ int main() {
                              : Response::json(200, json{{"ednCnfgInfo", found}}.dump());
     });
 
+    // Eecs_ECSServiceProvisioning, TS 29.558 6.5: another provider's server asks.
+    const auto partner = [&](const Request& req, const json& body, Response& no) {
+        const auto* found = ecs::partner_of(provisioning->partners(), req.token_sub);
+        if (found == nullptr || !ecs::in_federation(*found, body)) {
+            no = forbidden("there is no agreement with the caller");
+            return static_cast<const ecs::Partner*>(nullptr);
+        }
+        if (const auto name = ecs::partner_not_supported(body)) {
+            no = wrong(*name + " is not supported", "OPTIONAL_IE_INCORRECT");
+            return static_cast<const ecs::Partner*>(nullptr);
+        }
+        return found;
+    };
+    route("POST", kPartnerRequest, "partner_request", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ServProvReq>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const auto* asking = partner(req, json(*body), no);
+        if (asking == nullptr) {
+            return no;
+        }
+        const auto found = provisioning->answer(*asking, json(*body));
+        return found.empty() ? not_there("edge enabler server for this")
+                             : Response::json(200, json{{"ednConfigInfo", found}}.dump());
+    });
+    constexpr const char* kOfPartner = "partner subscription";
+    const auto check_partner = [&](const Request& req,
+                                   const json& wanted) -> tl::expected<Kept, Response> {
+        Response no;
+        const auto* asking = partner(req, wanted, no);
+        if (asking == nullptr) {
+            return tl::make_unexpected(no);
+        }
+        if (!wanted.at("notifUri").get<std::string>().starts_with("https://")) {
+            return tl::make_unexpected(
+                wrong("an https URI is needed", "MANDATORY_IE_INCORRECT", "/notifUri"));
+        }
+        std::optional<Clock::time_point> asked;
+        if (!read_time(wanted, asked)) {
+            return tl::make_unexpected(
+                wrong("it is not a time to come", "OPTIONAL_IE_INCORRECT", "/expTime"));
+        }
+        Kept kept;
+        kept.owner = req.token_sub;
+        kept.expires = granted(asked, phones_longest);
+        kept.content = wanted;
+        kept.content.erase("expTime");
+        // The answer to a subscription has no servers in it: the first notification has.
+        return kept;
+    };
+    route("POST", kPartnerSubscriptions, "partner_subscribe", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ServProvSubsc>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const auto kept = check_partner(req, json(*body));
+        if (!kept.has_value()) {
+            return kept.error();
+        }
+        const auto id = of_partners->add(ecs::to_json(*kept));
+        if (!id.has_value()) {
+            return too_many("subscriptions");
+        }
+        provisioning->changed();
+        auto resp = Response::json(201, subscription_of(*kept).dump());
+        resp.headers.emplace("location", self_base + kPartnerSubscriptions + "/" + *id);
+        return resp;
+    });
+    const auto one_partner = std::string(kPartnerSubscriptions) + "/{id}";
+    const auto update_partner = [&](const Request& req, const json& wanted) {
+        const auto kept = check_partner(req, wanted);
+        if (!kept.has_value()) {
+            return kept.error();
+        }
+        if (!of_partners->replace(req.path_params.at("id"), ecs::to_json(*kept))) {
+            return not_there(kOfPartner);
+        }
+        provisioning->changed();
+        return Response::json(200, subscription_of(*kept).dump());
+    };
+    route("GET", one_partner, "partner_read", [&](const Request& req) {
+        Response no;
+        const auto kept = of_caller(req, *of_partners, kOfPartner, no);
+        return kept.has_value() ? Response::json(200, subscription_of(*kept).dump()) : no;
+    });
+    route("PUT", one_partner, "partner_update", [&](const Request& req) {
+        Response no;
+        if (!of_caller(req, *of_partners, kOfPartner, no).has_value()) {
+            return no;
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ServProvSubsc>(req, no);
+        return body.has_value() ? update_partner(req, json(*body)) : no;
+    });
+    route("PATCH", one_partner, "partner_update", [&](const Request& req) {
+        if (const auto no = wrong_patch_type(req)) {
+            return *no;
+        }
+        Response no;
+        const auto kept = of_caller(req, *of_partners, kOfPartner, no);
+        if (!kept.has_value()) {
+            return no;
+        }
+        const auto patch = sbi_core::http2::parse_json_body<sbi_gen::ServProvSubscPatch>(req, no);
+        if (!patch.has_value()) {
+            return no;
+        }
+        auto wanted = subscription_of(*kept);
+        wanted.merge_patch(json(*patch));
+        return update_partner(req, wanted);
+    });
+    route("DELETE", one_partner, "partner_unsubscribe", [&](const Request& req) {
+        Response no;
+        if (!of_caller(req, *of_partners, kOfPartner, no).has_value()) {
+            return no;
+        }
+        return of_partners->remove(req.path_params.at("id")) ? no_content() : not_there(kOfPartner);
+    });
+
+    // Eecs_EASInfoManagement, TS 29.558 6.4: all phones of an application group use one server.
+    constexpr const char* kBinding = "common EAS binding";
+    const auto is_registered = [&](const Request& req) {
+        return std::ranges::any_of(servers->all(), [&](const auto& one) {
+            return one.second.at("owner") == req.token_sub;
+        });
+    };
+    // Its registration has ended, so nobody would take its bindings away.
+    const auto drop_bindings = [&] {
+        std::set<std::string> owners;
+        for (const auto& [id, stored] : servers->all()) {
+            owners.insert(stored.at("owner").get<std::string>());
+        }
+        for (const auto& [id, stored] : bindings->all()) {
+            if (!owners.contains(stored.at("owner").get<std::string>())) {
+                bindings->remove(id);
+            }
+        }
+    };
+    route("GET", kBindings, "common_server", [&](const Request& req) {
+        if (!is_registered(req)) {
+            return forbidden("the caller has no registration here");
+        }
+        const auto one = [&](const char* name) -> std::string {
+            const auto it = req.query_params.find(name);
+            return it == req.query_params.end() ? "" : it->second;
+        };
+        for (const char* name : {"requestor-id", "app-group-id", "eas-id"}) {
+            if (one(name).empty()) {
+                return problem_response(400,
+                                        "Bad Request",
+                                        std::string(name) + " is needed",
+                                        "MANDATORY_QUERY_PARAM_MISSING",
+                                        {sbi_core::invalid_query_param(name, "is needed")});
+            }
+        }
+        json wanted{{"appGroupId", one("app-group-id")}, {"easId", one("eas-id")}};
+        auto& bundle = wanted["commEasBdlInfo"];
+        const auto [first, last] = req.query_params.equal_range("eas-bdl-id-list");
+        for (auto it = first; it != last; ++it) {
+            bundle["easIdsList"].push_back(it->second);
+        }
+        if (!one("main-eas-id").empty()) {
+            bundle["mainEasId"] = one("main-eas-id");
+        }
+        if (!one("eas-bdl-id").empty()) {
+            bundle["bdlId"] = one("eas-bdl-id");
+        }
+        for (const auto& [id, stored] : bindings->all()) {
+            if (ecs::same_common(stored.at("content"), wanted)) {
+                return Response::json(200, json{{"binding", stored.at("content")}}.dump());
+            }
+        }
+        return no_content();
+    });
+    std::mutex storing; // two servers may be first at the same moment
+    route("POST", kBindings, "store_common", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::CommonEASBindReq>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        if (!is_registered(req)) {
+            // A 403 says here that there is a common server already.
+            return not_there("registration of the caller");
+        }
+        const auto wanted = json(*body).at("binding");
+        if (const auto why = ecs::wrong_bundle(wanted)) {
+            return wrong(*why, "OPTIONAL_IE_INCORRECT", "/binding/commEasBdlInfo");
+        }
+        const std::lock_guard lock(storing);
+        for (const auto& [id, stored] : bindings->all()) {
+            if (ecs::same_common(stored.at("content"), wanted)) {
+                auto out = problem_response(
+                    403, "Forbidden", "the group has a common server", "EXISTING_COMMON_EAS");
+                auto problem = json::parse(out.body);
+                problem.update(stored.at("content"));
+                out.body = problem.dump();
+                return out;
+            }
+        }
+        const auto id = bindings->add({{"owner", req.token_sub}, {"content", wanted}});
+        if (!id.has_value()) {
+            return too_many("bindings");
+        }
+        auto resp = Response::json(201, json{{"binding", wanted}}.dump());
+        resp.headers.emplace("location", self_base + kBindings + "/" + *id);
+        return resp;
+    });
+    const auto one_binding = std::string(kBindings) + "/{id}";
+    const auto my_binding = [&](const Request& req, Response& no) -> std::optional<json> {
+        const auto stored = bindings->get(req.path_params.at("id"));
+        if (!stored.has_value()) {
+            no = not_there(kBinding);
+            return std::nullopt;
+        }
+        if (stored->at("owner") != req.token_sub) {
+            no = forbidden("another caller has stored it");
+            return std::nullopt;
+        }
+        return std::make_optional<json>(stored->at("content"));
+    };
+    const auto update_binding = [&](const Request& req, const json& kept, const json& wanted) {
+        for (const char* name : {"appGroupId", "easId"}) {
+            if (wanted.at(name) != kept.at(name)) {
+                return wrong(std::string(name) + " cannot be changed",
+                             "MANDATORY_IE_INCORRECT",
+                             std::string("/") + name);
+            }
+        }
+        if (const auto why = ecs::wrong_bundle(wanted)) {
+            return wrong(*why, "OPTIONAL_IE_INCORRECT", "/commEasBdlInfo");
+        }
+        return bindings->replace(req.path_params.at("id"),
+                                 {{"owner", req.token_sub}, {"content", wanted}})
+                   ? Response::json(200, wanted.dump())
+                   : not_there(kBinding);
+    };
+    route("GET", one_binding, "read_common", [&](const Request& req) {
+        Response no;
+        const auto kept = my_binding(req, no);
+        return kept.has_value() ? Response::json(200, json{{"binding", *kept}}.dump()) : no;
+    });
+    route("PUT", one_binding, "update_common", [&](const Request& req) {
+        Response no;
+        const auto kept = my_binding(req, no);
+        if (!kept.has_value()) {
+            return no;
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::CommonEASBinding>(req, no);
+        return body.has_value() ? update_binding(req, *kept, json(*body)) : no;
+    });
+    route("PATCH", one_binding, "update_common", [&](const Request& req) {
+        if (const auto no = wrong_patch_type(req)) {
+            return *no;
+        }
+        Response no;
+        const auto kept = my_binding(req, no);
+        if (!kept.has_value()) {
+            return no;
+        }
+        const auto patch =
+            sbi_core::http2::parse_json_body<sbi_gen::CommonEASBindingPatch>(req, no);
+        if (!patch.has_value()) {
+            return no;
+        }
+        auto wanted = *kept;
+        wanted.merge_patch(json(*patch));
+        return update_binding(req, *kept, wanted);
+    });
+    route("DELETE", one_binding, "remove_common", [&](const Request& req) {
+        Response no;
+        if (!my_binding(req, no).has_value()) {
+            return no;
+        }
+        return bindings->remove(req.path_params.at("id")) ? no_content() : not_there(kBinding);
+    });
+
+    // Eecs_ECSDiscovery, TS 29.558 6.6: which partners there are.
+    route("POST", kDiscover, "find_partner", [&](const Request& req) {
+        if (!may_ask(req) && ecs::partner_of(provisioning->partners(), req.token_sub) == nullptr) {
+            return forbidden("the caller is neither a consumer nor a partner of this server");
+        }
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::EcsInfoDiscoveryReq>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        json request = *body;
+        for (const char* name : {"notifUri", "appGrpId"}) {
+            if (request.contains(name)) {
+                return wrong(std::string(name) + " is not supported",
+                             "OPTIONAL_IE_INCORRECT",
+                             std::string("/") + name);
+            }
+        }
+        if (request.contains("connInf")) {
+            request["connInfo"] = request.at("connInf");
+        }
+        auto wanted = ecs::wanted_by_partner(request);
+        for (const auto& place : request.value("ueLoc", json::array())) {
+            ecs::add_user_location(wanted.place, place.value("userLocation", json::object()));
+        }
+        json found = json::array();
+        for (const auto& one : provisioning->partners()) {
+            if ((one.caller.empty() || one.caller != req.token_sub) &&
+                ecs::may_serve(one, wanted)) {
+                found.push_back({{"ecs", ecs::ecs_profile(one)}});
+            }
+        }
+        return found.empty() ? not_there("partner for this")
+                             : Response::json(200, json{{"ecsInfo", found}}.dump());
+    });
+
     server.add_route(
         "POST",
         std::string(kCallback) + "/{gpsi}",
@@ -694,7 +1028,10 @@ int main() {
     json services = json::array();
     for (const auto& [name, version] : {std::pair{"eecs-eesregistration", "1.2.0"},
                                         std::pair{"eecs-serviceprovisioning", "1.2.0"},
-                                        std::pair{"eecs-targeteesdiscovery", "1.2.0"}}) {
+                                        std::pair{"eecs-targeteesdiscovery", "1.2.0"},
+                                        std::pair{"eecs-esp", "1.1.0"},
+                                        std::pair{"eecs-eim", "1.1.0"},
+                                        std::pair{"eecs-ecsdiscovery", "1.1.0"}}) {
         services.push_back(sbi_core::nrf::service_entry(name, "v1", version, profile_ipv4, port));
     }
     const json profile{{"nfInstanceId", instance_id},
@@ -709,6 +1046,7 @@ int main() {
         for (int round = 1; sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(5));
              ++round) {
             provisioning->expire();
+            drop_bindings();
             if (round % 12 == 0) { // what the NEF or a phone did not take is tried again
                 provisioning->follow_soon();
                 provisioning->changed();

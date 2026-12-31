@@ -177,6 +177,9 @@ set(SBI_CODEGEN_PILOT_FILES
     TS24558_Eees_EASDiscovery.yaml
     TS29558_Eecs_EESRegistration.yaml
     TS29558_Eecs_TargetEESDiscovery.yaml
+    TS29558_Eecs_ECSServiceProvisioning.yaml
+    TS29558_Eecs_ECSDiscovery.yaml
+    TS29558_Eecs_EASInfoManagement.yaml
     TS24558_Eecs_ServiceProvisioning.yaml
     TS29257_UAE_C2OperationModeManagement.yaml
     TS29257_UAE_ChangeUSSManagement.yaml
@@ -417,6 +420,9 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EESRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_TargetEESDiscovery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSServiceProvisioning.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSDiscovery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EASInfoManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eecs_ServiceProvisioning.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_C2OperationModeManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_ChangeUSSManagement.yaml

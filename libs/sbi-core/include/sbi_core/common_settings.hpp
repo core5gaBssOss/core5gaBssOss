@@ -16,7 +16,7 @@
 namespace sbi_core {
 
 inline const std::vector<std::string> kCommonSettings{
-    "max_tps", "tps_burst", "sbi_alternatives", "scp_base_url"};
+    "max_tps", "tps_burst", "sbi_alternatives", "scp_base_url", "told_parameters"};
 
 // Throws std::runtime_error for a value that is none, and then has changed nothing.
 void apply_common_settings(http2::Server& server, const nlohmann::json& settings);

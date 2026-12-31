@@ -102,6 +102,19 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
         }
         ::setenv("SBI_ALTERNATIVES", it->empty() ? "" : it->dump().c_str(), 0);
     }
+    // ADR-1044: the parameters that sbi_core's server tells the CHF.
+    if (const auto it = j.find("told_parameters"); it != j.end()) {
+        const auto* nrf =
+            std::getenv((env_var_name.substr(0, service_name.size()) + "_NRF_BASE_URL").c_str());
+        ::setenv("SBI_TOLD_PARAMETERS",
+                 nlohmann::json{
+                     {"setting", *it},
+                     {"nrf_base_url",
+                      nrf != nullptr ? std::string(nrf) : j.value("nrf_base_url", std::string{})}}
+                     .dump()
+                     .c_str(),
+                 0);
+    }
     // ADR-0490: TS 29.500 5.2.2.2 -- every SBI request "should" carry a User-Agent starting with
     // the requester's TS 29.510 NFType. Set only for a service whose name IS an NFType (eir is the
     // NFType 5G_EIR); hello-nf, li-* and the BSS services are not NFs and send none rather than an

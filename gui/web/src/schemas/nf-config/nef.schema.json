@@ -29,6 +29,88 @@
       "x-env-override": "NEF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "told_parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chf_base_url",
+        "rules"
+      ],
+      "title": "Parameters that prices can depend on (ADR-1044)",
+      "description": "Each rule tells the charging function a parameter of an operation of this component. A price can then ask for it as fact.<name>.",
+      "properties": {
+        "chf_base_url": {
+          "type": "string",
+          "pattern": "^https://[^/ ]+$",
+          "title": "Address of the charging function"
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000,
+          "title": "Longest wait for its answer, in ms (3000)"
+        },
+        "retry_interval_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600000,
+          "title": "Wait before it is told again, in ms (2000)"
+        },
+        "max_queued": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "title": "Most values that wait for it (10000)"
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "parameter",
+              "subject",
+              "fact"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+)$",
+                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio, e.g. NGAP InitialUEMessage"
+              },
+              "parameter": {
+                "type": "string",
+                "pattern": "^((request|response|message):/.*|(path|query|header):.+)$",
+                "title": "Which parameter: request:/anType, response:/..., path:supi, query:..., header:...; of a message: message:/RRCEstablishmentCause"
+              },
+              "subject": {
+                "type": "string",
+                "pattern": "^((request|response|message):/.*|(path|query|header):.+|[A-Za-z0-9._@-]{1,128})$",
+                "title": "Who or what it is true for: a parameter such as request:/supi or request:/sNssai, network, or ue for the customer of a message"
+              },
+              "fact": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "title": "Its name in a price"
+              },
+              "forget_after_minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 525600,
+                "title": "Forgotten after so many minutes (empty: it stays until it changes)"
+              },
+              "first": {
+                "type": "boolean",
+                "title": "Tell it before the operation is carried out, for the price of what it starts"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "libs/sbi-core/src/told_parameters.cpp"
+    },
     "scp_base_url": {
       "type": "string",
       "pattern": "^(https://.+)?$",
@@ -242,7 +324,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^3gpp-"
+            "minLength": 1
           }
         },
         "charge": {
@@ -263,7 +345,7 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "pattern": "^3gpp-"
+            "minLength": 1
           }
         },
         "timeout_ms": {
@@ -297,7 +379,7 @@
           }
         }
       },
-      "x-parsed-by": "nfs/nef/src/main.cpp"
+      "x-parsed-by": "libs/exposure-charging/src/exposure_charging.cpp"
     },
     "li_poi": {
       "type": "object",
@@ -528,64 +610,109 @@
     "capif": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
+      "title": "Offer the northbound APIs through CAPIF",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "title": "Publish the APIs at the CAPIF core function"
         },
         "ccf_base_url": {
-          "type": "string"
+          "type": "string",
+          "title": "Address of the CAPIF core function",
+          "pattern": "^(https://.*[^/])?$"
         },
         "credential_file": {
-          "type": "string"
+          "type": "string",
+          "title": "File with the credential for the first registration (below the certificates folder)"
         },
         "state_dir": {
-          "type": "string"
+          "type": "string",
+          "title": "Folder for the keys, the identity and the counts (below the certificates folder)"
         },
         "ccf_ca_cert_file": {
-          "type": "string"
+          "type": "string",
+          "title": "Certificate authority of the API invokers"
         },
         "trust_bundle": {
-          "type": "string"
+          "type": "string",
+          "title": "Certificate authorities that this server trusts"
         },
         "token_public_key": {
-          "type": "string"
+          "type": "string",
+          "title": "Public key of the access tokens"
         },
         "callback_base_url": {
-          "type": "string"
+          "type": "string",
+          "title": "Address that the CAPIF core function reaches this function at",
+          "pattern": "^(https://.*[^/])?$"
         },
         "api_host": {
-          "type": "string"
+          "type": "string",
+          "title": "Host that the API invokers use (empty: that of the address above)"
         },
         "api_port": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "title": "Its port (0: that of the address above)",
+          "maximum": 65535
         },
         "apis": {
-          "type": "array"
+          "type": "array",
+          "title": "APIs that are published (empty: all)",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "resource_owner_apis": {
-          "type": "array"
+          "type": "array",
+          "title": "APIs that need the consent of the customer",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "categories": {
           "type": "object",
-          "additionalProperties": false,
-          "properties": {}
+          "title": "Category of an API, by API name",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "shareable": {
-          "type": "boolean"
+          "type": "boolean",
+          "title": "Other CAPIF core functions may be told of the APIs"
         },
         "share_with": {
-          "type": "array"
+          "type": "array",
+          "title": "Only those of these provider domains (empty: any)",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "refresh_seconds": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "title": "How often it is compared with the CAPIF core function, in seconds"
         },
         "log_interval_ms": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 100,
+          "title": "How often the calls are reported, in ms"
         },
         "max_logs": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most calls that wait to be reported"
         }
-      }
+      },
+      "x-parsed-by": "libs/capif-aef/src/exposer.cpp"
     },
     "max_tps": {
       "type": "number",
@@ -624,12 +751,6 @@
   "x-apply": "restart",
   "x-review": [
     "signed_location_reports: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif.apis: empty array, item type unknown",
-    "capif.resource_owner_apis: empty array, item type unknown",
-    "capif.categories: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif.share_with: empty array, item type unknown",
-    "capif: present in the file but no source line visibly reads it"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

@@ -1300,6 +1300,9 @@ jobs:
       # ADR-0874: `make lab-build-fast` compiles once for every image, so the builders must be alike.
       - name: image builder stages are alike
         run: python3 tools/lab/gen_shared_builder.py --check
+
+      - name: The names of the NGAP messages are those of the ASN.1 module (ADR-1046)
+        run: python3 tools/ngap/gen_message_names.py specs/NGAP/ngap-17.9.asn libs/ngap-core/src/ngap_names.cpp --check
       - name: clang-format check
         run: |
           find libs nfs tests -name '*.hpp' -o -name '*.cpp' | xargs clang-format-18 --dry-run --Werror

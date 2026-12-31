@@ -363,4 +363,46 @@ json without_times(json configuration) {
     return configuration;
 }
 
+bool same_common(const json& stored, const json& wanted) {
+    if (stored.at("appGroupId") != wanted.at("appGroupId") ||
+        stored.at("easId") != wanted.at("easId")) {
+        return false;
+    }
+    // "within the same EDN": only two that both say it can be in different ones.
+    if (stored.contains("ednInfo") && wanted.contains("ednInfo") &&
+        stored.at("ednInfo").at("dnn") != wanted.at("ednInfo").at("dnn")) {
+        return false;
+    }
+    const auto asked = wanted.value("commEasBdlInfo", json());
+    if (!asked.is_object()) {
+        return true;
+    }
+    const auto has_bundle = stored.value("commEasBdlInfo", json::object());
+    for (const char* name : {"mainEasId", "bdlId"}) {
+        if (asked.contains(name) && asked.at(name) != has_bundle.value(name, json())) {
+            return false;
+        }
+    }
+    const auto all = list_in(has_bundle, "easIdsList");
+    return std::ranges::all_of(list_in(asked, "easIdsList"),
+                               [&](const json& one) { return has(all, one); });
+}
+
+std::optional<std::string> wrong_bundle(const json& binding) {
+    const auto it = binding.find("commEasBdlInfo");
+    if (it == binding.end()) {
+        return std::nullopt;
+    }
+    if (it->contains("mainEasId") && it->contains("bdlId")) {
+        return "mainEasId and bdlId exclude each other";
+    }
+    const auto names = list_in(*it, "easIdsList");
+    for (const auto& [name, where] : it->at("easEndpoints").items()) {
+        if (!has(names, name)) {
+            return name + " is not in easIdsList";
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace ecs

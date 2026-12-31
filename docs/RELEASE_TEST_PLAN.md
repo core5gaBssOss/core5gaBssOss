@@ -35,9 +35,11 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | v0.3.2 | 14 December 2026 | 200,000 | 21,093,963 |
 | v0.3.3 | 24 December 2026 | 1,000,000 | 32,731,356 |
 | v0.4.0: main run, product cases, roaming, retest | 29 December 2026 | 143,014 | 2,185,244 |
-| **Total** | | **1,642,998** | **85,335,442** |
+| v0.4.0: longer run after the release | 31 December 2026 | 0 (the same 100,000) | 8,010,321 |
+| **Total** | | **1,642,998** | **93,345,763** |
 
 - A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. In v0.4.0 the main run wrote 2,007,731 rows, the product cases 78,200, roaming 15,000 and the retest with grants of at most 512 MB 84,313, for 21,614 more customers.
+- The longer run of v0.4.0 used the 100,000 customers of the main run; its rows are counted from its start (29 December 2026, 16:59Z), after the other runs of v0.4.0 had ended. Of its 2,440,750 calls and SMS 160 failed, 9 of them unexplained, and 371,888 (15 %) started late. No record was written twice and none was left open. EUR 295.912 stayed held for one customer (ADR-1041 repairs it) and EUR 0.05 for each of three.
 - Customers are those set up in the UDR and the charging system for the run. In the runs up to v0.3.3 a few hundred phones made the traffic, so most of them had no CDR. Diagrams say "customers set up" and round to 1.6 million.
 - The first run ordered 99,999 customers; the saved files prove 99,984, because 15 orders of the last batch failed and no second attempt is saved. The 1,000,000 of v0.3.3 are the number ordered; the result of each order is not saved.
 - CDRs are the rows in Doris: those written at the start and during a session too, so they are more than the calls or sessions. Pilots, smoke tests, calibration and rate steps are not counted.
@@ -134,6 +136,9 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 
 **Edge near you, new in v0.6.0** (ADR-1032): `ecs_tests`. A phone asks for its edge site by place and by application, is told of the next site when it moves, and hears
 nothing when nothing changes for it. The ECS is not charged; the discovery at the site it names is one of the edge services cases above.
+
+**Edge abroad and Team play, new in v0.6.0** (ADR-1045): `ecs_tests`. A partner sees only the sites its agreement shares and is told of a new one; a
+phone without a site here gets the partner's; a second common server for a group is refused with the first. **Prices by any parameter of a function** (ADR-1044): `told_parameters_tests`.
 
 | Total CDRs, with 250 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|

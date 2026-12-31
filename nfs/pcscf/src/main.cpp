@@ -441,6 +441,7 @@ int main() {
 
     boost::asio::io_context ioc;
     http2::Server server(ioc, sbi_bind, sbi_port, pcscf_tls());
+    server.set_nf_instance_id(instance_id);
     // terminationRequest of Npcf_PolicyAuthorization. A notification carries no access token
     // (TS 33.501 13.4.1.0); mutual TLS authenticates the PCF, and the call's name is not guessable.
     server.add_route(

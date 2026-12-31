@@ -5,6 +5,7 @@
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/rate_limit.hpp"
 #include "sbi_core/tls_material.hpp"
+#include "sbi_core/told_parameters.hpp"
 
 // ADR-0449: PgPool::acquire() now throws nf_config::PoolExhaustedError (a real, recoverable
 // overload condition) instead of blocking forever. sbi-core already depends on nothing from
@@ -134,6 +135,26 @@ struct Route {
     Handler handler;
     RouteAuth auth = RouteAuth::OAuth2;
     std::string path_pattern;
+};
+
+// ADR-1044: what is told to the CHF now; connections stay when an operator changes it.
+class Told {
+public:
+    std::shared_ptr<const ToldParameters> get() const {
+        const std::lock_guard lock(mutex_);
+        return now_;
+    }
+    void set(std::shared_ptr<const ToldParameters> next) {
+        {
+            const std::lock_guard lock(mutex_);
+            now_.swap(next);
+        }
+        // `next`, the one before, ends here: it may still send what waits.
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::shared_ptr<const ToldParameters> now_;
 };
 
 std::size_t default_max_body_bytes() {
@@ -270,11 +291,12 @@ public:
                TokenBucket* rate_limit,
                const std::vector<TlsExport>& exporters,
                std::shared_ptr<const Authorizer> authorizer,
+               const Told* told,
                std::size_t max_body_bytes)
         : ioc_(ioc), tls_(std::move(tls)), current_tls_(current_tls),
           socket_(std::move(socket), tls_->context), strand_(ioc.get_executor()), routes_(routes),
           rate_limit_(rate_limit), exporters_(exporters), authorizer_(std::move(authorizer)),
-          max_body_bytes_(max_body_bytes) {}
+          told_(told), max_body_bytes_(max_body_bytes) {}
 
     ~Connection() {
         if (session_ != nullptr) {
@@ -566,12 +588,14 @@ private:
         const auto segments = split_path(path_only);
 
         const Handler* matched_handler = nullptr;
+        std::string matched_route;
         std::shared_ptr<const Authorizer> authorizer;
         for (const auto& route : routes_) {
             std::map<std::string, std::string> params;
             if (try_match(route, req->method, segments, params)) {
                 req->path_params = std::move(params);
                 matched_handler = &route.handler;
+                matched_route = route.path_pattern;
                 if (route.auth == RouteAuth::OAuth2) {
                     authorizer = authorizer_;
                 }
@@ -673,54 +697,67 @@ private:
                 return;
             }
         }
-        boost::asio::post(ioc_, [self, stream_id, req, handler = *matched_handler, authorizer]() {
-            // The API boundary (CLAUDE.md: exceptions only here). A handler that throws -- a
-            // datastore client losing its connection mid-request is the realistic case, ADR-0360
-            // -- answers a TS 29.500 ProblemDetails 500 for that one request. Before this, the
-            // exception escaped io_context::run() and took the whole NF down with it.
-            //
-            // ADR-0449: PoolExhaustedError is caught FIRST, ahead of the generic std::exception
-            // catch below (it derives from std::runtime_error, so order matters), so that it is
-            // logged as an exhausted pool rather than as a failed handler. It answers 500
-            // SYSTEM_FAILURE: TS 29.500 table 5.2.7.2-1 gives that cause 500, and its 503 causes
-            // (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control, which this is not
-            // (ADR-0807 finding 2, user decision 2026-12-18; it answered 503 before).
-            Response resp;
-            try {
-                // ADR-0499: authorization runs here, on the worker pool, not on the connection's
-                // strand -- a signature check is the costliest step before the handler.
-                auto verdict = authorizer ? authorizer->authorize(*req) : Authorization{};
-                if (verdict.rejection) {
-                    resp = std::move(*verdict.rejection);
-                } else {
-                    req->token_sub = std::move(verdict.sub); // ADR-0535
-                    req->token_owner = std::move(verdict.owner);
-                    resp = handler(*req);
+        boost::asio::post(
+            ioc_,
+            [self,
+             stream_id,
+             req,
+             handler = *matched_handler,
+             authorizer,
+             told = told_->get(),
+             route = std::move(matched_route)]() {
+                // The API boundary (CLAUDE.md: exceptions only here). A handler that throws -- a
+                // datastore client losing its connection mid-request is the realistic case,
+                // ADR-0360
+                // -- answers a TS 29.500 ProblemDetails 500 for that one request. Before this, the
+                // exception escaped io_context::run() and took the whole NF down with it.
+                //
+                // ADR-0449: PoolExhaustedError is caught FIRST, ahead of the generic std::exception
+                // catch below (it derives from std::runtime_error, so order matters), so that it is
+                // logged as an exhausted pool rather than as a failed handler. It answers 500
+                // SYSTEM_FAILURE: TS 29.500 table 5.2.7.2-1 gives that cause 500, and its 503
+                // causes (NF_CONGESTION, NF_SERVICE_CONGESTION) are for overload control, which
+                // this is not (ADR-0807 finding 2, user decision 2026-12-18; it answered 503
+                // before).
+                Response resp;
+                try {
+                    // ADR-0499: authorization runs here, on the worker pool, not on the
+                    // connection's strand -- a signature check is the costliest step before the
+                    // handler.
+                    auto verdict = authorizer ? authorizer->authorize(*req) : Authorization{};
+                    if (verdict.rejection) {
+                        resp = std::move(*verdict.rejection);
+                    } else {
+                        req->token_sub = std::move(verdict.sub); // ADR-0535
+                        req->token_owner = std::move(verdict.owner);
+                        resp = told ? told->serve(*req, route, handler) : handler(*req);
+                    }
+                } catch (const nf_config::PoolExhaustedError& e) {
+                    spdlog::warn("sbi-core: handler for {} {} hit an exhausted connection pool: {}",
+                                 req->method,
+                                 req->path,
+                                 e.what());
+                    resp.status = 500;
+                    resp.headers.emplace("content-type", "application/problem+json");
+                    resp.body =
+                        R"({"status":500,"title":"Internal Server Error",)"
+                        R"("detail":"connection pool temporarily exhausted, retry shortly",)"
+                        R"("cause":"SYSTEM_FAILURE"})"; // TS 29.500 Table 5.2.7.2-1
+                } catch (const std::exception& e) {
+                    spdlog::error(
+                        "sbi-core: handler for {} {} threw: {}", req->method, req->path, e.what());
+                    resp.status = 500;
+                    resp.headers.emplace("content-type", "application/problem+json");
+                    resp.body =
+                        R"({"status":500,"title":"Internal Server Error",)"
+                        R"("detail":"request handler failed","cause":"SYSTEM_FAILURE"})"; // TS 29.500
+                                                                                          // Table 5.2.7.2-1
                 }
-            } catch (const nf_config::PoolExhaustedError& e) {
-                spdlog::warn("sbi-core: handler for {} {} hit an exhausted connection pool: {}",
-                             req->method,
-                             req->path,
-                             e.what());
-                resp.status = 500;
-                resp.headers.emplace("content-type", "application/problem+json");
-                resp.body = R"({"status":500,"title":"Internal Server Error",)"
-                            R"("detail":"connection pool temporarily exhausted, retry shortly",)"
-                            R"("cause":"SYSTEM_FAILURE"})"; // TS 29.500 Table 5.2.7.2-1
-            } catch (const std::exception& e) {
-                spdlog::error(
-                    "sbi-core: handler for {} {} threw: {}", req->method, req->path, e.what());
-                resp.status = 500;
-                resp.headers.emplace("content-type", "application/problem+json");
-                resp.body =
-                    R"({"status":500,"title":"Internal Server Error",)"
-                    R"("detail":"request handler failed","cause":"SYSTEM_FAILURE"})"; // TS 29.500
-                                                                                      // Table 5.2.7.2-1
-            }
-            boost::asio::post(self->strand_, [self, stream_id, resp = std::move(resp)]() mutable {
-                self->submit_response(stream_id, std::move(resp));
+                boost::asio::post(self->strand_,
+                                  [self, stream_id, resp = std::move(resp)]() mutable {
+                                      self->submit_response(stream_id, std::move(resp));
+                                  });
             });
-        });
     }
 
     // Runs on strand_ (posted from handle_request_complete above, possibly from a different
@@ -928,6 +965,7 @@ private:
     std::vector<std::string> peer_cert_dns_names_;
     const std::vector<TlsExport>& exporters_;
     std::shared_ptr<const Authorizer> authorizer_;
+    const Told* told_;
     std::size_t max_body_bytes_;
     std::map<std::string, std::vector<std::uint8_t>> tls_exports_;
     std::uint16_t tls_cipher_suite_ = 0;
@@ -1082,11 +1120,84 @@ public:
 
     void set_authorizer(std::shared_ptr<const Authorizer> authorizer) {
         authorizer_ = std::move(authorizer);
+        if (authorizer_ != nullptr && !authorizer_->nf_instance_id().empty()) {
+            nf_instance_id_ = authorizer_->nf_instance_id();
+        }
     }
+    void set_nf_instance_id(std::string id) { nf_instance_id_ = std::move(id); }
 
     void set_tls_exporters(std::vector<TlsExport> exporters) { exporters_ = std::move(exporters); }
 
-    void start() { do_accept(); }
+    void start() {
+        if (const char* setting = std::getenv("SBI_TOLD_PARAMETERS"); setting != nullptr) {
+            const auto parsed = nlohmann::json::parse(setting, nullptr, false);
+            try {
+                set_told_parameters(
+                    parsed.at("setting"), parsed.at("nrf_base_url").get<std::string>(), false);
+            } catch (const std::exception& e) {
+                spdlog::error("sbi-core: nothing is told to the CHF: {}", e.what());
+            }
+        }
+        do_accept();
+    }
+
+    // `all`: each operation has to be one of this server; else those of another one are left out,
+    // since a program can have several servers.
+    void set_told_parameters(const nlohmann::json& setting, const std::string& nrf_base, bool all) {
+        const std::lock_guard lock(told_mutex_);
+        const auto text = setting.dump() + nrf_base;
+        if (text == told_setting_) {
+            return;
+        }
+        auto mine = setting;
+        nlohmann::json rules = nlohmann::json::array();
+        const auto parsed = parse_told_parameters(setting);
+        for (std::size_t i = 0; i < parsed.size(); ++i) {
+            const auto protocol =
+                std::ranges::find(told_protocols_, parsed[i].method, &ToldProtocol::name);
+            std::optional<std::string> unknown;
+            for (const auto* source : {&parsed[i].parameter, &parsed[i].subject}) {
+                constexpr std::string_view kMessage = "message:";
+                if (protocol != told_protocols_.end() && !unknown.has_value() &&
+                    source->starts_with(kMessage)) {
+                    unknown = protocol->unknown(parsed[i].route, source->substr(kMessage.size()));
+                }
+            }
+            if (unknown.has_value() && all) {
+                throw std::runtime_error("told_parameters: " + *unknown);
+            }
+            const bool here =
+                protocol != told_protocols_.end()
+                    ? !unknown.has_value()
+                    : std::ranges::any_of(routes_, [&](const Route& route) {
+                          return route.path_pattern == parsed[i].route &&
+                                 (route.method == parsed[i].method || route.method == "*");
+                      });
+            if (here) {
+                rules.push_back(setting.at("rules")[i]);
+            } else if (all) {
+                throw std::runtime_error("told_parameters: there is no operation " +
+                                         parsed[i].method + " " + parsed[i].route);
+            } else {
+                spdlog::warn("told_parameters: this server has no operation {} {}",
+                             parsed[i].method,
+                             parsed[i].route);
+            }
+        }
+        mine["rules"] = std::move(rules);
+        auto next = ToldParameters::make(mine, nrf_base, nf_instance_id_, tls_config_);
+        if (next) {
+            spdlog::info("told_parameters: {} parameters are told to the CHF",
+                         next->rules().size());
+        }
+        told_.set(std::move(next));
+        told_setting_ = text;
+    }
+
+    void add_told_protocol(ToldProtocol protocol) {
+        told_protocols_.push_back(std::move(protocol));
+    }
+    std::shared_ptr<const ToldParameters> told_parameters() const { return told_.get(); }
 
     unsigned short local_port() const { return acceptor_.local_endpoint().port(); }
 
@@ -1121,6 +1232,7 @@ private:
                                                              &rate_limit_,
                                                              exporters_,
                                                              authorizer_,
+                                                             &told_,
                                                              max_body_bytes_);
                     conn->start();
                 }
@@ -1144,6 +1256,11 @@ private:
     std::vector<Route> routes_;
     std::vector<TlsExport> exporters_;
     std::shared_ptr<const Authorizer> authorizer_;
+    std::string nf_instance_id_;
+    Told told_;
+    std::mutex told_mutex_;
+    std::string told_setting_;
+    std::vector<ToldProtocol> told_protocols_;
     TokenBucket rate_limit_;
     std::size_t max_body_bytes_ = default_max_body_bytes();
 
@@ -1194,6 +1311,22 @@ void Server::add_route(std::string method,
                        Handler handler,
                        RouteAuth auth) {
     impl_->add_route(std::move(method), std::move(path_pattern), std::move(handler), auth);
+}
+
+void Server::add_told_protocol(ToldProtocol protocol) {
+    impl_->add_told_protocol(std::move(protocol));
+}
+
+void Server::set_nf_instance_id(std::string id) {
+    impl_->set_nf_instance_id(std::move(id));
+}
+
+std::shared_ptr<const ToldParameters> Server::told_parameters() const {
+    return impl_->told_parameters();
+}
+
+void Server::set_told_parameters(const nlohmann::json& setting, const std::string& nrf_base) {
+    impl_->set_told_parameters(setting, nrf_base, true);
 }
 
 void Server::set_authorizer(std::shared_ptr<const Authorizer> authorizer) {

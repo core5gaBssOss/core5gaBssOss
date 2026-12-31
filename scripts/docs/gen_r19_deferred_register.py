@@ -71,7 +71,8 @@ def used_stems():
     out = subprocess.run(
         ["git", "grep", "-ohE", r"TS[0-9]{5}_[A-Za-z0-9_-]+", "--", ".",
          ":(exclude)specs", ":(exclude)docs", ":(exclude)README.md",
-         ":(exclude)scripts/docs/gen_r19_deferred_register.py"],
+         ":(exclude)scripts/docs/gen_r19_deferred_register.py",
+         ":(exclude)tools/nrm"],  # draws the data model of these files, implements none
         cwd=ROOT, capture_output=True, text=True, check=False).stdout
     return set(out.split())
 

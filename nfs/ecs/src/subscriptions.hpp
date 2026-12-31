@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "nf_config/state_map.hpp"
+#include "partners.hpp"
 #include "provisioning.hpp"
 #include "ue_tracking/resources.hpp"
 #include "ue_tracking/tracker.hpp"
@@ -39,6 +40,7 @@ struct Settings {
     std::string nrf_base;
     std::string instance_id;
     std::string callback_base;
+    std::vector<Partner> partners;
 };
 
 // Answers for phones, and the notifications of those that want to hear of changes
@@ -49,14 +51,19 @@ public:
     Provisioning(Settings settings,
                  ue_tracking::Resources& servers,
                  ue_tracking::Resources& subscriptions,
+                 ue_tracking::Resources& of_partners, // their subscriptions
                  nf_config::StateMap& phones,
                  const sbi_core::http2::TlsConfig& tls);
 
     // The EDNConfigInfo; empty: no server serves it. Asks the NEF where the phone is when nothing
-    // else says it.
+    // else says it, and the partners when no server here serves it.
     nlohmann::json answer(Wanted wanted, const std::string& gpsi);
     // Of a new or changed subscription; remembers its place.
     nlohmann::json answer(Kept& subscription);
+
+    // For a partner: of the servers here that it may see, never of other partners.
+    nlohmann::json answer(const Partner& partner, const nlohmann::json& request) const;
+    const std::vector<Partner>& partners() const { return partners_.all(); }
 
     bool reported(const std::string& gpsi, const nlohmann::json& notification) {
         return tracker_.notified(gpsi, notification);
@@ -75,11 +82,14 @@ private:
     // The UserLocation of a phone; empty: nobody says it.
     nlohmann::json locate(const std::string& gpsi);
     void tell();
+    void tell_partners();
     bool send(const std::string& uri, const nlohmann::json& body);
 
     const Settings settings_;
     ue_tracking::Resources& servers_;
     ue_tracking::Resources& subscriptions_;
+    ue_tracking::Resources& of_partners_;
+    Partners partners_;
     sbi_core::http2::Client nef_client_;
     sbi_core::http2::Client asking_;
     sbi_core::http2::Client phones_client_;

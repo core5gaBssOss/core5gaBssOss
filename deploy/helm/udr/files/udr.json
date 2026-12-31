@@ -4,6 +4,10 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9468",
   "nrf_base_url": "https://nrf:7777",
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
   "scp_base_url": "",
   "sbi_alternatives": [],
   "database_url": "postgresql://udr@postgres-chf:5432,postgres-chf-2:5432/udr?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/udr/cert.pem&sslkey=/build/certs/udr/key.pem",
