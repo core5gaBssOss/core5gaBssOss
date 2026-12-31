@@ -65,7 +65,7 @@ TEST(UdmAfIdentifiers, EachApplicationHasItsOwnNameForAPhone) {
     const auto here = with("op.test", "one");
     const auto game = here.make("imsi-999700000000001", "game");
     ASSERT_TRUE(game.has_value());
-    EXPECT_TRUE(std::regex_match(*game, std::regex("extid-[a-z2-7]{10,64}@op[.]test"))) << *game;
+    EXPECT_TRUE(std::regex_match(*game, std::regex("extid-[a-z2-7]{71}@op[.]test"))) << *game;
     EXPECT_EQ(with("op.test", "one").make("imsi-999700000000001", "game"), game)
         << "another UDM gives the same";
     EXPECT_NE(here.make("imsi-999700000000001", "shop"), game);
