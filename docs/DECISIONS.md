@@ -927,6 +927,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 - [1035](decisions/ADR-1035-rules-of-the-pcf-and-default-products-follow-the-settings.md) Rules of the PCF and default products follow the settings
 - [1036](decisions/ADR-1036-p-cscf-addresses-and-limits-of-the-smf-follow-the-settings.md) P-CSCF addresses and limits of the SMF follow the settings
+- [1037](decisions/ADR-1037-dns-servers-and-edge-sites-of-the-smf-follow-the-settings.md) DNS servers and edge sites of the SMF follow the settings
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

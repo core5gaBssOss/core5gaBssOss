@@ -6,8 +6,11 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
+#include <atomic>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "edge_discovery.hpp"
 
@@ -20,7 +23,12 @@ public:
             const std::string& smf_instance_id,
             sbi_core::http2::TlsConfig tls);
 
-    [[nodiscard]] const Settings& settings() const { return settings_; }
+    // Those of now. Keep the pointer as long as a Site of it is used.
+    [[nodiscard]] std::shared_ptr<const Settings> settings() const { return settings_.load(); }
+    // ADR-1037: other DNS servers and sites, for sessions that start from now on.
+    void take(Settings settings) {
+        settings_.store(std::make_shared<const Settings>(std::move(settings)));
+    }
 
     struct Context {
         std::string uri;
@@ -42,7 +50,7 @@ private:
               const std::string& body,
               const std::string& content_type);
 
-    const Settings settings_;
+    std::atomic<std::shared_ptr<const Settings>> settings_;
     sbi_core::http2::Client client_;
     sbi_core::OAuth2Client oauth_;
     sbi_core::BoundedWorker worker_{10000}; // last: ends before what it uses

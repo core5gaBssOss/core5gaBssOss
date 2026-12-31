@@ -27,6 +27,7 @@ SERVICES = [23857, 23858]
 NRF_PORT = 23777
 EIR_PORT = 23792
 PCF_PORT = 23797
+SMF_PORT = 23880
 passed = failed = 0
 
 
@@ -261,6 +262,35 @@ def main():
         until('the PCF has taken it, and names what waits', lambda: any(
             i['waiting'] == ['analytics_resync_seconds'] and not i['refused']
             for i in ask(b, 'GET', '/pcf')[1]['instances'] if i['running']), 15)
+        # ADR-1036, ADR-1037: what the SMF tells new sessions, while it runs.
+        config = json.loads((SOURCE / 'config/smf.json').read_text())
+        config |= {'metrics_bind_address': '127.0.0.1:23895', 'require_upf': False, 'port': SMF_PORT,
+                   'pfcp_bind_address': '127.0.0.9', 'pfcp_advertised_ipv4': '127.0.0.9',
+                   'sbi_bind_address': '127.0.0.1', 'self_base_url': f'https://127.0.0.1:{SMF_PORT}',
+                   'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                   'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+        config['n4u'] |= {'bind_address': '127.0.0.9', 'advertised_ipv4': '127.0.0.9'}
+        (work / 'smf.json').write_text(json.dumps(config))
+        program('smf', 'nfs/smf/smf', {'SMF_CONFIG_FILE': str(work / 'smf.json')})
+
+        def smf():
+            code, body = ask(b, 'GET', '/smf')
+            return [i for i in body['instances'] if i['running']] if code == 200 else []
+
+        def session_settings(version, dns, address):
+            settings = ask(b, 'GET', '/smf')[1]['settings']
+            settings |= {'dns': {'internet': [dns]}, 'pcscf': {'dnn': 'ims', 'ipv4_addresses': [address]},
+                         'quota_threshold_percent': 70}
+            settings['edge_discovery']['sites'] = [{'dnai': 'site-1', 'domains': ['shop.example'],
+                                                    'servers': ['10.70.0.0/24'], 'rating_group': 70}]
+            return ask(b, 'PUT', '/smf', {'by': 'test', 'version': version, 'settings': settings})[0]
+        until('the SMF runs', lambda: len(smf()) == 1, 30)
+        check('a DNS server, a P-CSCF, a site and a threshold are set',
+              session_settings(0, '10.1.1.1', '10.1.1.2') == 200)
+        until('the SMF has taken all four', lambda: [(i['version'], i['waiting'], i['refused']) for i in smf()]
+              == [(1, [], {})], 15)
+        check('addresses that are none are stored', session_settings(1, 'none', 'none') == 200)
+        until('and refused by the SMF', lambda: any({'dns', 'pcscf'} <= set(i['refused']) for i in smf()), 15)
         check('it is the same process', programs['nrf'].pid == process and programs['nrf'].poll() is None)
 
         subprocess.run(['docker', 'kill', f'{NAME}-1'], check=True, stdout=subprocess.DEVNULL)

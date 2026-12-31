@@ -5151,9 +5151,10 @@ void settle_edge_sites(ReleaseDeps& d, const std::string& ref) {
     const json waiting = ctx->value(kWaitingDecisionKey, json::object());
     const json waiting_rules = waiting.value("pccRules", json::object());
     json still = json::array();
+    const auto edge = d.edge->settings();
     std::vector<const smf::edge::Site*> done;
     for (const auto& dnai : ctx->at(kSitesInWorkKey)) {
-        const auto* site = d.edge->settings().site(dnai.get<std::string>());
+        const auto* site = edge->site(dnai.get<std::string>());
         if (site == nullptr) {
             continue; // the settings changed
         }
@@ -5701,6 +5702,7 @@ void use_edge_site(ReleaseDeps& d, const std::string& ref, const smf::edge::Site
 
 // At the I-SMF: whether the session gets it, and its DNS context, which has no UE address yet.
 struct Offloading {
+    std::shared_ptr<const smf::edge::Settings> edge; // has the sites
     smf::edge::EdgeDns::Context dns;
     std::vector<const smf::edge::Site*> sites;
 };
@@ -5709,13 +5711,14 @@ offloading_wanted(ReleaseDeps& d,
                   const std::string& ref,
                   json& context,
                   const sbi_gen::SmContextCreateData_Nsmf_PDUSession& asked) {
-    const auto& edge = d.edge->settings();
+    const auto edge = d.edge->settings();
     if (!asked.localOffloadingMgtAllowedInd.value_or(false) || asked.hSmfUri.has_value() ||
-        !edge.used_for(*asked.dnn)) {
+        !edge->used_for(*asked.dnn)) {
         return std::nullopt;
     }
     Offloading out;
-    for (const auto& site : edge.sites) {
+    out.edge = edge;
+    for (const auto& site : edge->sites) {
         if (d.upf_pool.reaches(context.at("upfIp").get<std::string>(),
                                context.at("sNssai"),
                                *asked.dnn,
@@ -5888,9 +5891,10 @@ void let_sites_through(ReleaseDeps& d, const std::string& ref, bool only_ready) 
     }
     const auto installed =
         smf::offload::installed_from(ctx->value(kOffloadedRulesKey, json::object()));
+    const auto edge = d.edge->settings();
     json still = json::array();
     for (const auto& dnai : ctx->at(kSitesInWorkKey)) {
-        const auto* site = d.edge->settings().site(dnai.get<std::string>());
+        const auto* site = edge->site(dnai.get<std::string>());
         if (site == nullptr) {
             continue;
         }
@@ -6157,6 +6161,7 @@ sbi_core::http2::Response sites_at_i_smf(ReleaseDeps& d,
     if (d.li_poi && d.li_poi->cc_enabled() && stored->contains("li")) {
         return refuse("The packets of this session stay at the anchor UPF");
     }
+    const auto edge = d.edge->settings();
     std::vector<const smf::edge::Site*> sites;
     std::string upf_id;
     for (const auto& psa : psas) {
@@ -6166,7 +6171,7 @@ sbi_core::http2::Response sites_at_i_smf(ReleaseDeps& d,
         }
         upf_id = one.value("psaUpfId", std::string{});
         for (const auto& dnai : one.value("dnaiList", std::vector<std::string>{})) {
-            const auto* site = d.edge->settings().site(dnai);
+            const auto* site = edge->site(dnai);
             if (site == nullptr) {
                 return refuse("Not a site of this SMF");
             }
@@ -7553,6 +7558,10 @@ int main() {
                                     .ca_path = CERTS_DIR "/ca/ca.crt",
                                     .verify = {},
                                 });
+    const auto live_edge = nf_config::on_change(
+        {"dns", "edge_discovery"}, [&edge_dns](const nlohmann::json& settings) { // ADR-1037
+            edge_dns.take(smf::edge::parse_settings(settings));
+        });
 
     // LI IRI-POI (TS 33.127 6.2.3, ADR-0463), disabled unless config/smf.json's li_poi.enabled is
     // true. Process lifetime; nullptr keeps the SMF's behaviour unchanged.
@@ -8843,21 +8852,21 @@ int main() {
                     // ADR-0924: whether the I-SMF may let traffic leave near the UE.
                     const auto local_offloading =
                         anchored != nullptr && anchored->easdf.has_value() && ue_ipv4.has_value()
-                            ? smf::edge::offloading_allowed(edge_dns.settings(), *body->dnn)
+                            ? smf::edge::offloading_allowed(*edge_dns.settings(), *body->dnn)
                             : json();
                     const bool at_i_smf = !local_offloading.is_null();
                     // ADR-0913: the EASDF as the DNS server (TS 23.548 6.2.3.2.2), or those of the
                     // DNN.
                     if (ue_ipv4.has_value() && smf::epco::requests_dns_ipv4(n1_sm_bytes)) {
-                        const auto& edge = edge_dns.settings();
-                        if (const auto it = edge.dns.find(*body->dnn); it != edge.dns.end()) {
+                        const auto edge = edge_dns.settings();
+                        if (const auto it = edge->dns.find(*body->dnn); it != edge->dns.end()) {
                             dns_for_ue = it->second;
                         }
                         std::vector<const smf::edge::Site*> sites;
                         if (at_i_smf) { // TS 23.548 6.10.2.2: it has the EASDF
                             dns_for_ue = {*anchored->easdf};
-                        } else if (edge.used_for(*body->dnn)) {
-                            for (const auto& site : edge.sites) {
+                        } else if (edge->used_for(*body->dnn)) {
+                            for (const auto& site : edge->sites) {
                                 if (upf_pool.select(snssai, *body->dnn, tai, {}, site.dnai)
                                         .has_value()) {
                                     sites.push_back(&site);
@@ -10433,15 +10442,17 @@ int main() {
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "No SM context " + ref, "DNS_CONTEXT_NOT_FOUND");
             }
-            for (const auto* site : smf::edge::sites_in(edge_dns.settings(), json(*body))) {
-                path_changes.run_after(std::chrono::milliseconds(0), [&release_deps, ref, site] {
-                    const auto now = release_deps.sm_contexts.get(ref);
-                    if (now.has_value() && is_passed_on(*now)) { // ADR-0924
-                        ask_anchor_for_site(release_deps, ref, *site);
-                    } else {
-                        use_edge_site(release_deps, ref, *site);
-                    }
-                });
+            const auto edge = edge_dns.settings();
+            for (const auto* site : smf::edge::sites_in(*edge, json(*body))) {
+                path_changes.run_after(std::chrono::milliseconds(0),
+                                       [&release_deps, ref, edge, site] {
+                                           const auto now = release_deps.sm_contexts.get(ref);
+                                           if (now.has_value() && is_passed_on(*now)) { // ADR-0924
+                                               ask_anchor_for_site(release_deps, ref, *site);
+                                           } else {
+                                               use_edge_site(release_deps, ref, *site);
+                                           }
+                                       });
             }
             sbi_core::http2::Response resp;
             resp.status = 204;

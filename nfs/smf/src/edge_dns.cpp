@@ -14,7 +14,7 @@ EdgeDns::EdgeDns(Settings settings,
                  const std::string& nrf_base_url,
                  const std::string& smf_instance_id,
                  sbi_core::http2::TlsConfig tls)
-    : settings_(std::move(settings)), client_(std::move(tls)),
+    : settings_(std::make_shared<const Settings>(std::move(settings))), client_(std::move(tls)),
       oauth_(
           client_, nrf_base_url + "/oauth2/token", smf_instance_id, "neasdf-dnscontext", "EASDF") {}
 
@@ -26,7 +26,8 @@ std::optional<EdgeDns::Context> EdgeDns::create(const json& data) {
     }
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
-    req.url = settings_.easdf_base_url + "/neasdf-dnscontext/v1/dns-contexts";
+    const auto base_url = settings()->easdf_base_url;
+    req.url = base_url + "/neasdf-dnscontext/v1/dns-contexts";
     req.headers.emplace("content-type", "application/json");
     req.headers.emplace("authorization", "Bearer " + *token);
     req.body = data.dump();
@@ -43,7 +44,7 @@ std::optional<EdgeDns::Context> EdgeDns::create(const json& data) {
                              ? UeIpPool::parse(body.value("easdfIpv4Addr", std::string{}))
                              : std::nullopt;
     if (const auto it = resp->headers.find("location"); it != resp->headers.end()) {
-        out.uri = it->second.starts_with("/") ? settings_.easdf_base_url + it->second : it->second;
+        out.uri = it->second.starts_with("/") ? base_url + it->second : it->second;
     }
     if (out.uri.empty() || !address.has_value()) {
         spdlog::warn("smf: the EASDF's answer has no Location or no IPv4 address");

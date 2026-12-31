@@ -17,6 +17,6 @@
 **Limits.**
 
 - A phone with an IMS session keeps the P-CSCF that it has, until it makes a new session.
-- The other settings of the SMF still need a restart: address pools, slices, DNS servers and edge sites.
+- The other settings of the SMF still need a restart or came later: DNS servers and edge sites with ADR-1037; address pools and slices still wait.
 
-**Verified.** `SmfCongestion.OtherLimitsAreTakenAndTheMinuteGoesOn`. `scripts/test/node-config-cluster.py` passes 46 of 46; it checks the PCF and others, not the SMF.
+**Verified.** `SmfCongestion.OtherLimitsAreTakenAndTheMinuteGoesOn`. `scripts/test/node-config-cluster.py` passes 51 of 51: a running SMF takes the addresses and the threshold.
