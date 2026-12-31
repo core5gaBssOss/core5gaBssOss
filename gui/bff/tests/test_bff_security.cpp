@@ -865,13 +865,20 @@ TEST_F(BffSecurity, OnlyTheBackOfficeRecordsWhatACustomerAgreesTo) {
     const std::string consent = R"({"supi":"imsi-999700000000001","location":true})";
     const auto before = seen().size();
     EXPECT_EQ(call("POST", "/api/provisioning/consent", consent, as(shop, true))->status, 403);
-    EXPECT_EQ(call("POST", "/api/provisioning/consent", consent, as(office))->status, 403)
+    EXPECT_EQ(call("POST", "/api/provisioning/consent", consent, as(office), "terminal-bo")->status,
+              403)
         << "without the CSRF token";
-    EXPECT_EQ(
-        call("POST", "/api/provisioning/consent", R"({"location":true})", as(office, true))->status,
-        400);
+    EXPECT_EQ(call("POST",
+                   "/api/provisioning/consent",
+                   R"({"location":true})",
+                   as(office, true),
+                   "terminal-bo")
+                  ->status,
+              400);
     EXPECT_EQ(seen().size(), before) << "a refused call reached the service";
-    EXPECT_EQ(call("POST", "/api/provisioning/consent", consent, as(office, true))->status, 200);
+    EXPECT_EQ(
+        call("POST", "/api/provisioning/consent", consent, as(office, true), "terminal-bo")->status,
+        200);
     EXPECT_EQ(count_audit("user_id = 'u-bo' AND resource_ref = 'consent/imsi-999700000000001' AND "
                           "outcome = 'ALLOWED'"),
               2u); // the decision and the result
