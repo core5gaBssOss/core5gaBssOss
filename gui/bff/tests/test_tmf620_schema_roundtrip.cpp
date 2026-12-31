@@ -8,16 +8,17 @@
 // the DTO writes nothing the schema lacks. Then each `required` key is removed in turn (from_json
 // must throw) and each optional key likewise (it must not).
 
-#include "bss_sid/product.hpp"
-
-#include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
-#include <fstream>
 #include <algorithm>
+#include <fstream>
 #include <functional>
 #include <set>
 #include <string>
+
+#include "bss_sid/product.hpp"
+
+#include <gtest/gtest.h>
 
 #ifndef TMF620_SCHEMA_PATH
 #error "TMF620_SCHEMA_PATH must be defined by CMake"
@@ -50,9 +51,12 @@ json sample(const json& schema, const std::string& path) {
         return schema.value("format", "") == "date-time" ? json("2026-09-25T10:00:00.000Z")
                                                          : json("v" + path);
     }
-    if (type == "integer") return 7;
-    if (type == "number") return 1.5;
-    if (type == "boolean") return true;
+    if (type == "integer")
+        return 7;
+    if (type == "number")
+        return 1.5;
+    if (type == "boolean")
+        return true;
     // Untyped JSON in the DTO: any value must pass through unchanged.
     return json{{"@type", "Opaque"}, {"n", 3}};
 }
@@ -89,14 +93,14 @@ template <typename T> void check_required(const char* name, const std::set<std::
                 walk(s.at("items"), ptr / 0);
                 return;
             }
-            if (s.value("type", "") != "object") return;
+            if (s.value("type", "") != "object")
+                return;
             const auto req = s.value("required", json::array());
             for (const auto& [k, sub] : s.at("properties").items()) {
                 json cut = full;
                 cut.at(ptr).erase(k);
-                const bool is_required =
-                    std::find(req.begin(), req.end(), k) != req.end() &&
-                    !(ptr.empty() && overlay.count(k) != 0);
+                const bool is_required = std::find(req.begin(), req.end(), k) != req.end() &&
+                                         !(ptr.empty() && overlay.count(k) != 0);
                 bool threw = false;
                 try {
                     (void)cut.get<T>();

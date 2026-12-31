@@ -31,6 +31,13 @@
       "x-env-override": "OAM_GUI_BFF_PROVISIONING_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "chf_base_url": {
+      "type": "string"
+    },
+    "nrf_base_url": {
+      "type": "string",
+      "x-cpp-type": "std::string"
+    },
     "static_dir": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_STATIC_DIR",
@@ -173,6 +180,7 @@
     "iam_db_pool_size",
     "metrics_bind_address",
     "nf_config",
+    "nrf_base_url",
     "oidc",
     "operator_ca_path",
     "port",

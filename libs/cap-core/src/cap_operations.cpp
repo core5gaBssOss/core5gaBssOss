@@ -141,6 +141,7 @@ std::optional<InitialDpArg> decode_initial_dp_arg(const std::vector<std::uint8_t
     if (const auto* imsi = find_tag(*parts, TagClass::kContext, 50); imsi != nullptr) {
         arg.imsi = imsi->value;
     }
+    arg.parameters = *parts;
 
     return arg;
 }

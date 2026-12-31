@@ -187,3 +187,71 @@ TEST(RatingGroupMatch, CombinesWithAChargingScopeRatherThanReplacingIt) {
     roaming_request["roaming"] = true;
     EXPECT_TRUE(chf::charging_scope_matches(json{{"roaming", true}}, roaming_request));
 }
+
+// ADR-1042: every parameter of a request can decide over the price.
+namespace {
+json with_everything() {
+    const auto body = json::parse(R"({
+        "subscriberIdentifier": "imsi-999700000000001",
+        "nfConsumerIdentification": {"nodeFunctionality": "SMF",
+                                     "nFPLMNID": {"mcc": "999", "mnc": "70"}},
+        "invocationTimeStamp": "2026-12-31T10:00:00Z",
+        "invocationSequenceNumber": 2,
+        "ednid": "edge-3",
+        "triggers": [{"triggerType": "QOS_CHANGE", "triggerCategory": "IMMEDIATE_REPORT"},
+                     {"triggerType": "FINAL", "triggerCategory": "IMMEDIATE_REPORT"}],
+        "pDUSessionChargingInformation": {"userLocationinfo": {"nrLocation": {
+            "tai": {"plmnId": {"mcc": "999", "mnc": "70"}, "tac": "0000a1"},
+            "ncgi": {"plmnId": {"mcc": "999", "mnc": "70"}, "nrCellId": "000000010"}}}},
+        "multipleUnitUsage": [{"ratingGroup": 10,
+            "requestedUnit": {"totalVolume": 1000},
+            "usedUnitContainer": [{"localSequenceNumber": 1, "serviceId": 77,
+                "pDUContainerInformation": {"qoSInformation": {"qosId": "1", "5qi": 3}, "rATType": "NR"}}]}]
+    })");
+    const auto request = body.get<sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging>();
+    return chf::collect_charging_attributes(request, request.multipleUnitUsage->front());
+}
+bool fits_all(const json& scope) {
+    return chf::charging_scope_matches(scope, with_everything());
+}
+} // namespace
+
+TEST(EveryParameter, OfTheRequestAndOfItsUsageIsThere) {
+    EXPECT_TRUE(fits_all({{"ednid", "edge-3"}}));
+    EXPECT_TRUE(fits_all({{"nfConsumerIdentification.nodeFunctionality", "SMF"}}));
+    EXPECT_TRUE(fits_all({{"requestedUnit.totalVolume", {{"max", 1000}}}}));
+    EXPECT_TRUE(fits_all({{"usedUnitContainer.0.serviceId", 77}}));
+    EXPECT_TRUE(fits_all({{"usedUnitContainer.0.pDUContainerInformation.qoSInformation.5qi", 3}}))
+        << with_everything().dump(1);
+    EXPECT_FALSE(fits_all({{"ednid", "edge-4"}}));
+}
+
+TEST(EveryParameter, HoweverDeepItIs) {
+    EXPECT_TRUE(fits_all({{"PDUSession.userLocationinfo.nrLocation.tai.tac", "0000a1"}}));
+    EXPECT_TRUE(fits_all({{"PDUSession.userLocationinfo.nrLocation.tai.plmnId.mcc", "999"}}))
+        << "a walk of six levels ended before it";
+}
+
+TEST(EveryParameter, AStarStandsForAnyEntryOfAList) {
+    EXPECT_TRUE(fits_all({{"triggers.*.triggerType", "FINAL"}}));
+    EXPECT_FALSE(fits_all({{"triggers.*.triggerType", "VOLUME_LIMIT"}}));
+    EXPECT_FALSE(fits_all({{"triggers.*", "FINAL"}})) << "one part of the name, not the rest";
+    EXPECT_FALSE(fits_all({{"triggers.*.triggerType.more", "FINAL"}}));
+}
+
+TEST(EveryParameter, TwoStarsStandForAnyDepth) {
+    EXPECT_TRUE(fits_all({{"PDUSession.**.tac", "0000a1"}}));
+    EXPECT_TRUE(fits_all({{"**.mcc", "999"}}));
+    EXPECT_TRUE(fits_all({{"PDUSession.**.nrLocation.tai.tac", "0000a1"}})) << "also none";
+    EXPECT_FALSE(fits_all({{"PDUSession.**.tac", "0000a2"}}));
+    EXPECT_FALSE(fits_all({{"SMS.**.tac", "0000a1"}}));
+    EXPECT_FALSE(fits_all({{"PDUSession.**.tai", {{"exists", true}}}})) << "a group, no value";
+}
+
+TEST(EveryParameter, OnlyAnExplicitRuleFitsWhatIsNotThere) {
+    EXPECT_TRUE(fits_all({{"easid", {{"exists", false}}}}));
+    EXPECT_TRUE(fits_all({{"easid", json::array({{{"exists", false}}, "a"})}}));
+    EXPECT_TRUE(fits_all({{"easid.*", {{"exists", false}}}}));
+    EXPECT_FALSE(fits_all({{"ednid", {{"exists", false}}}}));
+    EXPECT_FALSE(fits_all({{"easid", {{"not", "a"}}}})) << "a request that cannot answer";
+}

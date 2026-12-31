@@ -17,21 +17,23 @@
 // `x-requested-by: oam-gui` and `content-type: application/json`; both force a CORS preflight
 // cross-origin, and this server answers no OPTIONS, so a foreign page can never complete one.
 
-#include "auth.hpp"
-#include "config_mgmt.hpp"
-#include "iam.hpp"
-
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/oauth2_client.hpp"
 
 #include <map>
 #include <string>
+
+#include "auth.hpp"
+#include "config_mgmt.hpp"
+#include "iam.hpp"
 
 namespace oam_gui_bff {
 
 struct Config {
     std::string product_catalog_base_url; // e.g. https://127.0.0.1:7785 (no trailing path)
     std::string provisioning_base_url;    // e.g. https://127.0.0.1:7790
+    std::string chf_base_url;             // empty: the console has no charging screen (ADR-1043)
     std::string static_dir;               // directory holding index.html + assets/
     // No upstream timeout: sbi_core::http2::Client sets none (a hung service holds one BFF worker
     // thread). Disclosed in ADR-0422, not papered over here.
@@ -67,6 +69,7 @@ struct Deps {
     Authenticator& auth;
     NfConfigManager& configs;
     Config config;
+    sbi_core::OAuth2Client* chf_token = nullptr; // for the operator's own routes of the CHF
 };
 
 void register_routes(sbi_core::http2::Server& server, Deps& deps, StaticFiles static_files);

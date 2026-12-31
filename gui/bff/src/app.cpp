@@ -23,6 +23,7 @@
 #include "bff.hpp"
 #include "nf_config/databases.hpp"
 #include "nf_config/node_agent.hpp"
+#include "products.hpp"
 #include "redact.hpp"
 #include "util.hpp"
 
@@ -173,9 +174,13 @@ struct Ctx {
     }
 
     // Forwards to a BSS service with the BFF's own identity. The body is sent as given.
-    std::optional<sbi_core::http2::ClientResponse>
-    upstream(const std::string& method, const std::string& url, const std::string& body = {}) {
+    std::optional<sbi_core::http2::ClientResponse> upstream(const std::string& method,
+                                                            const std::string& url,
+                                                            const std::string& body = {},
+                                                            const std::string& token = {}) {
         ClientRequest out;
+        if (!token.empty())
+            out.headers.emplace("authorization", "Bearer " + token);
         out.method = method;
         out.url = url;
         out.body = body;
@@ -280,8 +285,61 @@ bool is_config_change(const std::string& permission) {
     return permission == "nf_config:change" || permission == "li_config:change";
 }
 
+// ADR-1043: the prices, then the offering that names them. When one is refused, those before it are
+// taken back, so that no half product stays.
+std::pair<bool, json> create_product(Ctx& c, const json& product) {
+    const auto root = c.d.config.product_catalog_base_url + kTmf620Root;
+    std::vector<std::string> made;
+    const auto post = [&](const std::string& path, const json& body) -> std::pair<int, json> {
+        const auto r = c.upstream("POST", root + path, body.dump());
+        const auto answer = r ? json::parse(r->body, nullptr, false) : json();
+        return {r ? static_cast<int>(r->status) : 0, answer.is_discarded() ? json() : answer};
+    };
+    const auto refused = [&](const std::string& what, int status, const json& answer) {
+        json left = json::array();
+        for (const auto& id : made) {
+            const auto r = c.upstream("DELETE", root + "/productOfferingPrice/" + id);
+            if (!r || r->status != 204)
+                left.push_back(id);
+        }
+        json result{{"error", what + " was refused"}, {"httpStatus", status}, {"response", answer}};
+        if (!left.empty())
+            result["pricesLeft"] = left;
+        return std::pair{false, result};
+    };
+    for (const auto& price : product_prices(product)) {
+        const auto [status, answer] = post("/productOfferingPrice", price);
+        if (status != 201 || !answer.is_object() || !answer.contains("id"))
+            return refused(price.at("name").get<std::string>(), status, answer);
+        made.push_back(answer.at("id").get<std::string>());
+    }
+    const auto [status, answer] = post("/productOffering", product_offering(product, made));
+    if (status != 201 || !answer.is_object() || !answer.contains("id"))
+        return refused("the product", status, answer);
+    return {true, json{{"productOfferingId", answer.at("id")}, {"prices", made}}};
+}
+
+// Out of sale, or into it again. Customers who have the product keep it.
+std::pair<bool, json> sell_product(Ctx& c, const json& payload) {
+    const auto id = payload.at("productOfferingId").get<std::string>();
+    const auto r =
+        c.upstream("PATCH",
+                   c.d.config.product_catalog_base_url + kTmf620Root + "/productOffering/" + id,
+                   json{{"isSellable", payload.at("sellable")}}.dump());
+    return {r && r->status == 200,
+            json{{"productOfferingId", id}, {"httpStatus", r ? static_cast<int>(r->status) : 0}}};
+}
+
 // Executes an APPROVED request. Returns (ok, result for the record).
 std::pair<bool, json> execute(Ctx& c, const ApprovalRequest& a) {
+    if (a.permission_id == "product_offering:create" && a.payload.contains("product")) {
+        const auto& product = a.payload.at("product");
+        if (const auto errors = check_product(product); !errors.empty())
+            return {false, json{{"validationErrors", errors}}};
+        return create_product(c, product);
+    }
+    if (a.permission_id == "product_offering:create" && a.payload.contains("sellable"))
+        return sell_product(c, a.payload);
     for (const auto& col : kCatalog) {
         if (a.permission_id == col.create_perm) {
             const auto r =
@@ -565,6 +623,87 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                 return json_resp(202, json{{"approvalRequestId", id}, {"status", "PENDING"}});
             }));
     }
+
+    // ADR-1043: whole products, with every rule of their prices.
+    server.add_route(
+        "GET", "/api/products", api(d, "/api/products", "product_offering:read", [](Ctx& c) {
+            constexpr const char* kPerm = "product_offering:read";
+            if (!c.can(kPerm, c.who.active_unit) ||
+                !c.can("product_offering_price:read", c.who.active_unit)) {
+                return c.deny(kPerm, 403, "missing permission");
+            }
+            c.audit(kPerm, "ALLOWED", 200, {}, "products");
+            const auto list = [&c](const char* path) {
+                const auto r =
+                    c.upstream("GET", c.d.config.product_catalog_base_url + kTmf620Root + path);
+                return r && r->status == 200 ? json::parse(r->body, nullptr, false) : json();
+            };
+            const auto offerings = list("/productOffering");
+            const auto prices = list("/productOfferingPrice");
+            if (!offerings.is_array() || !prices.is_array())
+                return problem(502, "Bad Gateway", "catalog unreachable");
+            json out = json::array();
+            for (const auto& one : offerings) {
+                out.push_back({{"id", one.value("id", "")}, {"product", product_of(one, prices)}});
+            }
+            return json_resp(200, out);
+        }));
+    const auto propose_product = [](Ctx& c, const std::string& target, const json& payload) {
+        constexpr const char* kPerm = "product_offering:create";
+        const std::string reason = url_decode(header(c.req, "x-oam-reason"));
+        if (reason.empty())
+            return c.deny(kPerm, 400, "a change reason (x-oam-reason) is required");
+        if (!c.d.iam.approver_permission(kPerm))
+            return c.deny(kPerm, 403, "no approval policy for this action");
+        const auto id = c.d.iam.create_approval(
+            kPerm, c.who.active_unit, target, payload, reason, c.who.user_id);
+        c.audit(kPerm, "PENDING_APPROVAL", 202, reason, "products", {}, nullptr, payload, id);
+        return json_resp(202, json{{"approvalRequestId", id}, {"status", "PENDING"}});
+    };
+    const auto may_propose = [](Ctx& c) {
+        return c.can("product_offering:create", c.who.active_unit) &&
+               c.can("product_offering_price:create", c.who.active_unit);
+    };
+    server.add_route(
+        "POST",
+        "/api/products",
+        api(d, "/api/products", "product_offering:create", [propose_product, may_propose](Ctx& c) {
+            constexpr const char* kPerm = "product_offering:create";
+            if (!may_propose(c))
+                return c.deny(kPerm, 403, "missing permission");
+            const auto body = parse_body(c.req);
+            if (!body)
+                return c.deny(kPerm, 400, "body is not a JSON object");
+            if (const auto errors = check_product(*body); !errors.empty()) {
+                c.audit(kPerm, "DENIED", 400, "not a product", "products");
+                return json_resp(400,
+                                 json{{"status", 400},
+                                      {"title", "Bad Request"},
+                                      {"detail", errors.front()},
+                                      {"validationErrors", errors}});
+            }
+            return propose_product(
+                c, body->at("name").get<std::string>(), json{{"product", *body}});
+        }));
+    server.add_route(
+        "POST",
+        "/api/products/{id}/sale",
+        api(d,
+            "/api/products/{id}/sale",
+            "product_offering:create",
+            [propose_product, may_propose](Ctx& c) {
+                constexpr const char* kPerm = "product_offering:create";
+                if (!may_propose(c))
+                    return c.deny(kPerm, 403, "missing permission");
+                const auto& id = c.req.path_params.at("id");
+                const auto body = parse_body(c.req);
+                if (!is_safe_id(id) || !body || body->size() != 1 || !body->contains("sellable") ||
+                    !body->at("sellable").is_boolean()) {
+                    return c.deny(kPerm, 400, "sellable: yes or no, and nothing else");
+                }
+                return propose_product(
+                    c, id, json{{"productOfferingId", id}, {"sellable", body->at("sellable")}});
+            }));
 
     // ============================== maker-checker ===============================================
 
@@ -879,6 +1018,134 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
             return json_resp(static_cast<int>(r->status),
                              resp.is_discarded() ? json::object() : resp);
         }));
+
+    // ADR-1043: what the network knows about a customer, a slice or itself (ADR-1003), and how a
+    // charge came about (ADR-0867). Both are the CHF's own.
+    const auto charging = [](Ctx& c,
+                             const char* perm,
+                             const char* method,
+                             const std::string& path,
+                             const json& body) {
+        const auto ref = "chf" + path;
+        const auto reason = url_decode(header(c.req, "x-oam-reason"));
+        if (c.d.chf_token == nullptr)
+            return problem(503, "Service Unavailable", "chf_base_url is not set");
+        const auto token = c.d.chf_token->get_bearer_token();
+        if (!token.has_value()) {
+            spdlog::warn("oam-gui-bff: no token for the CHF: {}", token.error());
+            return problem(502, "Bad Gateway", "no token for the CHF");
+        }
+        c.audit(perm, "ALLOWED", 0, reason.empty() ? "decision" : reason, ref, {}, nullptr, body);
+        const auto r = c.upstream(method,
+                                  c.d.config.chf_base_url + "/chf-admin/v1" + path,
+                                  body.is_null() ? std::string() : body.dump(),
+                                  *token);
+        c.audit(perm,
+                r && r->status < 300 ? "ALLOWED" : "ERROR",
+                r ? static_cast<int>(r->status) : 502,
+                "result",
+                ref);
+        if (!r)
+            return problem(502, "Bad Gateway", "the CHF does not answer");
+        const auto resp = json::parse(r->body, nullptr, false);
+        return json_resp(r->status == 204 ? 200 : static_cast<int>(r->status),
+                         resp.is_discarded() ? json::object() : resp);
+    };
+    server.add_route(
+        "GET",
+        "/api/charging/facts/{subject}",
+        api(d, "/api/charging/facts/{subject}", "charging_fact:read", [charging](Ctx& c) {
+            constexpr const char* kPerm = "charging_fact:read";
+            const auto& subject = c.req.path_params.at("subject");
+            if (!c.can(kPerm, c.who.active_unit))
+                return c.deny(kPerm, 403, "missing permission");
+            if (!is_safe_id(subject))
+                return c.deny(kPerm, 400, "invalid subject");
+            return charging(c, kPerm, "GET", "/facts/" + subject, nullptr);
+        }));
+    server.add_route(
+        "POST",
+        "/api/charging/facts/{subject}/{fact}",
+        api(d, "/api/charging/facts/{subject}/{fact}", "charging_fact:set", [charging](Ctx& c) {
+            constexpr const char* kPerm = "charging_fact:set";
+            const auto& subject = c.req.path_params.at("subject");
+            const auto& fact = c.req.path_params.at("fact");
+            if (!c.can(kPerm, c.who.active_unit))
+                return c.deny(kPerm, 403, "missing permission");
+            const auto body = parse_body(c.req);
+            if (!is_safe_id(subject) || !is_safe_id(fact) || !body || !body->contains("value"))
+                return c.deny(kPerm, 400, "invalid subject, fact or value");
+            if (header(c.req, "x-oam-reason").empty()) // it changes what somebody pays
+                return c.deny(kPerm, 400, "a reason (x-oam-reason) is required");
+            return charging(c, kPerm, "PUT", "/facts/" + subject + "/" + fact, *body);
+        }));
+    server.add_route("GET",
+                     "/api/charging/charges/{ref}",
+                     api(d, "/api/charging/charges/{ref}", "charge:read", [charging](Ctx& c) {
+                         constexpr const char* kPerm = "charge:read";
+                         const auto& ref = c.req.path_params.at("ref");
+                         if (!c.can(kPerm, c.who.active_unit))
+                             return c.deny(kPerm, 403, "missing permission");
+                         if (!is_safe_id(ref))
+                             return c.deny(kPerm, 400, "invalid reference");
+                         return charging(c, kPerm, "GET", "/charges/" + ref, nullptr);
+                     }));
+
+    // ADR-1043: purses (ADR-1002). Who takes part is in the trail, as with the limits of a company.
+    const auto purse_call =
+        [](Ctx& c, const char* method, const std::string& path, const json& body) {
+            constexpr const char* kPerm = "purse:manage";
+            c.audit(kPerm, "ALLOWED", 0, "decision", "purse" + path, {}, nullptr, body);
+            const auto r =
+                c.upstream(method,
+                           c.d.config.provisioning_base_url + kProvisioningRoot + "/purse" + path,
+                           body.is_null() ? std::string() : body.dump());
+            c.audit(kPerm,
+                    r && r->status < 300 ? "ALLOWED" : "ERROR",
+                    r ? static_cast<int>(r->status) : 502,
+                    "result",
+                    "purse" + path);
+            if (!r)
+                return problem(502, "Bad Gateway", "provisioning unreachable");
+            const auto resp = json::parse(r->body, nullptr, false);
+            return json_resp(static_cast<int>(r->status),
+                             resp.is_discarded() ? json::object() : resp);
+        };
+    server.add_route("POST",
+                     "/api/provisioning/purse",
+                     api(d, "/api/provisioning/purse", "purse:manage", [purse_call](Ctx& c) {
+                         if (!c.can("purse:manage", c.who.active_unit))
+                             return c.deny("purse:manage", 403, "missing permission");
+                         const auto body = parse_body(c.req);
+                         if (!body || !is_safe_id(string_member(*body, "purse")))
+                             return c.deny("purse:manage", 400, "purse missing or malformed");
+                         return purse_call(c, "POST", "", *body);
+                     }));
+    server.add_route(
+        "GET",
+        "/api/provisioning/purse/{purse}",
+        api(d, "/api/provisioning/purse/{purse}", "purse:manage", [purse_call](Ctx& c) {
+            const auto& purse = c.req.path_params.at("purse");
+            if (!c.can("purse:manage", c.who.active_unit))
+                return c.deny("purse:manage", 403, "missing permission");
+            if (!is_safe_id(purse))
+                return c.deny("purse:manage", 400, "invalid purse");
+            return purse_call(c, "GET", "/" + purse, nullptr);
+        }));
+    for (const auto* route : {"/api/provisioning/purse/{purse}/close",
+                              "/api/provisioning/purse/{purse}/confirm",
+                              "/api/provisioning/purse/{purse}/members"}) {
+        const std::string what = std::string(route).substr(std::string(route).rfind('/'));
+        server.add_route("POST", route, api(d, route, "purse:manage", [purse_call, what](Ctx& c) {
+                             const auto& purse = c.req.path_params.at("purse");
+                             if (!c.can("purse:manage", c.who.active_unit))
+                                 return c.deny("purse:manage", 403, "missing permission");
+                             const auto body = parse_body(c.req);
+                             if (!is_safe_id(purse) || !body)
+                                 return c.deny("purse:manage", 400, "invalid purse or body");
+                             return purse_call(c, "POST", "/" + purse + what, *body);
+                         }));
+    }
 
     server.add_route(
         "GET",

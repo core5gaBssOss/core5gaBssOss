@@ -2,12 +2,12 @@
 
 // Field-policy application (ADR-0423). Rules come from iam.field_policy, never from code.
 
-#include "iam.hpp"
-
 #include <nlohmann/json.hpp>
 
 #include <string>
 #include <vector>
+
+#include "iam.hpp"
 
 namespace oam_gui_bff {
 
@@ -20,7 +20,8 @@ nlohmann::json strip_secrets(nlohmann::json doc, const std::vector<FieldRule>& r
 // because provisioning's ids and error texts embed them.
 // `secrets` (e.g. the K/OPc values the request carried) are replaced WHOLE wherever they appear,
 // so even an upstream that echoed a key back could not put it on the operator's screen.
-nlohmann::json mask_pii(nlohmann::json doc, const std::vector<FieldRule>& rules,
+nlohmann::json mask_pii(nlohmann::json doc,
+                        const std::vector<FieldRule>& rules,
                         const std::vector<std::string>& identifiers,
                         const std::vector<std::string>& secrets = {});
 
