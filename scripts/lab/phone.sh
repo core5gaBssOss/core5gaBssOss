@@ -49,6 +49,7 @@ if [ "$prices" = 0 ]; then
     echo "the CHF has the prices"
 fi
 
+began=$(date +%s)
 docker run -d --rm --init --name "$phone" --network "$net" --cap-add NET_ADMIN --device /dev/net/tun \
     --sysctl net.ipv6.conf.all.disable_ipv6=1 -v "$ransim:/ransim:ro" -v "$out:/out" "$image" sleep infinity >/dev/null
 own=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}" "$phone")
@@ -76,6 +77,16 @@ for _ in $(seq 20); do
     sleep 1
     charged=$(docker exec "$(container doris)" mysql -h 127.0.0.1 -P 9030 -u root -N -e \
         "SELECT sum(used_total_volume) FROM chf_cdr.cdr WHERE recorded_at >= '$started' AND subscriber_identifier LIKE '%999700000000001'")
-    [ "$charged" = "$octets" ] && { echo "PASS: the charging record has $charged octets"; rm -rf "$out"; exit 0; }
+    [ "$charged" = "$octets" ] || continue
+    # The functions tell each other about the session; a name that a certificate does not have ends that.
+    refused=""
+    for c in $(docker ps -q --filter "label=com.docker.compose.project=$project"); do
+        log=$(docker logs --since "$began" "$c" 2>&1)
+        case "$log" in *"SSL peer certificate"*) refused+=" $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")" ;; esac
+    done
+    [ -z "$refused" ] || fail "certificates refused, see the logs of:$refused"
+    echo "PASS: the charging record has $charged octets"
+    rm -rf "$out"
+    exit 0
 done
 fail "the charging record has ${charged:-no} octets"

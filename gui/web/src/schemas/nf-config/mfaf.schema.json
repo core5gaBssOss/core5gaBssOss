@@ -17,6 +17,11 @@
       "x-env-override": "MFAF_ADVERTISED_IPV4",
       "x-cpp-type": "std::string"
     },
+    "self_base_url": {
+      "type": "string",
+      "x-env-override": "MFAF_SELF_BASE_URL",
+      "x-cpp-type": "std::string"
+    },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "MFAF_SBI_BIND_ADDRESS",

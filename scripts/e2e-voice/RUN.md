@@ -48,6 +48,9 @@ answers on several threads (ADR-0808), the CHF does not wait for Doris (ADR-0889
 v0.3.3 did not. A request that reports two services gives two CDRs now, in v0.3.3 one of them was lost: compare the counts with
 that in mind.
 
+The NSACF admits 100 phones and 200 sessions at once to slice 1-000001 (`config/nsacf.json`, `max_ues` and `max_pdus`);
+the next phone is refused with cause 69. For more phones raise both, run `make lab-config` and restart the NSACF.
+
 ## Steps
 
 Stop at a step that does not pass. Each `$RUN` is a new folder outside the repository.

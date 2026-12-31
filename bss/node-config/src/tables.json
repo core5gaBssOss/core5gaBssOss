@@ -2003,6 +2003,7 @@
 "redis_password_file":"text",
 "port":"bigint",
 "advertised_ipv4":"text",
+"self_base_url":"text",
 "sbi_bind_address":"text",
 "metrics_bind_address":"text",
 "nrf_base_url":"text",
@@ -2099,6 +2100,10 @@
 },
 "advertised_ipv4":{
 "column":"advertised_ipv4",
+"type":"text"
+},
+"self_base_url":{
+"column":"self_base_url",
 "type":"text"
 },
 "sbi_bind_address":{
@@ -12474,6 +12479,7 @@
 "redis_password_file":"text",
 "port":"bigint",
 "advertised_ipv4":"text",
+"self_base_url":"text",
 "sbi_bind_address":"text",
 "metrics_bind_address":"text",
 "nrf_base_url":"text",
@@ -12517,6 +12523,10 @@
 },
 "advertised_ipv4":{
 "column":"advertised_ipv4",
+"type":"text"
+},
+"self_base_url":{
+"column":"self_base_url",
 "type":"text"
 },
 "sbi_bind_address":{
@@ -33855,6 +33865,7 @@
 "redis_password_file":"text",
 "port":"bigint",
 "advertised_ipv4":"text",
+"self_base_url":"text",
 "sbi_bind_address":"text",
 "metrics_bind_address":"text",
 "nrf_base_url":"text",
@@ -33899,6 +33910,10 @@
 },
 "advertised_ipv4":{
 "column":"advertised_ipv4",
+"type":"text"
+},
+"self_base_url":{
+"column":"self_base_url",
 "type":"text"
 },
 "sbi_bind_address":{
