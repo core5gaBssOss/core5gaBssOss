@@ -6,6 +6,10 @@
 SELECT format('CREATE ROLE %I LOGIN', r)
 FROM unnest(ARRAY['udr', 'adrf', 'smsc', 'mmsc', 'keycloak']) AS r
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
+-- The login of the standby (deploy/docker/postgres-chf/patroni.yml). Patroni makes it in a new cluster, but not
+-- in a database that is older than Patroni (ADR-1033).
+SELECT 'CREATE ROLE replicator LOGIN REPLICATION'
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'replicator') \gexec
 SELECT format('CREATE DATABASE %I', d)
 FROM unnest(ARRAY['charging', 'orchestration', 'operator_iam']) AS d
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = d) \gexec

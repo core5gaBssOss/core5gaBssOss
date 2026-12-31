@@ -10,6 +10,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -304,6 +305,14 @@ json central_settings(const std::string& service, const std::string& file, json 
     if (certs.empty()) {
         fatal("node-config: node_config_certs_dir is empty");
     }
+    // A program may read its settings more than once (the CHF's rating does): it gets those that it
+    // runs with, and the thread that reports goes on (ADR-1033).
+    static std::mutex mutex;
+    static std::map<std::string, json> received;
+    const std::scoped_lock lock(mutex);
+    if (const auto it = received.find(service); it != received.end()) {
+        return it->second;
+    }
     initial = with_environment(service, std::move(initial));
     auto& agent = Agent::instance();
     agent.prepare(base, certs, service, node_name(service, file));
@@ -321,6 +330,7 @@ json central_settings(const std::string& service, const std::string& file, json 
             }
             NodeFacts::instance().set_central(std::move(variables));
             agent.run(databases_of(settings), answer.body.value("version", 0));
+            received.emplace(service, settings);
             return settings;
         }
         const bool refused = answer.status >= 400 && answer.status < 500;

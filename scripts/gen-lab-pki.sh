@@ -333,6 +333,7 @@ fi
 if has_nf keycloak; then
     (umask 027 && openssl pkcs8 -topk8 -nocrypt -outform DER -in "${CERTS_DIR}/keycloak/key.pem" \
         -out "${CERTS_DIR}/keycloak/key.pk8")
+    chmod 640 "${CERTS_DIR}/keycloak/key.pk8" # openssl makes it 0600 whatever the umask says
 fi
 
 # ADR-1023: PostgreSQL needs the authority of its clients' certificates, but must not see that one's key.

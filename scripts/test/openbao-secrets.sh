@@ -15,7 +15,7 @@ as_node() { # node, command: started as Compose starts that node
     docker run --rm --network "${project}_default" --user 10001:0 --cap-drop ALL \
         --tmpfs /run/secrets-of-node:uid=10001,mode=0700,size=1m \
         -v "${project}_certs_data:/build/certs:ro" -v "${project}_bao:/bao:ro" \
-        -v "$PWD/deploy/docker/openbao:/scripts:ro" ubuntu:26.04 sh /scripts/with-secrets.sh "$1" sh -c "$2" 2>&1
+        -v "$PWD/deploy/docker/openbao:/scripts:ro" -e LI-MDF_CONFIG_FILE=kept ubuntu:26.04 bash /scripts/with-secrets.sh "$1" bash -c "$2" 2>&1
 }
 
 dc up -d pki-init > /dev/null 2>&1
@@ -34,6 +34,9 @@ after="$(as_node amf 'cd /build/certs && sha256sum amf/valkey.password amf/conte
 ok "the AMF gets its own, unchanged"
 [ "$(as_node amf 'id -u; ls /run/secrets-of-node; env | grep -c BAO')" = "$(printf '10001\namf\n0')" ] || fail "only its own, and no access is left to its program"
 ok "only its own, and no access is left to its program"
+[ "$(as_node li-mdf 'env | grep ^LI-MDF')" = LI-MDF_CONFIG_FILE=kept ] || fail "a variable with a hyphen in its name reaches the program"
+grep -q 'entrypoint: \["bash", "/scripts/with-secrets.sh", "li-mdf"' deploy/docker/docker-compose.yml || fail "a variable with a hyphen in its name reaches the program"
+ok "a variable with a hyphen in its name reaches the program"
 # With its certificate the AMF asks for the secrets of the UDM.
 stolen="$(as_node amf 'export HOME=/tmp BAO_ADDR=https://openbao-2:8200 BAO_CACERT=/build/certs/ca/ca.crt BAO_CLIENT_CERT=/build/certs/amf/cert.pem BAO_CLIENT_KEY=/build/certs/amf/key.pem
     /bao/bao login -method=cert -no-print name=udm; echo "login $?"

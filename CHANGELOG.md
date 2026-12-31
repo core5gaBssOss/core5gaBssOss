@@ -152,6 +152,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- The upgrade from v0.4.0, the way back and the second upgrade are run for real, and eleven faults are corrected; five of them would
+  have stopped a new Compose lab too: nodes with a hyphen in their name had no settings, the CHF ended at its start, Keycloak could not read
+  its key, OpenBao could not read its own, and a restart of OpenBao stopped the lab
+  ([ADR-1033](docs/decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md)).
 - A Valkey server that starts again waits until the watchers have decided which one is the primary; two at once were possible when it had a new address (ADR-1023).
 - The services that a partner network may call (`allowed_services` of the SEPP) can be set in the console (ADR-1026).
 - The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,

@@ -18,6 +18,9 @@ Releases are cut by the maintainer (ADR-0467, ADR-0509).
 1. On a branch, bump the version in `CMakeLists.txt` and `vcpkg.json`. In `CHANGELOG.md`, move the
    *Unreleased* entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading and update the compare links
    at the bottom. Open a PR, wait for CI, and merge it.
+   Before it, with the images of the release (ADR-1033): `scripts/lab/upgrade-test.sh` from the last release. It starts the
+   whole Compose lab, upgrades it, goes back and upgrades again. After the tag, add the release's new migrations to
+   `deploy/db/released-migrations.sha256`: `sha256sum <file> >> deploy/db/released-migrations.sha256`. From then on they never change.
 2. Tag the merge commit on `main` and push the tag:
 
    ```sh

@@ -918,7 +918,8 @@
   "ADR-1025-the-passwords-and-keys-of-the-nodes-are-in-openbao.md",
   "ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md",
   "ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md",
-  "ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md"
+  "ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md",
+  "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md"
  ],
  "split_commit": "0530e4f"
 }

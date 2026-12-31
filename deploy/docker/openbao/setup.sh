@@ -45,7 +45,12 @@ HCL
     sed -i '/^Initial Root Token: /d' "$certs/openbao/recovery.txt"
     echo "OpenBao is prepared"
 fi
-BAO_TOKEN="$(bao login -method=cert -token-only -no-store name=setup)"
+# After a restart of all three it takes some seconds until one of them leads.
+for try in $(seq 60); do
+    BAO_TOKEN="$(BAO_MAX_RETRIES=0 bao login -method=cert -token-only -no-store name=setup 2> /tmp/login)" && break
+    [ "$try" -lt 60 ] || { cat /tmp/login >&2; exit 1; }
+    sleep 1
+done
 export BAO_TOKEN
 
 if [ "$what" = snapshot ]; then

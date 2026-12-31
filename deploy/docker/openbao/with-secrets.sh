@@ -1,7 +1,8 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # ADR-1025: with-secrets.sh <node> <program> [arguments]: fetches the secrets of the node into memory
 # (a tmpfs) with the node's certificate and then becomes the program. A restart fetches them again,
-# so a changed password is used after a restart.
+# so a changed password is used after a restart. Not `sh`: dash drops variables with a hyphen in the name, such as
+# LI-MDF_CONFIG_FILE, and the program would run with the settings of a single machine (ADR-1033).
 set -eu
 node="$1"
 shift

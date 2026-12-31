@@ -44,7 +44,7 @@
 - The certificates of etcd let Patroni reach the settings of the nodes too; they are encrypted there.
 - `provisioning` still writes into the schemas of three others.
 - The Helm charts have no PostgreSQL pair and no watchers; `redis_url` and the database settings name the ones of the operator.
-- The move of the data at an upgrade from v0.4.0 is written, but not run yet.
+- The move of the data at an upgrade from v0.4.0 was run on 2026-12-31, with the faults that ADR-1033 corrects.
 
 **Verified.** 2026-12-30:
 

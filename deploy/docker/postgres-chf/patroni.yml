@@ -80,6 +80,7 @@ postgresql:
   # administrator comes in from inside the container or with the certificate of a database server.
   pg_hba:
     - local all all trust
+    - local replication all trust
     - hostssl replication replicator all cert map=certificate
     - hostssl all postgres all cert map=certificate
     - hostssl charging chf,product_catalog,subscriber_management,balance_management,roaming_interconnect,provisioning all cert map=certificate

@@ -64,12 +64,16 @@ nothing_missing() {
 }
 
 registered() {
-    local i
+    local i missing
     for i in $(seq 30); do
         make --no-print-directory lab-registered > "$state/registered.txt" 2>&1 && { say "   all registered"; return; }
+        # This folder is the new version: the old one does not have all of its functions.
+        missing=$(awk '/^NOT/ {print $NF}' "$state/registered.txt" | while read -r service; do
+            [ -z "$(container "$service")" ] || echo "NOT registered  $service"; done)
+        [ -z "$missing" ] && grep -q '^registered' "$state/registered.txt" && { say "   all registered that this version has"; return; }
         sleep "$WAIT"
     done
-    grep '^NOT' "$state/registered.txt" | tee -a "$report"
+    echo "$missing" | tee -a "$report"
     fail "not every network function registered in $((30 * WAIT)) seconds"
 }
 
@@ -174,6 +178,28 @@ go_back() {
 
 check() { registered; phone; nothing_missing; }
 
+# What is changed while the old version runs again must be there after the second upgrade. The subscriber
+# database can be on a server of its own (before v0.5.0). The mark is a comment on one of its tables.
+subscriber_sql() {
+    local id user
+    id=$(container postgres-udr); [ -n "$id" ] || id=$(container postgres-chf)
+    user=$(docker exec "$id" sh -c 'echo "${POSTGRES_USER:-postgres}"')
+    docker exec "$id" psql -U "$user" -d udr -At -v ON_ERROR_STOP=1 -c "$1"
+}
+check_old() {
+    local table
+    check
+    table=$(subscriber_sql "SELECT min(tablename) FROM pg_tables WHERE schemaname = 'public'")
+    echo "$table" > "$state/marked"
+    subscriber_sql "COMMENT ON TABLE public.$table IS 'upgrade-test $(cat "$state/began")'" >/dev/null
+}
+check_last() {
+    check
+    [ "$(subscriber_sql "SELECT obj_description('public.$(cat "$state/marked")'::regclass)")" = "upgrade-test $(cat "$state/began")" ] ||
+        fail "a change made while the old version ran again is lost"
+    say "   a change made while the old version ran again is there"
+}
+
 run() { # name, what it is, command
     local name="$1" began=$SECONDS
     current="$2"
@@ -201,8 +227,8 @@ run start "1 of 4: the old version runs and charges" start_old
 run upgrade-1 "2 of 4: upgrade" upgrade upgrade-1
 run check-1 "2 of 4: check the new version" check
 run rollback "3 of 4: rollback to the old version" go_back
-run check-2 "3 of 4: check the old version" check
+run check-2 "3 of 4: check the old version" check_old
 run upgrade-2 "4 of 4: upgrade again" upgrade upgrade-2
-run check-3 "4 of 4: check the new version" check
+run check-3 "4 of 4: check the new version" check_last
 say "PASS: upgrade, rollback and upgrade again, with a phone and the data checked after each"
 echo "The report: $report"
