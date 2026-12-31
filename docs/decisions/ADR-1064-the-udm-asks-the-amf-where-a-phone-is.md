@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31. **Status:** Accepted. Corrects ADR-0316.
 
-**Context.** An application that asked the NEF for the place of a phone (`LOCATION_REPORTING`, TS 29.122) got 201 and then heard nothing. The UDM kept the subscription but never asked an AMF, and only the AMF knows the place. This was so in v0.4.0 and v0.5.0. The servers for drones (UAE) and vehicles (VAE) and the product "Proof of place" depend on these reports. Their tests used reports of a simulated core, so nothing failed.
+**Context.** An application that asked the NEF for the place of a phone (`LOCATION_REPORTING`, TS 29.122) got 201 and then heard nothing. The UDM kept the subscription but never asked an AMF, and only the AMF knows the place. This was so in v0.4.0 and in the builds of v0.5.0 up to this fix. The servers for drones (UAE) and vehicles (VAE) and the product "Proof of place" depend on these reports. Their tests used reports of a simulated core, so nothing failed.
 
 **Decision:**
 
@@ -22,4 +22,4 @@
 
 **Rejected alternatives.** *Only the AMF where the phone is registered*: the subscription would have to move with the phone. *The NEF asks the AMF itself*: TS 23.502 4.15.3.2.3 goes over the UDM, which knows the customer.
 
-VERIFIED_HERE
+**Verified:** `NefLocation.AnApplicationLearnsWhereAPhoneIs` with the real NRF, UDR, UDM, AUSF, PCF, AMF and NEF: a phone registers, the application is told its place once and gets it as the answer to a single request, the SUPI stays in the core, a number that nobody has is refused; `UdmSessionEvents.TheAmfGetsTheAddressOfTheConsumerForTheLocation`. The gNB and the phone are the test's own. Not yet tried with UERANSIM in an installation.

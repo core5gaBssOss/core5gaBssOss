@@ -21,4 +21,4 @@
 
 **Rejected alternative.** *To let the server speak with the NEF itself*: it would need a contract and an identity at the core, and the EES could not end its sessions with its registration.
 
-VERIFIED_HERE
+**Verified:** `EesQos.WhatItCannotDoIsRefusedAndTheRestGoesToTheCore`; with the real EES, a real CHF and Valkey and a scripted NEF `Ees.AnApplicationServerOrdersTheQualityOfAConnection`. Not tried with a real PCF and a phone.

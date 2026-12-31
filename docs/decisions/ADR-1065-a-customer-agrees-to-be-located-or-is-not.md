@@ -26,4 +26,4 @@
 
 **Rejected alternatives.** *On by default*: every location service would stop after the update until each customer's consent is recorded. *The consent as a field of the order*: it can change at any time without an order. *Each server checks for itself*: the standard makes the NEF responsible, and one place cannot be forgotten.
 
-VERIFIED_HERE
+**Verified:** `NefLocation.WithoutTheCustomersConsentNobodyLearnsIt` with the real NRF, UDR, UDM, AUSF, PCF, AMF and NEF: an edge server that does not take the news is refused, a consent for another purpose does not count, and a consent taken back before the phone registers stops the report and is told to the application. The console screen opens; it was not used against a running installation yet.

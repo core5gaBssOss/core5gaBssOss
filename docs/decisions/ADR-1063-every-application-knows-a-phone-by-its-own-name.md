@@ -22,4 +22,4 @@
 
 **Rejected alternatives.** *Random names in the UDR*: a table with a row for each phone and AF, written on a read. *A keyed hash*: the core could not find the phone again when the AF uses the name. *The MSISDN*: tells every application the customer's number.
 
-VERIFIED_HERE
+**Verified:** `UdmAfIdentifiers.EachApplicationHasItsOwnNameForAPhone`; `NefUeIdentity.*` with the real NRF, UDR, UDM, BSF and NEF; `Ees.AnApplicationServerLearnsItsOwnNameForAPhone` with the real EES and a scripted NEF. Not tried with a phone in an installation.
