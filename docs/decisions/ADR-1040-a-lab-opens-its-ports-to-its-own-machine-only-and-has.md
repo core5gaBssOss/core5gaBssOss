@@ -17,7 +17,7 @@
 
 - **The console's key** belongs to the user of the host, as whom the console runs. Before, it could not read the key and started again every minute. `make lab-status` now names a service that started again more than once.
 
-- **Nothing starts on a half-made database.** The first start on TESTMASTER failed: `db-migrate` ran while the databases were still being made. `postgres-chf` now counts as healthy once Patroni calls it primary or standby, which is after they are made; before, 2.6 s too early in a measured start. `doris-schema-init` also waits until Doris has told its disk space.
+- **Nothing starts on a half-made database.** The first start on TESTMASTER failed: `db-migrate` ran while the databases were still being made. `postgres-chf` now counts as healthy once Patroni calls it primary or standby, which is after they are made; before, 2.6 s too early in a measured start. `doris-schema-init` also waits until Doris has told its disk space. `make lab-phone` on an empty lab waits until the CHF has read the new prices, up to 30 s; before, it granted nothing when the phone was faster.
 
 **Rejected alternatives.**
 
