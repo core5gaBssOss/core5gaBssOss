@@ -36,6 +36,10 @@ secondary sources (web search summaries of TS 28.541, not the primary spec text 
 not vendor the 28-series), it is marked **[secondary source, not primary text]** below and is not
 used as if it were spec-confirmed the way vendored YAML fields are.
 
+**2026-12-31 (ADR-1049):** the YAML files of TS 28.541, TS 28.538 and TS 28.623 are in
+`specs/5G_APIs-REL-19/` now, so the NRM can be read directly. The finding below still holds: it
+describes network functions and their configuration, not customers or products.
+
 ## Finding, flagged per P4.1's instruction: the entity chart's "3GPP NRM/IOC" column does not
 ## have a real home for most of E1-E10 — flagged, not silently resolved
 

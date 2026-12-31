@@ -67,5 +67,6 @@
 /libs/ngap-core/          @prajithparan
 /libs/ngap-generated/     @prajithparan
 /libs/pfcp-core/          @prajithparan
+/libs/nas-json/           @prajithparan
 /libs/event-bus/          @prajithparan
 /nfs/hello-nf/            @prajithparan

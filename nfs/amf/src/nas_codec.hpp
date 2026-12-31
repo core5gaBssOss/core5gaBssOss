@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,6 +33,13 @@ namespace amf::nas {
 // guarantee a lower one was never accepted. A message whose estimate is not the UE's real COUNT
 // fails its MAC check, so a replayed message is rejected (4.4.3.2).
 std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t received_sqn);
+
+// ADR-1050: sees each message that goes out ciphered, and each ciphered one that came in and passed
+// its MAC check: `pdu` as on the wire and what is in it, or in its ciphered NAS message container.
+// Set it before the first message; it is called on any thread and must not throw.
+using Opened = std::function<void(const std::vector<std::uint8_t>& pdu,
+                                  const std::vector<std::uint8_t>& plain)>;
+void on_opened(Opened see);
 
 struct RegistrationRequestInfo {
     // ADR-1017: the SUCI of TS 29.571 SupiOrSuci, with the null scheme, profile A or profile B:

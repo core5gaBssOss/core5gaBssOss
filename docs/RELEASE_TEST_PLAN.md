@@ -138,7 +138,7 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 nothing when nothing changes for it. The ECS is not charged; the discovery at the site it names is one of the edge services cases above.
 
 **Edge abroad and Team play, new in v0.6.0** (ADR-1045): `ecs_tests`. A partner sees only the sites its agreement shares and is told of a new one; a
-phone without a site here gets the partner's; a second common server for a group is refused with the first. **Prices by any parameter of a function** (ADR-1044): `told_parameters_tests`. **Prices by what the user plane measures** (ADR-1048): `SmfToldMessages`. **Pay by how you call** (ADR-1047): `PcscfToldMessages`; before the tag it needs calls at such a price through the real CHF.
+phone without a site here gets the partner's; a second common server for a group is refused with the first. **Prices by any parameter of a function** (ADR-1044): `told_parameters_tests`. **Prices by what the user plane measures** (ADR-1048): `SmfToldMessages`. **Prices by what the phone asks for** (ADR-1050): `NasJson`, `AmfToldMessages`. **Pay by how you call** (ADR-1047): `PcscfToldMessages`; before the tag it needs calls at such a price through the real CHF.
 
 | Total CDRs, with 250 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|

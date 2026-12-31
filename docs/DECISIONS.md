@@ -937,6 +937,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1046](decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md) A price can ask for any parameter of an NGAP message
 - [1047](decisions/ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md) A price can ask for any parameter of a SIP message of a phone
 - [1048](decisions/ADR-1048-a-price-can-ask-for-any-parameter-of-a-pfcp-message.md) A price can ask for any parameter of a PFCP message
+- [1049](decisions/ADR-1049-the-configuration-of-every-function-as-normalized-tables.md) The configuration of every function as normalized tables after the standard
+- [1050](decisions/ADR-1050-a-price-can-ask-for-any-parameter-of-a-nas-message.md) A price can ask for any parameter of a NAS message
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

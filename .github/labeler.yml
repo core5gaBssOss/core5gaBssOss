@@ -88,5 +88,6 @@ area/platform:
           - libs/ngap-core/**
           - libs/ngap-generated/**
           - libs/pfcp-core/**
+          - libs/nas-json/**
           - libs/event-bus/**
           - nfs/hello-nf/**

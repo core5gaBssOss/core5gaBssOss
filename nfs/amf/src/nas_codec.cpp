@@ -19,6 +19,14 @@ std::uint32_t estimate_uplink_count(std::uint32_t next_expected, std::uint8_t re
 
 namespace {
 
+Opened g_opened;
+
+void opened(const std::vector<std::uint8_t>& pdu, const std::vector<std::uint8_t>& plain) {
+    if (g_opened) {
+        g_opened(pdu, plain);
+    }
+}
+
 // TS 24.007 §11.2.3.1.1 plain NAS message header (mobility management): Extended Protocol
 // Discriminator, Security Header Type, Message Type. Values confirmed against
 // simulators/ransim/vendor/UERANSIM/src/lib/nas/enums.hpp (EExtendedProtocolDiscriminator::
@@ -193,6 +201,9 @@ std::vector<std::uint8_t> encode_secured_downlink(const aka_crypto::NasIntKey& k
     out.push_back(static_cast<std::uint8_t>(mac & 0xff));
     out.push_back(static_cast<std::uint8_t>(downlink_count & 0xff)); // sequence number
     out.insert(out.end(), wire_inner.begin(), wire_inner.end());
+    if (ciphered) {
+        opened(out, inner_plain);
+    }
     return out;
 }
 
@@ -244,6 +255,9 @@ std::optional<SecuredUplinkResult> decode_secured_uplink(const aka_crypto::NasIn
         ciphered ? aka_crypto::nas_cipher(
                        knas_enc, count, knas_enc.nas_connection, kDirectionUplink, wire_inner)
                  : wire_inner;
+    if (ciphered) {
+        opened(p, result.plain_inner);
+    }
     return result;
 }
 
@@ -444,6 +458,10 @@ walk_registration_request_optional_ies(const std::vector<std::uint8_t>& p, std::
 }
 
 } // namespace
+
+void on_opened(Opened see) {
+    g_opened = std::move(see);
+}
 
 static void add_optional_ies(RegistrationRequestInfo& info,
                              const std::vector<std::uint8_t>& p,
@@ -800,6 +818,7 @@ decode_guti_registration_request(const aka_crypto::NasIntKey& knas_int,
             out.mac_valid = false; // the container does not decipher to a REGISTRATION REQUEST
             return out;
         }
+        opened(p, inner);
         ies = walk_registration_request_optional_ies(inner, inner_after);
     }
     out.uplink_data_status = ies.uplink_data_status;
@@ -1733,6 +1752,7 @@ std::optional<ServiceRequestInfo> decode_service_request(const aka_crypto::NasIn
             out.mac_valid = false; // the container does not decipher to a SERVICE REQUEST
             return out;
         }
+        opened(p, inner);
         ies = walk_service_request_optional_ies(inner, inner_parsed->offset_after_tmsi);
     }
     out.uplink_data_status = ies.uplink_data_status;

@@ -127,6 +127,7 @@
 #include "mns_core/managed_function.hpp"
 #include "nas_alg_provider/loader.hpp"
 #include "nas_codec.hpp"
+#include "nas_json/nas_json.hpp"
 #include "nas_keys.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/redis.hpp"
@@ -138,6 +139,7 @@
 #include "pdu_session_resource_setup.hpp"
 #include "slice_availability.hpp"
 #include "subscriptions.hpp"
+#include "told_messages.hpp"
 #include "ue_context_store.hpp"
 #include "ue_context_transfer.hpp"
 #include "ue_security_context_store.hpp"
@@ -2768,6 +2770,10 @@ int main() {
     sbi_core::on_shutdown_signal([&stopping] { stopping = true; });
     server.add_told_protocol({"NGAP", ::ngap::unknown_parameter}); // ADR-1046
     peers.told = [&server] { return server.told_parameters(); };
+    server.add_told_protocol({"NAS", nas_json::unknown_parameter}); // ADR-1050
+    amf::nas::on_opened([told = peers.told](const auto& pdu, const auto& plain) {
+        amf::ToldMessages::opened(told, pdu, plain);
+    });
     std::thread ngap_thread([&] {
         amf::ngap::run_ngap_lifecycle(ngap_bind_address,
                                       ngap_bind_port,

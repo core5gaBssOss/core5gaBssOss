@@ -24,6 +24,9 @@ namespace amf {
 // ADR-1046: what the setting `told_parameters` wants of the NGAP messages of one gNB, in both
 // directions, is told to the CHF. A rule about the UE waits until the AMF knows who it is: the
 // first message of a UE comes before that.
+//
+// ADR-1050: so are the NAS messages in them. A ciphered one is read by nas_codec, which knows
+// nothing of the UE here, so the two halves meet by the bytes on the wire: opened() and message().
 class ToldMessages {
 public:
     using Told = std::function<std::shared_ptr<const sbi_core::ToldParameters>()>;
@@ -33,7 +36,12 @@ public:
     struct Ue {
         std::mutex mutex;
         std::string supi;
-        std::vector<std::pair<std::string, nlohmann::json>> waiting; // name and content
+        struct Waiting {
+            const char* protocol;
+            std::string name;
+            nlohmann::json content;
+        };
+        std::vector<Waiting> waiting;
     };
 
     explicit ToldMessages(Told told) : told_(std::move(told)) {}
@@ -45,6 +53,11 @@ public:
     void message(const NGAP_PDU_t& pdu);
     void message(const std::vector<std::uint8_t>& bytes); // one that is sent; never throws
     void is(Ue& ue, const std::string& supi) const;       // and tells what waited for it
+
+    // What was in a ciphered NAS message, of any gNB; never throws.
+    static void opened(const Told& told,
+                       const std::vector<std::uint8_t>& pdu,
+                       const std::vector<std::uint8_t>& plain);
 
 private:
     const Told told_;

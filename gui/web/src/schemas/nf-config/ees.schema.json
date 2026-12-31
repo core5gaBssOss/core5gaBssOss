@@ -79,8 +79,8 @@
             "properties": {
               "operation": {
                 "type": "string",
-                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+|SIP [A-Z]+(-response)?|PFCP [A-Za-z0-9-]+)$",
-                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio, e.g. NGAP InitialUEMessage; at the P-CSCF one of a call, e.g. SIP INVITE or SIP INVITE-response; at the SMF one from or to a UPF, e.g. PFCP Session-Report-Request"
+                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+|SIP [A-Z]+(-response)?|(PFCP|NAS) [A-Za-z0-9-]+)$",
+                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio or of the phone, e.g. NGAP InitialUEMessage or NAS REGISTRATION-REQUEST; at the P-CSCF one of a call, e.g. SIP INVITE or SIP INVITE-response; at the SMF one from or to a UPF, e.g. PFCP Session-Report-Request"
               },
               "parameter": {
                 "type": "string",

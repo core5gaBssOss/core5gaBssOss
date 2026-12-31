@@ -212,8 +212,13 @@ TEST(AmfToldMessages, ThePriceKnowsWhyAndWhereAPhoneCame) {
                     {"subject", "ue"},
                     {"fact", fact}};
     };
+    const auto nas = [&](const char* message, const char* parameter, const char* fact) {
+        auto one = rule("", parameter, fact);
+        one["operation"] = std::string("NAS ") + message;
+        return one;
+    };
     const Lab lab(
-        json{{"enabled", false}},
+        json{{"enabled", true}}, // so that the phone tells its IMEISV
         /*with_eir=*/false,
         {{"chf_base_url", chf.base()},
          {"rules",
@@ -224,10 +229,15 @@ TEST(AmfToldMessages, ThePriceKnowsWhyAndWhereAPhoneCame) {
            rule("InitialUEMessage",
                 "message:/UserLocationInformation/userLocationInformationNR/tAI/pLMNIdentity",
                 "network"),
-           rule("DownlinkNASTransport", "message:/RAN-UE-NGAP-ID", "sent")}}});
+           rule("DownlinkNASTransport", "message:/RAN-UE-NGAP-ID", "sent"),
+           // ADR-1050: what the phone and the AMF say to each other. The first message is not
+           // ciphered, the last two are.
+           nas("REGISTRATION-REQUEST", "message:/5GS-registration-type", "came-for"),
+           nas("SECURITY-MODE-COMPLETE", "message:/IMEISV", "phone"),
+           nas("REGISTRATION-ACCEPT", "message:/Allowed-NSSAI/sst", "slice")}}});
     ASSERT_TRUE(nf_test::wait_until_ready([] { return nf_test::register_chf(); },
                                           std::chrono::seconds(20)));
-    check(lab, {{kPermitted, kRegistrationAccept}}, /*asked=*/false);
+    check(lab, {{kPermitted, kRegistrationAccept}}, /*asked=*/true);
     const auto told = [&](const char* fact) {
         nf_test::wait_until_ready([&] { return !chf.facts(nf_test::kTestSupi, fact).empty(); },
                                   std::chrono::seconds(10));
@@ -238,4 +248,7 @@ TEST(AmfToldMessages, ThePriceKnowsWhyAndWhereAPhoneCame) {
     EXPECT_EQ(told("area"), "000001");
     EXPECT_EQ(told("network"), "999-70");
     EXPECT_EQ(told("sent"), 1);
+    EXPECT_EQ(told("came-for").get<int>() & 7, 1) << "initial registration (9.11.3.7)";
+    EXPECT_EQ(told("phone"), "4573806191999909f1") << "9.11.3.4: IMEISV";
+    EXPECT_EQ(told("slice"), 1);
 }

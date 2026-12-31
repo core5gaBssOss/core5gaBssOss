@@ -935,7 +935,9 @@
   "ADR-1045-the-edge-configuration-server-works-with-partners-and-keeps.md",
   "ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md",
   "ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md",
-  "ADR-1048-a-price-can-ask-for-any-parameter-of-a-pfcp-message.md"
+  "ADR-1048-a-price-can-ask-for-any-parameter-of-a-pfcp-message.md",
+  "ADR-1049-the-configuration-of-every-function-as-normalized-tables.md",
+  "ADR-1050-a-price-can-ask-for-any-parameter-of-a-nas-message.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -24,7 +24,7 @@ add_executable(amf src/main.cpp src/ue_context_store.cpp src/ue_security_context
 # shape tests/conformance/test_li_ngap_coexistence.cpp exists to prove. li_core carries its own
 # LI_ETSI_SCHEMA_DIR, so the X1 server's schema validation needs specs/etsi at runtime (see
 # deploy/docker/amf.Dockerfile).
-target_link_libraries(amf PRIVATE uas_core sbi_core sbi_generated ngap_core ngap_generated gtpv2c_core li_core li_poi aka_crypto tbcd_core nas_alg_provider redis++::redis++_static nf_config mns_core)
+target_link_libraries(amf PRIVATE uas_core sbi_core sbi_generated ngap_core ngap_generated nas_json gtpv2c_core li_core li_poi aka_crypto tbcd_core nas_alg_provider redis++::redis++_static nf_config mns_core)
 # See nfs/hello-nf/CMakeLists.txt for why this is a compile-time absolute path.
 # CONFIG_DIR: docs/DECISIONS.md ADR-0077 -- separate checked-in config/amf.json, not hardcoded
 # defaults inside main.cpp.
