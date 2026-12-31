@@ -50,13 +50,15 @@ docker exec -d "$phone" sh -c 'exec /ransim/nr-gnb -c /out/gnb.yaml > /out/gnb.l
 sleep 2
 docker exec -d "$phone" sh -c 'exec /ransim/nr-ue -c /out/ue.yaml > /out/ue.log 2>&1'
 for _ in $(seq 60); do grep -q 'uesimtun1.*is up' "$out/ue.log" 2>/dev/null && break; sleep 0.5; done
-grep -q 'uesimtun0.*is up' "$out/ue.log" || fail "the phone got no data session"
+# The phone has two sessions, internet and voice. Which is first, and so uesimtun0, differs.
+data=$(sed -nE 's/.*session\[1\].*interface\[(uesimtun[0-9]+),.*is up.*/\1/p' "$out/ue.log" | head -1)
+[ -n "$data" ] || fail "the phone got no data session"
 sleep 1
 echo "phone registered, data session up"
-docker exec "$phone" ping -q -c 100 -i 0.02 -s 1000 -W 2 -I uesimtun0 "$(address valkey)" > "$out/ping.log" || true
+docker exec "$phone" ping -q -c 100 -i 0.02 -s 1000 -W 2 -I "$data" "$(address valkey)" > "$out/ping.log" || true
 grep -q ' 0% packet loss' "$out/ping.log" || fail "packets were lost: $(grep transmitted "$out/ping.log")"
 octets=$(docker exec "$phone" sh -c \
-    'echo $(($(cat /sys/class/net/uesimtun0/statistics/tx_bytes) + $(cat /sys/class/net/uesimtun0/statistics/rx_bytes)))')
+    'cd /sys/class/net/$0/statistics; echo $(($(cat tx_bytes) + $(cat rx_bytes)))' "$data")
 echo "100 packets sent and answered, $octets octets at the phone"
 started=$(docker exec "$(container doris)" mysql -h 127.0.0.1 -P 9030 -u root -N -e 'SELECT now()')
 docker exec "$phone" /ransim/nr-cli imsi-999700000000001 -e 'ps-release 1' >/dev/null

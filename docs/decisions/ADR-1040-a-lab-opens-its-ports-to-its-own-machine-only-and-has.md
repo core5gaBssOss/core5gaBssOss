@@ -29,4 +29,4 @@
 - Doris still has a root user without a password inside the lab's network.
 - `LAB_SUBNET` changes tracked files under `deploy/docker/`; `make lab-config` without it brings them back.
 
-**Verified:** in a new Compose lab on another network, Chrome logged in as `operator.lab` with the client certificate, the password and the code; the six screens opened without an error, with 64 nodes running and 40 of 40 database connections.
+**Verified:** in a new Compose lab on another network, Chrome logged in as `operator.lab` with the client certificate, the password and the code; the six screens opened without an error, with 64 nodes running and 40 of 40 database connections. A changed setting of the product catalogue, its approval by `approver.lab`, the restart and its approval, a new product offering and a customer order went through; `make lab-phone` passed, whichever of the phone's two sessions came first.
