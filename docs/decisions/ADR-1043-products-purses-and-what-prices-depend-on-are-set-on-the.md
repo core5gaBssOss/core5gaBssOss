@@ -11,6 +11,7 @@
 - **Change.** A customer keeps the product that was bought. A change is a new product, and the old one goes out of sale: `PATCH /productOffering/{id}` is new in the catalogue, for the name, description, version, state and `isSellable`.
 - **Purses** can be opened, shown, given members, confirmed and closed. **Charging** shows and sets facts, with a reason, and shows how a charge came about (ADR-0867). Both are for the back office (`purse:manage`, `charging_fact:read`, `charging_fact:set`, `charge:read`) and leave a trail. The backend gets a token for the CHF from the NRF (`chf_base_url`, `nrf_base_url`).
 - **The check.** `check_product_schema.py` reads which rules the CHF takes from a price and which members the service takes for a purse. CI fails when one has no field, or a field has no rule.
+- **Settings.** `derive_nf_config_schemas.py` refuses a setting that the console could only show as raw text: a list, group or value whose content nobody described. 17 were left; they have fields now.
 
 **Not done:**
 - A purse and a fact take effect at once, without a second person, as the limits of a company do (ADR-0987).
