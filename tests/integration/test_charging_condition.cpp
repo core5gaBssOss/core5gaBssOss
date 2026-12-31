@@ -31,6 +31,21 @@ TEST(ChargingCondition, AValueAListOrARangeFits) {
     EXPECT_TRUE(chf::fits({{"sst", 1}}, {{"sst", 1}})) << "an object that is no range";
 }
 
+TEST(ChargingCondition, ATestAsksForMoreThanEquality) { // ADR-1042
+    EXPECT_TRUE(chf::fits({{"prefix", "+9714"}}, "+97141234567"));
+    EXPECT_FALSE(chf::fits({{"prefix", "+9714"}}, "+97150"));
+    EXPECT_FALSE(chf::fits({{"prefix", "5"}}, 5));
+    EXPECT_TRUE(chf::fits({{"not", {{"sst", 1}}}}, {{"sst", 2}}));
+    EXPECT_FALSE(chf::fits({{"not", json::array({1, 2})}}, 2));
+    EXPECT_TRUE(chf::fits({{"not", {{"prefix", "+971"}}}}, "+44"));
+    EXPECT_TRUE(chf::fits({{"exists", true}}, 0));
+    EXPECT_FALSE(chf::fits({{"exists", true}}, json()));
+    EXPECT_TRUE(chf::fits({{"exists", false}}, json()));
+    EXPECT_TRUE(chf::fits({{"min", 1}, {"not", 5}}, 4)) << "all of them";
+    EXPECT_FALSE(chf::fits({{"min", 1}, {"not", 5}}, 5));
+    EXPECT_FALSE(chf::fits({{"min", 1}, {"most", 5}}, 4)) << "not a test: a value of its own";
+}
+
 TEST(ChargingCondition, OnlyTheTimeInWhichItFitsIsCharged) {
     const json steers{{"fact", "steers"}, {"is", true}};
     const chf::FactHistory history{{100, true}, {160, false}, {180, true}};

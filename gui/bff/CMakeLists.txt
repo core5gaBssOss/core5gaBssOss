@@ -2,16 +2,23 @@
 # configuration (ADR-0422..0425). Library + binary so the tests exercise the real route table.
 find_package(libpqxx CONFIG REQUIRED)
 
+# ADR-1043: the form of a product is the same for the browser and here.
+set(PRODUCT_SCHEMA_FILE ${CMAKE_SOURCE_DIR}/gui/web/src/schemas/product.schema.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PRODUCT_SCHEMA_FILE})
+file(READ ${PRODUCT_SCHEMA_FILE} PRODUCT_SCHEMA)
+configure_file(src/product_schema.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/product_schema.hpp @ONLY)
+
 add_library(oam_gui_bff_lib STATIC
     src/app.cpp
     src/auth.cpp
     src/bff.cpp
     src/config_mgmt.cpp
     src/iam.cpp
+    src/products.cpp
     src/redact.cpp
     src/util.cpp)
 target_link_libraries(oam_gui_bff_lib PUBLIC sbi_core nf_config libpqxx::pqxx)
-target_include_directories(oam_gui_bff_lib PUBLIC src)
+target_include_directories(oam_gui_bff_lib PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 add_executable(oam-gui-bff src/main.cpp)
 target_link_libraries(oam-gui-bff PRIVATE oam_gui_bff_lib sbi_core nf_config)
@@ -23,11 +30,13 @@ if(5GC_BUILD_TESTS AND BUILD_TESTING)
     # Pure unit tests: no database, no network beyond loopback.
     add_executable(oam_gui_bff_unit_tests
         tests/test_tmf620_schema_roundtrip.cpp
+        tests/test_products.cpp
         tests/test_bff_units.cpp)
     target_link_libraries(oam_gui_bff_unit_tests PRIVATE
         oam_gui_bff_lib sbi_core bss_sid GTest::gtest_main)
     target_compile_definitions(oam_gui_bff_unit_tests PRIVATE
         TMF620_SCHEMA_PATH="${CMAKE_SOURCE_DIR}/gui/web/src/schemas/tmf620.derived.json"
+        PRODUCT_TEMPLATES_PATH="${CMAKE_SOURCE_DIR}/gui/web/src/schemas/product-templates.json"
         NF_CONFIG_SCHEMA_DIR="${CMAKE_SOURCE_DIR}/gui/web/src/schemas/nf-config")
     include(GoogleTest)
     gtest_discover_tests(oam_gui_bff_unit_tests DISCOVERY_MODE PRE_TEST)

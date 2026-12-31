@@ -6,6 +6,34 @@ namespace chf {
 
 using nlohmann::json;
 
+namespace {
+
+// ADR-1042: the tests of a value. An object with any other member is a value itself.
+bool is_test(const std::string& name, const json& operand) {
+    return ((name == "min" || name == "max") && operand.is_number()) ||
+           (name == "prefix" && operand.is_string()) ||
+           (name == "exists" && operand.is_boolean()) || name == "not";
+}
+
+bool passes(const std::string& name, const json& operand, const json& actual) {
+    if (name == "min") {
+        return actual.is_number() && actual.get<double>() >= operand.get<double>();
+    }
+    if (name == "max") {
+        return actual.is_number() && actual.get<double>() <= operand.get<double>();
+    }
+    if (name == "prefix") {
+        return actual.is_string() &&
+               actual.get_ref<const std::string&>().starts_with(operand.get<std::string>());
+    }
+    if (name == "exists") {
+        return actual.is_null() != operand.get<bool>();
+    }
+    return !fits(operand, actual); // "not"
+}
+
+} // namespace
+
 bool fits(const json& required, const json& actual) {
     if (required.is_array()) {
         return std::any_of(required.begin(), required.end(), [&actual](const json& one) {
@@ -13,13 +41,11 @@ bool fits(const json& required, const json& actual) {
         });
     }
     if (required.is_object() && !required.empty() &&
-        std::all_of(required.items().begin(), required.items().end(), [](const auto& bound) {
-            return (bound.key() == "min" || bound.key() == "max") && bound.value().is_number();
-        })) {
-        const auto number = actual.is_number() ? actual.get<double>() : 0.0;
-        return actual.is_number() &&
-               (!required.contains("min") || number >= required.at("min").get<double>()) &&
-               (!required.contains("max") || number <= required.at("max").get<double>());
+        std::ranges::all_of(required.items(),
+                            [](const auto& one) { return is_test(one.key(), one.value()); })) {
+        return std::ranges::all_of(required.items(), [&actual](const auto& one) {
+            return passes(one.key(), one.value(), actual);
+        });
     }
     return required == actual;
 }

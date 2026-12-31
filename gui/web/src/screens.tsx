@@ -8,6 +8,7 @@ import { call, type ApiResult } from './api';
 import { prune, SchemaForm } from './forms/SchemaForm';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
+import { ProductView } from './products';
 import changeSchemaJson from './schemas/provisioning-customer-change.schema.json';
 import companyLimitSchemaJson from './schemas/provisioning-company-limit.schema.json';
 import orderSchemaJson from './schemas/provisioning-customer-order.schema.json';
@@ -330,6 +331,9 @@ interface Approval {
   payload: unknown;
 }
 
+const isProduct = (p: unknown): p is { product: Record<string, unknown> } =>
+  typeof p === 'object' && p !== null && 'product' in p;
+
 export function ApprovalsScreen() {
   const [items, setItems] = useState<Approval[]>([]);
   const [result, setResult] = useState<ApiResult | null>(null);
@@ -354,6 +358,7 @@ export function ApprovalsScreen() {
             <strong>{a.permission}</strong> {a.target} -- {a.status} -- by {a.requestedBy} at {a.requestedAt}
           </header>
           <p>Reason: {a.reason}</p>
+          {isProduct(a.payload) && <ProductView product={a.payload.product} />}
           <details>
             <summary>Proposed content</summary>
             <pre>{JSON.stringify(a.payload, null, 2)}</pre>
