@@ -7,9 +7,9 @@ product_round.py has the cases and sends what a customer does.
 
 A stopped run goes on with the same command: the state file has the rounds that are finished. The round that was cut is sent
 again in full, so its CDRs are more than planned, and `check` says so.
-A customer whose request gets no answer, or a 5xx, over HTTP is set aside: no more visits, and no number of CDRs to compare.
+A customer whose request gets no answer, or a 5xx, over HTTP, or no units over Diameter or CAP, is set aside: no more visits, and no number of CDRs to compare.
 What the CDRs say was charged must still be what left the balance. `run` ends when more than --most-failed of the requests failed.
-A wrong answer ends the run at once, and so does a failure over Diameter or CAP, whose connection many customers share.
+A wrong answer ends the run at once, and so does a broken Diameter or CAP connection, which many customers share.
 
     equal_traffic.py run --total 2000000 --customers 100000 --first-imsi 999700800000001 --first-msisdn 99970800000001 \\
         --state state.json [--rate 300]

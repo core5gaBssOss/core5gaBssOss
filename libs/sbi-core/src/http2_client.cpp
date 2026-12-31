@@ -360,6 +360,10 @@ bool Client::never_sent(const std::string& error) {
         [&error](CURLcode code) { return error == curl_easy_strerror(code); });
 }
 
+bool Client::timed_out(const std::string& error) {
+    return error == curl_easy_strerror(CURLE_OPERATION_TIMEDOUT);
+}
+
 tl::expected<ClientResponse, std::string>
 Client::transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer) {
     long timeout_ms =
