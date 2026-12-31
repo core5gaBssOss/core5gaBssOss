@@ -72,6 +72,9 @@ API = {
                     "metrics_bind_address": "0.0.0.0:9473", "database_url": "********"},
         "versions": [{"version": 1, "createdBy": "(imported from file)", "createdAt": "x",
                       "appliedAt": "x", "comment": "imported from file"}]},
+    "/api/config/amf": {
+        "nf": "amf", "editable": True, "apply": "restart", "versions": [],
+        "content": {"told_parameters": {"rules": [{}]}}},
 }
 
 
@@ -179,6 +182,24 @@ def products(page, posted: list, problems: list[str]) -> None:
     page.wait_for_selector("pre:has-text('decisions')")
 
 
+def told(page) -> None:
+    """ADR-1051: a rule offers what the function has, one level after the other."""
+    page.get_by_role("button", name="NF configuration").click()
+    page.locator("select").first.select_option("amf")
+    field = lambda name: page.locator(f"input[id*='{name}'][list]").first
+    offers = lambda name, text: page.wait_for_function(
+        "([id, text]) => [...document.getElementById(id).list.options].some((o) => o.value === text)",
+        arg=[field(name).get_attribute("id"), text])
+    field("operation").wait_for()
+    offers("operation", "NAS REGISTRATION-REQUEST")
+    offers("operation", "POST /namf-comm/v1/ue-contexts/{ueContextId}/n1-n2-messages")
+    field("operation").fill("NAS REGISTRATION-REQUEST")
+    offers("parameter", "message:/Requested-NSSAI/")
+    field("parameter").fill("message:/Requested-NSSAI/")
+    offers("parameter", "message:/Requested-NSSAI/sst")
+    offers("subject", "ue")
+
+
 def main(dist: Path) -> int:
     problems: list[str] = []
     with sync_playwright() as p:
@@ -227,6 +248,7 @@ def main(dist: Path) -> int:
         for label in ("Company limits", "Catalog", "NF configuration", "Onboarding"):
             page.get_by_role("button", name=label).click()
             page.wait_for_timeout(300)
+        told(page)
         products(page, posted, problems)
         page.get_by_role("button", name="Catalog").click()
         page.wait_for_selector("text=Propose a new productOffering")

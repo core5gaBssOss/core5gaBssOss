@@ -282,4 +282,29 @@ std::optional<std::string> unknown_parameter(const std::string& message,
     return std::nullopt;
 }
 
+json parameters() {
+    json types = json::object();
+    for (const auto& [number, element] : names::kElements) {
+        const auto parts = element.grouped ? std::span<const std::string_view>{} : members(number);
+        for (const auto part : parts) {
+            types[std::string(element.name)][std::string(part)] = nullptr;
+        }
+    }
+    for (const auto& [name, inside] : names::kContents) {
+        for (const auto one : inside) {
+            const auto element = std::ranges::find_if(
+                names::kElements, [&](const auto& known) { return known.second.name == one; });
+            const bool value = !element->second.grouped && members(element->first).empty();
+            types[std::string(name)][std::string(one)] = value ? json() : json(one);
+        }
+    }
+    json messages = json::object();
+    for (const auto& [number, name] : names::kMessages) {
+        if (types.contains(name)) {
+            messages[std::string(name)] = name;
+        }
+    }
+    return {{"messages", messages}, {"types", types}};
+}
+
 } // namespace pfcp_core

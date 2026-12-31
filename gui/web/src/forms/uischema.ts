@@ -12,6 +12,7 @@ export type Schema = JsonSchema7 & {
   'x-ascending'?: string;
   'x-unique'?: string;
   'x-locked'?: string;
+  'x-told'?: 'operation' | 'parameter' | 'subject';
 };
 
 /** The value schema of a map (an object whose keys the operator chooses), or undefined. */

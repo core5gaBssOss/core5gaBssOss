@@ -2,6 +2,7 @@
 //   * ObjectControl  -- a nested object (validFor, productSpecification, sim, ...) as a fieldset;
 //   * MapControl     -- an object whose keys the operator chooses (sessRules by rule id, ...);
 //   * SecretCell     -- a `writeOnly` string (SIM K / OPc): masked, never autofilled or saved;
+//   * ToldCell    -- what a rule of `told_parameters` can name, offered while typing (./told.tsx);
 //   * JsonCell       -- a property the DTO keeps untyped (nlohmann::json), edited as raw JSON.
 // Plus a re-rank so every array of objects uses the nesting-capable ArrayControlRenderer.
 
@@ -27,6 +28,7 @@ import {
 import { ArrayControl, vanillaCells, vanillaRenderers } from '@jsonforms/vanilla-renderers';
 import { useState } from 'react';
 
+import { ToldCell } from './told';
 import { controlFor, isUntyped, layoutFor, mapValue, type Schema } from './uischema';
 
 // ---- nested object ---------------------------------------------------------------------------
@@ -197,6 +199,10 @@ export const renderers: JsonFormsRendererRegistryEntry[] = [
 
 export const cells: JsonFormsCellRendererRegistryEntry[] = [
   ...vanillaCells,
+  {
+    tester: rankWith(11, and(isControl, schemaMatches((s) => (s as Schema)['x-told'] !== undefined))),
+    cell: withJsonFormsCellProps(ToldCell),
+  },
   { tester: rankWith(10, and(isControl, isWriteOnlyString)), cell: withJsonFormsCellProps(SecretCell) },
   { tester: rankWith(10, isUntypedControl), cell: withJsonFormsCellProps(JsonCell) },
 ];

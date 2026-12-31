@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string_view>
 
@@ -222,7 +223,68 @@ json value_of(const asn_TYPE_descriptor_t& type, const void* value) {
     return {};
 }
 
+// Enters `type` and what is in it into `types`. Its name there, or null for a value.
+json listed(const asn_TYPE_descriptor_t& type, json& types) {
+    const auto* op = type.op;
+    const bool list = op == &asn_OP_SEQUENCE_OF || op == &asn_OP_SET_OF;
+    const bool choice = op == &asn_OP_CHOICE || op == &asn_OP_OPEN_TYPE;
+    if ((!list && !choice && op != &asn_OP_SEQUENCE) ||
+        &type == &asn_DEF_ConcreteProtocolIE_Container) {
+        return {};
+    }
+    // Types inside others have the name of their member, which is not unique.
+    const auto name = std::string(type.name) + "@" + std::to_string([&] {
+                          static std::map<const asn_TYPE_descriptor_t*, std::size_t> numbers;
+                          return numbers.try_emplace(&type, numbers.size()).first->second;
+                      }());
+    if (types.contains(name)) {
+        return name;
+    }
+    types[name] = json::object();
+    if (std::string_view(type.name) == "S-NSSAI") {
+        types[name] = {{"sst", nullptr}, {"sd", nullptr}};
+        return name;
+    }
+    if (list) {
+        auto entry = listed(*type.elements[0].type, types);
+        types[name]["0"] = std::move(entry);
+        return name;
+    }
+    for (unsigned i = 0; i < type.elements_count; ++i) {
+        const auto& member = type.elements[i];
+        const std::string_view called = member.name;
+        if (called == "iE-Extensions" || called == "choice-Extensions") {
+            continue;
+        }
+        const auto packed = names::kContained.find(called);
+        auto inside =
+            listed(packed != names::kContained.end() && member.type->op == &asn_OP_OCTET_STRING
+                       ? *packed->second
+                       : *member.type,
+                   types);
+        types[name][std::string(called)] = std::move(inside);
+    }
+    return name;
+}
+
 } // namespace
+
+json parameters() {
+    json types = json::object();
+    json messages = json::object();
+    for (const auto& message : names::kMessages) {
+        json inside = json::object();
+        for (const auto& [of, id] : names::kElementsOf) {
+            if (of == message.name) {
+                const auto& element = names::kElements.at(id);
+                inside[std::string(element.name)] = listed(*element.type, types);
+            }
+        }
+        types[std::string(message.name)] = std::move(inside);
+        messages[std::string(message.name)] = message.name;
+    }
+    return {{"messages", messages}, {"types", types}};
+}
 
 std::string message_name(const NGAP_PDU_t& pdu) {
     long code = -1;

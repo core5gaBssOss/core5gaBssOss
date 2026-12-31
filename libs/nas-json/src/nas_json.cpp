@@ -374,4 +374,30 @@ std::optional<std::string> unknown_parameter(const std::string& message,
     return first + " has " + all;
 }
 
+json parameters() {
+    json types = json::object();
+    json messages = json::object();
+    for (const auto& [number, message] : kMessages) {
+        auto& type = types[std::string(message.name)] = json::object();
+        if (number >> 6U == 3U) {
+            type[std::string(kSessionId)] = nullptr;
+            type[std::string(kTransaction)] = nullptr;
+        }
+        for (const auto& element : message.elements) {
+            if (secret(element.name) || element.name.starts_with("Spare")) {
+                continue;
+            }
+            const auto parts = members(element.reference);
+            type[std::string(element.name)] = parts.empty() ? json() : json(element.reference);
+            for (const auto part : parts) {
+                types[std::string(element.reference)][std::string(part)] = nullptr;
+            }
+        }
+        if (!type.empty()) {
+            messages[std::string(message.name)] = message.name;
+        }
+    }
+    return {{"messages", messages}, {"types", types}};
+}
+
 } // namespace nas_json

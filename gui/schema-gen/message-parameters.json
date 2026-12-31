@@ -1,0 +1,3899 @@
+{
+ "NAS": {
+  "messages": {
+   "5GMM-STATUS": "5GMM-STATUS",
+   "5GSM-STATUS": "5GSM-STATUS",
+   "AUTHENTICATION-FAILURE": "AUTHENTICATION-FAILURE",
+   "AUTHENTICATION-REQUEST": "AUTHENTICATION-REQUEST",
+   "AUTHENTICATION-RESULT": "AUTHENTICATION-RESULT",
+   "CONFIGURATION-UPDATE-COMMAND": "CONFIGURATION-UPDATE-COMMAND",
+   "CONTROL-PLANE-SERVICE-REQUEST": "CONTROL-PLANE-SERVICE-REQUEST",
+   "DEREGISTRATION-REQUEST-UE-ORIGINATING": "DEREGISTRATION-REQUEST-UE-ORIGINATING",
+   "DEREGISTRATION-REQUEST-UE-TERMINATED": "DEREGISTRATION-REQUEST-UE-TERMINATED",
+   "DL-NAS-TRANSPORT": "DL-NAS-TRANSPORT",
+   "IDENTITY-REQUEST": "IDENTITY-REQUEST",
+   "IDENTITY-RESPONSE": "IDENTITY-RESPONSE",
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMMAND": "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMMAND",
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMPLETE": "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMPLETE",
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-RESULT": "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-RESULT",
+   "NOTIFICATION": "NOTIFICATION",
+   "NOTIFICATION-RESPONSE": "NOTIFICATION-RESPONSE",
+   "PDU-SESSION-AUTHENTICATION-COMMAND": "PDU-SESSION-AUTHENTICATION-COMMAND",
+   "PDU-SESSION-AUTHENTICATION-COMPLETE": "PDU-SESSION-AUTHENTICATION-COMPLETE",
+   "PDU-SESSION-AUTHENTICATION-RESULT": "PDU-SESSION-AUTHENTICATION-RESULT",
+   "PDU-SESSION-ESTABLISHMENT-ACCEPT": "PDU-SESSION-ESTABLISHMENT-ACCEPT",
+   "PDU-SESSION-ESTABLISHMENT-REJECT": "PDU-SESSION-ESTABLISHMENT-REJECT",
+   "PDU-SESSION-ESTABLISHMENT-REQUEST": "PDU-SESSION-ESTABLISHMENT-REQUEST",
+   "PDU-SESSION-MODIFICATION-COMMAND": "PDU-SESSION-MODIFICATION-COMMAND",
+   "PDU-SESSION-MODIFICATION-COMMAND-REJECT": "PDU-SESSION-MODIFICATION-COMMAND-REJECT",
+   "PDU-SESSION-MODIFICATION-COMPLETE": "PDU-SESSION-MODIFICATION-COMPLETE",
+   "PDU-SESSION-MODIFICATION-REJECT": "PDU-SESSION-MODIFICATION-REJECT",
+   "PDU-SESSION-MODIFICATION-REQUEST": "PDU-SESSION-MODIFICATION-REQUEST",
+   "PDU-SESSION-RELEASE-COMMAND": "PDU-SESSION-RELEASE-COMMAND",
+   "PDU-SESSION-RELEASE-COMPLETE": "PDU-SESSION-RELEASE-COMPLETE",
+   "PDU-SESSION-RELEASE-REJECT": "PDU-SESSION-RELEASE-REJECT",
+   "PDU-SESSION-RELEASE-REQUEST": "PDU-SESSION-RELEASE-REQUEST",
+   "REGISTRATION-ACCEPT": "REGISTRATION-ACCEPT",
+   "REGISTRATION-REJECT": "REGISTRATION-REJECT",
+   "REGISTRATION-REQUEST": "REGISTRATION-REQUEST",
+   "RELAY-AUTHENTICATION-REQUEST": "RELAY-AUTHENTICATION-REQUEST",
+   "RELAY-AUTHENTICATION-RESPONSE": "RELAY-AUTHENTICATION-RESPONSE",
+   "RELAY-KEY-ACCEPT": "RELAY-KEY-ACCEPT",
+   "RELAY-KEY-REJECT": "RELAY-KEY-REJECT",
+   "RELAY-KEY-REQUEST": "RELAY-KEY-REQUEST",
+   "REMOTE-UE-REPORT": "REMOTE-UE-REPORT",
+   "REMOTE-UE-REPORT-RESPONSE": "REMOTE-UE-REPORT-RESPONSE",
+   "SECURITY-MODE-COMMAND": "SECURITY-MODE-COMMAND",
+   "SECURITY-MODE-COMPLETE": "SECURITY-MODE-COMPLETE",
+   "SECURITY-MODE-REJECT": "SECURITY-MODE-REJECT",
+   "SERVICE-ACCEPT": "SERVICE-ACCEPT",
+   "SERVICE-LEVEL-AUTHENTICATION-COMMAND": "SERVICE-LEVEL-AUTHENTICATION-COMMAND",
+   "SERVICE-LEVEL-AUTHENTICATION-COMPLETE": "SERVICE-LEVEL-AUTHENTICATION-COMPLETE",
+   "SERVICE-REJECT": "SERVICE-REJECT",
+   "SERVICE-REQUEST": "SERVICE-REQUEST",
+   "UL-NAS-TRANSPORT": "UL-NAS-TRANSPORT"
+  },
+  "types": {
+   "5GMM-STATUS": {
+    "5GMM-cause": null
+   },
+   "5GSM-STATUS": {
+    "5GSM-cause": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "9.11.2.8": {
+    "sd": null,
+    "sst": null
+   },
+   "9.11.3.37": {
+    "sd": null,
+    "sst": null
+   },
+   "9.11.3.8": {
+    "mcc": null,
+    "mnc": null,
+    "tac": null
+   },
+   "9.11.4.14": {
+    "downlink": null,
+    "uplink": null
+   },
+   "AUTHENTICATION-FAILURE": {
+    "5GMM-cause": null
+   },
+   "AUTHENTICATION-REJECT": {},
+   "AUTHENTICATION-REQUEST": {
+    "ngKSI": null
+   },
+   "AUTHENTICATION-RESPONSE": {},
+   "AUTHENTICATION-RESULT": {
+    "ngKSI": null
+   },
+   "CONFIGURATION-UPDATE-COMMAND": {
+    "5G-GUTI": null,
+    "5GS-registration-result": null,
+    "Access-technology-utilization-control": null,
+    "Additional-configuration-indication": null,
+    "Allowed-NSSAI": "9.11.3.37",
+    "Alternative-NSSAI": null,
+    "CAG-information-list": null,
+    "Configuration-update-indication": null,
+    "Configured-NSSAI": "9.11.3.37",
+    "Disaster-return-wait-range": null,
+    "Disaster-roaming-wait-range": null,
+    "Discontinuous-coverage-maximum-time-offset": null,
+    "Extended-CAG-information-list": null,
+    "Extended-LADN-information": null,
+    "Extended-rejected-NSSAI": null,
+    "Feature-authorization-indication": null,
+    "Full-name-for-network": null,
+    "LADN-information": null,
+    "LP-WUS-status": null,
+    "List-of-PLMNs-to-be-used-in-disaster-condition": null,
+    "Local-time-zone": null,
+    "MICO-indication": null,
+    "NSAG-information": null,
+    "NSSRG-information": null,
+    "Network-daylight-saving-time": null,
+    "Network-slicing-indication": null,
+    "On-demand-NSSAI": null,
+    "Operator-defined-access-category-definitions": null,
+    "Partially-allowed-NSSAI": null,
+    "Partially-rejected-NSSAI": null,
+    "Priority-indicator": null,
+    "RAN-timing-synchronization": null,
+    "Rejected-NSSAI": null,
+    "S-NSSAI-location-validity-information": null,
+    "S-NSSAI-time-validity-information": null,
+    "SMS-indication": null,
+    "Service-area-list": null,
+    "Short-name-for-network": null,
+    "T3447-value": null,
+    "TAI-list": null,
+    "Truncated-5G-S-TMSI-configuration": null,
+    "UE-radio-capability-ID": null,
+    "UE-radio-capability-ID-deletion-indication": null,
+    "Universal-time-and-local-time-zone": null,
+    "Updated-LP-WUSPS-assistance-information": null,
+    "Updated-PEIPS-assistance-information": null
+   },
+   "CONFIGURATION-UPDATE-COMPLETE": {},
+   "CONTROL-PLANE-SERVICE-REQUEST": {
+    "Additional-information": null,
+    "Allowed-PDU-session-status": null,
+    "Control-plane-service-type": null,
+    "PDU-session-ID": null,
+    "PDU-session-status": null,
+    "Paging-restriction": null,
+    "Payload-container-type": null,
+    "Release-assistance-indication": null,
+    "UE-request-type": null,
+    "Uplink-data-status": null,
+    "ngKSI": null
+   },
+   "DEREGISTRATION-ACCEPT-UE-ORIGINATING": {},
+   "DEREGISTRATION-ACCEPT-UE-TERMINATED": {},
+   "DEREGISTRATION-REQUEST-UE-ORIGINATING": {
+    "5GS-mobile-identity": null,
+    "De-registration-type": null,
+    "Unavailability-information": null,
+    "ngKSI": null
+   },
+   "DEREGISTRATION-REQUEST-UE-TERMINATED": {
+    "5GMM-cause": null,
+    "Access-technology-utilization-control": null,
+    "CAG-information-list": null,
+    "De-registration-type": null,
+    "Disaster-return-wait-range": null,
+    "Extended-CAG-information-list": null,
+    "Extended-rejected-NSSAI": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-regional-provision-of-service": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-roaming": null,
+    "Lower-bound-timer-value": null,
+    "Rejected-NSSAI": null,
+    "T3346-value": null
+   },
+   "DL-NAS-TRANSPORT": {
+    "5GMM-cause": null,
+    "Additional-information": null,
+    "Back-off-timer-value": null,
+    "Lower-bound-timer-value": null,
+    "PDU-session-ID": null,
+    "Payload-container-type": null
+   },
+   "IDENTITY-REQUEST": {
+    "Identity-type": null
+   },
+   "IDENTITY-RESPONSE": {
+    "Mobile-identity": null
+   },
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMMAND": {
+    "S-NSSAI": "9.11.2.8"
+   },
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-COMPLETE": {
+    "S-NSSAI": "9.11.2.8"
+   },
+   "NETWORK-SLICE-SPECIFIC-AUTHENTICATION-RESULT": {
+    "S-NSSAI": "9.11.2.8"
+   },
+   "NOTIFICATION": {
+    "Access-type": null
+   },
+   "NOTIFICATION-RESPONSE": {
+    "PDU-session-status": null
+   },
+   "PDU-SESSION-AUTHENTICATION-COMMAND": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-AUTHENTICATION-COMPLETE": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-AUTHENTICATION-RESULT": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-ESTABLISHMENT-ACCEPT": {
+    "5GSM-cause": null,
+    "5GSM-network-feature-support": null,
+    "ATSSS-container": null,
+    "Always-on-PDU-session-indication": null,
+    "Authorized-QoS-flow-descriptions": null,
+    "Authorized-QoS-rules": null,
+    "Control-plane-only-indication": null,
+    "DNN": null,
+    "ECN-marking-for-L4S-indication": null,
+    "Ethernet-header-compression-configuration": null,
+    "IP-header-compression-configuration": null,
+    "Mapped-EPS-bearer-contexts": null,
+    "N3QAI": null,
+    "PDU-address": null,
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Protocol-description": null,
+    "RQ-timer-value": null,
+    "Received-MBS-container": null,
+    "S-NSSAI": "9.11.2.8",
+    "Selected-PDU-session-type": null,
+    "Selected-SSC-mode": null,
+    "Serving-PLMN-rate-control": null,
+    "Session-AMBR": "9.11.4.14"
+   },
+   "PDU-SESSION-ESTABLISHMENT-REJECT": {
+    "5GSM-cause": null,
+    "5GSM-congestion-re-attempt-indicator": null,
+    "ATSSS-container": null,
+    "Allowed-SSC-mode": null,
+    "Back-off-timer-value": null,
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Re-attempt-indicator": null
+   },
+   "PDU-SESSION-ESTABLISHMENT-REQUEST": {
+    "5GSM-capability": null,
+    "Always-on-PDU-session-requested": null,
+    "DS-TT-Ethernet-port-MAC-address": null,
+    "Ethernet-header-compression-configuration": null,
+    "IP-header-compression-configuration": null,
+    "Integrity-protection-maximum-data-rate": null,
+    "Maximum-number-of-supported-packet-filters": null,
+    "PDU-session-ID": null,
+    "PDU-session-pair-ID": null,
+    "PDU-session-type": null,
+    "PTI": null,
+    "Port-management-information-container": null,
+    "RSN": null,
+    "Requested-MBS-container": null,
+    "SSC-mode": null,
+    "Suggested-interface-identifier": null,
+    "UE-DS-TT-residence-time": null,
+    "URSP-rule-enforcement-reports": null
+   },
+   "PDU-SESSION-MODIFICATION-COMMAND": {
+    "5GSM-cause": null,
+    "ATSSS-container": null,
+    "Alternative-S-NSSAI": "9.11.2.8",
+    "Always-on-PDU-session-indication": null,
+    "Authorized-QoS-flow-descriptions": null,
+    "Authorized-QoS-rules": null,
+    "ECN-marking-for-L4S-indication": null,
+    "Ethernet-header-compression-configuration": null,
+    "IP-header-compression-configuration": null,
+    "Mapped-EPS-bearer-contexts": null,
+    "N3QAI": null,
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Port-management-information-container": null,
+    "Protocol-description": null,
+    "RQ-timer-value": null,
+    "Received-MBS-container": null,
+    "Serving-PLMN-rate-control": null,
+    "Session-AMBR": "9.11.4.14"
+   },
+   "PDU-SESSION-MODIFICATION-COMMAND-REJECT": {
+    "5GSM-cause": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-MODIFICATION-COMPLETE": {
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Port-management-information-container": null
+   },
+   "PDU-SESSION-MODIFICATION-REJECT": {
+    "5GSM-cause": null,
+    "5GSM-congestion-re-attempt-indicator": null,
+    "Back-off-timer-value": null,
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Re-attempt-indicator": null
+   },
+   "PDU-SESSION-MODIFICATION-REQUEST": {
+    "5GSM-capability": null,
+    "5GSM-cause": null,
+    "Always-on-PDU-session-requested": null,
+    "Ethernet-header-compression-configuration": null,
+    "IP-header-compression-configuration": null,
+    "Integrity-protection-maximum-data-rate": null,
+    "Mapped-EPS-bearer-contexts": null,
+    "Maximum-number-of-supported-packet-filters": null,
+    "Non-3GPP-delay-budget": null,
+    "Non-3GPP-device-information": null,
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Port-management-information-container": null,
+    "Requested-MBS-container": null,
+    "Requested-QoS-flow-descriptions": null,
+    "Requested-QoS-rules": null,
+    "URSP-rule-enforcement-reports": null
+   },
+   "PDU-SESSION-RELEASE-COMMAND": {
+    "5GSM-cause": null,
+    "5GSM-congestion-re-attempt-indicator": null,
+    "Access-type": null,
+    "Alternative-S-NSSAI": "9.11.2.8",
+    "Back-off-timer-value": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-RELEASE-COMPLETE": {
+    "5GSM-cause": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-RELEASE-REJECT": {
+    "5GSM-cause": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "PDU-SESSION-RELEASE-REQUEST": {
+    "5GSM-cause": null,
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "REGISTRATION-ACCEPT": {
+    "5G-GUTI": null,
+    "5GS-additional-request-result": null,
+    "5GS-network-feature-support": null,
+    "5GS-registration-result": null,
+    "Access-technology-utilization-control": null,
+    "Allowed-NSSAI": "9.11.3.37",
+    "Alternative-NSSAI": null,
+    "CAG-information-list": null,
+    "Configured-NSSAI": "9.11.3.37",
+    "Disaster-return-wait-range": null,
+    "Disaster-roaming-wait-range": null,
+    "Discontinuous-coverage-maximum-time-offset": null,
+    "EPS-bearer-context-status": null,
+    "Emergency-number-list": null,
+    "Equivalent-PLMNs": null,
+    "Equivalent-SNPNs": null,
+    "Extended-CAG-information-list": null,
+    "Extended-emergency-number-list": null,
+    "Extended-rejected-NSSAI": null,
+    "Feature-authorization-indication": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-regional-provision-of-service": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-roaming": null,
+    "LADN-information": null,
+    "LP-WUS-status": null,
+    "List-of-PLMNs-to-be-used-in-disaster-condition": null,
+    "MICO-indication": null,
+    "NID": null,
+    "NSAG-information": null,
+    "NSSAI-inclusion-mode": null,
+    "NSSRG-information": null,
+    "Negotiated-DRX-parameters": null,
+    "Negotiated-LP-WUSPS-assistance-information": null,
+    "Negotiated-NB-N1-mode-DRX-parameters": null,
+    "Negotiated-PEIPS-assistance-information": null,
+    "Negotiated-WUS-assistance-information": null,
+    "Negotiated-extended-DRX-parameters": null,
+    "Network-slicing-indication": null,
+    "Non-3GPP-NW-policies": null,
+    "Non-3GPP-de-registration-timer-value": null,
+    "On-demand-NSSAI": null,
+    "Operator-defined-access-category-definitions": null,
+    "PDU-session-reactivation-result": null,
+    "PDU-session-reactivation-result-error-cause": null,
+    "PDU-session-status": null,
+    "Pending-NSSAI": "9.11.3.37",
+    "RAN-timing-synchronization": null,
+    "Registration-accept-type-6-IE-container": null,
+    "Rejected-NSSAI": null,
+    "S-NSSAI-time-validity-information": null,
+    "Service-area-list": null,
+    "T3324-value": null,
+    "T3447-value": null,
+    "T3448-value": null,
+    "T3502-value": null,
+    "T3512-value": null,
+    "TAI-list": null,
+    "Truncated-5G-S-TMSI-configuration": null,
+    "UE-radio-capability-ID": null,
+    "UE-radio-capability-ID-deletion-indication": null,
+    "Unavailability-configuration": null
+   },
+   "REGISTRATION-COMPLETE": {},
+   "REGISTRATION-REJECT": {
+    "5GMM-cause": null,
+    "Access-technology-utilization-control": null,
+    "CAG-information-list": null,
+    "Disaster-return-wait-range": null,
+    "Extended-5GMM-cause": null,
+    "Extended-CAG-information-list": null,
+    "Extended-rejected-NSSAI": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-regional-provision-of-service": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-roaming": null,
+    "Lower-bound-timer-value": null,
+    "N3IWF-identifier": null,
+    "Rejected-NSSAI": null,
+    "T3346-value": null,
+    "T3502-value": null,
+    "TNAN-information": null
+   },
+   "REGISTRATION-REQUEST": {
+    "5GMM-capability": null,
+    "5GS-mobile-identity": null,
+    "5GS-registration-type": null,
+    "5GS-update-type": null,
+    "AUN3-indication": null,
+    "Additional-GUTI": null,
+    "Additional-information-requested": null,
+    "Allowed-PDU-session-status": null,
+    "EPS-bearer-context-status": null,
+    "LADN-indication": null,
+    "Last-visited-registered-TAI": "9.11.3.8",
+    "MICO-indication": null,
+    "Mobile-station-classmark-2": null,
+    "N5GC-indication": null,
+    "NID": null,
+    "Network-slicing-indication": null,
+    "Non-3GPP-path-switching-information": null,
+    "Non-current-native-NAS-key-set-identifier": null,
+    "PDU-session-status": null,
+    "Paging-restriction": null,
+    "Payload-container-type": null,
+    "Requested-DRX-parameters": null,
+    "Requested-LP-WUSPS-assistance-information": null,
+    "Requested-NB-N1-mode-DRX-parameters": null,
+    "Requested-NSSAI": "9.11.3.37",
+    "Requested-PEIPS-assistance-information": null,
+    "Requested-T3512-value": null,
+    "Requested-WUS-assistance-information": null,
+    "Requested-extended-DRX-parameters": null,
+    "Requested-mapped-NSSAI": null,
+    "S1-UE-network-capability": null,
+    "Supported-codecs": null,
+    "T3324-value": null,
+    "UE-determined-PLMN-with-disaster-condition": null,
+    "UE-radio-capability-ID": null,
+    "UE-request-type": null,
+    "UE-s-usage-setting": null,
+    "UE-security-capability": null,
+    "UE-status": null,
+    "Unavailability-information": null,
+    "Uplink-data-status": null,
+    "ngKSI": null
+   },
+   "RELAY-AUTHENTICATION-REQUEST": {
+    "PRTI": null
+   },
+   "RELAY-AUTHENTICATION-RESPONSE": {
+    "PRTI": null
+   },
+   "RELAY-KEY-ACCEPT": {
+    "PRTI": null
+   },
+   "RELAY-KEY-REJECT": {
+    "PRTI": null
+   },
+   "RELAY-KEY-REQUEST": {
+    "PRTI": null
+   },
+   "REMOTE-UE-REPORT": {
+    "PDU-session-ID": null,
+    "PTI": null,
+    "Remote-UE-context-connected": null,
+    "Remote-UE-context-disconnected": null
+   },
+   "REMOTE-UE-REPORT-RESPONSE": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "SECURITY-MODE-COMMAND": {
+    "Additional-5G-security-information": null,
+    "IMEISV-request": null,
+    "Replayed-S1-UE-security-capabilities": null,
+    "Replayed-UE-security-capabilities": null,
+    "Selected-EPS-NAS-security-algorithms": null,
+    "Selected-NAS-security-algorithms": null,
+    "ngKSI": null
+   },
+   "SECURITY-MODE-COMPLETE": {
+    "IMEISV": null,
+    "non-IMEISV-PEI": null
+   },
+   "SECURITY-MODE-REJECT": {
+    "5GMM-cause": null
+   },
+   "SERVICE-ACCEPT": {
+    "5GS-additional-request-result": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-regional-provision-of-service": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-roaming": null,
+    "PDU-session-reactivation-result": null,
+    "PDU-session-reactivation-result-error-cause": null,
+    "PDU-session-status": null,
+    "T3448-value": null
+   },
+   "SERVICE-LEVEL-AUTHENTICATION-COMMAND": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "SERVICE-LEVEL-AUTHENTICATION-COMPLETE": {
+    "PDU-session-ID": null,
+    "PTI": null
+   },
+   "SERVICE-REJECT": {
+    "5GMM-cause": null,
+    "Access-technology-utilization-control": null,
+    "CAG-information-list": null,
+    "Disaster-return-wait-range": null,
+    "Extended-CAG-information-list": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-regional-provision-of-service": null,
+    "Forbidden-TAI-s-for-the-list-of-5GS-forbidden-tracking-areas-for-roaming": null,
+    "Lower-bound-timer-value": null,
+    "PDU-session-status": null,
+    "T3346-value": null,
+    "T3448-value": null
+   },
+   "SERVICE-REQUEST": {
+    "5G-S-TMSI": null,
+    "Allowed-PDU-session-status": null,
+    "PDU-session-status": null,
+    "Paging-restriction": null,
+    "Service-type": null,
+    "UE-request-type": null,
+    "Uplink-data-status": null,
+    "ngKSI": null
+   },
+   "UL-NAS-TRANSPORT": {
+    "Additional-information": null,
+    "Alternative-S-NSSAI": "9.11.2.8",
+    "DNN": null,
+    "MA-PDU-session-information": null,
+    "Non-3GPP-access-path-switching-indication": null,
+    "Old-PDU-session-ID": null,
+    "PDU-session-ID": null,
+    "Payload-container-information": null,
+    "Payload-container-type": null,
+    "Release-assistance-indication": null,
+    "Request-type": null,
+    "S-NSSAI": "9.11.2.8"
+   }
+  }
+ },
+ "NGAP": {
+  "messages": {
+   "AIOTSessionReleaseCommand": "AIOTSessionReleaseCommand",
+   "AIOTSessionReleaseComplete": "AIOTSessionReleaseComplete",
+   "AIOTSessionReleaseRequest": "AIOTSessionReleaseRequest",
+   "AMFConfigurationUpdate": "AMFConfigurationUpdate",
+   "AMFConfigurationUpdateAcknowledge": "AMFConfigurationUpdateAcknowledge",
+   "AMFConfigurationUpdateFailure": "AMFConfigurationUpdateFailure",
+   "CommandFailure": "CommandFailure",
+   "CommandRequest": "CommandRequest",
+   "CommandResponse": "CommandResponse",
+   "DownlinkNASTransport": "DownlinkNASTransport",
+   "ErrorIndication": "ErrorIndication",
+   "HandoverCancel": "HandoverCancel",
+   "HandoverCancelAcknowledge": "HandoverCancelAcknowledge",
+   "HandoverCommand": "HandoverCommand",
+   "HandoverFailure": "HandoverFailure",
+   "HandoverNotify": "HandoverNotify",
+   "HandoverPreparationFailure": "HandoverPreparationFailure",
+   "HandoverRequest": "HandoverRequest",
+   "HandoverRequestAcknowledge": "HandoverRequestAcknowledge",
+   "HandoverRequired": "HandoverRequired",
+   "InitialContextSetupFailure": "InitialContextSetupFailure",
+   "InitialContextSetupRequest": "InitialContextSetupRequest",
+   "InitialContextSetupResponse": "InitialContextSetupResponse",
+   "InitialUEMessage": "InitialUEMessage",
+   "InventoryFailure": "InventoryFailure",
+   "InventoryReport": "InventoryReport",
+   "InventoryRequest": "InventoryRequest",
+   "InventoryResponse": "InventoryResponse",
+   "NGSetupFailure": "NGSetupFailure",
+   "NGSetupRequest": "NGSetupRequest",
+   "NGSetupResponse": "NGSetupResponse",
+   "PDUSessionResourceModifyRequest": "PDUSessionResourceModifyRequest",
+   "PDUSessionResourceModifyResponse": "PDUSessionResourceModifyResponse",
+   "PDUSessionResourceReleaseCommand": "PDUSessionResourceReleaseCommand",
+   "PDUSessionResourceReleaseResponse": "PDUSessionResourceReleaseResponse",
+   "PDUSessionResourceSetupRequest": "PDUSessionResourceSetupRequest",
+   "PDUSessionResourceSetupResponse": "PDUSessionResourceSetupResponse",
+   "PWSCancelRequest": "PWSCancelRequest",
+   "PWSCancelResponse": "PWSCancelResponse",
+   "PWSFailureIndication": "PWSFailureIndication",
+   "PWSRestartIndication": "PWSRestartIndication",
+   "Paging": "Paging",
+   "PathSwitchRequest": "PathSwitchRequest",
+   "PathSwitchRequestAcknowledge": "PathSwitchRequestAcknowledge",
+   "PathSwitchRequestFailure": "PathSwitchRequestFailure",
+   "UEContextModificationFailure": "UEContextModificationFailure",
+   "UEContextModificationRequest": "UEContextModificationRequest",
+   "UEContextModificationResponse": "UEContextModificationResponse",
+   "UEContextReleaseCommand": "UEContextReleaseCommand",
+   "UEContextReleaseComplete": "UEContextReleaseComplete",
+   "UEContextReleaseRequest": "UEContextReleaseRequest",
+   "UERadioCapabilityIDMappingRequest": "UERadioCapabilityIDMappingRequest",
+   "UERadioCapabilityIDMappingResponse": "UERadioCapabilityIDMappingResponse",
+   "UERadioCapabilityInfoIndication": "UERadioCapabilityInfoIndication",
+   "UplinkNASTransport": "UplinkNASTransport",
+   "WriteReplaceWarningRequest": "WriteReplaceWarningRequest",
+   "WriteReplaceWarningResponse": "WriteReplaceWarningResponse"
+  },
+  "types": {
+   "AIOTSessionReleaseCommand": {
+    "AIOTFIdentifier": null,
+    "AIOTSessionReleaseCommandTransfer": "AIOTSessionReleaseCommandTransfer@307",
+    "AIoT-CorrelationIdentifier": null
+   },
+   "AIOTSessionReleaseCommandTransfer@307": {
+    "protocolIEs": null
+   },
+   "AIOTSessionReleaseComplete": {
+    "AIOTFIdentifier": null,
+    "AIOTSessionReleaseCompleteTransfer": "AIOTSessionReleaseCompleteTransfer@308",
+    "AIoT-CorrelationIdentifier": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "AIOTSessionReleaseCompleteTransfer@308": {
+    "correlationIdentifier": null,
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "AIOTSessionReleaseRequest": {
+    "AIOTFIdentifier": null,
+    "AIOTSessionReleaseRequestTransfer": "AIOTSessionReleaseRequestTransfer@309",
+    "AIoT-CorrelationIdentifier": null
+   },
+   "AIOTSessionReleaseRequestTransfer@309": {
+    "cause": "Cause@18",
+    "correlationIdentifier": null
+   },
+   "AIoT-DeviceReportItem@303": {
+    "aIoT-NASPDU": null,
+    "rAN-AIOT-Device-NGAP-ID": null
+   },
+   "AIoT-DeviceReportList@302": {
+    "0": "AIoT-DeviceReportItem@303"
+   },
+   "AIoT-ReaderReportItem@301": {
+    "deviceReportList": "AIoT-DeviceReportList@302",
+    "readerIndex": null
+   },
+   "AIoT-ReaderReportList@300": {
+    "0": "AIoT-ReaderReportItem@301"
+   },
+   "AMF-TNLAssociationSetupItem@20": {
+    "aMF-TNLAssociationAddress": "CPTransportLayerInformation@2"
+   },
+   "AMF-TNLAssociationSetupList@19": {
+    "0": "AMF-TNLAssociationSetupItem@20"
+   },
+   "AMF-TNLAssociationToAddItem@1": {
+    "aMF-TNLAssociationAddress": "CPTransportLayerInformation@2",
+    "tNLAddressWeightFactor": null,
+    "tNLAssociationUsage": null
+   },
+   "AMF-TNLAssociationToAddList@0": {
+    "0": "AMF-TNLAssociationToAddItem@1"
+   },
+   "AMF-TNLAssociationToRemoveItem@4": {
+    "aMF-TNLAssociationAddress": "CPTransportLayerInformation@2"
+   },
+   "AMF-TNLAssociationToRemoveList@3": {
+    "0": "AMF-TNLAssociationToRemoveItem@4"
+   },
+   "AMF-TNLAssociationToUpdateItem@6": {
+    "aMF-TNLAssociationAddress": "CPTransportLayerInformation@2",
+    "tNLAddressWeightFactor": null,
+    "tNLAssociationUsage": null
+   },
+   "AMF-TNLAssociationToUpdateList@5": {
+    "0": "AMF-TNLAssociationToUpdateItem@6"
+   },
+   "AMFConfigurationUpdate": {
+    "AMF-TNLAssociationToAddList": "AMF-TNLAssociationToAddList@0",
+    "AMF-TNLAssociationToRemoveList": "AMF-TNLAssociationToRemoveList@3",
+    "AMF-TNLAssociationToUpdateList": "AMF-TNLAssociationToUpdateList@5",
+    "AMFName": null,
+    "Extended-AMFName": "Extended-AMFName@15",
+    "PLMNSupportList": "PLMNSupportList@7",
+    "RelativeAMFCapacity": null,
+    "ServedGUAMIList": "ServedGUAMIList@12"
+   },
+   "AMFConfigurationUpdateAcknowledge": {
+    "AMF-TNLAssociationFailedToSetupList": "TNLAssociationList@16",
+    "AMF-TNLAssociationSetupList": "AMF-TNLAssociationSetupList@19",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "AMFConfigurationUpdateFailure": {
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "TimeToWait": null
+   },
+   "AMFPagingTarget@269": {
+    "globalRANNodeID": "GlobalRANNodeID@56",
+    "tAI": "TAI@47"
+   },
+   "AllowedNSSAI-Item@25": {
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "AllowedNSSAI@24": {
+    "0": "AllowedNSSAI-Item@25"
+   },
+   "AllowedTACs@35": {
+    "0": null
+   },
+   "AreaOfInterest@89": {
+    "areaOfInterestCellList": "AreaOfInterestCellList@92",
+    "areaOfInterestRANNodeList": "AreaOfInterestRANNodeList@94",
+    "areaOfInterestTAIList": "AreaOfInterestTAIList@90"
+   },
+   "AreaOfInterestCellItem@93": {
+    "nGRAN-CGI": "NGRAN-CGI@85"
+   },
+   "AreaOfInterestCellList@92": {
+    "0": "AreaOfInterestCellItem@93"
+   },
+   "AreaOfInterestItem@88": {
+    "areaOfInterest": "AreaOfInterest@89",
+    "locationReportingReferenceID": null
+   },
+   "AreaOfInterestList@87": {
+    "0": "AreaOfInterestItem@88"
+   },
+   "AreaOfInterestRANNodeItem@95": {
+    "globalRANNodeID": "GlobalRANNodeID@56"
+   },
+   "AreaOfInterestRANNodeList@94": {
+    "0": "AreaOfInterestRANNodeItem@95"
+   },
+   "AreaOfInterestTAIItem@91": {
+    "tAI": "TAI@47"
+   },
+   "AreaOfInterestTAIList@90": {
+    "0": "AreaOfInterestTAIItem@91"
+   },
+   "AreaScopeOfQMC@141": {
+    "cellBased": "CellBasedQMC@142",
+    "pLMNAreaBased": "PLMNAreaBasedQMC@148",
+    "tABased": "TABasedQMC@144",
+    "tAIBased": "TAIBasedQMC@146"
+   },
+   "AssistanceDataForPaging@173": {
+    "assistanceDataForRecommendedCells": "AssistanceDataForRecommendedCells@174",
+    "pagingAttemptInformation": "PagingAttemptInformation@178"
+   },
+   "AssistanceDataForRecommendedCells@174": {
+    "recommendedCellsForPaging": "RecommendedCellsForPaging@175"
+   },
+   "AssociatedQosFlowItem@162": {
+    "qosFlowIdentifier": null,
+    "qosFlowMappingIndication": null
+   },
+   "AssociatedQosFlowList@161": {
+    "0": "AssociatedQosFlowItem@162"
+   },
+   "AvailableRANVisibleQoEMetrics@153": {
+    "applicationLayerBufferLevelList": null,
+    "playoutDelayForMediaStartup": null
+   },
+   "BroadcastCancelledAreaList@234": {
+    "cellIDCancelledEUTRA": "CellIDCancelledEUTRA@235",
+    "cellIDCancelledNR": "CellIDCancelledNR@245",
+    "emergencyAreaIDCancelledEUTRA": "EmergencyAreaIDCancelledEUTRA@241",
+    "emergencyAreaIDCancelledNR": "EmergencyAreaIDCancelledNR@251",
+    "tAICancelledEUTRA": "TAICancelledEUTRA@237",
+    "tAICancelledNR": "TAICancelledNR@247"
+   },
+   "BroadcastCompletedAreaList@275": {
+    "cellIDBroadcastEUTRA": "CellIDBroadcastEUTRA@276",
+    "cellIDBroadcastNR": "CellIDBroadcastNR@286",
+    "emergencyAreaIDBroadcastEUTRA": "EmergencyAreaIDBroadcastEUTRA@282",
+    "emergencyAreaIDBroadcastNR": "EmergencyAreaIDBroadcastNR@292",
+    "tAIBroadcastEUTRA": "TAIBroadcastEUTRA@278",
+    "tAIBroadcastNR": "TAIBroadcastNR@288"
+   },
+   "BroadcastPLMNItem@171": {
+    "pLMNIdentity": null,
+    "tAISliceSupportList": "SliceSupportList@9"
+   },
+   "BroadcastPLMNList@170": {
+    "0": "BroadcastPLMNItem@171"
+   },
+   "CNAssistedRANTuning@102": {
+    "expectedUEBehaviour": "ExpectedUEBehaviour@81"
+   },
+   "CPTransportLayerInformation@2": {
+    "endpointIPAddress": null
+   },
+   "CancelledCellsInEAI-EUTRA-Item@244": {
+    "eUTRA-CGI": "EUTRA-CGI@46",
+    "numberOfBroadcasts": null
+   },
+   "CancelledCellsInEAI-EUTRA@243": {
+    "0": "CancelledCellsInEAI-EUTRA-Item@244"
+   },
+   "CancelledCellsInEAI-NR-Item@254": {
+    "nR-CGI": "NR-CGI@49",
+    "numberOfBroadcasts": null
+   },
+   "CancelledCellsInEAI-NR@253": {
+    "0": "CancelledCellsInEAI-NR-Item@254"
+   },
+   "CancelledCellsInTAI-EUTRA-Item@240": {
+    "eUTRA-CGI": "EUTRA-CGI@46",
+    "numberOfBroadcasts": null
+   },
+   "CancelledCellsInTAI-EUTRA@239": {
+    "0": "CancelledCellsInTAI-EUTRA-Item@240"
+   },
+   "CancelledCellsInTAI-NR-Item@250": {
+    "nR-CGI": "NR-CGI@49",
+    "numberOfBroadcasts": null
+   },
+   "CancelledCellsInTAI-NR@249": {
+    "0": "CancelledCellsInTAI-NR-Item@250"
+   },
+   "Cause@18": {
+    "misc": null,
+    "nas": null,
+    "protocol": null,
+    "radioNetwork": null,
+    "transport": null
+   },
+   "CellBasedQMC@142": {
+    "cellIdListforQMC": "CellIdListforQMC@143"
+   },
+   "CellCAGList@132": {
+    "0": null
+   },
+   "CellIDBroadcastEUTRA-Item@277": {
+    "eUTRA-CGI": "EUTRA-CGI@46"
+   },
+   "CellIDBroadcastEUTRA@276": {
+    "0": "CellIDBroadcastEUTRA-Item@277"
+   },
+   "CellIDBroadcastNR-Item@287": {
+    "nR-CGI": "NR-CGI@49"
+   },
+   "CellIDBroadcastNR@286": {
+    "0": "CellIDBroadcastNR-Item@287"
+   },
+   "CellIDCancelledEUTRA-Item@236": {
+    "eUTRA-CGI": "EUTRA-CGI@46",
+    "numberOfBroadcasts": null
+   },
+   "CellIDCancelledEUTRA@235": {
+    "0": "CellIDCancelledEUTRA-Item@236"
+   },
+   "CellIDCancelledNR-Item@246": {
+    "nR-CGI": "NR-CGI@49",
+    "numberOfBroadcasts": null
+   },
+   "CellIDCancelledNR@245": {
+    "0": "CellIDCancelledNR-Item@246"
+   },
+   "CellIDListForRestart@258": {
+    "eUTRA-CGIListforRestart": "EUTRA-CGIList@256",
+    "nR-CGIListforRestart": "NR-CGIList@257"
+   },
+   "CellIdListforQMC@143": {
+    "0": "NGRAN-CGI@85"
+   },
+   "CommandFailure": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "Cause": "Cause@18",
+    "CommandFailureTransfer": "CommandFailureTransfer@306",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-AIOT-Device-NGAP-ID": null
+   },
+   "CommandFailureTransfer@306": {
+    "cause": "Cause@18",
+    "correlationIdentifier": null,
+    "criticalityDiagnostics": "CriticalityDiagnostics@21",
+    "rAN-AIOT-Device-NGAP-ID": null
+   },
+   "CommandRequest": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "CommandRequestTransfer": "CommandRequestTransfer@304",
+    "RAN-AIOT-Device-NGAP-ID": null
+   },
+   "CommandRequestTransfer@304": {
+    "protocolIEs": null
+   },
+   "CommandResponse": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "CommandResponseTransfer": "CommandResponseTransfer@305",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-AIOT-Device-NGAP-ID": null
+   },
+   "CommandResponseTransfer@305": {
+    "aIoT-NASPDU": null,
+    "correlationIdentifier": null,
+    "criticalityDiagnostics": "CriticalityDiagnostics@21",
+    "rAN-AIOT-Device-NGAP-ID": null
+   },
+   "CompletedCellsInEAI-EUTRA-Item@285": {
+    "eUTRA-CGI": "EUTRA-CGI@46"
+   },
+   "CompletedCellsInEAI-EUTRA@284": {
+    "0": "CompletedCellsInEAI-EUTRA-Item@285"
+   },
+   "CompletedCellsInEAI-NR-Item@295": {
+    "nR-CGI": "NR-CGI@49"
+   },
+   "CompletedCellsInEAI-NR@294": {
+    "0": "CompletedCellsInEAI-NR-Item@295"
+   },
+   "CompletedCellsInTAI-EUTRA-Item@281": {
+    "eUTRA-CGI": "EUTRA-CGI@46"
+   },
+   "CompletedCellsInTAI-EUTRA@280": {
+    "0": "CompletedCellsInTAI-EUTRA-Item@281"
+   },
+   "CompletedCellsInTAI-NR-Item@291": {
+    "nR-CGI": "NR-CGI@49"
+   },
+   "CompletedCellsInTAI-NR@290": {
+    "0": "CompletedCellsInTAI-NR-Item@291"
+   },
+   "CoreNetworkAssistanceInformationForInactive@77": {
+    "expectedUEBehaviour": "ExpectedUEBehaviour@81",
+    "mICOModeIndication": null,
+    "periodicRegistrationUpdateTimer": null,
+    "tAIListForInactive": "TAIListForInactive@79",
+    "uEIdentityIndexValue": "UEIdentityIndexValue@78",
+    "uESpecificDRX": null
+   },
+   "CriticalityDiagnostics-IE-Item@23": {
+    "iE-ID": null,
+    "iECriticality": null,
+    "typeOfError": null
+   },
+   "CriticalityDiagnostics-IE-List@22": {
+    "0": "CriticalityDiagnostics-IE-Item@23"
+   },
+   "CriticalityDiagnostics@21": {
+    "iEsCriticalityDiagnostics": "CriticalityDiagnostics-IE-List@22",
+    "procedureCode": null,
+    "procedureCriticality": null,
+    "triggeringMessage": null
+   },
+   "DataForwardingResponseDRBItem@73": {
+    "dLForwardingUP-TNLInformation": "UPTransportLayerInformation@68",
+    "dRB-ID": null,
+    "uLForwardingUP-TNLInformation": "UPTransportLayerInformation@68"
+   },
+   "DataForwardingResponseDRBList@72": {
+    "0": "DataForwardingResponseDRBItem@73"
+   },
+   "DownlinkNASTransport": {
+    "AMF-UE-NGAP-ID": null,
+    "AllowedNSSAI": "AllowedNSSAI@24",
+    "CEmodeBrestricted": null,
+    "EndIndication": null,
+    "Enhanced-CoverageRestriction": null,
+    "Extended-ConnectedTime": null,
+    "IndexToRFSP": null,
+    "MaskedIMEISV": null,
+    "MobilityRestrictionList": "MobilityRestrictionList@26",
+    "NAS-PDU": null,
+    "OldAMF": null,
+    "RAN-UE-NGAP-ID": null,
+    "RANPagingPriority": null,
+    "SRVCCOperationPossible": null,
+    "TargetNSSAIInformation": "TargetNSSAIInformation@40",
+    "UE-DifferentiationInfo": "UE-DifferentiationInfo@38",
+    "UEAggregateMaximumBitRate": "UEAggregateMaximumBitRate@37",
+    "UECapabilityInfoRequest": null,
+    "UERadioCapability": null,
+    "UERadioCapabilityID": null
+   },
+   "EPS-TAI@64": {
+    "ePS-TAC": null,
+    "pLMNIdentity": null
+   },
+   "EUTRA-CGI@46": {
+    "eUTRACellIdentity": null,
+    "pLMNIdentity": null
+   },
+   "EUTRA-CGIList@256": {
+    "0": "EUTRA-CGI@46"
+   },
+   "EUTRA-CGIListForWarning@230": {
+    "0": "EUTRA-CGI@46"
+   },
+   "EUTRA-PagingeDRXInformation@184": {
+    "eUTRA-paging-Time-Window": null,
+    "eUTRA-paging-eDRX-Cycle": null
+   },
+   "EmergencyAreaIDBroadcastEUTRA-Item@283": {
+    "completedCellsInEAI-EUTRA": "CompletedCellsInEAI-EUTRA@284",
+    "emergencyAreaID": null
+   },
+   "EmergencyAreaIDBroadcastEUTRA@282": {
+    "0": "EmergencyAreaIDBroadcastEUTRA-Item@283"
+   },
+   "EmergencyAreaIDBroadcastNR-Item@293": {
+    "completedCellsInEAI-NR": "CompletedCellsInEAI-NR@294",
+    "emergencyAreaID": null
+   },
+   "EmergencyAreaIDBroadcastNR@292": {
+    "0": "EmergencyAreaIDBroadcastNR-Item@293"
+   },
+   "EmergencyAreaIDCancelledEUTRA-Item@242": {
+    "cancelledCellsInEAI-EUTRA": "CancelledCellsInEAI-EUTRA@243",
+    "emergencyAreaID": null
+   },
+   "EmergencyAreaIDCancelledEUTRA@241": {
+    "0": "EmergencyAreaIDCancelledEUTRA-Item@242"
+   },
+   "EmergencyAreaIDCancelledNR-Item@252": {
+    "cancelledCellsInEAI-NR": "CancelledCellsInEAI-NR@253",
+    "emergencyAreaID": null
+   },
+   "EmergencyAreaIDCancelledNR@251": {
+    "0": "EmergencyAreaIDCancelledNR-Item@252"
+   },
+   "EmergencyAreaIDList@233": {
+    "0": null
+   },
+   "EmergencyAreaIDListForRestart@259": {
+    "0": null
+   },
+   "EmergencyFallbackIndicator@133": {
+    "emergencyFallbackRequestIndicator": null,
+    "emergencyServiceTargetCN": null
+   },
+   "EquivalentPLMNs@27": {
+    "0": null
+   },
+   "ErrorIndication": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "FiveG-S-TMSI": "FiveG-S-TMSI@43",
+    "RAN-UE-NGAP-ID": null
+   },
+   "ExpectedUEActivityBehaviour@82": {
+    "expectedActivityPeriod": null,
+    "expectedIdlePeriod": null,
+    "sourceOfUEActivityBehaviourInformation": null
+   },
+   "ExpectedUEBehaviour@81": {
+    "expectedHOInterval": null,
+    "expectedUEActivityBehaviour": "ExpectedUEActivityBehaviour@82",
+    "expectedUEMobility": null,
+    "expectedUEMovingTrajectory": "ExpectedUEMovingTrajectory@83"
+   },
+   "ExpectedUEMovingTrajectory@83": {
+    "0": "ExpectedUEMovingTrajectoryItem@84"
+   },
+   "ExpectedUEMovingTrajectoryItem@84": {
+    "nGRAN-CGI": "NGRAN-CGI@85",
+    "timeStayedInCell": null
+   },
+   "Extended-AMFName@15": {
+    "aMFNameUTF8String": null,
+    "aMFNameVisibleString": null
+   },
+   "Extended-RANNodeName@172": {
+    "rANNodeNameUTF8String": null,
+    "rANNodeNameVisibleString": null
+   },
+   "FiveG-ProSeAuthorized@115": {
+    "fiveGProSeDirectCommunication": null,
+    "fiveGProSeDirectDiscovery": null,
+    "fiveGProSeLayer2RemoteUE": null,
+    "fiveGProSeLayer2UEtoNetworkRelay": null,
+    "fiveGProSeLayer3UEtoNetworkRelay": null
+   },
+   "FiveG-ProSePC5QoSParameters@116": {
+    "fiveGProSepc5LinkAggregateBitRates": null,
+    "fiveGProSepc5QoSFlowList": "FiveGProSePC5QoSFlowList@117"
+   },
+   "FiveG-S-TMSI@43": {
+    "aMFPointer": null,
+    "aMFSetID": null,
+    "fiveG-TMSI": null
+   },
+   "FiveGProSePC5FlowBitRates@119": {
+    "fiveGproSeguaranteedFlowBitRate": null,
+    "fiveGproSemaximumFlowBitRate": null
+   },
+   "FiveGProSePC5QoSFlowItem@118": {
+    "fiveGproSepQI": null,
+    "fiveGproSepc5FlowBitRates": "FiveGProSePC5FlowBitRates@119",
+    "fiveGproSerange": null
+   },
+   "FiveGProSePC5QoSFlowList@117": {
+    "0": "FiveGProSePC5QoSFlowItem@118"
+   },
+   "ForbiddenAreaInformation-Item@31": {
+    "forbiddenTACs": "ForbiddenTACs@32",
+    "pLMNIdentity": null
+   },
+   "ForbiddenAreaInformation@30": {
+    "0": "ForbiddenAreaInformation-Item@31"
+   },
+   "ForbiddenTACs@32": {
+    "0": null
+   },
+   "GNB-ID@58": {
+    "gNB-ID": null
+   },
+   "GTPTunnel@69": {
+    "gTP-TEID": null,
+    "transportLayerAddress": null
+   },
+   "GUAMI@14": {
+    "aMFPointer": null,
+    "aMFRegionID": null,
+    "aMFSetID": null,
+    "pLMNIdentity": null
+   },
+   "GlobalGNB-ID@57": {
+    "gNB-ID": "GNB-ID@58",
+    "pLMNIdentity": null
+   },
+   "GlobalN3IWF-ID@61": {
+    "n3IWF-ID": "N3IWF-ID@62",
+    "pLMNIdentity": null
+   },
+   "GlobalNgENB-ID@59": {
+    "ngENB-ID": "NgENB-ID@60",
+    "pLMNIdentity": null
+   },
+   "GlobalRANNodeID@56": {
+    "globalGNB-ID": "GlobalGNB-ID@57",
+    "globalN3IWF-ID": "GlobalN3IWF-ID@61",
+    "globalNgENB-ID": "GlobalNgENB-ID@59"
+   },
+   "HandoverCancel": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "RAN-UE-NGAP-ID": null
+   },
+   "HandoverCancelAcknowledge": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-UE-NGAP-ID": null
+   },
+   "HandoverCommand": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "HandoverType": null,
+    "NASSecurityParametersFromNGRAN": null,
+    "PDUSessionResourceHandoverList": "PDUSessionResourceHandoverList@65",
+    "PDUSessionResourceToReleaseListHOCmd": "PDUSessionResourceToReleaseListHOCmd@74",
+    "RAN-UE-NGAP-ID": null,
+    "TargetToSource-TransparentContainer": null
+   },
+   "HandoverCommandTransfer@67": {
+    "dLForwardingUP-TNLInformation": "UPTransportLayerInformation@68",
+    "dataForwardingResponseDRBList": "DataForwardingResponseDRBList@72",
+    "qosFlowToBeForwardedList": "QosFlowToBeForwardedList@70"
+   },
+   "HandoverFailure": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "TargettoSource-Failure-TransparentContainer": null
+   },
+   "HandoverNotify": {
+    "AMF-UE-NGAP-ID": null,
+    "NotifySourceNGRANNode": null,
+    "RAN-UE-NGAP-ID": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "HandoverPreparationFailure": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-UE-NGAP-ID": null,
+    "TargettoSource-Failure-TransparentContainer": null
+   },
+   "HandoverPreparationUnsuccessfulTransfer@76": {
+    "cause": "Cause@18"
+   },
+   "HandoverRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "AllowedNSSAI": "AllowedNSSAI@24",
+    "CEmodeBrestricted": null,
+    "CNAssistedRANTuning": "CNAssistedRANTuning@102",
+    "Cause": "Cause@18",
+    "CoreNetworkAssistanceInformationForInactive": "CoreNetworkAssistanceInformationForInactive@77",
+    "Enhanced-CoverageRestriction": null,
+    "Extended-ConnectedTime": null,
+    "FiveG-ProSeAuthorized": "FiveG-ProSeAuthorized@115",
+    "FiveG-ProSePC5QoSParameters": "FiveG-ProSePC5QoSParameters@116",
+    "FiveG-ProSeUEPC5AggregateMaximumBitRate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "GUAMI": "GUAMI@14",
+    "HandoverType": null,
+    "IAB-Authorized": null,
+    "LTEUESidelinkAggregateMaximumBitrate": "LTEUESidelinkAggregateMaximumBitrate@105",
+    "LTEV2XServicesAuthorized": "LTEV2XServicesAuthorized@103",
+    "LocationReportingRequestType": "LocationReportingRequestType@86",
+    "ManagementBasedMDTPLMNList": "MDTPLMNList@111",
+    "MaskedIMEISV": null,
+    "MobilityRestrictionList": "MobilityRestrictionList@26",
+    "NASC": null,
+    "NRUESidelinkAggregateMaximumBitrate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "NRV2XServicesAuthorized": "NRV2XServicesAuthorized@104",
+    "NewSecurityContextInd": null,
+    "PC5QoSParameters": "PC5QoSParameters@107",
+    "PDUSessionResourceSetupListHOReq": "PDUSessionResourceSetupListHOReq@96",
+    "RRCInactiveTransitionReportRequest": null,
+    "RedirectionVoiceFallback": null,
+    "SRVCCOperationPossible": null,
+    "SecurityContext": "SecurityContext@99",
+    "SourceToTarget-TransparentContainer": null,
+    "TimeSyncAssistanceInfo": "TimeSyncAssistanceInfo@112",
+    "TraceActivation": "TraceActivation@100",
+    "UE-DifferentiationInfo": "UE-DifferentiationInfo@38",
+    "UE-UP-CIoT-Support": null,
+    "UEAggregateMaximumBitRate": "UEAggregateMaximumBitRate@37",
+    "UERadioCapabilityID": null,
+    "UESecurityCapabilities": "UESecurityCapabilities@101",
+    "UESliceMaximumBitRateList": "UESliceMaximumBitRateList@113"
+   },
+   "HandoverRequestAcknowledge": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "NPN-AccessInformation": "NPN-AccessInformation@131",
+    "PDUSessionResourceAdmittedList": "PDUSessionResourceAdmittedList@120",
+    "PDUSessionResourceFailedToSetupListHOAck": "PDUSessionResourceFailedToSetupListHOAck@128",
+    "RAN-UE-NGAP-ID": null,
+    "RedCapIndication": null,
+    "TargetToSource-TransparentContainer": null
+   },
+   "HandoverRequestAcknowledgeTransfer@122": {
+    "dL-NGU-UP-TNLInformation": "UPTransportLayerInformation@68",
+    "dLForwardingUP-TNLInformation": "UPTransportLayerInformation@68",
+    "dataForwardingResponseDRBList": "DataForwardingResponseDRBList@72",
+    "qosFlowFailedToSetupList": "QosFlowListWithCause@126",
+    "qosFlowSetupResponseList": "QosFlowListWithDataForwarding@124",
+    "securityResult": "SecurityResult@123"
+   },
+   "HandoverRequired": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "DirectForwardingPathAvailability": null,
+    "HandoverType": null,
+    "PDUSessionResourceListHORqd": "PDUSessionResourceListHORqd@51",
+    "RAN-UE-NGAP-ID": null,
+    "SourceToTarget-TransparentContainer": null,
+    "TargetID": "TargetID@54"
+   },
+   "HandoverRequiredTransfer@53": {
+    "directForwardingPathAvailability": null
+   },
+   "HandoverResourceAllocationUnsuccessfulTransfer@130": {
+    "cause": "Cause@18",
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "InfoOnRecommendedCellsAndRANNodesForPaging@265": {
+    "recommendRANNodesForPaging": "RecommendedRANNodesForPaging@266",
+    "recommendedCellsForPaging": "RecommendedCellsForPaging@175"
+   },
+   "InitialContextSetupFailure": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceFailedToSetupListCxtFail": "PDUSessionResourceFailedToSetupListCxtFail@165",
+    "RAN-UE-NGAP-ID": null
+   },
+   "InitialContextSetupRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "AllowedNSSAI": "AllowedNSSAI@24",
+    "CEmodeBrestricted": null,
+    "CNAssistedRANTuning": "CNAssistedRANTuning@102",
+    "CoreNetworkAssistanceInformationForInactive": "CoreNetworkAssistanceInformationForInactive@77",
+    "EmergencyFallbackIndicator": "EmergencyFallbackIndicator@133",
+    "Enhanced-CoverageRestriction": null,
+    "Extended-ConnectedTime": null,
+    "FiveG-ProSeAuthorized": "FiveG-ProSeAuthorized@115",
+    "FiveG-ProSePC5QoSParameters": "FiveG-ProSePC5QoSParameters@116",
+    "FiveG-ProSeUEPC5AggregateMaximumBitRate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "GUAMI": "GUAMI@14",
+    "IAB-Authorized": null,
+    "IndexToRFSP": null,
+    "LTEUESidelinkAggregateMaximumBitrate": "LTEUESidelinkAggregateMaximumBitrate@105",
+    "LTEV2XServicesAuthorized": "LTEV2XServicesAuthorized@103",
+    "LocationReportingRequestType": "LocationReportingRequestType@86",
+    "ManagementBasedMDTPLMNList": "MDTPLMNList@111",
+    "MaskedIMEISV": null,
+    "MobilityRestrictionList": "MobilityRestrictionList@26",
+    "NAS-PDU": null,
+    "NRUESidelinkAggregateMaximumBitrate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "NRV2XServicesAuthorized": "NRV2XServicesAuthorized@104",
+    "OldAMF": null,
+    "PC5QoSParameters": "PC5QoSParameters@107",
+    "PDUSessionResourceSetupListCxtReq": "PDUSessionResourceSetupListCxtReq@134",
+    "QMCConfigInfo": "QMCConfigInfo@137",
+    "RAN-UE-NGAP-ID": null,
+    "RGLevelWirelineAccessCharacteristics": null,
+    "RRCInactiveTransitionReportRequest": null,
+    "RedirectionVoiceFallback": null,
+    "SRVCCOperationPossible": null,
+    "SecurityKey": null,
+    "TargetNSSAIInformation": "TargetNSSAIInformation@40",
+    "TimeSyncAssistanceInfo": "TimeSyncAssistanceInfo@112",
+    "TraceActivation": "TraceActivation@100",
+    "UE-DifferentiationInfo": "UE-DifferentiationInfo@38",
+    "UE-UP-CIoT-Support": null,
+    "UEAggregateMaximumBitRate": "UEAggregateMaximumBitRate@37",
+    "UERadioCapability": null,
+    "UERadioCapabilityForPaging": "UERadioCapabilityForPaging@136",
+    "UERadioCapabilityID": null,
+    "UESecurityCapabilities": "UESecurityCapabilities@101",
+    "UESliceMaximumBitRateList": "UESliceMaximumBitRateList@113"
+   },
+   "InitialContextSetupResponse": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceFailedToSetupListCxtRes": "PDUSessionResourceFailedToSetupListCxtRes@154",
+    "PDUSessionResourceSetupListCxtRes": "PDUSessionResourceSetupListCxtRes@157",
+    "RAN-UE-NGAP-ID": null
+   },
+   "InitialUEMessage": {
+    "AMFSetID": null,
+    "AllowedNSSAI": "AllowedNSSAI@24",
+    "AuthenticatedIndication": null,
+    "CEmodeBSupport-Indicator": null,
+    "EDT-Session": null,
+    "FiveG-S-TMSI": "FiveG-S-TMSI@43",
+    "IABNodeIndication": null,
+    "LTEM-Indication": null,
+    "NAS-PDU": null,
+    "NPN-AccessInformation": "NPN-AccessInformation@131",
+    "RAN-UE-NGAP-ID": null,
+    "RRCEstablishmentCause": null,
+    "RedCapIndication": null,
+    "SelectedPLMNIdentity": null,
+    "SourceToTarget-AMFInformationReroute": "SourceToTarget-AMFInformationReroute@167",
+    "UEContextRequest": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "InventoryFailure": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "InventoryFailureTransfer": "InventoryFailureTransfer@298"
+   },
+   "InventoryFailureTransfer@298": {
+    "cause": "Cause@18",
+    "correlationIdentifier": null,
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "InventoryReport": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "InventoryReportTransfer": "InventoryReportTransfer@299"
+   },
+   "InventoryReportTransfer@299": {
+    "correlationIdentifier": null,
+    "globalgNB-ID": "GlobalGNB-ID@57",
+    "inventoryCompleteIndication": null,
+    "readerReportList": "AIoT-ReaderReportList@300"
+   },
+   "InventoryRequest": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "InventoryRequestTransfer": "InventoryRequestTransfer@296"
+   },
+   "InventoryRequestTransfer@296": {
+    "protocolIEs": null
+   },
+   "InventoryResponse": {
+    "AIOTFIdentifier": null,
+    "AIoT-CorrelationIdentifier": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "InventoryResponseTransfer": "InventoryResponseTransfer@297"
+   },
+   "InventoryResponseTransfer@297": {
+    "correlationIdentifier": null,
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "LTEUESidelinkAggregateMaximumBitrate@105": {
+    "uESidelinkAggregateMaximumBitRate": null
+   },
+   "LTEV2XServicesAuthorized@103": {
+    "pedestrianUE": null,
+    "vehicleUE": null
+   },
+   "LocationReportingRequestType@86": {
+    "areaOfInterestList": "AreaOfInterestList@87",
+    "eventType": null,
+    "locationReportingReferenceIDToBeCancelled": null,
+    "reportArea": null
+   },
+   "MDT-AlignmentInfo@152": {
+    "s-basedMDT": null
+   },
+   "MDTPLMNList@111": {
+    "0": null
+   },
+   "MDTPLMNModificationList@203": {
+    "0": null
+   },
+   "MobilityRestrictionList@26": {
+    "equivalentPLMNs": "EquivalentPLMNs@27",
+    "forbiddenAreaInformation": "ForbiddenAreaInformation@30",
+    "rATRestrictions": "RATRestrictions@28",
+    "serviceAreaInformation": "ServiceAreaInformation@33",
+    "servingPLMN": null
+   },
+   "N3IWF-ID@62": {
+    "n3IWF-ID": null
+   },
+   "NB-IoT-Paging-eDRXInfo@182": {
+    "nB-IoT-Paging-TimeWindow": null,
+    "nB-IoT-Paging-eDRXCycle": null
+   },
+   "NGRAN-CGI@85": {
+    "eUTRA-CGI": "EUTRA-CGI@46",
+    "nR-CGI": "NR-CGI@49"
+   },
+   "NGSetupFailure": {
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "TimeToWait": null
+   },
+   "NGSetupRequest": {
+    "DefaultPagingDRX": null,
+    "Extended-RANNodeName": "Extended-RANNodeName@172",
+    "GlobalRANNodeID": "GlobalRANNodeID@56",
+    "NB-IoT-DefaultPagingDRX": null,
+    "RANNodeName": null,
+    "SupportedTAList": "SupportedTAList@168",
+    "UERetentionInformation": null
+   },
+   "NGSetupResponse": {
+    "AMFName": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "Extended-AMFName": "Extended-AMFName@15",
+    "IAB-Supported": null,
+    "PLMNSupportList": "PLMNSupportList@7",
+    "RelativeAMFCapacity": null,
+    "ServedGUAMIList": "ServedGUAMIList@12",
+    "UERetentionInformation": null
+   },
+   "NPN-AccessInformation@131": {
+    "pNI-NPN-Access-Information": "CellCAGList@132"
+   },
+   "NR-CGI@49": {
+    "nRCellIdentity": null,
+    "pLMNIdentity": null
+   },
+   "NR-CGIList@257": {
+    "0": "NR-CGI@49"
+   },
+   "NR-CGIListForWarning@231": {
+    "0": "NR-CGI@49"
+   },
+   "NR-PagingeDRXInformation@185": {
+    "nR-paging-Time-Window": null,
+    "nR-paging-eDRX-Cycle": null
+   },
+   "NRUESidelinkAggregateMaximumBitrate@106": {
+    "uESidelinkAggregateMaximumBitRate": null
+   },
+   "NRV2XServicesAuthorized@104": {
+    "pedestrianUE": null,
+    "vehicleUE": null
+   },
+   "NgENB-ID@60": {
+    "longMacroNgENB-ID": null,
+    "macroNgENB-ID": null,
+    "shortMacroNgENB-ID": null
+   },
+   "NotAllowedTACs@36": {
+    "0": null
+   },
+   "PC5FlowBitRates@110": {
+    "guaranteedFlowBitRate": null,
+    "maximumFlowBitRate": null
+   },
+   "PC5QoSFlowItem@109": {
+    "pQI": null,
+    "pc5FlowBitRates": "PC5FlowBitRates@110",
+    "range": null
+   },
+   "PC5QoSFlowList@108": {
+    "0": "PC5QoSFlowItem@109"
+   },
+   "PC5QoSParameters@107": {
+    "pc5LinkAggregateBitRates": null,
+    "pc5QoSFlowList": "PC5QoSFlowList@108"
+   },
+   "PDUSessionResourceAdmittedItem@121": {
+    "handoverRequestAcknowledgeTransfer": "HandoverRequestAcknowledgeTransfer@122",
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceAdmittedList@120": {
+    "0": "PDUSessionResourceAdmittedItem@121"
+   },
+   "PDUSessionResourceFailedToModifyItemModRes@210": {
+    "pDUSessionID": null,
+    "pDUSessionResourceModifyUnsuccessfulTransfer": "PDUSessionResourceModifyUnsuccessfulTransfer@211"
+   },
+   "PDUSessionResourceFailedToModifyListModRes@209": {
+    "0": "PDUSessionResourceFailedToModifyItemModRes@210"
+   },
+   "PDUSessionResourceFailedToSetupItemCxtFail@166": {
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupUnsuccessfulTransfer": "PDUSessionResourceSetupUnsuccessfulTransfer@156"
+   },
+   "PDUSessionResourceFailedToSetupItemCxtRes@155": {
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupUnsuccessfulTransfer": "PDUSessionResourceSetupUnsuccessfulTransfer@156"
+   },
+   "PDUSessionResourceFailedToSetupItemHOAck@129": {
+    "handoverResourceAllocationUnsuccessfulTransfer": "HandoverResourceAllocationUnsuccessfulTransfer@130",
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceFailedToSetupItemPSReq@188": {
+    "pDUSessionID": null,
+    "pathSwitchRequestSetupFailedTransfer": "PathSwitchRequestSetupFailedTransfer@189"
+   },
+   "PDUSessionResourceFailedToSetupItemSURes@226": {
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupUnsuccessfulTransfer": "PDUSessionResourceSetupUnsuccessfulTransfer@156"
+   },
+   "PDUSessionResourceFailedToSetupListCxtFail@165": {
+    "0": "PDUSessionResourceFailedToSetupItemCxtFail@166"
+   },
+   "PDUSessionResourceFailedToSetupListCxtRes@154": {
+    "0": "PDUSessionResourceFailedToSetupItemCxtRes@155"
+   },
+   "PDUSessionResourceFailedToSetupListHOAck@128": {
+    "0": "PDUSessionResourceFailedToSetupItemHOAck@129"
+   },
+   "PDUSessionResourceFailedToSetupListPSReq@187": {
+    "0": "PDUSessionResourceFailedToSetupItemPSReq@188"
+   },
+   "PDUSessionResourceFailedToSetupListSURes@225": {
+    "0": "PDUSessionResourceFailedToSetupItemSURes@226"
+   },
+   "PDUSessionResourceHandoverItem@66": {
+    "handoverCommandTransfer": "HandoverCommandTransfer@67",
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceHandoverList@65": {
+    "0": "PDUSessionResourceHandoverItem@66"
+   },
+   "PDUSessionResourceItemCxtRelCpl@271": {
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceItemCxtRelReq@274": {
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceItemHORqd@52": {
+    "handoverRequiredTransfer": "HandoverRequiredTransfer@53",
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceListCxtRelCpl@270": {
+    "0": "PDUSessionResourceItemCxtRelCpl@271"
+   },
+   "PDUSessionResourceListCxtRelReq@273": {
+    "0": "PDUSessionResourceItemCxtRelReq@274"
+   },
+   "PDUSessionResourceListHORqd@51": {
+    "0": "PDUSessionResourceItemHORqd@52"
+   },
+   "PDUSessionResourceModifyItemModReq@207": {
+    "nAS-PDU": null,
+    "pDUSessionID": null,
+    "pDUSessionResourceModifyRequestTransfer": "PDUSessionResourceModifyRequestTransfer@208"
+   },
+   "PDUSessionResourceModifyItemModRes@213": {
+    "pDUSessionID": null,
+    "pDUSessionResourceModifyResponseTransfer": "PDUSessionResourceModifyResponseTransfer@214"
+   },
+   "PDUSessionResourceModifyListModReq@206": {
+    "0": "PDUSessionResourceModifyItemModReq@207"
+   },
+   "PDUSessionResourceModifyListModRes@212": {
+    "0": "PDUSessionResourceModifyItemModRes@213"
+   },
+   "PDUSessionResourceModifyRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "PDUSessionResourceModifyListModReq": "PDUSessionResourceModifyListModReq@206",
+    "RAN-UE-NGAP-ID": null,
+    "RANPagingPriority": null
+   },
+   "PDUSessionResourceModifyRequestTransfer@208": {
+    "protocolIEs": null
+   },
+   "PDUSessionResourceModifyResponse": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceFailedToModifyListModRes": "PDUSessionResourceFailedToModifyListModRes@209",
+    "PDUSessionResourceModifyListModRes": "PDUSessionResourceModifyListModRes@212",
+    "RAN-UE-NGAP-ID": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "PDUSessionResourceModifyResponseTransfer@214": {
+    "additionalDLQosFlowPerTNLInformation": "QosFlowPerTNLInformationList@163",
+    "dL-NGU-UP-TNLInformation": "UPTransportLayerInformation@68",
+    "qosFlowAddOrModifyResponseList": "QosFlowAddOrModifyResponseList@215",
+    "qosFlowFailedToAddOrModifyList": "QosFlowListWithCause@126",
+    "uL-NGU-UP-TNLInformation": "UPTransportLayerInformation@68"
+   },
+   "PDUSessionResourceModifyUnsuccessfulTransfer@211": {
+    "cause": "Cause@18",
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "PDUSessionResourceReleaseCommand": {
+    "AMF-UE-NGAP-ID": null,
+    "NAS-PDU": null,
+    "PDUSessionResourceToReleaseListRelCmd": "PDUSessionResourceToReleaseListRelCmd@217",
+    "RAN-UE-NGAP-ID": null,
+    "RANPagingPriority": null
+   },
+   "PDUSessionResourceReleaseCommandTransfer@219": {
+    "cause": "Cause@18"
+   },
+   "PDUSessionResourceReleaseResponse": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceReleasedListRelRes": "PDUSessionResourceReleasedListRelRes@220",
+    "RAN-UE-NGAP-ID": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "PDUSessionResourceReleaseResponseTransfer@222": {},
+   "PDUSessionResourceReleasedItemPSAck@198": {
+    "pDUSessionID": null,
+    "pathSwitchRequestUnsuccessfulTransfer": "PathSwitchRequestUnsuccessfulTransfer@199"
+   },
+   "PDUSessionResourceReleasedItemPSFail@205": {
+    "pDUSessionID": null,
+    "pathSwitchRequestUnsuccessfulTransfer": "PathSwitchRequestUnsuccessfulTransfer@199"
+   },
+   "PDUSessionResourceReleasedItemRelRes@221": {
+    "pDUSessionID": null,
+    "pDUSessionResourceReleaseResponseTransfer": "PDUSessionResourceReleaseResponseTransfer@222"
+   },
+   "PDUSessionResourceReleasedListPSAck@197": {
+    "0": "PDUSessionResourceReleasedItemPSAck@198"
+   },
+   "PDUSessionResourceReleasedListPSFail@204": {
+    "0": "PDUSessionResourceReleasedItemPSFail@205"
+   },
+   "PDUSessionResourceReleasedListRelRes@220": {
+    "0": "PDUSessionResourceReleasedItemRelRes@221"
+   },
+   "PDUSessionResourceSetupItemCxtReq@135": {
+    "nAS-PDU": null,
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupRequestTransfer": "PDUSessionResourceSetupRequestTransfer@98",
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "PDUSessionResourceSetupItemCxtRes@158": {
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupResponseTransfer": "PDUSessionResourceSetupResponseTransfer@159"
+   },
+   "PDUSessionResourceSetupItemHOReq@97": {
+    "handoverRequestTransfer": "PDUSessionResourceSetupRequestTransfer@98",
+    "pDUSessionID": null,
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "PDUSessionResourceSetupItemSUReq@224": {
+    "pDUSessionID": null,
+    "pDUSessionNAS-PDU": null,
+    "pDUSessionResourceSetupRequestTransfer": "PDUSessionResourceSetupRequestTransfer@98",
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "PDUSessionResourceSetupItemSURes@228": {
+    "pDUSessionID": null,
+    "pDUSessionResourceSetupResponseTransfer": "PDUSessionResourceSetupResponseTransfer@159"
+   },
+   "PDUSessionResourceSetupListCxtReq@134": {
+    "0": "PDUSessionResourceSetupItemCxtReq@135"
+   },
+   "PDUSessionResourceSetupListCxtRes@157": {
+    "0": "PDUSessionResourceSetupItemCxtRes@158"
+   },
+   "PDUSessionResourceSetupListHOReq@96": {
+    "0": "PDUSessionResourceSetupItemHOReq@97"
+   },
+   "PDUSessionResourceSetupListSUReq@223": {
+    "0": "PDUSessionResourceSetupItemSUReq@224"
+   },
+   "PDUSessionResourceSetupListSURes@227": {
+    "0": "PDUSessionResourceSetupItemSURes@228"
+   },
+   "PDUSessionResourceSetupRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "NAS-PDU": null,
+    "PDUSessionResourceSetupListSUReq": "PDUSessionResourceSetupListSUReq@223",
+    "RAN-UE-NGAP-ID": null,
+    "RANPagingPriority": null,
+    "UEAggregateMaximumBitRate": "UEAggregateMaximumBitRate@37",
+    "UESliceMaximumBitRateList": "UESliceMaximumBitRateList@113"
+   },
+   "PDUSessionResourceSetupRequestTransfer@98": {
+    "protocolIEs": null
+   },
+   "PDUSessionResourceSetupResponse": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceFailedToSetupListSURes": "PDUSessionResourceFailedToSetupListSURes@225",
+    "PDUSessionResourceSetupListSURes": "PDUSessionResourceSetupListSURes@227",
+    "RAN-UE-NGAP-ID": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "PDUSessionResourceSetupResponseTransfer@159": {
+    "additionalDLQosFlowPerTNLInformation": "QosFlowPerTNLInformationList@163",
+    "dLQosFlowPerTNLInformation": "QosFlowPerTNLInformation@160",
+    "qosFlowFailedToSetupList": "QosFlowListWithCause@126",
+    "securityResult": "SecurityResult@123"
+   },
+   "PDUSessionResourceSetupUnsuccessfulTransfer@156": {
+    "cause": "Cause@18",
+    "criticalityDiagnostics": "CriticalityDiagnostics@21"
+   },
+   "PDUSessionResourceSwitchedItem@201": {
+    "pDUSessionID": null,
+    "pathSwitchRequestAcknowledgeTransfer": "PathSwitchRequestAcknowledgeTransfer@202"
+   },
+   "PDUSessionResourceSwitchedList@200": {
+    "0": "PDUSessionResourceSwitchedItem@201"
+   },
+   "PDUSessionResourceToBeSwitchedDLItem@191": {
+    "pDUSessionID": null,
+    "pathSwitchRequestTransfer": "PathSwitchRequestTransfer@192"
+   },
+   "PDUSessionResourceToBeSwitchedDLList@190": {
+    "0": "PDUSessionResourceToBeSwitchedDLItem@191"
+   },
+   "PDUSessionResourceToReleaseItemHOCmd@75": {
+    "handoverPreparationUnsuccessfulTransfer": "HandoverPreparationUnsuccessfulTransfer@76",
+    "pDUSessionID": null
+   },
+   "PDUSessionResourceToReleaseItemRelCmd@218": {
+    "pDUSessionID": null,
+    "pDUSessionResourceReleaseCommandTransfer": "PDUSessionResourceReleaseCommandTransfer@219"
+   },
+   "PDUSessionResourceToReleaseListHOCmd@74": {
+    "0": "PDUSessionResourceToReleaseItemHOCmd@75"
+   },
+   "PDUSessionResourceToReleaseListRelCmd@217": {
+    "0": "PDUSessionResourceToReleaseItemRelCmd@218"
+   },
+   "PEIPSassistanceInformation@186": {
+    "cNsubgroupID": null
+   },
+   "PLMNAreaBasedQMC@148": {
+    "plmnListforQMC": "PLMNListforQMC@149"
+   },
+   "PLMNListforQMC@149": {
+    "0": null
+   },
+   "PLMNSupportItem@8": {
+    "pLMNIdentity": null,
+    "sliceSupportList": "SliceSupportList@9"
+   },
+   "PLMNSupportList@7": {
+    "0": "PLMNSupportItem@8"
+   },
+   "PWSCancelRequest": {
+    "CancelAllWarningMessages": null,
+    "MessageIdentifier": null,
+    "SerialNumber": null,
+    "WarningAreaList": "WarningAreaList@229"
+   },
+   "PWSCancelResponse": {
+    "BroadcastCancelledAreaList": "BroadcastCancelledAreaList@234",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "MessageIdentifier": null,
+    "SerialNumber": null
+   },
+   "PWSFailedCellIDList@255": {
+    "eUTRA-CGI-PWSFailedList": "EUTRA-CGIList@256",
+    "nR-CGI-PWSFailedList": "NR-CGIList@257"
+   },
+   "PWSFailureIndication": {
+    "GlobalRANNodeID": "GlobalRANNodeID@56",
+    "PWSFailedCellIDList": "PWSFailedCellIDList@255"
+   },
+   "PWSRestartIndication": {
+    "CellIDListForRestart": "CellIDListForRestart@258",
+    "EmergencyAreaIDListForRestart": "EmergencyAreaIDListForRestart@259",
+    "GlobalRANNodeID": "GlobalRANNodeID@56",
+    "TAIListForRestart": "TAIListForRestart@260"
+   },
+   "Paging": {
+    "AssistanceDataForPaging": "AssistanceDataForPaging@173",
+    "CEmodeBrestricted": null,
+    "EUTRA-PagingeDRXInformation": "EUTRA-PagingeDRXInformation@184",
+    "Enhanced-CoverageRestriction": null,
+    "NB-IoT-Paging-eDRXInfo": "NB-IoT-Paging-eDRXInfo@182",
+    "NB-IoT-PagingDRX": null,
+    "NR-PagingeDRXInformation": "NR-PagingeDRXInformation@185",
+    "PEIPSassistanceInformation": "PEIPSassistanceInformation@186",
+    "PagingCause": null,
+    "PagingDRX": null,
+    "PagingOrigin": null,
+    "PagingPriority": null,
+    "TAIListForPaging": "TAIListForPaging@179",
+    "UEPagingIdentity": "UEPagingIdentity@181",
+    "UERadioCapabilityForPaging": "UERadioCapabilityForPaging@136",
+    "WUS-Assistance-Information": "WUS-Assistance-Information@183"
+   },
+   "PagingAssisDataforCEcapabUE@272": {
+    "coverageEnhancementLevel": null,
+    "eUTRA-CGI": "EUTRA-CGI@46"
+   },
+   "PagingAttemptInformation@178": {
+    "intendedNumberOfPagingAttempts": null,
+    "nextPagingAreaScope": null,
+    "pagingAttemptCount": null
+   },
+   "PathSwitchRequest": {
+    "PDUSessionResourceFailedToSetupListPSReq": "PDUSessionResourceFailedToSetupListPSReq@187",
+    "PDUSessionResourceToBeSwitchedDLList": "PDUSessionResourceToBeSwitchedDLList@190",
+    "RAN-UE-NGAP-ID": null,
+    "RRC-Resume-Cause": null,
+    "RedCapIndication": null,
+    "SourceAMF-UE-NGAP-ID": null,
+    "UESecurityCapabilities": "UESecurityCapabilities@101",
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "PathSwitchRequestAcknowledge": {
+    "AMF-UE-NGAP-ID": null,
+    "AllowedNSSAI": "AllowedNSSAI@24",
+    "CEmodeBrestricted": null,
+    "CNAssistedRANTuning": "CNAssistedRANTuning@102",
+    "CoreNetworkAssistanceInformationForInactive": "CoreNetworkAssistanceInformationForInactive@77",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "Enhanced-CoverageRestriction": null,
+    "Extended-ConnectedTime": null,
+    "FiveG-ProSeAuthorized": "FiveG-ProSeAuthorized@115",
+    "FiveG-ProSePC5QoSParameters": "FiveG-ProSePC5QoSParameters@116",
+    "FiveG-ProSeUEPC5AggregateMaximumBitRate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "IAB-Authorized": null,
+    "LTEUESidelinkAggregateMaximumBitrate": "LTEUESidelinkAggregateMaximumBitrate@105",
+    "LTEV2XServicesAuthorized": "LTEV2XServicesAuthorized@103",
+    "ManagementBasedMDTPLMNList": "MDTPLMNList@111",
+    "ManagementBasedMDTPLMNModificationList": "MDTPLMNModificationList@203",
+    "NRUESidelinkAggregateMaximumBitrate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "NRV2XServicesAuthorized": "NRV2XServicesAuthorized@104",
+    "NewSecurityContextInd": null,
+    "PC5QoSParameters": "PC5QoSParameters@107",
+    "PDUSessionResourceReleasedListPSAck": "PDUSessionResourceReleasedListPSAck@197",
+    "PDUSessionResourceSwitchedList": "PDUSessionResourceSwitchedList@200",
+    "RAN-UE-NGAP-ID": null,
+    "RRCInactiveTransitionReportRequest": null,
+    "RedirectionVoiceFallback": null,
+    "SRVCCOperationPossible": null,
+    "SecurityContext": "SecurityContext@99",
+    "TimeSyncAssistanceInfo": "TimeSyncAssistanceInfo@112",
+    "UE-DifferentiationInfo": "UE-DifferentiationInfo@38",
+    "UE-UP-CIoT-Support": null,
+    "UERadioCapabilityID": null,
+    "UESecurityCapabilities": "UESecurityCapabilities@101"
+   },
+   "PathSwitchRequestAcknowledgeTransfer@202": {
+    "securityIndication": "SecurityIndication@194",
+    "uL-NGU-UP-TNLInformation": "UPTransportLayerInformation@68"
+   },
+   "PathSwitchRequestFailure": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "PDUSessionResourceReleasedListPSFail": "PDUSessionResourceReleasedListPSFail@204",
+    "RAN-UE-NGAP-ID": null
+   },
+   "PathSwitchRequestSetupFailedTransfer@189": {
+    "cause": "Cause@18"
+   },
+   "PathSwitchRequestTransfer@192": {
+    "dL-NGU-TNLInformationReused": null,
+    "dL-NGU-UP-TNLInformation": "UPTransportLayerInformation@68",
+    "qosFlowAcceptedList": "QosFlowAcceptedList@195",
+    "userPlaneSecurityInformation": "UserPlaneSecurityInformation@193"
+   },
+   "PathSwitchRequestUnsuccessfulTransfer@199": {
+    "cause": "Cause@18"
+   },
+   "QMCConfigInfo@137": {
+    "uEAppLayerMeasInfoList": "UEAppLayerMeasInfoList@138"
+   },
+   "QMCDeactivation@261": {
+    "qoEReferenceList": "QoEReferenceList@262"
+   },
+   "QoEReferenceList@262": {
+    "0": null
+   },
+   "QosFlowAcceptedItem@196": {
+    "qosFlowIdentifier": null
+   },
+   "QosFlowAcceptedList@195": {
+    "0": "QosFlowAcceptedItem@196"
+   },
+   "QosFlowAddOrModifyResponseItem@216": {
+    "qosFlowIdentifier": null
+   },
+   "QosFlowAddOrModifyResponseList@215": {
+    "0": "QosFlowAddOrModifyResponseItem@216"
+   },
+   "QosFlowItemWithDataForwarding@125": {
+    "dataForwardingAccepted": null,
+    "qosFlowIdentifier": null
+   },
+   "QosFlowListWithCause@126": {
+    "0": "QosFlowWithCauseItem@127"
+   },
+   "QosFlowListWithDataForwarding@124": {
+    "0": "QosFlowItemWithDataForwarding@125"
+   },
+   "QosFlowPerTNLInformation@160": {
+    "associatedQosFlowList": "AssociatedQosFlowList@161",
+    "uPTransportLayerInformation": "UPTransportLayerInformation@68"
+   },
+   "QosFlowPerTNLInformationItem@164": {
+    "qosFlowPerTNLInformation": "QosFlowPerTNLInformation@160"
+   },
+   "QosFlowPerTNLInformationList@163": {
+    "0": "QosFlowPerTNLInformationItem@164"
+   },
+   "QosFlowToBeForwardedItem@71": {
+    "qosFlowIdentifier": null
+   },
+   "QosFlowToBeForwardedList@70": {
+    "0": "QosFlowToBeForwardedItem@71"
+   },
+   "QosFlowWithCauseItem@127": {
+    "cause": "Cause@18",
+    "qosFlowIdentifier": null
+   },
+   "RATRestrictions-Item@29": {
+    "pLMNIdentity": null,
+    "rATRestrictionInformation": null
+   },
+   "RATRestrictions@28": {
+    "0": "RATRestrictions-Item@29"
+   },
+   "RecommendedCellItem@177": {
+    "nGRAN-CGI": "NGRAN-CGI@85",
+    "timeStayedInCell": null
+   },
+   "RecommendedCellList@176": {
+    "0": "RecommendedCellItem@177"
+   },
+   "RecommendedCellsForPaging@175": {
+    "recommendedCellList": "RecommendedCellList@176"
+   },
+   "RecommendedRANNodeItem@268": {
+    "aMFPagingTarget": "AMFPagingTarget@269"
+   },
+   "RecommendedRANNodeList@267": {
+    "0": "RecommendedRANNodeItem@268"
+   },
+   "RecommendedRANNodesForPaging@266": {
+    "recommendedRANNodeList": "RecommendedRANNodeList@267"
+   },
+   "S-NSSAI@11": {
+    "sd": null,
+    "sst": null
+   },
+   "ScheduledCommunicationTime@39": {
+    "dayofWeek": null,
+    "timeofDayEnd": null,
+    "timeofDayStart": null
+   },
+   "SecurityContext@99": {
+    "nextHopChainingCount": null,
+    "nextHopNH": null
+   },
+   "SecurityIndication@194": {
+    "confidentialityProtectionIndication": null,
+    "integrityProtectionIndication": null,
+    "maximumIntegrityProtectedDataRate-UL": null
+   },
+   "SecurityResult@123": {
+    "confidentialityProtectionResult": null,
+    "integrityProtectionResult": null
+   },
+   "ServedGUAMIItem@13": {
+    "backupAMFName": null,
+    "gUAMI": "GUAMI@14"
+   },
+   "ServedGUAMIList@12": {
+    "0": "ServedGUAMIItem@13"
+   },
+   "ServiceAreaInformation-Item@34": {
+    "allowedTACs": "AllowedTACs@35",
+    "notAllowedTACs": "NotAllowedTACs@36",
+    "pLMNIdentity": null
+   },
+   "ServiceAreaInformation@33": {
+    "0": "ServiceAreaInformation-Item@34"
+   },
+   "SliceSupportItem@10": {
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "SliceSupportList@9": {
+    "0": "SliceSupportItem@10"
+   },
+   "SliceSupportListQMC@150": {
+    "0": "SliceSupportQMC-Item@151"
+   },
+   "SliceSupportQMC-Item@151": {
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "SourceToTarget-AMFInformationReroute@167": {
+    "configuredNSSAI": null,
+    "rejectedNSSAIinPLMN": null,
+    "rejectedNSSAIinTA": null
+   },
+   "SupportedTAItem@169": {
+    "broadcastPLMNList": "BroadcastPLMNList@170",
+    "tAC": null
+   },
+   "SupportedTAList@168": {
+    "0": "SupportedTAItem@169"
+   },
+   "TABasedQMC@144": {
+    "tAListforQMC": "TAListforQMC@145"
+   },
+   "TAI@47": {
+    "pLMNIdentity": null,
+    "tAC": null
+   },
+   "TAIBasedQMC@146": {
+    "tAIListforQMC": "TAIListforQMC@147"
+   },
+   "TAIBroadcastEUTRA-Item@279": {
+    "completedCellsInTAI-EUTRA": "CompletedCellsInTAI-EUTRA@280",
+    "tAI": "TAI@47"
+   },
+   "TAIBroadcastEUTRA@278": {
+    "0": "TAIBroadcastEUTRA-Item@279"
+   },
+   "TAIBroadcastNR-Item@289": {
+    "completedCellsInTAI-NR": "CompletedCellsInTAI-NR@290",
+    "tAI": "TAI@47"
+   },
+   "TAIBroadcastNR@288": {
+    "0": "TAIBroadcastNR-Item@289"
+   },
+   "TAICancelledEUTRA-Item@238": {
+    "cancelledCellsInTAI-EUTRA": "CancelledCellsInTAI-EUTRA@239",
+    "tAI": "TAI@47"
+   },
+   "TAICancelledEUTRA@237": {
+    "0": "TAICancelledEUTRA-Item@238"
+   },
+   "TAICancelledNR-Item@248": {
+    "cancelledCellsInTAI-NR": "CancelledCellsInTAI-NR@249",
+    "tAI": "TAI@47"
+   },
+   "TAICancelledNR@247": {
+    "0": "TAICancelledNR-Item@248"
+   },
+   "TAIListForInactive@79": {
+    "0": "TAIListForInactiveItem@80"
+   },
+   "TAIListForInactiveItem@80": {
+    "tAI": "TAI@47"
+   },
+   "TAIListForPaging@179": {
+    "0": "TAIListForPagingItem@180"
+   },
+   "TAIListForPagingItem@180": {
+    "tAI": "TAI@47"
+   },
+   "TAIListForRestart@260": {
+    "0": "TAI@47"
+   },
+   "TAIListForWarning@232": {
+    "0": "TAI@47"
+   },
+   "TAIListforQMC@147": {
+    "0": "TAI@47"
+   },
+   "TAListforQMC@145": {
+    "0": null
+   },
+   "TNLAssociationItem@17": {
+    "cause": "Cause@18",
+    "tNLAssociationAddress": "CPTransportLayerInformation@2"
+   },
+   "TNLAssociationList@16": {
+    "0": "TNLAssociationItem@17"
+   },
+   "TargetID@54": {
+    "targetRANNodeID": "TargetRANNodeID@55",
+    "targeteNB-ID": "TargeteNB-ID@63"
+   },
+   "TargetNSSAI-Item@42": {
+    "s-NSSAI": "S-NSSAI@11"
+   },
+   "TargetNSSAI@41": {
+    "0": "TargetNSSAI-Item@42"
+   },
+   "TargetNSSAIInformation@40": {
+    "indexToRFSP": null,
+    "targetNSSAI": "TargetNSSAI@41"
+   },
+   "TargetRANNodeID@55": {
+    "globalRANNodeID": "GlobalRANNodeID@56",
+    "selectedTAI": "TAI@47"
+   },
+   "TargeteNB-ID@63": {
+    "globalENB-ID": "GlobalNgENB-ID@59",
+    "selected-EPS-TAI": "EPS-TAI@64"
+   },
+   "TimeSyncAssistanceInfo@112": {
+    "timeDistributionIndication": null,
+    "uUTimeSyncErrorBudget": null
+   },
+   "TraceActivation@100": {
+    "interfacesToTrace": null,
+    "nGRANTraceID": null,
+    "traceCollectionEntityIPAddress": null,
+    "traceDepth": null
+   },
+   "UE-DifferentiationInfo@38": {
+    "batteryIndication": null,
+    "periodicCommunicationIndicator": null,
+    "periodicTime": null,
+    "scheduledCommunicationTime": "ScheduledCommunicationTime@39",
+    "stationaryIndication": null,
+    "trafficProfile": null
+   },
+   "UE-NGAP-ID-pair@264": {
+    "aMF-UE-NGAP-ID": null,
+    "rAN-UE-NGAP-ID": null
+   },
+   "UE-NGAP-IDs@263": {
+    "aMF-UE-NGAP-ID": null,
+    "uE-NGAP-ID-pair": "UE-NGAP-ID-pair@264"
+   },
+   "UEAggregateMaximumBitRate@37": {
+    "uEAggregateMaximumBitRateDL": null,
+    "uEAggregateMaximumBitRateUL": null
+   },
+   "UEAppLayerMeasConfigInfo@140": {
+    "areaScopeOfQMC": "AreaScopeOfQMC@141",
+    "availableRANVisibleQoEMetrics": "AvailableRANVisibleQoEMetrics@153",
+    "containerForAppLayerMeasConfig": null,
+    "mDT-AlignmentInfo": "MDT-AlignmentInfo@152",
+    "measCollEntityIPAddress": null,
+    "measConfigAppLayerID": null,
+    "qoEMeasurementStatus": null,
+    "qoEReference": null,
+    "serviceType": null,
+    "sliceSupportListQMC": "SliceSupportListQMC@150"
+   },
+   "UEAppLayerMeasInfoItem@139": {
+    "uEAppLayerMeasConfigInfo": "UEAppLayerMeasConfigInfo@140"
+   },
+   "UEAppLayerMeasInfoList@138": {
+    "0": "UEAppLayerMeasInfoItem@139"
+   },
+   "UEContextModificationFailure": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-UE-NGAP-ID": null
+   },
+   "UEContextModificationRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "CNAssistedRANTuning": "CNAssistedRANTuning@102",
+    "CoreNetworkAssistanceInformationForInactive": "CoreNetworkAssistanceInformationForInactive@77",
+    "EmergencyFallbackIndicator": "EmergencyFallbackIndicator@133",
+    "FiveG-ProSeAuthorized": "FiveG-ProSeAuthorized@115",
+    "FiveG-ProSePC5QoSParameters": "FiveG-ProSePC5QoSParameters@116",
+    "FiveG-ProSeUEPC5AggregateMaximumBitRate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "IAB-Authorized": null,
+    "IndexToRFSP": null,
+    "LTEUESidelinkAggregateMaximumBitrate": "LTEUESidelinkAggregateMaximumBitrate@105",
+    "LTEV2XServicesAuthorized": "LTEV2XServicesAuthorized@103",
+    "ManagementBasedMDTPLMNModificationList": "MDTPLMNModificationList@203",
+    "NRUESidelinkAggregateMaximumBitrate": "NRUESidelinkAggregateMaximumBitrate@106",
+    "NRV2XServicesAuthorized": "NRV2XServicesAuthorized@104",
+    "NewAMF-UE-NGAP-ID": null,
+    "NewGUAMI": "GUAMI@14",
+    "PC5QoSParameters": "PC5QoSParameters@107",
+    "QMCConfigInfo": "QMCConfigInfo@137",
+    "QMCDeactivation": "QMCDeactivation@261",
+    "RAN-UE-NGAP-ID": null,
+    "RANPagingPriority": null,
+    "RGLevelWirelineAccessCharacteristics": null,
+    "RRCInactiveTransitionReportRequest": null,
+    "SRVCCOperationPossible": null,
+    "SecurityKey": null,
+    "TimeSyncAssistanceInfo": "TimeSyncAssistanceInfo@112",
+    "UEAggregateMaximumBitRate": "UEAggregateMaximumBitRate@37",
+    "UERadioCapabilityID": null,
+    "UESecurityCapabilities": "UESecurityCapabilities@101",
+    "UESliceMaximumBitRateList": "UESliceMaximumBitRateList@113"
+   },
+   "UEContextModificationResponse": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "RAN-UE-NGAP-ID": null,
+    "RRCState": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "UEContextReleaseCommand": {
+    "Cause": "Cause@18",
+    "UE-NGAP-IDs": "UE-NGAP-IDs@263"
+   },
+   "UEContextReleaseComplete": {
+    "AMF-UE-NGAP-ID": null,
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "InfoOnRecommendedCellsAndRANNodesForPaging": "InfoOnRecommendedCellsAndRANNodesForPaging@265",
+    "PDUSessionResourceListCxtRelCpl": "PDUSessionResourceListCxtRelCpl@270",
+    "PagingAssisDataforCEcapabUE": "PagingAssisDataforCEcapabUE@272",
+    "RAN-UE-NGAP-ID": null,
+    "UserLocationInformation": "UserLocationInformation@44"
+   },
+   "UEContextReleaseRequest": {
+    "AMF-UE-NGAP-ID": null,
+    "Cause": "Cause@18",
+    "PDUSessionResourceListCxtRelReq": "PDUSessionResourceListCxtRelReq@273",
+    "RAN-UE-NGAP-ID": null
+   },
+   "UEIdentityIndexValue@78": {
+    "indexLength10": null
+   },
+   "UEPagingIdentity@181": {
+    "fiveG-S-TMSI": "FiveG-S-TMSI@43"
+   },
+   "UERadioCapabilityForPaging@136": {
+    "uERadioCapabilityForPagingOfEUTRA": null,
+    "uERadioCapabilityForPagingOfNR": null
+   },
+   "UERadioCapabilityIDMappingRequest": {
+    "UERadioCapabilityID": null
+   },
+   "UERadioCapabilityIDMappingResponse": {
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "UERadioCapability": null,
+    "UERadioCapabilityID": null
+   },
+   "UERadioCapabilityInfoIndication": {
+    "AMF-UE-NGAP-ID": null,
+    "RAN-UE-NGAP-ID": null,
+    "UERadioCapability": null,
+    "UERadioCapability-EUTRA-Format": null,
+    "UERadioCapabilityForPaging": "UERadioCapabilityForPaging@136"
+   },
+   "UESecurityCapabilities@101": {
+    "eUTRAencryptionAlgorithms": null,
+    "eUTRAintegrityProtectionAlgorithms": null,
+    "nRencryptionAlgorithms": null,
+    "nRintegrityProtectionAlgorithms": null
+   },
+   "UESliceMaximumBitRateItem@114": {
+    "s-NSSAI": "S-NSSAI@11",
+    "uESliceMaximumBitRateDL": null,
+    "uESliceMaximumBitRateUL": null
+   },
+   "UESliceMaximumBitRateList@113": {
+    "0": "UESliceMaximumBitRateItem@114"
+   },
+   "UPTransportLayerInformation@68": {
+    "gTPTunnel": "GTPTunnel@69"
+   },
+   "UplinkNASTransport": {
+    "AMF-UE-NGAP-ID": null,
+    "NAS-PDU": null,
+    "RAN-UE-NGAP-ID": null,
+    "TNGFIdentityInformation": null,
+    "TWIFIdentityInformation": null,
+    "UserLocationInformation": "UserLocationInformation@44",
+    "W-AGFIdentityInformation": null
+   },
+   "UserLocationInformation@44": {
+    "userLocationInformationEUTRA": "UserLocationInformationEUTRA@45",
+    "userLocationInformationN3IWF": "UserLocationInformationN3IWF@50",
+    "userLocationInformationNR": "UserLocationInformationNR@48"
+   },
+   "UserLocationInformationEUTRA@45": {
+    "eUTRA-CGI": "EUTRA-CGI@46",
+    "tAI": "TAI@47",
+    "timeStamp": null
+   },
+   "UserLocationInformationN3IWF@50": {
+    "iPAddress": null,
+    "portNumber": null
+   },
+   "UserLocationInformationNR@48": {
+    "nR-CGI": "NR-CGI@49",
+    "tAI": "TAI@47",
+    "timeStamp": null
+   },
+   "UserPlaneSecurityInformation@193": {
+    "securityIndication": "SecurityIndication@194",
+    "securityResult": "SecurityResult@123"
+   },
+   "WUS-Assistance-Information@183": {
+    "pagingProbabilityInformation": null
+   },
+   "WarningAreaList@229": {
+    "eUTRA-CGIListForWarning": "EUTRA-CGIListForWarning@230",
+    "emergencyAreaIDList": "EmergencyAreaIDList@233",
+    "nR-CGIListForWarning": "NR-CGIListForWarning@231",
+    "tAIListForWarning": "TAIListForWarning@232"
+   },
+   "WriteReplaceWarningRequest": {
+    "ConcurrentWarningMessageInd": null,
+    "DataCodingScheme": null,
+    "MessageIdentifier": null,
+    "NumberOfBroadcastsRequested": null,
+    "RepetitionPeriod": null,
+    "SerialNumber": null,
+    "WarningAreaCoordinates": null,
+    "WarningAreaList": "WarningAreaList@229",
+    "WarningMessageContents": null,
+    "WarningSecurityInfo": null,
+    "WarningType": null
+   },
+   "WriteReplaceWarningResponse": {
+    "BroadcastCompletedAreaList": "BroadcastCompletedAreaList@275",
+    "CriticalityDiagnostics": "CriticalityDiagnostics@21",
+    "MessageIdentifier": null,
+    "SerialNumber": null
+   }
+  }
+ },
+ "PFCP": {
+  "messages": {
+   "Association-Release-Request": "Association-Release-Request",
+   "Association-Release-Response": "Association-Release-Response",
+   "Association-Setup-Request": "Association-Setup-Request",
+   "Association-Setup-Response": "Association-Setup-Response",
+   "Association-Update-Request": "Association-Update-Request",
+   "Association-Update-Response": "Association-Update-Response",
+   "Heartbeat-Request": "Heartbeat-Request",
+   "Heartbeat-Response": "Heartbeat-Response",
+   "Node-Report-Request": "Node-Report-Request",
+   "Node-Report-Response": "Node-Report-Response",
+   "PFD-Management-Request": "PFD-Management-Request",
+   "PFD-Management-Response": "PFD-Management-Response",
+   "Session-Deletion-Request": "Session-Deletion-Request",
+   "Session-Deletion-Response": "Session-Deletion-Response",
+   "Session-Establishment-Request": "Session-Establishment-Request",
+   "Session-Establishment-Response": "Session-Establishment-Response",
+   "Session-Modification-Request": "Session-Modification-Request",
+   "Session-Modification-Response": "Session-Modification-Response",
+   "Session-Report-Request": "Session-Report-Request",
+   "Session-Report-Response": "Session-Report-Response",
+   "Session-Set-Deletion-Request": "Session-Set-Deletion-Request",
+   "Session-Set-Deletion-Response": "Session-Set-Deletion-Response",
+   "Session-Set-Modification-Request": "Session-Set-Modification-Request",
+   "Session-Set-Modification-Response": "Session-Set-Modification-Response"
+  },
+  "types": {
+   "3GPP-Access-Forwarding-Action-Information": {
+    "FAR-ID": null,
+    "Priority": null,
+    "RAT-Type": null,
+    "URR-ID": null,
+    "Weight": null
+   },
+   "ATSSS-Control-Parameters": {
+    "ATSSS-LL-Parameters": "ATSSS-LL-Parameters",
+    "MPQUIC-Parameters": "MPQUIC-Parameters",
+    "MPTCP-Parameters": "MPTCP-Parameters",
+    "PMF-Parameters": "PMF-Parameters"
+   },
+   "ATSSS-LL-Parameters": {
+    "ATSSS-LL-Information": null
+   },
+   "Access-Availability-Control-Information": {
+    "Requested-Access-Availability-Information": null
+   },
+   "Access-Availability-Report": {
+    "Access-Availability-Information": null
+   },
+   "Add-MBS-Unicast-Parameters": {
+    "3GPP-Interface-Type": null,
+    "Destination-Interface": null,
+    "MBS-Unicast-Parameters-ID": null,
+    "Network-Instance": null,
+    "Outer-Header-Creation": null,
+    "Transport-Level-Marking": null
+   },
+   "Additional-Monitoring-Time": {
+    "Event-Quota": null,
+    "Event-Threshold": null,
+    "Monitoring-Time": null,
+    "Subsequent-Time-Quota": null,
+    "Subsequent-Time-Threshold": null,
+    "Subsequent-Volume-Quota": "Subsequent-Volume-Quota",
+    "Subsequent-Volume-Threshold": "Subsequent-Volume-Threshold"
+   },
+   "Aggregated-URRs": {
+    "Aggregated-URR-ID": null,
+    "Multiplier": null
+   },
+   "Application-Detection-Information": {
+    "Application-ID": null,
+    "Application-Instance-ID": null,
+    "Flow-Information": null,
+    "PDR-ID": null
+   },
+   "Application-ID-s-PFDs": {
+    "Application-ID": null,
+    "PFD-context": "PFD-context"
+   },
+   "Association-Release-Request": {
+    "Node-ID": null
+   },
+   "Association-Release-Response": {
+    "Cause": null,
+    "Node-ID": null
+   },
+   "Association-Setup-Request": {
+    "Alternative-SMF-IP-Address": null,
+    "CP-Function-Features": null,
+    "Clock-Drift-Control-Information": "Clock-Drift-Control-Information",
+    "GTP-U-Path-QoS-Control-Information": "GTP-U-Path-QoS-Control-Information",
+    "N6-Delay-Measurement-Control-Information": "N6-Delay-Measurement-Control-Information",
+    "N6-Delay-Measurement-Protocols": null,
+    "NF-Instance-ID": null,
+    "Node-ID": null,
+    "Operator-Configurable-UPF-Capability": null,
+    "PFCP-Session-Retention-Information-within-PFCP-Association-Setup-Request": "PFCP-Session-Retention-Information-within-PFCP-Association-Setup-Request",
+    "PFCPASReq-Flags": null,
+    "Packet-Inspection-functionality": null,
+    "Recovery-Time-Stamp": null,
+    "SMF-Set-ID": null,
+    "UE-IP-address-Pool-Information": "UE-IP-address-Pool-Information",
+    "UP-Function-Features": null
+   },
+   "Association-Setup-Response": {
+    "Alternative-SMF-IP-Address": null,
+    "CP-Function-Features": null,
+    "Cause": null,
+    "Clock-Drift-Control-Information": "Clock-Drift-Control-Information",
+    "GTP-U-Path-QoS-Control-Information": "GTP-U-Path-QoS-Control-Information",
+    "N6-Delay-Measurement-Control-Information": "N6-Delay-Measurement-Control-Information",
+    "N6-Delay-Measurement-Protocols": null,
+    "NF-Instance-ID": null,
+    "Node-ID": null,
+    "Operator-Configurable-UPF-Capability": null,
+    "Packet-Inspection-functionality": null,
+    "Recovery-Time-Stamp": null,
+    "SMF-Set-ID": null,
+    "UE-IP-address-Pool-Information": "UE-IP-address-Pool-Information",
+    "UP-Function-Features": null
+   },
+   "Association-Update-Request": {
+    "Alternative-SMF-IP-Address": null,
+    "CP-Function-Features": null,
+    "Clock-Drift-Control-Information": "Clock-Drift-Control-Information",
+    "GTP-U-Path-QoS-Control-Information": "GTP-U-Path-QoS-Control-Information",
+    "Graceful-Release-Period": null,
+    "N6-Delay-Measurement-Control-Information": "N6-Delay-Measurement-Control-Information",
+    "N6-Delay-Measurement-Protocols": null,
+    "Node-ID": null,
+    "Operator-Configurable-UPF-Capability": null,
+    "PFCP-Association-Release-Request": null,
+    "Packet-Inspection-functionality": null,
+    "SMF-Set-ID": null,
+    "UE-IP-Address-Usage-Information": "UE-IP-Address-Usage-Information",
+    "UE-IP-address-Pool-Information": "UE-IP-address-Pool-Information",
+    "UP-Function-Features": null
+   },
+   "Association-Update-Response": {
+    "CP-Function-Features": null,
+    "Cause": null,
+    "N6-Delay-Measurement-Protocols": null,
+    "Node-ID": null,
+    "Operator-Configurable-UPF-Capability": null,
+    "Packet-Inspection-functionality": null,
+    "UE-IP-Address-Usage-Information": "UE-IP-Address-Usage-Information",
+    "UP-Function-Features": null
+   },
+   "Clock-Drift-Control-Information": {
+    "Configured-Time-Domain": null,
+    "Cumulative-rateRatio-Threshold": null,
+    "Requested-Clock-Drift-Information": null,
+    "Time-Domain-Number": null,
+    "Time-Offset-Threshold": null
+   },
+   "Clock-Drift-Report": {
+    "APN-DNN": null,
+    "Cumulative-rateRatio-Measurement": null,
+    "Network-Instance": null,
+    "S-NSSAI": "S-NSSAI",
+    "Time-Domain-Number": null,
+    "Time-Offset-Measurement": null,
+    "Time-Stamp": null
+   },
+   "Create-BAR": {
+    "BAR-ID": null,
+    "DL-Buffering-Duration": null,
+    "DL-Buffering-Suggested-Packet-Count": null,
+    "Downlink-Data-Notification-Delay": null,
+    "MT-EDT-Control-Information": null,
+    "MT-SDT-Control-Information": null,
+    "Suggested-Buffering-Packets-Count": null
+   },
+   "Create-FAR": {
+    "Add-MBS-Unicast-Parameters": "Add-MBS-Unicast-Parameters",
+    "Apply-Action": null,
+    "BAR-ID": null,
+    "Duplicating-Parameters": "Duplicating-Parameters",
+    "FAR-ID": null,
+    "Forwarding-Parameters": "Forwarding-Parameters",
+    "MBS-Multicast-Parameters": "MBS-Multicast-Parameters",
+    "Redundant-Transmission-Forwarding-Parameters": "Redundant-Transmission-Forwarding-Parameters"
+   },
+   "Create-MAR": {
+    "3GPP-Access-Forwarding-Action-Information": "3GPP-Access-Forwarding-Action-Information",
+    "MAR-ID": null,
+    "Non-3GPP-Access-Forwarding-Action-Information": "Non-3GPP-Access-Forwarding-Action-Information",
+    "Steering-Functionality": null,
+    "Steering-Mode": null,
+    "Steering-Mode-Indicator": null,
+    "Thresholds": null,
+    "Transport-Mode": null
+   },
+   "Create-PDR": {
+    "Activate-Predefined-Rules": null,
+    "Activation-Time": null,
+    "Deactivation-Time": null,
+    "FAR-ID": null,
+    "IP-Multicast-Addressing-Info-within-PFCP-Session-Establishment-Request": null,
+    "MAR-ID": null,
+    "Multipath-Applicable-Indication": null,
+    "Outer-Header-Removal": null,
+    "PDI": "PDI",
+    "PDR-ID": null,
+    "Packet-Replication-and-Detection-Carry-On-Information": null,
+    "Precedence": null,
+    "QER-ID": null,
+    "RAT-Type": null,
+    "Transport-Delay-Reporting": "Transport-Delay-Reporting",
+    "UE-IP-address-Pool-Identity": null,
+    "URR-ID": null
+   },
+   "Create-QER": {
+    "Averaging-Window": null,
+    "DL-Flow-Level-Marking": null,
+    "GBR": "GBR",
+    "Gate-Status": null,
+    "MBR": "MBR",
+    "PDU-Set-Importance-for-N6-unmarked-PDUs": null,
+    "Packet-Rate": null,
+    "Packet-Rate-Status": null,
+    "Paging-Policy-Indicator": null,
+    "QER-Control-Indications": null,
+    "QER-Correlation-ID": null,
+    "QER-ID": null,
+    "QFI": null,
+    "RQI": null
+   },
+   "Create-SRR": {
+    "Access-Availability-Control-Information": "Access-Availability-Control-Information",
+    "Direct-Reporting-Information": "Direct-Reporting-Information",
+    "QoS-Monitoring-per-QoS-flow-Control-Information": "QoS-Monitoring-per-QoS-flow-Control-Information",
+    "Reporting-Control-Information": null,
+    "SRR-ID": null,
+    "Traffic-Parameter-Measurement-Control-Information": "Traffic-Parameter-Measurement-Control-Information"
+   },
+   "Create-Traffic-Endpoint": {
+    "3GPP-Interface-Type": null,
+    "Area-Session-ID": null,
+    "Ethernet-PDU-Session-Information": null,
+    "F-TEID": "F-TEID",
+    "Framed-IPv6-Route": null,
+    "Framed-Route": null,
+    "Framed-Routing": null,
+    "IP-Multicast-Addressing-Info-within-PFCP-Session-Establishment-Request": null,
+    "Local-Ingress-Tunnel": null,
+    "MBS-Session-Identifier": null,
+    "Mapped-N6-IP-Address": null,
+    "N6-Routing-Information": null,
+    "Network-Instance": null,
+    "QFI": null,
+    "RAT-Type": null,
+    "Redundant-Transmission-Parameters": "Redundant-Transmission-Parameters",
+    "Traffic-Endpoint-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "Create-URR": {
+    "Additional-Monitoring-Time": "Additional-Monitoring-Time",
+    "Aggregated-URRs": "Aggregated-URRs",
+    "Application-ID": null,
+    "Dropped-DL-Traffic-Threshold": null,
+    "Event-Quota": null,
+    "Event-Threshold": null,
+    "FAR-ID": null,
+    "Inactivity-Detection-Time": null,
+    "Linked-URR-ID": null,
+    "Measurement-Method": null,
+    "Measurement-Period": null,
+    "Monitoring-Time": null,
+    "Number-of-Reports": null,
+    "Quota-Holding-Time": null,
+    "Quota-Validity-Time": null,
+    "Reporting-Triggers": null,
+    "SDF-Filter": null,
+    "Subsequent-Event-Quota": null,
+    "Subsequent-Event-Threshold": null,
+    "Subsequent-Time-Quota": null,
+    "Subsequent-Time-Threshold": null,
+    "Subsequent-Volume-Quota": "Subsequent-Volume-Quota",
+    "Subsequent-Volume-Threshold": "Subsequent-Volume-Threshold",
+    "Time-Quota": null,
+    "Time-Quota-Mechanism": null,
+    "Time-Threshold": null,
+    "URR-ID": null,
+    "User-Plane-Inactivity-Timer": null,
+    "Volume-Quota": "Volume-Quota",
+    "Volume-Threshold": "Volume-Threshold"
+   },
+   "Created-Bridge-Router-Info": {
+    "5GS-User-Plane-Node-ID": null,
+    "Port-Number": null
+   },
+   "Created-L2TP-Session": {
+    "DNS-Server-Address": null,
+    "LNS-Address": null,
+    "NBNS-Server-Address": null
+   },
+   "Created-PDR": {
+    "F-TEID": "F-TEID",
+    "Local-Ingress-Tunnel": null,
+    "Mapped-N6-IP-Address": null,
+    "PDR-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "Created-Traffic-Endpoint": {
+    "F-TEID": "F-TEID",
+    "Local-Ingress-Tunnel": null,
+    "Mapped-N6-IP-Address": null,
+    "Traffic-Endpoint-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "DSCP-to-PPI-Control-Information": {
+    "DSCP-to-PPI-Mapping-Information": null,
+    "QFI": null
+   },
+   "Direct-Reporting-Information": {
+    "Binding-Indication": null,
+    "Event-Notification-URI": null,
+    "Notification-Correlation-ID": null,
+    "Reporting-Flags": null
+   },
+   "Downlink-Data-Report": {
+    "DL-Data-Packets-Size": null,
+    "Data-Status": null,
+    "Downlink-Data-Service-Information": null,
+    "PDR-ID": null
+   },
+   "Duplicating-Parameters": {
+    "Destination-Interface": null,
+    "Forwarding-Policy": null,
+    "Outer-Header-Creation": null,
+    "Transport-Level-Marking": null
+   },
+   "Error-Indication-Report": {
+    "F-TEID": "F-TEID"
+   },
+   "Ethernet-Context-Information": {
+    "MAC-Addresses-Detected": null
+   },
+   "Ethernet-Packet-Filter": {
+    "C-TAG": null,
+    "Ethernet-Filter-ID": null,
+    "Ethernet-Filter-Properties": null,
+    "Ethertype": null,
+    "MAC-address": null,
+    "S-TAG": null,
+    "SDF-Filter": null
+   },
+   "Ethernet-Traffic-Information": {
+    "MAC-Addresses-Detected": null,
+    "MAC-Addresses-Removed": null
+   },
+   "Extended-Transport-Level-Marking": {
+    "PDU-Set-Importance": null,
+    "Transport-Level-Marking": null
+   },
+   "F-TEID": {
+    "ipv4": null,
+    "teid": null
+   },
+   "Forwarding-Parameters": {
+    "3GPP-Interface-Type": null,
+    "Data-Network-Access-Identifier": null,
+    "Destination-Interface": null,
+    "Extended-Transport-Level-Marking": "Extended-Transport-Level-Marking",
+    "Forwarding-Policy": null,
+    "Header-Enrichment": null,
+    "Header-Handling-Control-Rule": "Header-Handling-Control-Rule",
+    "IP-Address-and-Port-number-Replacement": null,
+    "Metadata": null,
+    "N6-Routing-Information": null,
+    "Network-Instance": null,
+    "On-path-N6-Connection-Information": null,
+    "Outer-Header-Creation": null,
+    "Proxying": null,
+    "Redirect-Information": null,
+    "Traffic-Endpoint-ID": null,
+    "Transport-Level-Marking": null,
+    "Transport-Level-Marking-Indications": null
+   },
+   "GBR": {
+    "downlink": null,
+    "uplink": null
+   },
+   "GTP-U-Path-QoS-Control-Information": {
+    "Average-Packet-Delay": null,
+    "GTP-U-Path-Interface-Type": null,
+    "Maximum-Packet-Delay": null,
+    "Measurement-Period": null,
+    "Minimum-Packet-Delay": null,
+    "QoS-Report-Trigger": null,
+    "Remote-GTP-U-Peer": null,
+    "Timer": null,
+    "Transport-Level-Marking": null
+   },
+   "GTP-U-Path-QoS-Report-PFCP-Node-Report-Request": {
+    "GTP-U-Path-Interface-Type": null,
+    "QoS-Information-in-GTP-U-Path-QoS-Report": "QoS-Information-in-GTP-U-Path-QoS-Report",
+    "QoS-Report-Trigger": null,
+    "Remote-GTP-U-Peer": null,
+    "Start-Time": null,
+    "Time-Stamp": null
+   },
+   "HPLMN-S-NSSAI": {
+    "sd": null,
+    "sst": null
+   },
+   "Header-Handling-Control-Rule": {
+    "Header-Detection-Reference": null,
+    "Header-Detection-Support-Information": null,
+    "Header-Handling-Control-Rule-ID": null,
+    "Header-Handling-Control-information": null,
+    "Header-Handling-Reporting-Control-Info": "Header-Handling-Reporting-Control-Info"
+   },
+   "Header-Handling-Control-information": {
+    "Header-Handling-Action": null,
+    "Header-Handling-Condition": null,
+    "Header-Handling-Control-ID": null,
+    "Header-Handling-Control-Reference": null,
+    "Header-Information": null,
+    "Header-Value": null,
+    "Reporting-Endpoint-ID": null
+   },
+   "Header-Handling-Reporting-Control-Info": {
+    "Binding-Indication": null,
+    "Event-Notification-URI": null,
+    "Header-Handling-Reporting-Indication": null,
+    "Minimum-Wait-Time": null,
+    "Notification-Correlation-ID": null,
+    "Reporting-Endpoint-ID": null,
+    "Reporting-Suggestion-Info": null
+   },
+   "Heartbeat-Request": {
+    "Recovery-Time-Stamp": null,
+    "Source-IP-Address": null
+   },
+   "Heartbeat-Response": {
+    "Recovery-Time-Stamp": null
+   },
+   "IP-Multicast-Addressing-Info-within-PFCP-Session-Establishment-Request": {
+    "IP-Multicast-Address": null
+   },
+   "Join-IP-Multicast-Information-IE-within-Usage-Report": {
+    "IP-Multicast-Address": null,
+    "Source-IP-Address": null
+   },
+   "L2TP-Session-Information": {
+    "Called-Number": null,
+    "Calling-Number": null,
+    "L2TP-Session-Indications": null,
+    "L2TP-User-Authentication": null,
+    "Maximum-Receive-Unit": null
+   },
+   "L2TP-Tunnel-Information": {
+    "LNS-Address": null,
+    "Tunnel-Password": null,
+    "Tunnel-Preference": null
+   },
+   "Leave-IP-Multicast-Information-IE-within-Usage-Report": {
+    "IP-Multicast-Address": null,
+    "Source-IP-Address": null
+   },
+   "Load-Control-Information": {
+    "Metric": null,
+    "Sequence-Number": null
+   },
+   "Local-N3-N9-Tunnel-Information": {
+    "F-TEID": "F-TEID",
+    "Network-Instance": null
+   },
+   "MBR": {
+    "downlink": null,
+    "uplink": null
+   },
+   "MBS-Multicast-Parameters": {
+    "3GPP-Interface-Type": null,
+    "Destination-Interface": null,
+    "Network-Instance": null,
+    "Outer-Header-Creation": null,
+    "Transport-Level-Marking": null
+   },
+   "MBS-Session-N4-Control-Information": {
+    "Area-Session-ID": null,
+    "MBS-Session-Identifier": null,
+    "Multicast-Transport-Information": null
+   },
+   "MBS-Session-N4-Information": {
+    "Area-Session-ID": null,
+    "F-TEID": "F-TEID",
+    "MBS-Session-Identifier": null,
+    "MBSN4Resp-Flags": null
+   },
+   "MBS-Session-N4mb-Control-Information": {
+    "Area-Session-ID": null,
+    "MBS-Session-Identifier": null,
+    "MBSN4mbReq-Flags": null,
+    "Multicast-Transport-Information": null
+   },
+   "MBS-Session-N4mb-Information": {
+    "Multicast-Transport-Information": null
+   },
+   "MPQUIC-Parameters": {
+    "Link-Specific-Multipath-IP-Address": null,
+    "MPQUIC-Address-Information": null
+   },
+   "MPTCP-Parameters": {
+    "Link-Specific-Multipath-IP-Address": null,
+    "MPTCP-Address-Information": null
+   },
+   "MoQ-Information": {
+    "MoQ-Relay-IP-Address": null
+   },
+   "N6-Delay-Measurement-Control-Information": {
+    "Average-Packet-Delay": null,
+    "Maximum-Packet-Delay": null,
+    "Measurement-Endpoint-Address": null,
+    "Measurement-Period": null,
+    "Measurement-Reporting-Type": null,
+    "Minimum-Packet-Delay": null,
+    "N6-Delay-Measurement-Control-Information-ID": null,
+    "N6-Delay-Measurement-Protocols": null,
+    "Network-Instance": null,
+    "Protocol-Specific-Configuration-Parameters": "Protocol-Specific-Configuration-Parameters",
+    "Timer": null
+   },
+   "N6-Delay-Measurement-Report-PFCP-Node-Report-Request": {
+    "Measurement-Endpoint-Address": null,
+    "Measurement-Endpoint-Port-Number": null,
+    "Measurement-Reporting-Type": null,
+    "N6-Delay-Measurement-Failure-Information": null,
+    "N6-Delay-Measurement-Information": null,
+    "Network-Instance": null,
+    "Start-Time": null,
+    "Time-Stamp": null
+   },
+   "Node-Report-Request": {
+    "Clock-Drift-Report": "Clock-Drift-Report",
+    "GTP-U-Path-QoS-Report-PFCP-Node-Report-Request": "GTP-U-Path-QoS-Report-PFCP-Node-Report-Request",
+    "N6-Delay-Measurement-Report-PFCP-Node-Report-Request": "N6-Delay-Measurement-Report-PFCP-Node-Report-Request",
+    "Node-ID": null,
+    "Node-Report-Type": null,
+    "Peer-UP-Restart-Report": "Peer-UP-Restart-Report",
+    "User-Plane-Path-Failure-Report": "User-Plane-Path-Failure-Report",
+    "User-Plane-Path-Recovery-Report": "User-Plane-Path-Recovery-Report",
+    "Vendor-Specific-Node-Report-Type": null
+   },
+   "Node-Report-Response": {
+    "Cause": null,
+    "Node-ID": null,
+    "Offending-IE": null
+   },
+   "Non-3GPP-Access-Forwarding-Action-Information": {
+    "FAR-ID": null,
+    "Priority": null,
+    "RAT-Type": null,
+    "URR-ID": null,
+    "Weight": null
+   },
+   "Overload-Control-Information": {
+    "Metric": null,
+    "OCI-Flags": null,
+    "Sequence-Number": null,
+    "Timer": null
+   },
+   "PDI": {
+    "3GPP-Interface-Type": null,
+    "Application-ID": null,
+    "Area-Session-ID": null,
+    "DNS-Query-Response-Filter": null,
+    "Ethernet-PDU-Session-Information": null,
+    "Ethernet-Packet-Filter": "Ethernet-Packet-Filter",
+    "Expedited-Transfer-Indication": null,
+    "F-TEID": "F-TEID",
+    "Framed-IPv6-Route": null,
+    "Framed-Route": null,
+    "Framed-Routing": null,
+    "IP-Multicast-Addressing-Info-within-PFCP-Session-Establishment-Request": null,
+    "Local-Ingress-Tunnel": null,
+    "MBS-Session-Identifier": null,
+    "Mapped-N6-IP-Address": null,
+    "N6-Routing-Information": null,
+    "Network-Instance": null,
+    "Protocol-Description": "Protocol-Description",
+    "QFI": null,
+    "Redundant-Transmission-Parameters": "Redundant-Transmission-Parameters",
+    "SDF-Filter": null,
+    "Source-Interface": null,
+    "Traffic-Endpoint-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "PFCP-Session-Change-Info": {
+    "CP-IP-Address": null,
+    "FQ-CSID": null,
+    "Group-ID": null
+   },
+   "PFCP-Session-Retention-Information-within-PFCP-Association-Setup-Request": {
+    "CP-PFCP-Entity-IP-Address": null
+   },
+   "PFD-Management-Request": {
+    "Application-ID-s-PFDs": "Application-ID-s-PFDs",
+    "Node-ID": null
+   },
+   "PFD-Management-Response": {
+    "Cause": null,
+    "Node-ID": null,
+    "Offending-IE": null,
+    "PFD-Partial-Failure-Information": "PFD-Partial-Failure-Information"
+   },
+   "PFD-Partial-Failure-Information": {
+    "Application-ID": null,
+    "Cause": null
+   },
+   "PFD-context": {
+    "PFD-contents": null
+   },
+   "PMF-Parameters": {
+    "PMF-Address-Information": null,
+    "QFI": null
+   },
+   "Packet-Rate-Status-Report": {
+    "Packet-Rate-Status": null,
+    "QER-ID": null
+   },
+   "Packet-Rate-Status-Report-IE-within-PFCP-Session-Modification-Response": {
+    "Packet-Rate-Status": null,
+    "QER-ID": null
+   },
+   "Partial-Failure-Information": {
+    "Cause": null,
+    "Failed-Rule-ID": null,
+    "Offending-IE-Information": null
+   },
+   "Peer-UP-Restart-Report": {
+    "Remote-GTP-U-Peer": null
+   },
+   "Protocol-Description": {
+    "Media-Related-Information-Transfer-Info": null,
+    "Media-Transport-Protocol": null,
+    "RTP-Header-Extension-Information": "RTP-Header-Extension-Information",
+    "RTP-Payload-Information": "RTP-Payload-Information"
+   },
+   "Protocol-Specific-Configuration-Parameters": {
+    "HMAC-Key-STAMP": null,
+    "Key-ID-and-Shared-Secret-OWAMP-or-TWAMP": null,
+    "Measurement-Endpoint-Port-Number": null,
+    "N6-Delay-Measurement-Protocols": null,
+    "Security-Mode-OWAMP-or-TWAMP": null,
+    "Security-Mode-STAMP": null,
+    "Session-Reflector-Mode-STAMP": null
+   },
+   "Provide-ATSSS-Control-Information": {
+    "ATSSS-LL-Control-Information": null,
+    "MPQUIC-Control-Information": null,
+    "MPTCP-Control-Information": null,
+    "PMF-Control-Information": null
+   },
+   "Provide-RDS-configuration-information": {
+    "RDS-configuration-information": null
+   },
+   "QoS-Information-in-GTP-U-Path-QoS-Report": {
+    "Average-Packet-Delay": null,
+    "Maximum-Packet-Delay": null,
+    "Minimum-Packet-Delay": null,
+    "Transport-Level-Marking": null
+   },
+   "QoS-Monitoring-Report": {
+    "QFI": null,
+    "QoS-Monitoring-Measurement": null,
+    "Redundant-N3-N9-Transmission-Information": "Redundant-N3-N9-Transmission-Information",
+    "Start-Time": null,
+    "Time-Stamp": null
+   },
+   "QoS-Monitoring-per-QoS-flow-Control-Information": {
+    "Measurement-Indication": null,
+    "Measurement-Period": null,
+    "Minimum-Wait-Time": null,
+    "Packet-Delay-Thresholds": null,
+    "QFI": null,
+    "Remaining-Data-Reporting-Indication": null,
+    "Reporting-Frequency": null,
+    "Reporting-Suggestion-Info": null,
+    "Reporting-Thresholds": null,
+    "Requested-QoS-Monitoring": null
+   },
+   "Query-Packet-Rate-Status-IE-within-PFCP-Session-Modification-Request": {
+    "QER-ID": null
+   },
+   "Query-URR": {
+    "URR-ID": null
+   },
+   "RTP-Header-Extension-Information": {
+    "RTP-Header-Extension-Additional-Information": null,
+    "RTP-Header-Extension-ID": null,
+    "RTP-Header-Extension-Type": null
+   },
+   "RTP-Payload-Information": {
+    "RTP-Payload-Format": null,
+    "RTP-Payload-Type": null
+   },
+   "Redundant-N3-N9-Transmission-Information": {
+    "Local-N3-N9-Tunnel-Information": "Local-N3-N9-Tunnel-Information",
+    "Remote-N3-N9-Tunnel-Information": "Remote-N3-N9-Tunnel-Information"
+   },
+   "Redundant-Transmission-Forwarding-Parameters": {
+    "Network-Instance": null,
+    "Outer-Header-Creation": null
+   },
+   "Redundant-Transmission-Parameters": {
+    "F-TEID": "F-TEID",
+    "Network-Instance": null
+   },
+   "Remote-N3-N9-Tunnel-Information": {
+    "F-TEID": "F-TEID",
+    "Network-Instance": null
+   },
+   "Remove-BAR": {
+    "BAR-ID": null
+   },
+   "Remove-FAR": {
+    "FAR-ID": null
+   },
+   "Remove-MAR": {
+    "MAR-ID": null
+   },
+   "Remove-MBS-Unicast-Parameters": {
+    "MBS-Unicast-Parameters-ID": null
+   },
+   "Remove-PDR": {
+    "PDR-ID": null
+   },
+   "Remove-QER": {
+    "QER-ID": null
+   },
+   "Remove-SRR": {
+    "SRR-ID": null
+   },
+   "Remove-Traffic-Endpoint": {
+    "Traffic-Endpoint-ID": null
+   },
+   "Remove-URR": {
+    "URR-ID": null
+   },
+   "S-NSSAI": {
+    "sd": null,
+    "sst": null
+   },
+   "Session-Deletion-Request": {
+    "F-SEID": null,
+    "Node-ID": null,
+    "TL-Container": null
+   },
+   "Session-Deletion-Response": {
+    "Additional-Usage-Reports-Information": null,
+    "Cause": null,
+    "Load-Control-Information": "Load-Control-Information",
+    "MBS-Session-N4-Information": "MBS-Session-N4-Information",
+    "Offending-IE": null,
+    "Overload-Control-Information": "Overload-Control-Information",
+    "PFCPSDRsp-Flags": null,
+    "Packet-Rate-Status-Report": "Packet-Rate-Status-Report",
+    "Session-Report": "Session-Report",
+    "TL-Container": null,
+    "Usage-Report-Session-Deletion-Response": "Usage-Report-Session-Deletion-Response"
+   },
+   "Session-Establishment-Request": {
+    "APN-DNN": null,
+    "Alternative-SMF-IP-Address": null,
+    "Create-BAR": "Create-BAR",
+    "Create-Bridge-Router-Info": null,
+    "Create-FAR": "Create-FAR",
+    "Create-MAR": "Create-MAR",
+    "Create-PDR": "Create-PDR",
+    "Create-QER": "Create-QER",
+    "Create-SRR": "Create-SRR",
+    "Create-Traffic-Endpoint": "Create-Traffic-Endpoint",
+    "Create-URR": "Create-URR",
+    "DSCP-to-PPI-Control-Information": "DSCP-to-PPI-Control-Information",
+    "F-SEID": null,
+    "FQ-CSID": null,
+    "Group-ID": null,
+    "HPLMN-S-NSSAI": "HPLMN-S-NSSAI",
+    "L2TP-Session-Information": "L2TP-Session-Information",
+    "L2TP-Tunnel-Information": "L2TP-Tunnel-Information",
+    "MBS-Session-N4-Control-Information": "MBS-Session-N4-Control-Information",
+    "MBS-Session-N4mb-Control-Information": "MBS-Session-N4mb-Control-Information",
+    "MoQ-Control-Information": null,
+    "Node-ID": null,
+    "PDN-Type": null,
+    "Provide-ATSSS-Control-Information": "Provide-ATSSS-Control-Information",
+    "Provide-RDS-configuration-information": "Provide-RDS-configuration-information",
+    "RAT-Type": null,
+    "Recovery-Time-Stamp": null,
+    "S-NSSAI": "S-NSSAI",
+    "TL-Container": null,
+    "Trace-Information": null,
+    "UE-Level-Measurements-Configuration": null,
+    "URI": null,
+    "User-ID": null,
+    "User-Plane-Inactivity-Timer": null
+   },
+   "Session-Establishment-Response": {
+    "ATSSS-Control-Parameters": "ATSSS-Control-Parameters",
+    "Cause": null,
+    "Created-Bridge-Router-Info": "Created-Bridge-Router-Info",
+    "Created-L2TP-Session": "Created-L2TP-Session",
+    "Created-PDR": "Created-PDR",
+    "Created-Traffic-Endpoint": "Created-Traffic-Endpoint",
+    "F-SEID": null,
+    "FQ-CSID": null,
+    "Failed-Rule-ID": null,
+    "Load-Control-Information": "Load-Control-Information",
+    "MBS-Session-N4-Information": "MBS-Session-N4-Information",
+    "MBS-Session-N4mb-Information": "MBS-Session-N4mb-Information",
+    "MoQ-Information": "MoQ-Information",
+    "Node-ID": null,
+    "Offending-IE": null,
+    "Overload-Control-Information": "Overload-Control-Information",
+    "Partial-Failure-Information": "Partial-Failure-Information",
+    "RDS-configuration-information": null,
+    "TL-Container": null
+   },
+   "Session-Modification-Request": {
+    "APN-DNN": null,
+    "Access-Availability-Information": null,
+    "Alternative-SMF-IP-Address": null,
+    "Create-BAR": "Create-BAR",
+    "Create-FAR": "Create-FAR",
+    "Create-MAR": "Create-MAR",
+    "Create-PDR": "Create-PDR",
+    "Create-QER": "Create-QER",
+    "Create-SRR": "Create-SRR",
+    "Create-Traffic-Endpoint": "Create-Traffic-Endpoint",
+    "Create-URR": "Create-URR",
+    "DSCP-to-PPI-Control-Information": "DSCP-to-PPI-Control-Information",
+    "Ethernet-Context-Information": "Ethernet-Context-Information",
+    "F-SEID": null,
+    "FQ-CSID": null,
+    "Group-ID": null,
+    "HPLMN-S-NSSAI": "HPLMN-S-NSSAI",
+    "MBS-Session-N4-Control-Information": "MBS-Session-N4-Control-Information",
+    "MoQ-Control-Information": null,
+    "Node-ID": null,
+    "Provide-ATSSS-Control-Information": "Provide-ATSSS-Control-Information",
+    "Query-Packet-Rate-Status-IE-within-PFCP-Session-Modification-Request": "Query-Packet-Rate-Status-IE-within-PFCP-Session-Modification-Request",
+    "Query-URR": "Query-URR",
+    "Query-URR-Reference": null,
+    "RAT-Type": null,
+    "Remove-BAR": "Remove-BAR",
+    "Remove-FAR": "Remove-FAR",
+    "Remove-MAR": "Remove-MAR",
+    "Remove-PDR": "Remove-PDR",
+    "Remove-QER": "Remove-QER",
+    "Remove-SRR": "Remove-SRR",
+    "Remove-Traffic-Endpoint": "Remove-Traffic-Endpoint",
+    "Remove-URR": "Remove-URR",
+    "S-NSSAI": "S-NSSAI",
+    "TL-Container": null,
+    "TSC-Management-Information-IE-within-PFCP-Session-Modification-Request": "TSC-Management-Information-IE-within-PFCP-Session-Modification-Request",
+    "Trace-Information": null,
+    "UE-Level-Measurements-Configuration": null,
+    "URI": null,
+    "Update-BAR-Session-Modification-Request": "Update-BAR-Session-Modification-Request",
+    "Update-FAR": "Update-FAR",
+    "Update-MAR": "Update-MAR",
+    "Update-PDR": "Update-PDR",
+    "Update-QER": "Update-QER",
+    "Update-SRR": "Update-SRR",
+    "Update-Traffic-Endpoint": "Update-Traffic-Endpoint",
+    "Update-URR": "Update-URR",
+    "User-Plane-Inactivity-Timer": null
+   },
+   "Session-Modification-Response": {
+    "ATSSS-Control-Parameters": "ATSSS-Control-Parameters",
+    "Additional-Usage-Reports-Information": null,
+    "Cause": null,
+    "Created-PDR": "Created-PDR",
+    "Created-Traffic-Endpoint": "Created-Traffic-Endpoint",
+    "Failed-Rule-ID": null,
+    "Load-Control-Information": "Load-Control-Information",
+    "MBS-Session-N4-Information": "MBS-Session-N4-Information",
+    "MoQ-Information": "MoQ-Information",
+    "Offending-IE": null,
+    "Overload-Control-Information": "Overload-Control-Information",
+    "Packet-Rate-Status-Report": "Packet-Rate-Status-Report",
+    "Partial-Failure-Information": "Partial-Failure-Information",
+    "TL-Container": null,
+    "TSC-Management-Information-IE-within-PFCP-Session-Modification-Response": "TSC-Management-Information-IE-within-PFCP-Session-Modification-Response",
+    "Updated-PDR": "Updated-PDR",
+    "Usage-Report-Session-Modification-Response": "Usage-Report-Session-Modification-Response"
+   },
+   "Session-Report": {
+    "Access-Availability-Report": "Access-Availability-Report",
+    "QoS-Monitoring-Report": "QoS-Monitoring-Report",
+    "SRR-ID": null,
+    "Traffic-Parameter-Measurement-Report": "Traffic-Parameter-Measurement-Report"
+   },
+   "Session-Report-Request": {
+    "Additional-Usage-Reports-Information": null,
+    "Cause": null,
+    "Downlink-Data-Report": "Downlink-Data-Report",
+    "Error-Indication-Report": "Error-Indication-Report",
+    "F-SEID": null,
+    "Load-Control-Information": "Load-Control-Information",
+    "Overload-Control-Information": "Overload-Control-Information",
+    "Packet-Rate-Status-Report": "Packet-Rate-Status-Report",
+    "Report-Type": null,
+    "SMF-Change-Reason": null,
+    "Session-Report": "Session-Report",
+    "TSC-Management-Information-IE-within-PFCP-Session-Report-Request": "TSC-Management-Information-IE-within-PFCP-Session-Report-Request",
+    "Usage-Report-Session-Report-Request": "Usage-Report-Session-Report-Request"
+   },
+   "Session-Report-Response": {
+    "Alternative-SMF-IP-Address": null,
+    "Cause": null,
+    "F-SEID": null,
+    "F-TEID": "F-TEID",
+    "FQ-CSID": null,
+    "Group-ID": null,
+    "Node-ID": null,
+    "Offending-IE": null,
+    "PFCPSRRsp-Flags": null,
+    "Update-BAR-PFCP-Session-Report-Response": "Update-BAR-PFCP-Session-Report-Response"
+   },
+   "Session-Set-Deletion-Request": {
+    "FQ-CSID": null,
+    "Node-ID": null
+   },
+   "Session-Set-Deletion-Response": {
+    "Cause": null,
+    "Node-ID": null,
+    "Offending-IE": null
+   },
+   "Session-Set-Modification-Request": {
+    "Node-ID": null,
+    "PFCP-Session-Change-Info": "PFCP-Session-Change-Info"
+   },
+   "Session-Set-Modification-Response": {
+    "Cause": null,
+    "Node-ID": null,
+    "Offending-IE": null
+   },
+   "Subsequent-Volume-Quota": {
+    "downlink": null,
+    "total": null,
+    "uplink": null
+   },
+   "Subsequent-Volume-Threshold": {
+    "downlink": null,
+    "total": null,
+    "uplink": null
+   },
+   "TSC-Management-Information-IE-within-PFCP-Session-Modification-Request": {
+    "Direct-Reporting-Information": "Direct-Reporting-Information",
+    "NW-TT-Port-Number": null,
+    "Port-Management-Information-Container": null,
+    "User-Plane-Node-Management-Information-Container": null
+   },
+   "TSC-Management-Information-IE-within-PFCP-Session-Modification-Response": {
+    "NW-TT-Port-Number": null,
+    "Port-Management-Information-Container": null,
+    "User-Plane-Node-Management-Information-Container": null
+   },
+   "TSC-Management-Information-IE-within-PFCP-Session-Report-Request": {
+    "NW-TT-Port-Number": null,
+    "Port-Management-Information-Container": null,
+    "User-Plane-Node-Management-Information-Container": null
+   },
+   "Traffic-Parameter-Measurement-Control-Information": {
+    "DL-Periodicity": null,
+    "Measurement-Period": null,
+    "QFI": null,
+    "Traffic-Parameter-Measurement-Indication": null,
+    "Traffic-Parameter-Threshold": null
+   },
+   "Traffic-Parameter-Measurement-Report": {
+    "N6-Jitter-Measurement": null,
+    "QFI": null,
+    "Start-Time": null,
+    "Time-Stamp": null,
+    "UL-Periodicity": null
+   },
+   "Transport-Delay-Reporting": {
+    "Remote-GTP-U-Peer": null,
+    "Transport-Level-Marking": null
+   },
+   "UE-IP-Address": {
+    "ipv4": null,
+    "ipv6": null
+   },
+   "UE-IP-Address-Usage-Information": {
+    "Metric": null,
+    "Network-Instance": null,
+    "Number-of-UE-IP-Addresses": null,
+    "S-NSSAI": "S-NSSAI",
+    "Sequence-Number": null,
+    "UE-IP-address-Pool-Identity": null,
+    "Validity-Timer": null
+   },
+   "UE-IP-address-Pool-Information": {
+    "IP-version": null,
+    "Network-Instance": null,
+    "S-NSSAI": "S-NSSAI",
+    "UE-IP-address-Pool-Identity": null
+   },
+   "Update-3GPP-Access-Forwarding-Action-Information": {
+    "FAR-ID": null,
+    "Priority": null,
+    "RAT-Type": null,
+    "URR-ID": null,
+    "Weight": null
+   },
+   "Update-BAR-PFCP-Session-Report-Response": {
+    "BAR-ID": null,
+    "DL-Buffering-Duration": null,
+    "DL-Buffering-Suggested-Packet-Count": null,
+    "Downlink-Data-Notification-Delay": null,
+    "Extended-DL-Buffering-Notification-Policy": null,
+    "Suggested-Buffering-Packets-Count": null
+   },
+   "Update-BAR-Session-Modification-Request": {
+    "BAR-ID": null,
+    "DL-Buffering-Duration": null,
+    "DL-Buffering-Suggested-Packet-Count": null,
+    "Downlink-Data-Notification-Delay": null,
+    "Extended-DL-Buffering-Notification-Policy": null,
+    "MT-EDT-Control-Information": null,
+    "MT-SDT-Control-Information": null,
+    "Suggested-Buffering-Packets-Count": null
+   },
+   "Update-Duplicating-Parameters": {
+    "Destination-Interface": null,
+    "Forwarding-Policy": null,
+    "Outer-Header-Creation": null,
+    "Transport-Level-Marking": null
+   },
+   "Update-FAR": {
+    "Add-MBS-Unicast-Parameters": "Add-MBS-Unicast-Parameters",
+    "Apply-Action": null,
+    "BAR-ID": null,
+    "FAR-ID": null,
+    "Redundant-Transmission-Forwarding-Parameters": "Redundant-Transmission-Forwarding-Parameters",
+    "Remove-MBS-Unicast-Parameters": "Remove-MBS-Unicast-Parameters",
+    "Update-Duplicating-Parameters": "Update-Duplicating-Parameters",
+    "Update-Forwarding-Parameters": "Update-Forwarding-Parameters"
+   },
+   "Update-Forwarding-Parameters": {
+    "3GPP-Interface-Type": null,
+    "Data-Network-Access-Identifier": null,
+    "Destination-Interface": null,
+    "Extended-Transport-Level-Marking": "Extended-Transport-Level-Marking",
+    "Forwarding-Policy": null,
+    "Header-Enrichment": null,
+    "Header-Handling-Control-Rule": "Header-Handling-Control-Rule",
+    "IP-Address-and-Port-number-Replacement": null,
+    "Metadata": null,
+    "Network-Instance": null,
+    "Outer-Header-Creation": null,
+    "PFCPSMReq-Flags": null,
+    "Redirect-Information": null,
+    "Traffic-Endpoint-ID": null,
+    "Transport-Level-Marking": null,
+    "Transport-Level-Marking-Indications": null
+   },
+   "Update-MAR": {
+    "3GPP-Access-Forwarding-Action-Information": "3GPP-Access-Forwarding-Action-Information",
+    "MAR-ID": null,
+    "Non-3GPP-Access-Forwarding-Action-Information": "Non-3GPP-Access-Forwarding-Action-Information",
+    "Steering-Functionality": null,
+    "Steering-Mode": null,
+    "Steering-Mode-Indicator": null,
+    "Thresholds": null,
+    "Transport-Mode": null,
+    "Update-3GPP-Access-Forwarding-Action-Information": "Update-3GPP-Access-Forwarding-Action-Information",
+    "Update-Non-3GPP-Access-Forwarding-Action-Information": "Update-Non-3GPP-Access-Forwarding-Action-Information"
+   },
+   "Update-Non-3GPP-Access-Forwarding-Action-Information": {
+    "FAR-ID": null,
+    "Priority": null,
+    "RAT-Type": null,
+    "URR-ID": null,
+    "Weight": null
+   },
+   "Update-PDR": {
+    "Activate-Predefined-Rules": null,
+    "Activation-Time": null,
+    "Deactivate-Predefined-Rules": null,
+    "Deactivation-Time": null,
+    "FAR-ID": null,
+    "IP-Multicast-Addressing-Info-within-PFCP-Session-Establishment-Request": null,
+    "Outer-Header-Removal": null,
+    "PDI": "PDI",
+    "PDR-ID": null,
+    "Precedence": null,
+    "QER-ID": null,
+    "RAT-Type": null,
+    "Transport-Delay-Reporting": "Transport-Delay-Reporting",
+    "URR-ID": null
+   },
+   "Update-QER": {
+    "Averaging-Window": null,
+    "DL-Flow-Level-Marking": null,
+    "GBR": "GBR",
+    "Gate-Status": null,
+    "MBR": "MBR",
+    "PDU-Set-Importance-for-N6-unmarked-PDUs": null,
+    "Packet-Rate": null,
+    "Paging-Policy-Indicator": null,
+    "QER-Control-Indications": null,
+    "QER-Correlation-ID": null,
+    "QER-ID": null,
+    "QFI": null,
+    "RQI": null
+   },
+   "Update-SRR": {
+    "Access-Availability-Control-Information": "Access-Availability-Control-Information",
+    "Direct-Reporting-Information": "Direct-Reporting-Information",
+    "QoS-Monitoring-per-QoS-flow-Control-Information": "QoS-Monitoring-per-QoS-flow-Control-Information",
+    "SRR-ID": null,
+    "Traffic-Parameter-Measurement-Control-Information": "Traffic-Parameter-Measurement-Control-Information"
+   },
+   "Update-Traffic-Endpoint": {
+    "3GPP-Interface-Type": null,
+    "F-TEID": "F-TEID",
+    "Framed-IPv6-Route": null,
+    "Framed-Route": null,
+    "Framed-Routing": null,
+    "Network-Instance": null,
+    "QFI": null,
+    "RAT-Type": null,
+    "Redundant-Transmission-Parameters": "Redundant-Transmission-Parameters",
+    "Traffic-Endpoint-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "Update-URR": {
+    "Additional-Monitoring-Time": "Additional-Monitoring-Time",
+    "Aggregated-URRs": "Aggregated-URRs",
+    "Application-ID": null,
+    "Dropped-DL-Traffic-Threshold": null,
+    "Ethernet-Inactivity-Timer": null,
+    "Event-Quota": null,
+    "Event-Threshold": null,
+    "FAR-ID": null,
+    "Inactivity-Detection-Time": null,
+    "Linked-URR-ID": null,
+    "Measurement-Method": null,
+    "Measurement-Period": null,
+    "Monitoring-Time": null,
+    "Number-of-Reports": null,
+    "Quota-Holding-Time": null,
+    "Quota-Validity-Time": null,
+    "Reporting-Triggers": null,
+    "SDF-Filter": null,
+    "Subsequent-Event-Quota": null,
+    "Subsequent-Event-Threshold": null,
+    "Subsequent-Time-Quota": null,
+    "Subsequent-Time-Threshold": null,
+    "Subsequent-Volume-Quota": "Subsequent-Volume-Quota",
+    "Subsequent-Volume-Threshold": "Subsequent-Volume-Threshold",
+    "Time-Quota": null,
+    "Time-Quota-Mechanism": null,
+    "Time-Threshold": null,
+    "URR-ID": null,
+    "User-Plane-Inactivity-Timer": null,
+    "Volume-Quota": "Volume-Quota",
+    "Volume-Threshold": "Volume-Threshold"
+   },
+   "Updated-PDR": {
+    "F-TEID": "F-TEID",
+    "PDR-ID": null,
+    "UE-IP-Address": "UE-IP-Address"
+   },
+   "Usage-Report-Session-Deletion-Response": {
+    "Duration-Measurement": null,
+    "End-Time": null,
+    "Ethernet-Traffic-Information": "Ethernet-Traffic-Information",
+    "Start-Time": null,
+    "Time-of-First-Packet": null,
+    "Time-of-Last-Packet": null,
+    "UR-SEQN": null,
+    "URR-ID": null,
+    "Usage-Information": null,
+    "Usage-Report-Trigger": null,
+    "Volume-Measurement": "Volume-Measurement"
+   },
+   "Usage-Report-Session-Modification-Response": {
+    "Duration-Measurement": null,
+    "End-Time": null,
+    "Ethernet-Traffic-Information": "Ethernet-Traffic-Information",
+    "Query-URR-Reference": null,
+    "Start-Time": null,
+    "Time-of-First-Packet": null,
+    "Time-of-Last-Packet": null,
+    "UR-SEQN": null,
+    "URR-ID": null,
+    "Usage-Information": null,
+    "Usage-Report-Trigger": null,
+    "Volume-Measurement": "Volume-Measurement"
+   },
+   "Usage-Report-Session-Report-Request": {
+    "Application-Detection-Information": "Application-Detection-Information",
+    "Duration-Measurement": null,
+    "End-Time": null,
+    "Ethernet-Traffic-Information": "Ethernet-Traffic-Information",
+    "Join-IP-Multicast-Information-IE-within-Usage-Report": "Join-IP-Multicast-Information-IE-within-Usage-Report",
+    "Leave-IP-Multicast-Information-IE-within-Usage-Report": "Leave-IP-Multicast-Information-IE-within-Usage-Report",
+    "Network-Instance": null,
+    "Predefined-Rules-Name": null,
+    "Query-URR-Reference": null,
+    "Start-Time": null,
+    "Time-Stamp": null,
+    "Time-of-First-Packet": null,
+    "Time-of-Last-Packet": null,
+    "UE-IP-Address": "UE-IP-Address",
+    "UR-SEQN": null,
+    "URR-ID": null,
+    "Usage-Information": null,
+    "Usage-Report-Trigger": null,
+    "Volume-Measurement": "Volume-Measurement"
+   },
+   "User-Plane-Path-Failure-Report": {
+    "Remote-GTP-U-Peer": null
+   },
+   "User-Plane-Path-Recovery-Report": {
+    "Remote-GTP-U-Peer": null
+   },
+   "Volume-Measurement": {
+    "downlink": null,
+    "packets_downlink": null,
+    "packets_total": null,
+    "packets_uplink": null,
+    "total": null,
+    "uplink": null
+   },
+   "Volume-Quota": {
+    "downlink": null,
+    "total": null,
+    "uplink": null
+   },
+   "Volume-Threshold": {
+    "downlink": null,
+    "total": null,
+    "uplink": null
+   }
+  }
+ },
+ "SIP": {
+  "messages": {
+   "ACK": "request",
+   "BYE": "request",
+   "BYE-response": "response",
+   "CANCEL": "request",
+   "CANCEL-response": "response",
+   "INFO": "request",
+   "INFO-response": "response",
+   "INVITE": "request",
+   "INVITE-response": "response",
+   "MESSAGE": "request",
+   "MESSAGE-response": "response",
+   "NOTIFY": "request",
+   "NOTIFY-response": "response",
+   "OPTIONS": "request",
+   "OPTIONS-response": "response",
+   "PRACK": "request",
+   "PRACK-response": "response",
+   "PUBLISH": "request",
+   "PUBLISH-response": "response",
+   "REFER": "request",
+   "REFER-response": "response",
+   "REGISTER": "request",
+   "REGISTER-response": "response",
+   "SERVICE": "request",
+   "SERVICE-response": "response",
+   "SUBSCRIBE": "request",
+   "SUBSCRIBE-response": "response",
+   "UPDATE": "request",
+   "UPDATE-response": "response"
+  },
+  "types": {
+   "header field": {
+    "value": null
+   },
+   "media": {
+    "bandwidth": null,
+    "codec": null,
+    "port": null
+   },
+   "request": {
+    "Accept": "header field",
+    "Accept-Contact": "header field",
+    "Accept-Encoding": "header field",
+    "Accept-Language": "header field",
+    "Additional-Identity": "header field",
+    "Alert-Info": "header field",
+    "Allow": "header field",
+    "Allow-Events": "header field",
+    "Answer-Mode": "header field",
+    "Attestation-Info": "header field",
+    "CSeq": "header field",
+    "Call-ID": "header field",
+    "Call-Info": "header field",
+    "Cellular-Network-Info": "header field",
+    "Contact": "header field",
+    "Content-Disposition": "header field",
+    "Content-Encoding": "header field",
+    "Content-ID": "header field",
+    "Content-Language": "header field",
+    "Content-Length": "header field",
+    "Content-Transfer-Encoding": "header field",
+    "Content-Type": "header field",
+    "DC-Info": "header field",
+    "Date": "header field",
+    "Diversion": "header field",
+    "Error-Info": "header field",
+    "Event": "header field",
+    "Expires": "header field",
+    "Feature-Caps": "header field",
+    "Flow-Timer": "header field",
+    "From": "header field",
+    "Geolocation": "header field",
+    "Geolocation-Routing": "header field",
+    "Handover-Info": "header field",
+    "History-Info": "header field",
+    "Host": "header field",
+    "Identity": "header field",
+    "Identity-Info": "header field",
+    "In-Reply-To": "header field",
+    "Info-Package": "header field",
+    "Join": "header field",
+    "MIME-Version": "header field",
+    "Max-Forwards": "header field",
+    "Min-Expires": "header field",
+    "Min-SE": "header field",
+    "Organization": "header field",
+    "Origin": "header field",
+    "Origination-Id": "header field",
+    "P-Access-Network-Info": "header field",
+    "P-Asserted-Identity": "header field",
+    "P-Asserted-Service": "header field",
+    "P-Associated-URI": "header field",
+    "P-Called-Party-ID": "header field",
+    "P-Charging-Function-Addresses": "header field",
+    "P-Charging-Vector": "header field",
+    "P-Early-Media": "header field",
+    "P-Media-Authorization": "header field",
+    "P-Preferred-Identity": "header field",
+    "P-Preferred-Service": "header field",
+    "P-Private-Network-Indication": "header field",
+    "P-Profile-Key": "header field",
+    "P-Served-User": "header field",
+    "P-User-Database": "header field",
+    "P-Visited-Network-ID": "header field",
+    "Path": "header field",
+    "Priority": "header field",
+    "Priority-Share": "header field",
+    "Priority-Verstat": "header field",
+    "Priv-Answer-Mode": "header field",
+    "Privacy": "header field",
+    "Proxy-Require": "header field",
+    "RAck": "header field",
+    "RSeq": "header field",
+    "Reason": "header field",
+    "Record-Route": "header field",
+    "Recv-Info": "header field",
+    "Refer-Sub": "header field",
+    "Refer-To": "header field",
+    "Referred-By": "header field",
+    "Reject-Contact": "header field",
+    "Relayed-Charge": "header field",
+    "Remote-Party-ID": "header field",
+    "Replaces": "header field",
+    "Reply-To": "header field",
+    "Request-Disposition": "header field",
+    "Require": "header field",
+    "Resource-Priority": "header field",
+    "Resource-Share": "header field",
+    "Response-Source": "header field",
+    "Restoration-Info": "header field",
+    "Retry-After": "header field",
+    "Route": "header field",
+    "SIP-ETag": "header field",
+    "SIP-If-Match": "header field",
+    "Sec-WebSocket-Accept": "header field",
+    "Sec-WebSocket-Key": "header field",
+    "Sec-WebSocket-Key1": "header field",
+    "Sec-WebSocket-Key2": "header field",
+    "Server": "header field",
+    "Service-Interact-Info": "header field",
+    "Service-Route": "header field",
+    "Session-Expires": "header field",
+    "Session-ID": "header field",
+    "Subject": "header field",
+    "Subscription-State": "header field",
+    "Supported": "header field",
+    "Target-Dialog": "header field",
+    "Timestamp": "header field",
+    "To": "header field",
+    "Unsupported": "header field",
+    "User-Agent": "header field",
+    "User-to-User": "header field",
+    "Via": "header field",
+    "Warning": "header field",
+    "method": null,
+    "requestUri": null,
+    "sdp": "sdp"
+   },
+   "response": {
+    "Accept": "header field",
+    "Accept-Contact": "header field",
+    "Accept-Encoding": "header field",
+    "Accept-Language": "header field",
+    "Additional-Identity": "header field",
+    "Alert-Info": "header field",
+    "Allow": "header field",
+    "Allow-Events": "header field",
+    "Answer-Mode": "header field",
+    "Attestation-Info": "header field",
+    "CSeq": "header field",
+    "Call-ID": "header field",
+    "Call-Info": "header field",
+    "Cellular-Network-Info": "header field",
+    "Contact": "header field",
+    "Content-Disposition": "header field",
+    "Content-Encoding": "header field",
+    "Content-ID": "header field",
+    "Content-Language": "header field",
+    "Content-Length": "header field",
+    "Content-Transfer-Encoding": "header field",
+    "Content-Type": "header field",
+    "DC-Info": "header field",
+    "Date": "header field",
+    "Diversion": "header field",
+    "Error-Info": "header field",
+    "Event": "header field",
+    "Expires": "header field",
+    "Feature-Caps": "header field",
+    "Flow-Timer": "header field",
+    "From": "header field",
+    "Geolocation": "header field",
+    "Geolocation-Routing": "header field",
+    "Handover-Info": "header field",
+    "History-Info": "header field",
+    "Host": "header field",
+    "Identity": "header field",
+    "Identity-Info": "header field",
+    "In-Reply-To": "header field",
+    "Info-Package": "header field",
+    "Join": "header field",
+    "MIME-Version": "header field",
+    "Max-Forwards": "header field",
+    "Min-Expires": "header field",
+    "Min-SE": "header field",
+    "Organization": "header field",
+    "Origin": "header field",
+    "Origination-Id": "header field",
+    "P-Access-Network-Info": "header field",
+    "P-Asserted-Identity": "header field",
+    "P-Asserted-Service": "header field",
+    "P-Associated-URI": "header field",
+    "P-Called-Party-ID": "header field",
+    "P-Charging-Function-Addresses": "header field",
+    "P-Charging-Vector": "header field",
+    "P-Early-Media": "header field",
+    "P-Media-Authorization": "header field",
+    "P-Preferred-Identity": "header field",
+    "P-Preferred-Service": "header field",
+    "P-Private-Network-Indication": "header field",
+    "P-Profile-Key": "header field",
+    "P-Served-User": "header field",
+    "P-User-Database": "header field",
+    "P-Visited-Network-ID": "header field",
+    "Path": "header field",
+    "Priority": "header field",
+    "Priority-Share": "header field",
+    "Priority-Verstat": "header field",
+    "Priv-Answer-Mode": "header field",
+    "Privacy": "header field",
+    "Proxy-Require": "header field",
+    "RAck": "header field",
+    "RSeq": "header field",
+    "Reason": "header field",
+    "Record-Route": "header field",
+    "Recv-Info": "header field",
+    "Refer-Sub": "header field",
+    "Refer-To": "header field",
+    "Referred-By": "header field",
+    "Reject-Contact": "header field",
+    "Relayed-Charge": "header field",
+    "Remote-Party-ID": "header field",
+    "Replaces": "header field",
+    "Reply-To": "header field",
+    "Request-Disposition": "header field",
+    "Require": "header field",
+    "Resource-Priority": "header field",
+    "Resource-Share": "header field",
+    "Response-Source": "header field",
+    "Restoration-Info": "header field",
+    "Retry-After": "header field",
+    "Route": "header field",
+    "SIP-ETag": "header field",
+    "SIP-If-Match": "header field",
+    "Sec-WebSocket-Accept": "header field",
+    "Sec-WebSocket-Key": "header field",
+    "Sec-WebSocket-Key1": "header field",
+    "Sec-WebSocket-Key2": "header field",
+    "Server": "header field",
+    "Service-Interact-Info": "header field",
+    "Service-Route": "header field",
+    "Session-Expires": "header field",
+    "Session-ID": "header field",
+    "Subject": "header field",
+    "Subscription-State": "header field",
+    "Supported": "header field",
+    "Target-Dialog": "header field",
+    "Timestamp": "header field",
+    "To": "header field",
+    "Unsupported": "header field",
+    "User-Agent": "header field",
+    "User-to-User": "header field",
+    "Via": "header field",
+    "Warning": "header field",
+    "method": null,
+    "sdp": "sdp",
+    "status": null
+   },
+   "sdp": {
+    "application": "media",
+    "audio": "media",
+    "image": "media",
+    "message": "media",
+    "text": "media",
+    "video": "media"
+   }
+  }
+ }
+}

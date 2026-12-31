@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { call, type ApiResult } from './api';
 import { prune, SchemaForm } from './forms/SchemaForm';
+import { FunctionName } from './forms/told';
 import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
 import { ProductView } from './products';
@@ -445,7 +446,9 @@ export function ConfigScreen({ can }: { can: (permission: string) => boolean }) 
                 ? 'This component has never started: these are its shipped settings'
                 : 'Read-only'} -- applies on: {view.apply}
           </p>
-          <SchemaForm schema={schema} data={data} readonly={!view.editable || !canChange} onChange={(d) => setData(d)} />
+          <FunctionName.Provider value={nf === 'nwdaf-mtlf' ? 'nwdaf' : nf}>
+            <SchemaForm schema={schema} data={data} readonly={!view.editable || !canChange} onChange={(d) => setData(d)} />
+          </FunctionName.Provider>
           {view.editable && canChange && (
             <>
               <label>

@@ -288,4 +288,46 @@ std::optional<std::string> unknown_parameter(const std::string& message,
                                                                   "parameter");
 }
 
+json parameters() {
+    json fields = json::object();
+    const auto add = [&](std::string_view name) {
+        if (!name.empty() && !one_of(kSecret, name)) {
+            fields[std::string(name)] = "header field";
+        }
+    };
+    for (int type = 0; type < resip::Headers::MAX_HEADERS; ++type) {
+        const auto& name = resip::Headers::getHeaderName(static_cast<resip::Headers::Type>(type));
+        if (!name.empty() && name != "RESIP_DO_NOT_USE") { // a place in its table, no field
+            add({name.data(), name.size()});
+        }
+    }
+    std::ranges::for_each(kMore, add);
+    fields["method"] = nullptr;
+    json types{{"header field", {{"value", nullptr}}}, {"sdp", json::object()}};
+    for (const auto part : kOfMedia) {
+        types["media"][std::string(part)] = nullptr;
+    }
+    for (const auto kind : kMedia) {
+        types["sdp"][std::string(kind)] = "media";
+    }
+    fields["sdp"] = "sdp";
+    types["response"] = types["request"] = fields;
+    types["request"]["requestUri"] = nullptr;
+    types["response"]["status"] = nullptr;
+    json messages = json::object();
+    for (int type = 0; type < resip::MAX_METHODS; ++type) {
+        const auto method = static_cast<resip::MethodTypes>(type);
+        const auto& name = resip::getMethodName(method);
+        if (method == resip::UNKNOWN || method == resip::RESPONSE || name.empty()) {
+            continue;
+        }
+        const std::string text(name.data(), name.size());
+        messages[text] = "request";
+        if (method != resip::ACK) {
+            messages[text + std::string(kResponse)] = "response";
+        }
+    }
+    return {{"messages", messages}, {"types", types}};
+}
+
 } // namespace ims_sip

@@ -37,4 +37,8 @@ bool has_ciphered_part(const std::vector<std::uint8_t>& plain);
 std::optional<std::string> unknown_parameter(const std::string& message,
                                              const std::string& json_pointer);
 
+// What a rule can name, for the console (ADR-1051): {"messages": {name: type}, "types": {type:
+// {member: type, or null for a value}}}. The first entry of a list is the member "0".
+nlohmann::json parameters();
+
 } // namespace nas_json

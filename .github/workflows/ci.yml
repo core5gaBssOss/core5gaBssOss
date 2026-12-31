@@ -197,6 +197,7 @@ jobs:
           python3 gui/schema-gen/derive_product_templates.py . gui/web/src/schemas/product-templates.json --check
           "$RUNNER_TEMP/pw/bin/pip" -q install pyyaml
           "$RUNNER_TEMP/pw/bin/python" gui/schema-gen/derive_charging_parameters.py . gui/web/src/schemas/charging-parameters.json --check
+          "$RUNNER_TEMP/pw/bin/python" gui/schema-gen/derive_told_parameters.py . gui/web/src/schemas/told-parameters.json --check
 
   build:
     # ADR-0469: after `lint` (fast, catches formatting/tidy/diagram drift first) and only when code changed.

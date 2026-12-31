@@ -28,4 +28,9 @@ nlohmann::json message_json(const resip::SipMessage& message);
 std::optional<std::string> unknown_parameter(const std::string& message,
                                              const std::string& json_pointer);
 
+// What a rule can name, for the console (ADR-1051): {"messages": {name: type}, "types": {type:
+// {member: type, or null for a value}}}. The parameters of a header field
+// beside its value are not in it.
+nlohmann::json parameters();
+
 } // namespace ims_sip
