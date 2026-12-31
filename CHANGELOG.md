@@ -159,6 +159,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **Open files:** a CHF with many busy Diameter connections used up its 1,024 open files and refused customers. Every
+  program now raises that limit when it starts ([ADR-1060](docs/decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md)).
 - **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the
   archive was written were deleted without being archived, and four columns were not in the archive. Affects v0.1.0 to
   v0.4.0 ([ADR-0283](docs/decisions/archive/ADR-0283-cdr-retention-and-archival-p14-archive-first-delete-second.md)).
