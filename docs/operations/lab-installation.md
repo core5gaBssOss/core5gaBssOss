@@ -9,7 +9,8 @@ on one Linux machine with Docker Compose. It is a lab: one host, test keys, test
   `python3`, `openssl`. No other compiler or library: the images build everything.
 - Memory: 30 GB was enough. Less was not tried. Disk: about 60 GB free for the build.
 - The internet, for the first build. The ports in `deploy/docker/docker-compose.yml` must be free,
-  and so must the network 172.30.0.0/24.
+  and so must the network 172.30.0.0/24. For another one, `export LAB_SUBNET=172.31.9.0/24` before every `make lab-...`.
+- All ports are open on this machine only (127.0.0.1). `export LAB_BIND=0.0.0.0` opens them to others: the databases too.
 - Your user in the group `docker`. Nothing below needs `sudo`.
 
 ## Install
@@ -46,6 +47,15 @@ make lab-build-fast LAB_BUILD_JOBS=8 && make lab-up && make lab-registered &&
 The last line must be `PASS: the charging record has <n> octets`. The phone registered, sent and
 received packets, and its charging record has exactly the octets that the phone counted. The first
 time it also creates test prices and a test balance.
+
+## The operator console
+
+```bash
+make lab-operators
+```
+
+It makes two test logins and prints how to open the console: `operator.lab` sees all screens and proposes changes, `approver.lab`
+approves them. Both need a password, a code that is new every 30 seconds, and the certificate of the terminal in the browser.
 
 ## IPv6 (optional, off by default)
 

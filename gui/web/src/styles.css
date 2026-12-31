@@ -9,6 +9,8 @@ input, select, textarea { padding: 4px 6px; border: 1px solid #b8c0cc; border-ra
 fieldset.object-control { border: 1px solid #d5dae1; margin: 8px 0; padding: 8px; }
 .control { display: flex; flex-direction: column; margin: 6px 0; }
 .validation { color: #a4262c; font-size: 0.85rem; }
+.validation.input-description { color: #4a5563; }
+.control input[type='checkbox'] { align-self: flex-start; }
 input.secret { -webkit-text-security: disc; font-family: monospace; }
 textarea.json { font-family: monospace; min-height: 3em; }
 textarea.json.invalid { border-color: #a4262c; }

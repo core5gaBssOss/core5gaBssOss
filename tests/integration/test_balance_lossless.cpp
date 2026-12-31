@@ -231,6 +231,44 @@ TEST_F(BalanceLossless, ChargingDataRefIsStoredAndSumsPerSession) {
                                 "or default to an empty string that would collide with a real ref";
 }
 
+// ADR-1041: 0.1 + 0.1 + 0.1 is 0.30000000000000004 as binary numbers, and the balance holds 0.3.
+TEST_F(BalanceLossless, ASessionGivesBackAllItHoldsAlthoughItsSumIsAHairOff) {
+    const auto of = [](double amount) {
+        bss_sid::ReserveBalance r;
+        r.bucket = bss_sid::BucketRef{"test-bal-hair", std::nullopt, std::nullopt};
+        r.amount = bss_sid::Quantity{amount, "USD"};
+        return r;
+    };
+    const auto has = [this](const char* remaining, const char* reserved) {
+        pqxx::connection c(conninfo());
+        pqxx::work t(c);
+        EXPECT_TRUE(t.exec("SELECT remaining_value_amount = $1 AND reserved_value_amount = $2 FROM "
+                           "balance_mgmt.bucket WHERE id = 'test-bal-hair'",
+                           pqxx::params{remaining, reserved})
+                        .one_field()
+                        .as<bool>())
+            << remaining << " and " << reserved;
+    };
+    provisioned_bucket("test-bal-hair", 10.0);
+    ASSERT_GT(0.1 + 0.1 + 0.1, 0.3);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_TRUE(store.reserve(of(0.1), "hair-above").succeeded);
+    }
+    ASSERT_TRUE(store.reserve(of(1.0), "another session").succeeded);
+    const auto above =
+        store.reserve(of(-(0.1 + 0.1 + 0.1)), "hair-above", std::nullopt, /*debit=*/0.2);
+    EXPECT_TRUE(above.succeeded);
+    has("8.8", "1.0"); // and nothing of the other session
+
+    ASSERT_TRUE(store.reserve(of(0.3), "hair-below").succeeded);
+    EXPECT_TRUE(store.reserve(of(-0.29999999999999993), "hair-below").succeeded);
+    has("8.8", "1.0"); // no dust stays
+
+    ASSERT_TRUE(store.reserve(of(0.3), "more").succeeded);
+    EXPECT_TRUE(store.reserve(of(-0.2), "more").succeeded);
+    has("8.7", "1.1"); // a part is a part
+}
+
 TEST_F(BalanceLossless, ParallelReservesNeverOverdraw) {
     provisioned_bucket("test-bal-race", 100.0);
     std::atomic<int> ok{0};
