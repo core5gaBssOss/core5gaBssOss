@@ -4626,7 +4626,7 @@ process (all 6 routes correct), fixed in the test, not the server. See ADR-0235 
 
 | Requirement | Test |
 |---|---|
-| `GetSupiOrGpsi` real 200 with the real seeded gpsi for a SUPI-shaped, known ueId | `UdmSdmGapClosure236Integration.IdentifierLookupOpsReturnRealGpsiDataAndDiscloseReverseGap`: real 200, `IdTranslationResult.gpsi` == the exact seeded `msisdn-...` value |
+| `GetSupiOrGpsi` real 200 with the real seeded gpsi for a SUPI-shaped, known ueId | `UdmSdmGapClosure236Integration.IdentifierLookupOpsReturnRealData`: real 200, `IdTranslationResult.gpsi` == the exact seeded `msisdn-...` value |
 | `GetSupiOrGpsi` real 404 for an unknown SUPI-shaped ueId, and real 404 (disclosed deferred item) for a GPSI-shaped ueId | same test: both real 404 |
 | `GetMultipleIdentifiers` real `ueIdGpsiList` populated with real seeded gpsis for a `supi-list` covering both seeded SUPIs | same test: real 200, both SUPIs' `gpsiList` entries match the exact seeded values |
 | `GetMultipleIdentifiers` real honest-empty result with no params | same test: real 200, both `ueIdList`/`ueIdGpsiList` absent |
