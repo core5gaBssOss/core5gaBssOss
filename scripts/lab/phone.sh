@@ -5,7 +5,7 @@
 #   make lab-phone                 with the UERANSIM of simulators/ransim/fetch-and-build.sh
 #   make lab-phone RANSIM=<dir>    with another build: the folder of nr-gnb, nr-ue and nr-cli
 #
-# The first run on an empty lab creates the prices and gives the test customer a balance
+# The first run on a lab without a price for data creates the prices and gives the test customer a balance
 # (scripts/e2e-voice/seed-voice-data-offering.sh: test data, not a tariff).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -51,8 +51,11 @@ warning() {
     echo "a public warning reached the gNB"
 }
 
+# Not "no price at all": an operator may have made a product on the console before the first phone.
 prices=$(docker exec "$(container postgres-chf)" psql -U postgres -d charging -Atc \
-    'SELECT count(*) FROM product_catalog.product_offering_price')
+    "SELECT count(*) FROM product_catalog.prod_spec_char_value_use u
+     JOIN product_catalog.char_value_specification v ON v.char_value_use_id = u.id
+     WHERE u.name = 'ratingGroup' AND v.value = '1'") || fail "the prices could not be read"
 if [ "$prices" = 0 ]; then
     docker run --rm --network "$net" -v "$PWD/scripts:/w/scripts:ro" -v "${project}_certs_data:/c:ro" "$image" sh -ec '
         mkdir -p /w/certs/hello-nf /w/certs/ca; cp /c/nrf/*.pem /w/certs/hello-nf/; cp /c/ca/ca.crt /w/certs/ca/

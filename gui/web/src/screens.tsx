@@ -24,8 +24,8 @@ function Result({ r }: { r: ApiResult | null }) {
   if (!r) return null;
   return (
     <div className={r.ok ? 'result ok' : 'result err'}>
-      <strong>HTTP {r.status}</strong>
-      <pre>{JSON.stringify(r.body, null, 2)}</pre>
+      <strong>{r.status === 0 ? String((r.body as { detail?: string }).detail) : `HTTP ${r.status}`}</strong>
+      {r.status !== 0 && <pre>{JSON.stringify(r.body, null, 2)}</pre>}
     </div>
   );
 }

@@ -158,7 +158,8 @@ export function Sent({ r }: { r: ApiResult | null }) {
     <p role="status">Sent. It waits for a second person under Approvals.</p>
   ) : (
     <p role="alert" className="errors">
-      Not sent: {body?.validationErrors?.join('; ') ?? body?.detail ?? `HTTP ${r.status}`}
+      {r.status === 0 ? '' : 'Not sent: '}
+      {body?.validationErrors?.join('; ') ?? body?.detail ?? `HTTP ${r.status}`}
     </p>
   );
 }
