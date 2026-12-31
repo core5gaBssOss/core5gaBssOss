@@ -55,6 +55,7 @@ namespace nf_config {
 // project already applies to Redis::ping() at startup, rather than silently falling back to any
 // value not actually present in a config source.
 inline nlohmann::json load(const std::string& service_name, const std::string& config_dir) {
+    raise_open_files_limit(); // here, because every program starts with it
     std::string env_var_name = service_name;
     for (auto& c : env_var_name) {
         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));

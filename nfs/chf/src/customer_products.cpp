@@ -151,8 +151,9 @@ CustomerProducts::find(sbi_core::http2::Client& client, const std::string& supi,
             spdlog::warn("chf: malformed Subscriber for {}: {}", supi, e.what());
         }
     }
-    spdlog::warn("chf: subscriber-management gave no usable answer for {}: {}",
+    spdlog::warn("chf: subscriber-management gave no usable answer for {} ({}): {}",
                  supi,
+                 resp.has_value() ? "HTTP " + std::to_string(resp->status) : resp.error(),
                  last.has_value() ? "using the products last known"
                                   : "products unknown, granting nothing");
     return last.has_value() ? std::optional(without_ended(*last, std::time(nullptr))) : last;

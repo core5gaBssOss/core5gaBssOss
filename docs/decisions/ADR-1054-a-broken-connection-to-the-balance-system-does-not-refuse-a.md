@@ -23,7 +23,7 @@
 
 **Limits.**
 
-- Why the connection broke is not known. If it happens again, the log says it.
+- Why the connection broke was not known. It happened again, and the log said it: the CHF very probably had no open files left, so no connection broke (ADR-1060).
 - Every other status than 200 below 500 still means "the customer's own balance".
 
 **Verified:** `ChfBalanceRequest.*` through a connection that is cut after the server has carried out the request: no answer without the repetition, an answer with it; one repetition only; none after a timeout or a 500. `test_equal_plan.py`: the other customers go on after one without units over Diameter and over CAP. That a reservation with the same key holds the money once was tested before (ADR-0862). In an empty Compose installation with every function: 52,750 of 52,750 CDRs of 1,080 customers in 500 cases and segments, no wrong charge and no wrong balance.

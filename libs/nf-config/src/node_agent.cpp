@@ -5,16 +5,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -258,14 +261,32 @@ std::string node_name(const std::string& service, const std::string& file) {
     return stem.starts_with(service + "-") ? stem : service;
 }
 
-namespace {} // namespace
-
 std::string variable_of(const std::string& service, const std::string& key) {
     auto out = service + "_" + key;
     std::ranges::transform(out, out.begin(), [](unsigned char c) {
         return c == '-' ? '_' : static_cast<char>(std::toupper(c));
     });
     return out;
+}
+
+std::uint64_t raise_open_files_limit() {
+    constexpr rlim_t kMost = 1U << 20U;
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+        spdlog::warn("open files: the limit is not known: {}", std::strerror(errno));
+        return 0;
+    }
+    if (const auto wanted = std::min(limit.rlim_max, kMost); limit.rlim_cur < wanted) {
+        const auto before = limit.rlim_cur;
+        limit.rlim_cur = wanted;
+        if (::setrlimit(RLIMIT_NOFILE, &limit) == 0) {
+            spdlog::info("open files: the limit is raised from {} to {}", before, wanted);
+        } else {
+            spdlog::warn("open files: the limit stays {}: {}", before, std::strerror(errno));
+            limit.rlim_cur = before;
+        }
+    }
+    return limit.rlim_cur;
 }
 
 bool is_local(const std::string& setting) {
