@@ -17,6 +17,6 @@ target_include_directories(nf_config_agent PUBLIC include)
 target_compile_features(nf_config_agent PUBLIC cxx_std_23)
 target_link_libraries(nf_config_agent
     PUBLIC nlohmann_json::nlohmann_json spdlog::spdlog
-    PRIVATE CURL::libcurl)
+    PRIVATE CURL::libcurl 5gc_project_options) # its sanitizers too: they must see all of a program
 
 target_link_libraries(nf_config INTERFACE nlohmann_json::nlohmann_json nf_config_agent)

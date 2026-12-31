@@ -5928,3 +5928,5 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1037 | The SMF takes other DNS servers and edge sites while it runs, for sessions that start then. Test: `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1038 | The NSSF and the AMF take other slices while they run. Test: `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1039 | A GET that met the end of a kept connection is asked once more. Test: `test_http2_client_ended_connection.cpp`. Accepted. |
+| ADR-1042 | Every parameter of N40, Gy/Ro and CAP in a price: any depth, names with stars, tests. Tests: `test_charging_scope.cpp`, `test_charging_condition.cpp`, `test_protocol_attributes.cpp`; the list of names is checked in CI. Accepted. |
+| ADR-1043 | Products, purses and facts on the operator's screens, ready products, and the check that every rule has a field. Tests: `test_products.cpp`, `test_bff_security.cpp`, `render_smoke.py`, `check_product_schema.py`. Accepted. |

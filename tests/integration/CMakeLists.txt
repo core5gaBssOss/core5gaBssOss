@@ -180,6 +180,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_information.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_condition.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp

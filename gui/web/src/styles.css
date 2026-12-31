@@ -38,3 +38,17 @@ button.tile, button.card { font: inherit; }
 .state.down { color: #a4262c; }
 .state.never { color: #4a5563; }
 label.search { display: block; margin: 12px 0; }
+
+/* products (ADR-1043) */
+.products .fields { display: inline-flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: end; }
+.products .field { display: inline-flex; flex-direction: column; font-size: 0.85rem; }
+.products .price { margin: 0.75rem 0; }
+.products .rule { margin: 0.5rem 0; padding: 0.5rem; border-left: 3px solid currentColor; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+.products .services label { display: inline-block; margin: 0.2rem 0.8rem 0.2rem 0; }
+.products input.short, .products input[type='number'] { width: 7rem; }
+.picker { position: relative; display: inline-block; }
+.picker input { width: 22rem; max-width: 90vw; }
+.picker ul { position: absolute; z-index: 5; margin: 0; padding: 0; list-style: none; max-height: 18rem; overflow: auto; width: 34rem; max-width: 90vw; background: Canvas; color: CanvasText; border: 1px solid; }
+.picker li button { display: block; width: 100%; text-align: left; background: none; color: inherit; border: 0; padding: 0.3rem 0.5rem; overflow-wrap: anywhere; }
+.picker li button:hover, .picker li button:focus { outline: 2px solid; outline-offset: -2px; }
+.product-view ul { margin: 0; padding-left: 1rem; }

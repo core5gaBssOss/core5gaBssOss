@@ -38,6 +38,8 @@
 #include <string>
 #include <vector>
 
+#include "tcap_core/ber.hpp"
+
 namespace diameter_core {
 struct Avp;
 }
@@ -68,9 +70,11 @@ nlohmann::json ro_attributes(const std::vector<diameter_core::Avp>& avps, const 
 // this project's own cap_core, built against vendored material, so naming them invents nothing.
 // Takes the parameters in the types cap_core actually decodes them into: the party numbers are
 // opaque octets (cap_operations.hpp), NOT digit strings, and are not pretended otherwise here.
+// `parameters`: all that the InitialDP carried (ADR-1042).
 nlohmann::json cap_attributes(std::int32_t service_key,
                               const std::vector<std::uint8_t>& called_party_number,
                               const std::optional<std::vector<std::uint8_t>>& calling_party_number,
-                              const std::string& supi);
+                              const std::string& supi,
+                              const std::vector<tcap_core::Tlv>& parameters = {});
 
 } // namespace chf

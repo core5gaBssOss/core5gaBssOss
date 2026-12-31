@@ -321,3 +321,67 @@ TEST(ProtocolAttributes, AnUnknownImsEnumeratedValueIsLeftOutNotGuessed) {
         << "the first Node-Functionality (22) is past TS 32.299 7.2.113's list";
     EXPECT_TRUE(chf::ims_charging_information({}).empty());
 }
+
+// ADR-1042: every parameter, whatever its form.
+TEST(ProtocolAttributes, NumbersOfEightOctetsAndBinaryValuesAreThere) {
+    diameter_core::Avp octets;
+    octets.code = 421; // CC-Total-Octets
+    octets.data = {0, 0, 0, 1, 0, 0, 0, 0};
+    diameter_core::Avp address;
+    address.code = 99;
+    address.data = {0, 1, 10, 0, 0, 1};
+    const auto attrs = chf::gy_attributes({octets, address}, "");
+    EXPECT_EQ(attrs["Gy.avp.421.u64"], 4294967296U);
+    EXPECT_EQ(attrs["Gy.avp.99.hex"], "00010A000001");
+}
+
+TEST(ProtocolAttributes, OneThatComesTwiceHasBothValues) {
+    const auto attrs = chf::gy_attributes({avp(30, "a"), avp(30, "b"), avp(8, "c")}, "");
+    EXPECT_EQ(attrs["Gy.avp.30.0"], "a");
+    EXPECT_EQ(attrs["Gy.avp.30.1"], "b");
+    EXPECT_EQ(attrs["Gy.avp.30"], "b") << "the last, as before";
+    EXPECT_FALSE(attrs.contains("Gy.avp.8.0"));
+}
+
+TEST(ProtocolAttributes, AGroupIsNotAValue) {
+    diameter_core::Avp group;
+    group.code = 456;
+    diameter_core::encode_avp(group.data, avp_u32(432, 7));
+    for (const auto& [name, value] : chf::gy_attributes({group}, "").items()) {
+        EXPECT_FALSE(name.ends_with("456.hex") || name.ends_with("Control.hex")) << name;
+    }
+}
+
+TEST(ProtocolAttributes, EveryParameterOfAnInitialDpIsThere) {
+    using tcap_core::TagClass;
+    using tcap_core::Tlv;
+    const auto field = [](std::uint32_t tag, std::vector<std::uint8_t> value) {
+        return Tlv{TagClass::kContext, false, tag, std::move(value)};
+    };
+    Tlv location{TagClass::kContext, true, 52, {}}; // locationInformation
+    tcap_core::encode_tlv(location.value, Tlv{TagClass::kUniversal, false, 2, {5}}); // its age
+    tcap_core::encode_tlv(location.value, field(1, {0x91, 0x79, 0x19}));
+    Tlv cell{TagClass::kContext, true, 3, {}};
+    tcap_core::encode_tlv(cell.value, field(0, {0x99, 0xF9, 0x07, 0x00, 0xA1, 0x00, 0x01}));
+    tcap_core::encode_tlv(location.value, cell);
+    const auto attrs = chf::cap_attributes(12,
+                                           {},
+                                           std::nullopt,
+                                           "imsi-1",
+                                           {field(0, {12}),
+                                            field(28, {2}),
+                                            field(56, {0x81, 0x09, 0x10, 0xF2}),
+                                            field(58, {}),
+                                            field(99, {0xAB}),
+                                            location});
+    EXPECT_EQ(attrs["CAP.serviceKey"], 12);
+    EXPECT_EQ(attrs["CAP.eventTypeBCSM"], 2);
+    EXPECT_EQ(attrs["CAP.calledPartyBCDNumber.digits"], "90012");
+    EXPECT_EQ(attrs["CAP.callForwardingSS-Pending"], true);
+    EXPECT_EQ(attrs["CAP.99.hex"], "AB") << "one of a later release";
+    EXPECT_EQ(attrs["CAP.locationInformation.vlr-number.digits"], "9791");
+    EXPECT_EQ(attrs["CAP.locationInformation.cellGlobalIdOrServiceAreaIdOrLAI."
+                    "cellGlobalIdOrServiceAreaIdFixedLength.hex"],
+              "99F90700A10001");
+    EXPECT_EQ(attrs["CAP.locationInformation.u2.hex"], "05");
+}

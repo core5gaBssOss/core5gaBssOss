@@ -1,0 +1,387 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "$comment": "ADR-1043. A whole product as an operator sees it; gui/bff/src/products.cpp makes a TMF620 ProductOffering and its ProductOfferingPrices of it, and back. gui/schema-gen/check_product_schema.py compares it with every rule that the CHF reads.",
+ "title": "Product",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "name",
+  "prices"
+ ],
+ "properties": {
+  "name": {
+   "type": "string",
+   "minLength": 1
+  },
+  "description": {
+   "type": "string"
+  },
+  "segment": {
+   "type": "string",
+   "enum": [
+    "consumer",
+    "enterprise"
+   ],
+   "description": "For whom it is. For information: a sale does not check it."
+  },
+  "currency": {
+   "type": "string",
+   "pattern": "^[A-Z]{3}$",
+   "default": "EUR",
+   "description": "Of all its prices. Empty: EUR."
+  },
+  "sellable": {
+   "type": "boolean",
+   "default": true,
+   "description": "New customers can buy it. Empty: yes."
+  },
+  "speedProfile": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9._-]{1,128}$",
+   "description": "The profile with the speed and its steps, from the settings of the provisioning."
+  },
+  "term": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "amount",
+    "unit",
+    "price"
+   ],
+   "description": "A pass or a package: paid once, and it ends.",
+   "properties": {
+    "amount": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 3650
+    },
+    "unit": {
+     "type": "string",
+     "enum": [
+      "minute",
+      "hour",
+      "day",
+      "week"
+     ]
+    },
+    "price": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Paid when it is bought, and again when it is renewed."
+    }
+   }
+  },
+  "prices": {
+   "type": "array",
+   "minItems": 1,
+   "maxItems": 100,
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "name",
+     "services",
+     "amount",
+     "unit",
+     "price"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "As it is on the bill."
+     },
+     "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "x-services": true,
+      "description": "The rating groups that this price is for."
+     },
+     "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "How much the price is for: 1 GB, 60 minutes, 100 requests."
+     },
+     "unit": {
+      "type": "string",
+      "enum": [
+       "GB",
+       "MB",
+       "SEC",
+       "MIN",
+       "HOUR",
+       "DAY",
+       "UNIT"
+      ],
+      "description": "UNIT is one message or one request."
+     },
+     "price": {
+      "type": "number",
+      "minimum": 0
+     },
+     "when": {
+      "type": "array",
+      "x-parameters": true,
+      "description": "Only when all of these are true. The first price of the product that fits is used, so the closest one stands first.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "parameter",
+        "test"
+       ],
+       "properties": {
+        "parameter": {
+         "type": "string",
+         "minLength": 1,
+         "x-parameter": "any",
+         "description": "Any parameter of a charging protocol, or a fact."
+        },
+        "test": {
+         "type": "string",
+         "enum": [
+          "is",
+          "isNot",
+          "atLeast",
+          "atMost",
+          "between",
+          "startsWith",
+          "isThere",
+          "isMissing"
+         ]
+        },
+        "value": {
+         "description": "The value to compare with: a text, a number, yes or no; a list is any of them; two numbers for between."
+        }
+       }
+      }
+     },
+     "included": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "amount",
+       "unit"
+      ],
+      "description": "So much is in the product and costs nothing more.",
+      "properties": {
+       "name": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9-]{1,64}$",
+        "description": "Prices with the same name use one amount."
+       },
+       "amount": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "GB",
+         "MB",
+         "SEC",
+         "MIN",
+         "HOUR",
+         "UNIT"
+        ]
+       },
+       "then": {
+        "type": "string",
+        "enum": [
+         "pay",
+         "stop"
+        ],
+        "description": "What happens when it is used up."
+       }
+      }
+     },
+     "chargedWhile": {
+      "type": "object",
+      "description": "The time in which this is so is paid, the rest is not.",
+      "additionalProperties": false,
+      "required": [
+       "fact",
+       "test"
+      ],
+      "properties": {
+       "fact": {
+        "type": "string",
+        "minLength": 1,
+        "x-parameter": "fact",
+        "description": "What the network tells the charging system."
+       },
+       "test": {
+        "type": "string",
+        "enum": [
+         "is",
+         "isNot"
+        ]
+       },
+       "value": {
+        "description": "The value to compare with: a text, a number, yes or no; a list is any of them; two numbers for between."
+       },
+       "otherwisePercent": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "How much of the price is paid when it is not so. Empty: nothing."
+       }
+      }
+     },
+     "chargedIf": {
+      "type": "object",
+      "description": "It is paid only if this is so at the end.",
+      "additionalProperties": false,
+      "required": [
+       "fact",
+       "test"
+      ],
+      "properties": {
+       "fact": {
+        "type": "string",
+        "minLength": 1,
+        "x-parameter": "fact",
+        "description": "What the network tells the charging system."
+       },
+       "test": {
+        "type": "string",
+        "enum": [
+         "is",
+         "isNot"
+        ]
+       },
+       "value": {
+        "description": "The value to compare with: a text, a number, yes or no; a list is any of them; two numbers for between."
+       },
+       "otherwisePercent": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "How much of the price is paid when it is not so. Empty: nothing."
+       }
+      }
+     },
+     "refuseIf": {
+      "type": "object",
+      "description": "The service is refused while this is so.",
+      "additionalProperties": false,
+      "required": [
+       "fact",
+       "test"
+      ],
+      "properties": {
+       "fact": {
+        "type": "string",
+        "minLength": 1,
+        "x-parameter": "fact",
+        "description": "What the network tells the charging system."
+       },
+       "test": {
+        "type": "string",
+        "enum": [
+         "is",
+         "isNot"
+        ]
+       },
+       "value": {
+        "description": "The value to compare with: a text, a number, yes or no; a list is any of them; two numbers for between."
+       },
+       "message": {
+        "type": "string",
+        "description": "An SMS to the customer when it is refused."
+       }
+      }
+     },
+     "cheapest": {
+      "type": "boolean",
+      "description": "With several products, this price is used only when it is the cheapest."
+     },
+     "freeBelowSeconds": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "A use that is shorter costs nothing."
+     },
+     "personSharePercent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "So much of the price goes to the person whom a request is about."
+     },
+     "share": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "percent",
+       "to"
+      ],
+      "description": "So much of the price goes to a balance.",
+      "properties": {
+       "percent": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+       },
+       "to": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,128}$",
+        "description": "The balance, for example imsi-999700000000001."
+       }
+      }
+     },
+     "unitsPerGrant": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "For a price by time: so many units are granted at once."
+     },
+     "unitPooling": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Calls or messages are taken from a data amount.",
+      "properties": {
+       "octetsPerSecond": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "octetsPerServiceUnit": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       }
+      }
+     },
+     "validityTime": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Seconds until a grant has to be asked for again."
+     },
+     "quotaHoldingTime": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds without use after which a grant is given back."
+     },
+     "volumeQuotaThreshold": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Octets left at which the network asks for more."
+     },
+     "timeQuotaThreshold": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Seconds left at which the network asks for more."
+     },
+     "unitQuotaThreshold": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Units left at which the network asks for more."
+     }
+    }
+   }
+  }
+ }
+}

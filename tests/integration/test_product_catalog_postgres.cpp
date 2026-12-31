@@ -132,3 +132,37 @@ TEST_F(ProductCatalogPostgresTest, ListReflectsRealPostgresState) {
 
     store.remove(id);
 }
+
+// ADR-1043.
+TEST_F(ProductCatalogPostgresTest, AnOfferingGoesOutOfSaleAndKeepsTheRest) {
+    product_catalog::ProductOfferingStore store("https://test/productOffering", test_conninfo(), 1);
+    bss_sid::ProductOffering offering{};
+    offering.name = "Patched";
+    offering.description = "before";
+    offering.lifecycleStatus = "Active";
+    offering.isSellable = true;
+    offering.category.push_back({.id = "cat-test"});
+    const auto id = store.create(offering);
+
+    const auto patched = store.patch(id, {{"isSellable", false}, {"description", nullptr}});
+    ASSERT_TRUE(patched.has_value());
+    EXPECT_EQ(patched->isSellable, false);
+    EXPECT_FALSE(patched->description.has_value()) << "null takes it away";
+    EXPECT_EQ(patched->lifecycleStatus, "Active");
+    EXPECT_EQ(patched->category.size(), 1U);
+    EXPECT_TRUE(patched->lastUpdate.has_value());
+    EXPECT_EQ(nlohmann::json(*store.get(id)), nlohmann::json(*patched));
+
+    using nlohmann::json;
+    for (const auto& wrong : {json::object(),
+                              json{{"id", "7"}},
+                              json{{"isSellable", "no"}},
+                              json{{"name", nullptr}},
+                              json{{"name", ""}},
+                              json{{"isSellable", true}, {"category", json::array()}}}) {
+        EXPECT_THROW(store.patch(id, wrong), product_catalog::InvalidRequest) << wrong;
+    }
+    EXPECT_EQ(store.get(id)->isSellable, false) << "a refused patch changes nothing";
+    EXPECT_FALSE(store.patch("no-such-offering", {{"isSellable", true}}).has_value());
+    EXPECT_TRUE(store.remove(id));
+}

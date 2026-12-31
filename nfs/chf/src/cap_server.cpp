@@ -597,21 +597,25 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
             "chf: real CAP InitialDP received (SUPI={}, serviceKey={})", supi, arg->service_key);
 
         const auto ref = charging_data_store_.create(supi);
-        credit_sessions_.open(
-            ref,
-            {.node = "CAP-gsmSSF",
-             .charging_information_type = "CAP",
-             .attributes = chf::cap_attributes(
-                 arg->service_key, arg->called_party_number, arg->calling_party_number, supi),
-             .sequence = 1});
-        CapCall call{
-            .ref = ref,
-            .supi = supi,
-            .rating_group = arg->service_key,
-            // ADR-0351: a renewal is rated in the scope of the InitialDP.
-            .attributes = chf::cap_attributes(
-                arg->service_key, arg->called_party_number, arg->calling_party_number, supi),
-            .peer_transaction_id = begin->originating_transaction_id};
+        credit_sessions_.open(ref,
+                              {.node = "CAP-gsmSSF",
+                               .charging_information_type = "CAP",
+                               .attributes = chf::cap_attributes(arg->service_key,
+                                                                 arg->called_party_number,
+                                                                 arg->calling_party_number,
+                                                                 supi,
+                                                                 arg->parameters),
+                               .sequence = 1});
+        CapCall call{.ref = ref,
+                     .supi = supi,
+                     .rating_group = arg->service_key,
+                     // ADR-0351: a renewal is rated in the scope of the InitialDP.
+                     .attributes = chf::cap_attributes(arg->service_key,
+                                                       arg->called_party_number,
+                                                       arg->calling_party_number,
+                                                       supi,
+                                                       arg->parameters),
+                     .peer_transaction_id = begin->originating_transaction_id};
         sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging usage{};
         usage.ratingGroup = static_cast<sbi_gen::Uint32>(arg->service_key);
         const auto charged = chf::charge_one_usage(catalog_client,

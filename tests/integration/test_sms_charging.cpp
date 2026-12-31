@@ -394,11 +394,15 @@ protected:
         ::setenv("CHF_BALANCE_MANAGEMENT_BASE", peers.base().c_str(), 1);
         ::setenv("CHF_SETTLEMENT_RETRY_SECONDS", "1", 1);
         ::setenv("CHF_SMS_SESSION_TIMEOUT_SECONDS", session_timeout.c_str(), 1);
+        // As in an installation: its answers do not wait for Doris, which can take longer than the
+        // SMSF waits.
+        ::setenv("CHF_CDR_BATCH_SIZE", "100", 1);
         chf_.emplace(CHF_PATH);
         ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
         ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
         ::unsetenv("CHF_SETTLEMENT_RETRY_SECONDS");
         ::unsetenv("CHF_SMS_SESSION_TIMEOUT_SECONDS");
+        ::unsetenv("CHF_CDR_BATCH_SIZE");
     }
     void start_smsf() {
         ::setenv("SMSF_CONFIG_FILE", smsf_config.c_str(), 1);
@@ -435,6 +439,10 @@ protected:
             count += file.path().extension() == ".json" ? 1 : 0;
         }
         return count;
+    }
+    // The CHF settles first and answers then, so the SMSF knows a little later than the balance.
+    bool spool_empties() const {
+        return nf_test::wait_until_ready([this] { return spooled() == 0; }, 10s);
     }
     static http2::ClientRequest request(const std::string& method,
                                         const std::string& url,
@@ -708,7 +716,7 @@ TEST_F(SmsCharging, ALostInitialAnswerLeavesNothingHeld) {
         << "the CHF never held anything: the test shows nothing";
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // ADR-0880: the balance is so slow that the SMSF asks again, more than once, while the CHF still
@@ -726,7 +734,7 @@ TEST_F(SmsCharging, ARequestThatComesAgainWhileItIsWorkedOnHoldsTheMoneyOnce) {
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
     EXPECT_EQ(peers.reservations.load(), reservations + 1);
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // The CHF dies while the SMS is delivered, then the SMSF too. Both come back: the SMS is paid once.
@@ -744,7 +752,7 @@ TEST_F(SmsCharging, AnOutcomeSurvivesTheDeathOfTheChfAndTheSmsf) {
         [this] { return std::abs(peers.spent() - spent_at_start - kOneSms) < 1e-6; }, 20s))
         << peers.spent();
     EXPECT_TRUE(stays(kOneSms));
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // The SMSF dies with the SMS on its way: it does not know the outcome, so the SMS is not paid.

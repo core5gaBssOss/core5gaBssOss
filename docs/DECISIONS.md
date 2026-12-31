@@ -930,6 +930,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1037](decisions/ADR-1037-dns-servers-and-edge-sites-of-the-smf-follow-the-settings.md) DNS servers and edge sites of the SMF follow the settings
 - [1038](decisions/ADR-1038-slices-of-the-nssf-and-the-amf-follow-the-settings.md) Slices of the NSSF and the AMF follow the settings
 - [1039](decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md) A read is asked again when the peer ended the connection
+- [1042](decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md) Every parameter of a protocol can be used in a price
+- [1043](decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md) Products, purses and what prices depend on are set on the operator's screens
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

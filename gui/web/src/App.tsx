@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 
 import { call, type Me } from './api';
 import { NodesScreen } from './nodes';
+import { ChargingScreen } from './charging';
+import { ProductsScreen, PursesScreen } from './products';
 import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConfigScreen, OnboardingScreen } from './screens';
 
-type Tab = 'nodes' | 'onboarding' | 'company' | 'catalog' | 'approvals' | 'config';
+type Tab = 'nodes' | 'onboarding' | 'company' | 'products' | 'purses' | 'charging' | 'catalog' | 'approvals' | 'config';
 
 export function App() {
   const [me, setMe] = useState<Me | null | 'anonymous'>(null);
@@ -31,6 +33,9 @@ export function App() {
     ['nodes', 'Nodes', has('node_status:read')],
     ['onboarding', 'Onboarding', has('customer_order:create') || has('customer_order:read')],
     ['company', 'Company limits', has('company_limit:manage')],
+    ['products', 'Products', has('product_offering:read') && has('product_offering_price:read')],
+    ['purses', 'Purses', has('purse:manage')],
+    ['charging', 'Charging', has('charging_fact:read')],
     ['catalog', 'Catalog', has('product_offering:read')],
     [
       'approvals',
@@ -65,6 +70,9 @@ export function App() {
       {current === 'nodes' && <NodesScreen can={has} />}
       {current === 'onboarding' && <OnboardingScreen />}
       {current === 'company' && <CompanyLimitsScreen />}
+      {current === 'products' && <ProductsScreen canPropose={has('product_offering:create') && has('product_offering_price:create')} />}
+      {current === 'purses' && <PursesScreen />}
+      {current === 'charging' && <ChargingScreen canSet={has('charging_fact:set')} canExplain={has('charge:read')} />}
       {current === 'catalog' && (
         <CatalogScreen canPropose={has('product_offering:create') || has('product_offering_price:create')} />
       )}

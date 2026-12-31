@@ -235,6 +235,23 @@ int main() {
                          return sbi_core::http2::Response::json(200, json(*offering).dump());
                      }));
 
+    // ADR-1043: a product goes out of sale, and its customers keep it.
+    server.add_route(
+        "PATCH",
+        std::string(kApiRoot) + "/productOffering/{id}",
+        guarded([&offering_store](const sbi_core::http2::Request& req) {
+            const auto type = req.headers.find("content-type");
+            if (type != req.headers.end() && !type->second.starts_with("application/json") &&
+                !type->second.starts_with("application/merge-patch+json")) {
+                return tmf_core::error_response(
+                    400, "content-type must be application/merge-patch+json or application/json");
+            }
+            const auto id = req.path_params.at("id");
+            const auto patched = offering_store.patch(id, json::parse(req.body, nullptr, false));
+            return patched.has_value() ? sbi_core::http2::Response::json(200, json(*patched).dump())
+                                       : product_catalog::not_found("ProductOffering", id);
+        }));
+
     server.add_route("DELETE",
                      std::string(kApiRoot) + "/productOffering/{id}",
                      guarded([&offering_store](const sbi_core::http2::Request& req) {
