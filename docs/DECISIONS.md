@@ -928,6 +928,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1035](decisions/ADR-1035-rules-of-the-pcf-and-default-products-follow-the-settings.md) Rules of the PCF and default products follow the settings
 - [1036](decisions/ADR-1036-p-cscf-addresses-and-limits-of-the-smf-follow-the-settings.md) P-CSCF addresses and limits of the SMF follow the settings
 - [1037](decisions/ADR-1037-dns-servers-and-edge-sites-of-the-smf-follow-the-settings.md) DNS servers and edge sites of the SMF follow the settings
+- [1038](decisions/ADR-1038-slices-of-the-nssf-and-the-amf-follow-the-settings.md) Slices of the NSSF and the AMF follow the settings
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -393,8 +393,8 @@ int main() {
     mns::Live<SliceTable> slice_table(
         SliceTable::of(config.value("network_slices", json::array())));
     // ADR-0934: the slices of partner networks here.
-    nssf::SliceMappings slice_mappings;
-    nssf::SliceRestrictions slice_restrictions;
+    mns::Live<nssf::SliceMappings> slice_mappings({});
+    mns::Live<nssf::SliceRestrictions> slice_restrictions({});
     const auto checked = [](const char* key, const auto& read) {
         try {
             read();
@@ -403,16 +403,15 @@ int main() {
         }
     };
     checked("slice_mappings", [&] {
-        slice_mappings = {config.value("slice_mappings", json::array()),
-                          slice_table.now()->snssais};
+        slice_mappings.set(
+            {config.value("slice_mappings", json::array()), slice_table.now()->snssais});
     });
+    std::vector<json> partner_plmns;
+    for (const auto& partner : networks.partners) {
+        partner_plmns.push_back(partner.plmn_id);
+    }
     checked("slice_restrictions", [&] {
-        std::vector<json> partners;
-        for (const auto& partner : networks.partners) {
-            partners.push_back(partner.plmn_id);
-        }
-        slice_restrictions = {config.value("slice_restrictions", json::array()),
-                              std::move(partners)};
+        slice_restrictions.set({config.value("slice_restrictions", json::array()), partner_plmns});
     });
     // ADR-0900: slice load from the NWDAF, N34.
     const auto slice_load_settings =
@@ -425,12 +424,27 @@ int main() {
     // 6.1.6.2.7-1; TS29510_Nnrf_NFDiscovery.yaml server '{apiRoot}/nnrf-disc/v1'). ADR-0640.
     const std::string nrf_disc_api_uri = nrf_base + "/nnrf-disc/v1";
     // ADR-0931: who can serve a phone that registers.
-    std::vector<nssf::ServingAmf> configured_amfs;
+    mns::Live<std::vector<nssf::ServingAmf>> configured_amfs({});
     try {
-        configured_amfs = nssf::configured_amfs(slice_table.now()->entries);
+        configured_amfs.set(nssf::configured_amfs(slice_table.now()->entries));
     } catch (const std::exception& e) {
         nf_config::fatal("nssf: network_slices: amf_sets: " + std::string(e.what()));
     }
+    // ADR-1038: the slices of the operator, all three settings or none.
+    const auto live_slices = nf_config::on_change(
+        {"network_slices", "slice_mappings", "slice_restrictions"}, [&](const json& settings) {
+            auto table = SliceTable::of(settings.value("network_slices", json::array()));
+            nssf::SliceMappings mappings(settings.value("slice_mappings", json::array()),
+                                         table.snssais);
+            nssf::SliceRestrictions restrictions(
+                settings.value("slice_restrictions", json::array()), partner_plmns);
+            auto amfs = nssf::configured_amfs(table.entries);
+            spdlog::info("nssf: the slices are now {}", json(table.snssais).dump());
+            slice_table.set(std::move(table));
+            slice_mappings.set(std::move(mappings));
+            slice_restrictions.set(std::move(restrictions));
+            configured_amfs.set(std::move(amfs));
+        });
     nssf::AmfDirectory amf_directory(
         nrf_disc_api_uri, nssf_instance_id, [&notify_client](const auto& request) {
             return notify_client.send(request);
@@ -588,10 +602,10 @@ int main() {
             const auto& nssai_catalog = table->snssais;
             // ADR-0640: the per-TA S-NSSAI support AMFs report through Nnssf_NSSAIAvailability.
             if (of_partner) { // ADR-0934
-                sel.restricted = slice_restrictions.of(*home_plmn, sel.tai);
+                sel.restricted = slice_restrictions.now()->of(*home_plmn, sel.tai);
                 if (sel.procedure != nssf::SelectionProcedure::PduSession &&
                     sel.procedure != nssf::SelectionProcedure::OtherPurpose) {
-                    sel.visitor = slice_mappings.of(*home_plmn);
+                    sel.visitor = slice_mappings.now()->of(*home_plmn);
                 }
                 if (sel.procedure == nssf::SelectionProcedure::PdnConnection) {
                     // The subscribed S-NSSAIs (5.2.2.2.5): the home network's.
@@ -618,7 +632,7 @@ int main() {
                 // 5.2.2.2.2 step 2a: the 200 names the target AMF set or the candidate AMFs. By
                 // configuration, else from what the AMFs reported, else from the NRF.
                 const auto& amf = req.query_params.find("nf-id")->second;
-                if (!nssf::name_target_amf(*result, configured_amfs, amf) &&
+                if (!nssf::name_target_amf(*result, *configured_amfs.now(), amf) &&
                     !nssf::name_target_amf(
                         *result,
                         nssf::reporting_amfs(availability_store.records(), sel.tai),
@@ -800,7 +814,7 @@ int main() {
             return availability_changed(notify_client,
                                         subscription_store,
                                         slice_table.now()->snssais,
-                                        slice_restrictions,
+                                        *slice_restrictions.now(),
                                         nf_id,
                                         info,
                                         changed);
@@ -846,7 +860,7 @@ int main() {
             return availability_changed(notify_client,
                                         subscription_store,
                                         slice_table.now()->snssais,
-                                        slice_restrictions,
+                                        *slice_restrictions.now(),
                                         nf_id,
                                         *patched);
         });

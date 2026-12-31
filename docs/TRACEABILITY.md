@@ -5926,3 +5926,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1035 | The PCF takes other traffic influence policies and analytics actions, and the CHF other default products, while they run. Tests: `PcfInfluence.OtherPoliciesAreTakenWhileItRuns`, `PcfAnalytics.OtherActionsAreTakenWhileItRuns`, `ChfDefaultProducts.AreTakenWhileItRuns`. Accepted. |
 | ADR-1036 | The SMF takes other P-CSCF addresses, congestion limits and the quota threshold while it runs. Test: `SmfCongestion.OtherLimitsAreTakenAndTheMinuteGoesOn`. Accepted. |
 | ADR-1037 | The SMF takes other DNS servers and edge sites while it runs, for sessions that start then. Test: `scripts/test/node-config-cluster.py`. Accepted. |
+| ADR-1038 | The NSSF and the AMF take other slices while they run. Test: `scripts/test/node-config-cluster.py`. Accepted. |

@@ -1063,6 +1063,27 @@ int main() {
         nf_config::fatal("amf: " + std::string(e.what()));
     }
     const json own_plmn{{"mcc", amf::ngap::kOwnMcc}, {"mnc", amf::ngap::kOwnMnc}};
+    const auto use_slices = [&peers, &gnb_associations](amf::Nssai slices) {
+        const auto update = amf::ngap::build_amf_configuration_update(slices);
+        peers.supported_slices->set(std::move(slices));
+        const auto told = gnb_associations.send_to_all(update);
+        spdlog::info("amf: AMF CONFIGURATION UPDATE sent to {} gNB(s)", told);
+        if (peers.slice_availability != nullptr) {
+            peers.slice_availability->changed();
+        }
+    };
+    // ADR-1038: the slices of the operator, without a restart.
+    const auto live_slices =
+        nf_config::on_change({"supported_slices"}, [&use_slices](const json& settings) {
+            const auto list = settings.value("supported_slices", json::array());
+            auto slices = amf::nssai_from_json(list);
+            if (slices.empty() || slices.size() != list.size() ||
+                slices.size() > 1024) { // maxnoofSliceItems
+                throw std::runtime_error("supported_slices: 1 to 1024 valid S-NSSAIs");
+            }
+            spdlog::info("amf: the slices are now {}", amf::to_string(slices));
+            use_slices(std::move(slices));
+        });
     mns::ManagedFunction managed(
         management.dn,
         "pLMNInfoList",
@@ -1073,25 +1094,20 @@ int main() {
             }
             return json{{"pLMNInfoList", mns::plmn_info_list(own_plmn, slices)}};
         },
-        [&peers, &own_plmn, &gnb_associations](const json& attributes) -> mns::Result<void> {
+        [&use_slices, &own_plmn](const json& attributes) -> mns::Result<void> {
             const auto list =
                 mns::snssais_of(attributes.at("pLMNInfoList"), own_plmn, "pLMNInfoList");
             if (!list.has_value()) {
                 return tl::make_unexpected(list.error());
             }
             auto slices = amf::nssai_from_json(json(*list));
-            if (slices.size() != list->size() || slices.size() > 1024) { // maxnoofSliceItems
+            if (slices.empty() || slices.size() != list->size() ||
+                slices.size() > 1024) { // maxnoofSliceItems
                 return tl::make_unexpected(
-                    mns::invalid_value("pLMNInfoList", "at most 1024 valid S-NSSAIs"));
+                    mns::invalid_value("pLMNInfoList", "1 to 1024 valid S-NSSAIs"));
             }
             spdlog::info("amf: a manager set the slices to {}", amf::to_string(slices));
-            const auto update = amf::ngap::build_amf_configuration_update(slices);
-            peers.supported_slices->set(std::move(slices));
-            const auto told = gnb_associations.send_to_all(update);
-            spdlog::info("amf: AMF CONFIGURATION UPDATE sent to {} gNB(s)", told);
-            if (peers.slice_availability != nullptr) {
-                peers.slice_availability->changed();
-            }
+            use_slices(std::move(slices));
             return {};
         });
     if (!management.managers.empty()) {

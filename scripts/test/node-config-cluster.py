@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 BUILD = pathlib.Path(sys.argv[1]).resolve()
 SOURCE = pathlib.Path(re.search(r'CMAKE_HOME_DIRECTORY:INTERNAL=(.*)', (BUILD / 'CMakeCache.txt').read_text())[1])
@@ -28,6 +29,8 @@ NRF_PORT = 23777
 EIR_PORT = 23792
 PCF_PORT = 23797
 SMF_PORT = 23880
+NSSF_PORT = 23882
+AMF_PORT = 23884
 passed = failed = 0
 
 
@@ -291,6 +294,43 @@ def main():
               == [(1, [], {})], 15)
         check('addresses that are none are stored', session_settings(1, 'none', 'none') == 200)
         until('and refused by the SMF', lambda: any({'dns', 'pcscf'} <= set(i['refused']) for i in smf()), 15)
+        # ADR-1038: a slice opens, while the NSSF and the AMF run.
+        for name, own, more in (('nssf', NSSF_PORT, {}),
+                                ('amf', AMF_PORT, {'ngap_bind_address': '127.0.0.9', 'state_name': 'config-test'})):
+            config = json.loads((SOURCE / f'config/{name}.json').read_text())
+            config |= {'port': own, 'metrics_bind_address': f'127.0.0.1:{own + 1}', 'sbi_bind_address': '127.0.0.1',
+                       'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}', 'oauth2_required': False,
+                       'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)} | more
+            (work / f'{name}.json').write_text(json.dumps(config))
+            program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
+
+        def running(name):
+            code, body = ask(b, 'GET', f'/{name}')
+            return [(i['version'], i['waiting'], sorted(i['refused'])) for i in body['instances']
+                    if i['running']] if code == 200 else []
+
+        def slices(name, version, key, value):
+            settings = ask(b, 'GET', f'/{name}')[1]['settings'] | {key: value}
+            return ask(b, 'PUT', f'/{name}', {'by': 'test', 'version': version, 'settings': settings})[0]
+
+        def selected(sst):
+            query = urllib.parse.urlencode({
+                'nf-type': 'AMF', 'nf-id': '00000000-0000-4000-8000-000000000001',
+                'slice-info-request-for-pdu-session': json.dumps(
+                    {'sNssai': {'sst': sst}, 'roamingIndication': 'NON_ROAMING'})})
+            return subprocess.run(['curl', '-s', '-m', '5', '--http2', '--cacert', CERTS / 'ca/ca.crt', '--cert',
+                                   CERTS / 'amf/cert.pem', '--key', CERTS / 'amf/key.pem', '-o', '/dev/null', '-w',
+                                   '%{http_code}', f'https://127.0.0.1:{NSSF_PORT}/nnssf-nsselection/v2/'
+                                   f'network-slice-information?{query}'], capture_output=True, text=True).stdout
+        until('the NSSF runs and does not have slice 7', lambda: running('nssf') and selected(7) == '403', 30)
+        check('it is opened', slices('nssf', 0, 'network_slices', [{'sNssai': {'sst': 1}}, {'sNssai': {'sst': 7}}]) == 200)
+        until('and selected without a restart', lambda: selected(7) == '200', 15)
+        check('slice 2 is closed', selected(2) == '403')
+        until('the AMF runs', lambda: running('amf') != [], 30)
+        check('it gets the slice', slices('amf', 0, 'supported_slices', [{'sst': 1}, {'sst': 7}]) == 200)
+        until('and has taken it', lambda: running('amf') == [(1, [], [])], 15)
+        check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
+        until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
         check('it is the same process', programs['nrf'].pid == process and programs['nrf'].poll() is None)
 
         subprocess.run(['docker', 'kill', f'{NAME}-1'], check=True, stdout=subprocess.DEVNULL)
