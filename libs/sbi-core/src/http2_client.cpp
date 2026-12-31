@@ -514,7 +514,11 @@ Client::transfer_direct(const ClientRequest& request, const std::optional<std::s
     }
 
     if (res != CURLE_OK) {
-        return tl::unexpected(std::string(curl_easy_strerror(res)));
+        std::string error = curl_easy_strerror(res);
+        if (res == CURLE_OUT_OF_MEMORY) {
+            error += " or open files"; // libcurl says the same for both (ADR-1060)
+        }
+        return tl::unexpected(std::move(error));
     }
 
     long status = 0;
