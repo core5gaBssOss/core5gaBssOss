@@ -135,7 +135,10 @@ def main():
         check('a node may not read etcd', refused.returncode != 0 and not refused.stdout)
 
         def change(service, version, seconds):
-            settings = ask(service, 'GET', '/nrf')[1]['settings'] | {'heartbeat_sweep_interval_seconds': seconds}
+            code, now = ask(service, 'GET', '/nrf')
+            if code != 200: # no majority yet: `until` asks again
+                return code
+            settings = now['settings'] | {'heartbeat_sweep_interval_seconds': seconds}
             return ask(service, 'PUT', '/nrf', {'by': 'test', 'version': version, 'settings': settings})[0]
         check('a setting is changed', change(a, 0, 41) == 200)
         check('the second change of the same version is refused', change(b, 0, 42) == 409)
