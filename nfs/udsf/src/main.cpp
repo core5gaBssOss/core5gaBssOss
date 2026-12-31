@@ -260,7 +260,13 @@ int main() {
         spdlog::critical("udsf: no storages configured -- nothing to serve");
         return 1;
     }
-    settings.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    // ADR-1040: a certificate names a host, seldom an address. Empty: the advertised address.
+    settings.self_base =
+        nf_config::optional<std::string>(config, "self_base_url", "UDSF_SELF_BASE_URL")
+            .value_or("");
+    if (settings.self_base.empty()) {
+        settings.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    }
 
     sbi_core::init_metrics(metrics_bind_address);
     const std::string instance_id = sbi_core::generate_uuid_v4();
