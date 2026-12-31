@@ -65,7 +65,7 @@ std::string fetch_token(sbi_core::http2::Client& client, const std::string& scop
 
 } // namespace
 
-TEST(UdmSdmGapClosure236Integration, IdentifierLookupOpsReturnRealGpsiDataAndDiscloseReverseGap) {
+TEST(UdmSdmGapClosure236Integration, IdentifierLookupOpsReturnRealData) {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -121,14 +121,19 @@ TEST(UdmSdmGapClosure236Integration, IdentifierLookupOpsReturnRealGpsiDataAndDis
         EXPECT_EQ(resp->status, 404) << resp->body;
     }
 
-    // A GPSI-shaped ueId correctly 404s -- real, disclosed gap: no reverse GPSI->SUPI lookup
-    // capability exists in this build.
+    // ADR-1064: the number leads to its customer; a number that nobody has leads to nobody.
     {
         sbi_core::http2::ClientRequest req;
         req.method = "GET";
         req.url = "https://127.0.0.1:7780/nudm-sdm/v2/msisdn-9997000001/id-translation-result";
         req.headers.emplace("authorization", "Bearer " + token);
         auto resp = client.send(req);
+        ASSERT_TRUE(resp.has_value());
+        ASSERT_EQ(resp->status, 200) << resp->body;
+        EXPECT_EQ(json::parse(resp->body).at("supi"), supi1);
+
+        req.url = "https://127.0.0.1:7780/nudm-sdm/v2/msisdn-999700000999/id-translation-result";
+        resp = client.send(req);
         ASSERT_TRUE(resp.has_value());
         EXPECT_EQ(resp->status, 404) << resp->body;
     }
