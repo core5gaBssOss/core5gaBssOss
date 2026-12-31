@@ -107,6 +107,9 @@ public:
     // connection)? Then it may be sent to another one.
     static bool never_sent(const std::string& error);
 
+    // Does `error` of send() say that there was no answer in time?
+    static bool timed_out(const std::string& error);
+
     [[nodiscard]] const TlsConfig& tls() const { return tls_; }
 
 private:
