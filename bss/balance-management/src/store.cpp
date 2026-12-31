@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <map>
 
 // ADR-0385: TMF654 balance management persisted in schema balance_mgmt of the consolidated charging
@@ -679,15 +680,17 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
 
     // ADR-1002: a session stays with the balance that holds its money, also when its customer has
     // joined or left a shared one since. Else the money would be given back to the wrong balance.
+    std::optional<std::string> held; // what this session holds there, exactly
     if (charging_data_ref.has_value()) {
         const auto holds =
-            txn.exec("SELECT bucket_id FROM balance_mgmt.reserve_balance WHERE "
+            txn.exec("SELECT bucket_id, sum(amount_value) FROM balance_mgmt.reserve_balance WHERE "
                      "charging_data_ref = $1 AND status = 'completed' GROUP BY "
                      "bucket_id HAVING sum(amount_value) > 0 ORDER BY bucket_id = $2 "
                      "DESC, bucket_id LIMIT 1",
                      pqxx::params{*charging_data_ref, request.bucket->id});
         if (!holds.empty()) {
             request.bucket->id = holds[0][0].as<std::string>();
+            held = holds[0][1].as<std::string>();
         }
     }
     const std::string bucket_id = request.bucket->id;
@@ -697,7 +700,17 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
             request.amount->amount = left;
         }
     }
-    const double amount = amount_value_of(request.amount);
+    double amount = amount_value_of(request.amount);
+    auto exact = pqxx::to_string(amount);
+    // ADR-1041: the CHF adds the reservations of a session as binary numbers. After thousands of
+    // them its sum can be a hair above or below what is held; then all of it is given back.
+    if (amount < 0 && held.has_value()) {
+        if (const auto all = pqxx::from_string<double>(*held); std::abs(all + amount) <= 1e-6) {
+            amount = -all;
+            exact = "-" + *held;
+            request.amount->amount = amount;
+        }
+    }
     const auto units = amount_units_of(request.amount);
 
     pqxx::result upd;
@@ -712,7 +725,7 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
     } else {
         // Unreserve/refund (negative amount, the disclosed sign convention in store.hpp): reserved
         // -> remaining, atomically, only if that much is actually reserved.
-        const double refund = -amount;
+        const auto refund = exact.substr(1); // without the sign
         upd = txn.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = "
                        "remaining_value_amount + $1, reserved_value_amount = reserved_value_amount "
                        "- $1, updated_at = now() WHERE id = $2 AND reserved_value_amount >= $1",
@@ -750,7 +763,7 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                           account_id(request.partyAccount),
                           j_opt(request.partyAccount),
                           request.reason,
-                          amount,
+                          exact,
                           units,
                           j_opt(request.channel),
                           j_arr(request.logicalResource),

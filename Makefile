@@ -13,6 +13,7 @@
 #   make lab-logs    follow every service's log (S=<service> for one)
 #   make lab-down    stop and remove the containers (volumes kept; lab-clean removes them too)
 #   make lab-phone   a simulated phone sends data; its charging record must match (ADR-0874)
+#   make lab-operators  the logins of the operator console, and how to use them
 #   make lab-upgrade  start this version on the data of the one that runs, after a backup (ADR-0874)
 #   make lab-rollback FROM=<folder of the old version> TAG=<TAG>  go back to the images it had
 #   make lab-backup  write PostgreSQL, Doris and Valkey to lab-backups/
@@ -30,7 +31,7 @@ VCPKG_SHARED_CACHE ?=
 comma := ,
 VCPKG_BUILD_ARG := --build-arg 'VCPKG_EXTRA_BINARY_SOURCES=$(if $(VCPKG_SHARED_CACHE),;http$(comma)$(VCPKG_SHARED_CACHE)/{sha}.zip$(comma)read)'
 
-.PHONY: lab-up lab-secrets lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check lab-phone lab-upgrade lab-rollback lab-backup
+.PHONY: lab-up lab-secrets lab-build lab-build-fast lab-status lab-registered lab-logs lab-down lab-clean lab-config lab-config-check lab-phone lab-operators lab-upgrade lab-rollback lab-backup
 
 lab-config:
 	python3 tools/lab/gen_compose_config.py
@@ -57,6 +58,9 @@ lab-up: lab-config lab-secrets
 # ADR-0874: docs/operations/lab-installation.md
 lab-phone:
 	@COMPOSE="$(COMPOSE)" RANSIM="$(RANSIM)" scripts/lab/phone.sh
+
+lab-operators:
+	@COMPOSE="$(COMPOSE)" scripts/lab/operators.sh
 
 lab-upgrade: lab-config lab-secrets
 	COMPOSE="$(COMPOSE)" scripts/lab/upgrade.sh upgrade
@@ -87,6 +91,8 @@ lab-status:
 	@$(COMPOSE) ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
 	@exited=$$($(COMPOSE) ps --all --status exited --format '{{.Service}} {{.ExitCode}}' | awk '$$2 != 0'); \
 	if [ -n "$$exited" ]; then echo; echo "Exited with an error (make lab-logs S=<service>):"; echo "$$exited"; fi
+	@again=$$($(COMPOSE) ps --all -q | xargs -r docker inspect -f '{{.RestartCount}} {{index .Config.Labels "com.docker.compose.service"}}' | awk '$$1 > 1 {print $$2 ": " $$1 " times"}'); \
+	if [ -n "$$again" ]; then echo; echo "Started again after an error (make lab-logs S=<service>):"; echo "$$again"; fi
 
 # ADR-0505 (the ADR-0503 "lab-status reports container state, not registration" gap): every
 # service whose lab config names an NRF, and whether its own log shows a successful NFRegister.

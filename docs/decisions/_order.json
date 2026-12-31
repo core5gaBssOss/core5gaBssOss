@@ -919,7 +919,10 @@
   "ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md",
   "ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md",
   "ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md",
-  "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md"
+  "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md",
+  "ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md",
+  "ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md",
+  "ADR-1041-a-session-gives-back-all-the-money-it-holds.md"
  ],
  "split_commit": "0530e4f"
 }

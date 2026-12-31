@@ -1,0 +1,32 @@
+## ADR-1040: A lab opens its ports to its own machine only and has logins for its console
+
+**Date:** 2026-12-31. **Status:** Accepted. Before the load run of v0.5.0, which runs in the Compose installation.
+
+**Context.** Found when the load run was prepared:
+
+- The Compose file published 166 ports on every address of the machine, with them PostgreSQL, Doris (its root user has no password), Valkey and two database screens. Docker's published ports go past a firewall such as ufw.
+- The network was fixed at 172.30.0.0/24. A second lab on the machine could not start beside a stopped one.
+- Nobody could use the operator console of a new lab: Keycloak had two users, but the console's own database had none, and neither user had the rights for the nodes.
+
+**Decision:**
+
+- **Ports** are published on 127.0.0.1. `LAB_BIND=0.0.0.0` opens them as before, for example for a base station on another machine.
+- **`LAB_SUBNET`** gives another network. It is set for each `make lab-…` command.
+- **`make lab-operators`** makes two test logins and prints how to use them: `operator.lab` sees all screens and proposes changes, `approver.lab` approves them.
+- **`scripts/e2e-voice/load-client.sh`** starts a container in the lab's network, from which a load run reaches the services and databases.
+
+- **The console's key** belongs to the user of the host, as whom the console runs. Before, it could not read the key and started again every minute. `make lab-status` now names a service that started again more than once.
+
+**Rejected alternatives.**
+
+- *Making the logins at `make lab-up`.* A login with known rights should be something a person asks for.
+- *One login that proposes and approves.* The rules of the console forbid it: two persons decide.
+
+**Limits.**
+
+- A lab from before this does not get the new Keycloak users: Keycloak reads them only at its first start.
+- Who wants the old, open ports after an upgrade has to set `LAB_BIND`.
+- Doris still has a root user without a password inside the lab's network.
+- `LAB_SUBNET` changes tracked files under `deploy/docker/`; `make lab-config` without it brings them back.
+
+**Verified:** in a new Compose lab on another network, Chrome logged in as `operator.lab` with the client certificate, the password and the code; the six screens opened without an error, with 64 nodes running and 40 of 40 database connections. A changed setting of the product catalogue, its approval by `approver.lab`, the restart and its approval, a new product offering and a customer order went through; `make lab-phone` passed, whichever of the phone's two sessions came first.

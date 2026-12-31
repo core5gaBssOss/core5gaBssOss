@@ -34,3 +34,29 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO role_assignment (id, user_id, role_id, org_unit_id, granted_by)
 VALUES ('lab-grant-shop-agent', 'lab-shop-agent', 'shop_agent', 'hq', 'lab-security-admin')
 ON CONFLICT (id) DO NOTHING;
+
+-- The two people who run the network from the console: one sees every screen and proposes changes,
+-- the other approves them (four eyes). A role of the one excludes the roles of the other (sod_rule).
+INSERT INTO operator_user
+    (id, idp_issuer, idp_subject, username, display_name, email, home_org_unit_id, status, mfa_required)
+VALUES
+    ('lab-operator', 'https://127.0.0.1:8443/realms/5gc-r19-operators',
+     '5c1e6b7a-0003-4a11-9c2e-0a1b2c3d4e5f', 'operator.lab', 'Lab Operator',
+     'operator.lab@lab.invalid', 'hq', 'ACTIVE', true),
+    ('lab-approver', 'https://127.0.0.1:8443/realms/5gc-r19-operators',
+     '5c1e6b7a-0004-4a11-9c2e-0a1b2c3d4e5f', 'approver.lab', 'Lab Approver',
+     'approver.lab@lab.invalid', 'hq', 'ACTIVE', true)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO role_assignment (id, user_id, role_id, org_unit_id, granted_by)
+SELECT 'lab-grant-' || user_id || '-' || role_id, user_id, role_id, 'hq', 'lab-security-admin'
+FROM (VALUES ('lab-operator', 'network_config_engineer'),
+             ('lab-operator', 'li_config_engineer'),
+             ('lab-operator', 'product_manager'),
+             ('lab-operator', 'shop_agent'),
+             ('lab-operator', 'back_office_agent'),
+             ('lab-operator', 'auditor'),
+             ('lab-approver', 'network_config_approver'),
+             ('lab-approver', 'li_config_approver'),
+             ('lab-approver', 'catalog_approver')) AS grants(user_id, role_id)
+ON CONFLICT (id) DO NOTHING;
