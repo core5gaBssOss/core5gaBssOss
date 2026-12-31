@@ -60,6 +60,12 @@ extra_sans() {
     if [ "$1" = "sepp-b" ]; then fqdns="${LAB_SEPP_B_FQDNS}"; fi
     # The wildcard serves telescopic FQDNs "<label>.<SEPP FQDN>" (TS 33.501 13.1, ADR-0492).
     for f in ${fqdns}; do printf ',DNS:%s,DNS:*.%s' "${f}" "${f}"; done
+    # ADR-1040: "<nf>=<address> ...", the fixed addresses of a Compose lab. The NRF tells the others an
+    # address, and TLS compares what was dialled with the certificate.
+    local entry
+    for entry in ${LAB_ADDRESSES:-}; do
+        case "${entry}" in "$1="*) printf ',IP:%s' "${entry#*=}" ;; esac
+    done
     if [ "$1" = "imsgwf" ] || [ "$1" = "imsas" ]; then
         # ADR-0841: the IMS-GWF registers as NFType IMS_AS; the NRF reads the type's "_" as "-".
         printf ',DNS:ims-as'
@@ -136,9 +142,11 @@ lacks_extra_sans() {
     want="$(extra_sans "$1")"
     [ -n "${want}" ] || return 1
     have="$(openssl x509 -in "${CERTS_DIR}/$1/cert.pem" -noout -ext subjectAltName 2>/dev/null)"
+    have="${have//$'\n'/,}," # each name ends with a comma: 172.30.0.1 is not 172.30.0.15
+    have="${have//IP Address:/IP:}"
     IFS=, read -ra names <<<"${want#,}"
     for name in "${names[@]}"; do
-        case "${have}" in *"${name}"*) ;; *) return 0 ;; esac
+        case "${have}" in *"${name},"*) ;; *) return 0 ;; esac
     done
     return 1
 }
