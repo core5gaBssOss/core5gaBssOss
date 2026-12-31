@@ -237,8 +237,10 @@ WANTED = [*SCHEMAS, "nwdaf-mtlf"]
 
 
 def open_menu(page):
+    page.locator(".sidebar .group").first.wait_for()  # a slow computer has not drawn the menu yet
     for group in page.locator(".sidebar .group[aria-expanded=false]").all_inner_texts():
         page.locator(".sidebar .group", has_text=group.split("\n")[0]).click()
+    page.locator(".sidebar .group[aria-expanded=false]").first.wait_for(state="detached")
 
 
 def menu(page, problems: list[str]) -> None:
