@@ -2994,6 +2994,18 @@
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
    }
   },
+  "amf_base_urls": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "AMFs that report where a phone is to the NEF (N8); empty: not offered",
+    "items": {
+     "type": "string",
+     "pattern": "^https?://"
+    }
+   }
+  },
   "smf_base_urls": {
    "source": "nfs/udm/src/main.cpp",
    "schema": {

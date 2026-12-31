@@ -925,7 +925,8 @@
   "ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md",
   "ADR-1041-a-session-gives-back-all-the-money-it-holds.md",
   "ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md",
-  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md"
+  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md",
+  "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md"
  ],
  "split_commit": "0530e4f"
 }

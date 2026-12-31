@@ -927,6 +927,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1041](decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md) A session gives back all the money it holds
 - [1054](decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md) A broken connection to the balance system does not refuse a customer
 - [1060](decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md) Every program may open as many files as the system allows
+- [1061](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

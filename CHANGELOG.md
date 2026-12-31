@@ -159,6 +159,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **An application that asks for the place of a phone now gets it.** The request was accepted, but the UDM never asked
+  the AMF, so no report came from a real phone. This also concerned the drone server, the vehicle server and "Proof of
+  place" ([ADR-1064](docs/decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md)).
 - **Open files:** a CHF with many busy Diameter connections used up its 1,024 open files and refused customers. Every
   program now raises that limit when it starts ([ADR-1060](docs/decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md)).
 - **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the
