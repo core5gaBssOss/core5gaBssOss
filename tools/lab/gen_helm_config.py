@@ -58,6 +58,9 @@ ADVERTISED_FROM_ENV = {nf: nf.upper().replace('-', '_') + '_ADVERTISED_IPV4'
 ADVERTISED_UNREAD = {'provisioning'}
 
 
+COMPOSE_NAME = {'node-config': 'node-config-1'}
+
+
 def charts():
     return sorted(p.parent.name for p in HELM.glob('*/Chart.yaml') if p.parent.name not in NOT_NF)
 
@@ -68,7 +71,7 @@ def compose_env(nf):
     training paths), and nf_config reads the variable before the file, so the lab config file
     alone misses them. Compose interpolations and the advertised address (a pod IP here) are left
     out."""
-    env = (yaml.safe_load(COMPOSE.read_text())['services'].get(nf) or {}).get('environment') or {}
+    env = (yaml.safe_load(COMPOSE.read_text())['services'].get(COMPOSE_NAME.get(nf, nf)) or {}).get('environment') or {}
     prefix = BINARY_OF.get(nf, nf).upper().replace('-', '_') + '_'
     return {k[len(prefix):].lower(): str(v) for k, v in env.items()
             if k.startswith(prefix) and '${' not in str(v) and not k.endswith('_ADVERTISED_IPV4')}

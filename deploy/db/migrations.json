@@ -61,6 +61,12 @@
       ],
       "dir": "deploy/db/orchestration"
     },
+    "settings": {
+      "database": "settings",
+      "url_env": "MIGRATE_URL_SETTINGS",
+      "initdb_through": null,
+      "dir": "deploy/db/migrations/settings"
+    },
     "keycloak": {
       "database": "keycloak",
       "url_env": "MIGRATE_URL_KEYCLOAK",

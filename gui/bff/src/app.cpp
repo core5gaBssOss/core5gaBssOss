@@ -1433,6 +1433,26 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                                   {"databases", out}});
                      }));
 
+    // Who changed which setting (ADR-1053). node-config names a secret without its value.
+    server.add_route("GET",
+                     "/api/nodes/{node}/history",
+                     api(d, "/api/nodes/{node}/history", "nf_config:read", [](Ctx& c) {
+                         const auto& node = c.req.path_params.at("node");
+                         const auto* const perm = read_permission(node);
+                         if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
+                             return c.deny(perm, 403, "missing permission", "history/" + node);
+                         auto* const central = c.d.configs.central();
+                         if (central == nullptr || !c.d.configs.schema(node))
+                             return c.deny(perm, 404, "no history of this node");
+                         auto got = central->ask("GET", "/" + node + "/history");
+                         if (got.status == 404)
+                             return c.deny(perm, 404, "no history of this node");
+                         if (got.status != 200 || !got.body.is_object())
+                             return c.deny(perm, 502, "node-config does not answer");
+                         c.audit(perm, "ALLOWED", 200, {}, "history/" + node);
+                         return json_resp(200, got.body);
+                     }));
+
     // Another address, database, user or password of one database of a node.
     server.add_route("POST",
                      "/api/nodes/{node}/databases",

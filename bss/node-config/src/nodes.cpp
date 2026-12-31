@@ -1,9 +1,12 @@
 #include "nodes.hpp"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <utility>
 
 #include "nf_config/node_agent.hpp"
+#include "settings_tables.hpp"
 
 namespace node_config {
 
@@ -79,8 +82,8 @@ json with_changes(json initial, const json& changes) {
     return initial;
 }
 
-Nodes::Nodes(KeyValueStore& store, aka_crypto::KeyRing ring, Clock clock)
-    : store_(store), ring_(std::move(ring)), clock_(std::move(clock)) {}
+Nodes::Nodes(KeyValueStore& store, aka_crypto::KeyRing ring, Clock clock, SettingsTables* tables)
+    : store_(store), ring_(std::move(ring)), clock_(std::move(clock)), tables_(tables) {}
 
 json Nodes::opened(const std::string& node, const std::string& sealed_text) const {
     const auto envelope = json::parse(sealed_text);
@@ -123,6 +126,18 @@ json Nodes::start(const std::string& node, const json& body) {
         const auto before = read(node);
         content = before ? before->content
                          : json{{"version", 0}, {"changes", json::array()}, {"by", ""}, {"at", 0}};
+        if (!before && tables_ != nullptr && SettingsTables::has(component)) {
+            // etcd was lost: the operators' changes are in PostgreSQL.
+            try {
+                if (const auto kept = tables_->changes(node);
+                    kept && kept->at("component") == component) {
+                    content.update(*kept);
+                }
+            } catch (const StoreUnavailable& e) {
+                spdlog::warn(
+                    "node-config: {} starts without what PostgreSQL has: {}", node, e.what());
+            }
+        }
         if (before && content.at("initial") == initial && content.at("component") == component) {
             break;
         }
@@ -298,10 +313,91 @@ json Nodes::change(const std::string& node, const json& body) {
     content["version"] = content.at("version").get<int>() + 1;
     content["by"] = by;
     content["at"] = clock_();
-    if (!store_.put_if(kSettings + node, sealed(node, content), before->revision)) {
+    const auto document = sealed(node, content);
+    if (tables_ != nullptr && SettingsTables::has(content.at("component"))) {
+        tables_->save(node,
+                      content,
+                      settings,
+                      body.at("version").get<std::int64_t>(),
+                      sha256_hex(document),
+                      SettingsTables::Reason::Operator);
+        // Stored. Should etcd not take it now, synchronize() brings it there.
+        try {
+            if (!store_.put_if(kSettings + node, document, before->revision)) {
+                deliver(node);
+            }
+        } catch (const StoreUnavailable& e) {
+            spdlog::warn("node-config: {} gets version {} later: {}",
+                         node,
+                         content.at("version").dump(),
+                         e.what());
+        }
+    } else if (!store_.put_if(kSettings + node, document, before->revision)) {
         throw Refused(409, "the settings were changed in the meantime");
     }
     return {{"version", content.at("version")}};
+}
+
+void Nodes::deliver(const std::string& node) {
+    const auto kept = tables_->changes(node);
+    for (int attempt = 0; kept && attempt < 20; ++attempt) {
+        auto now = read(node);
+        if (!now || now->content.at("version") >= kept->at("version")) {
+            return;
+        }
+        now->content.update(*kept);
+        if (store_.put_if(kSettings + node, sealed(node, now->content), now->revision)) {
+            return;
+        }
+    }
+}
+
+void Nodes::synchronize() {
+    if (tables_ == nullptr) {
+        return;
+    }
+    const auto kept = tables_->nodes();
+    for (const auto& [key, entry] : store_.list(kSettings)) {
+        const auto node = key.substr(kSettings.size());
+        const auto it = kept.find(node);
+        const auto digest = sha256_hex(entry.value);
+        if (it != kept.end() && it->second.delivered == digest) {
+            continue;
+        }
+        const auto content = opened(node, entry.value);
+        if (!SettingsTables::has(content.at("component"))) {
+            continue;
+        }
+        const auto version = content.at("version").get<std::int64_t>();
+        if (it != kept.end() && it->second.version > version) {
+            deliver(node); // the next round writes down that etcd has it
+            continue;
+        }
+        try {
+            tables_->save(node,
+                          content,
+                          with_changes(content.at("initial"), content.at("changes")),
+                          version,
+                          digest,
+                          SettingsTables::Reason::Program);
+        } catch (const Refused& e) {
+            // It runs with them all the same; an operator's change of this node is refused until
+            // then.
+            if (e.status != 409 && std::exchange(without_place_[node], digest) != digest) {
+                spdlog::error(
+                    "node-config: the settings of {} are not in PostgreSQL: {}", node, e.what());
+            }
+        }
+    }
+}
+
+json Nodes::history(const std::string& node) {
+    const auto document = read(node);
+    if (!document || tables_ == nullptr ||
+        !SettingsTables::has(document->content.at("component"))) {
+        throw Refused(404, "no history of " + node);
+    }
+    return tables_->history(node);
 }
 
 void Nodes::restart(const std::string& node, const json& body) {

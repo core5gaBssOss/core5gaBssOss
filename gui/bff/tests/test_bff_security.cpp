@@ -1369,6 +1369,10 @@ TEST_F(Console, ShowsWhatRunsAndLawfulInterceptionOnlyToItsOwnEngineers) {
     EXPECT_FALSE(row(get("/api/nodes", li_), "li-admf").is_null());
     get("/api/config/li-admf", eng_, 403);
     get("/api/nodes/li-admf/databases", eng_, 403);
+    // ADR-1053: the catalogue's settings are not in tables yet, so it has no history.
+    get("/api/nodes/product-catalog/history", eng_, 404);
+    get("/api/nodes/li-admf/history", eng_, 403);
+    get("/api/nodes/product-catalog/history", session_for("sub-agent-a", "terminal-shop-a"), 403);
     get("/api/config/li-admf", li_);
     get("/api/config/product-catalog", li_, 403);
     get("/api/nodes", session_for("sub-agent-a", "terminal-shop-a"), 403);

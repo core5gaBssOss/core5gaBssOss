@@ -91,6 +91,7 @@ postgresql:
     - hostssl adrf adrf all cert map=certificate
     - hostssl smsc smsc all cert map=certificate
     - hostssl mmsc mmsc all cert map=certificate
+    - hostssl settings node_config all cert map=certificate
   pg_ident:
     # The common name of the certificate, the login.
     - certificate postgres-chf postgres
@@ -107,3 +108,4 @@ postgresql:
     - certificate adrf adrf
     - certificate smsc smsc
     - certificate mmsc mmsc
+    - certificate node-config node_config

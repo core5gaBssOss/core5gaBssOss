@@ -231,6 +231,7 @@ function NodeDetail({ node, can, onClose }: { node: NodeRow; can: (permission: s
         <p className="note">Set by the environment of the program, so a change here has no effect: {environment.join(', ')}.</p>
       )}
       {can(`${li}_config:read`) && <Databases node={node} canChange={can(`${li}_config:change`)} />}
+      {can(`${li}_config:read`) && <History node={node} />}
       {can(`${li}_restart:request`) && running(node).length > 0 && (
         <>
           <h4>Restart</h4>
@@ -263,6 +264,58 @@ function Sent({ r }: { r: ApiResult | null }) {
     <p role="alert" className="errors">
       Not sent: {body?.validationErrors?.join('; ') ?? body?.detail ?? `HTTP ${r.status}`}
     </p>
+  );
+}
+
+interface Entry {
+  version: number;
+  at: number;
+  by: string;
+  reason: string;
+  changes: { path: string[]; old?: { value?: unknown; secret?: boolean }; new?: { value?: unknown; secret?: boolean } }[];
+}
+
+function History({ node }: { node: NodeRow }) {
+  const [list, setList] = useState<Entry[] | null>(null);
+  useEffect(() => {
+    setList(null);
+    void call('GET', `/api/nodes/${node.node}/history`).then((r) =>
+      setList(r.ok ? ((r.body as { history?: Entry[] } | null)?.history ?? []) : null),
+    );
+  }, [node.node, node.version]);
+  if (!list) return null; // a function whose settings are not in tables yet
+  const shown = (v?: { value?: unknown; secret?: boolean }) =>
+    v === undefined ? 'not set' : v.secret ? 'secret' : typeof v.value === 'string' ? v.value : JSON.stringify(v.value);
+  return (
+    <>
+      <h4>History of the settings</h4>
+      <table>
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>Version</th>
+            <th>Who</th>
+            <th>Setting</th>
+            <th>Before</th>
+            <th>After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.flatMap((e) =>
+            (e.changes.length > 0 ? e.changes : [null]).map((c, i) => (
+              <tr key={`${e.at}-${e.version}-${i}`}>
+                <td>{new Date(e.at).toLocaleString()}</td>
+                <td>{e.version}</td>
+                <td>{e.reason === 'operator' ? e.by : 'the program at its start'}</td>
+                <td>{c ? c.path.join(' › ') : 'all settings'}</td>
+                <td>{c ? shown(c.old) : ''}</td>
+                <td>{c ? shown(c.new) : ''}</td>
+              </tr>
+            )),
+          )}
+        </tbody>
+      </table>
+    </>
   );
 }
 

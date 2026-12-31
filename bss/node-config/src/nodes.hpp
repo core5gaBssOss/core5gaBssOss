@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -29,11 +30,18 @@ struct Refused : std::runtime_error {
     int status;
 };
 
+class SettingsTables;
+
 class Nodes {
 public:
     using Clock = std::function<std::int64_t()>; // milliseconds since 1970
 
-    Nodes(KeyValueStore& store, aka_crypto::KeyRing ring, Clock clock);
+    // With `tables` (ADR-1053) PostgreSQL is the master of the settings of the functions that have
+    // tables, and etcd brings them there.
+    Nodes(KeyValueStore& store,
+          aka_crypto::KeyRing ring,
+          Clock clock,
+          SettingsTables* tables = nullptr);
 
     // A node starts: {"version", "settings"}.
     nlohmann::json start(const std::string& node, const nlohmann::json& body);
@@ -47,6 +55,12 @@ public:
     // {"version"}. Refused (409) when the settings are not at `version` any more.
     nlohmann::json change(const std::string& node, const nlohmann::json& body);
     void restart(const std::string& node, const nlohmann::json& body);
+    // Who changed what and when. Refused (404) for a function without tables.
+    nlohmann::json history(const std::string& node);
+
+    // Makes etcd and PostgreSQL the same: what a program brought with its start goes to PostgreSQL,
+    // a newer version in PostgreSQL to etcd. To be called again and again.
+    void synchronize();
 
 private:
     struct Document {
@@ -55,6 +69,8 @@ private:
     };
     std::optional<Document> read(const std::string& node);
     nlohmann::json opened(const std::string& node, const std::string& text) const;
+    // The operators' part of PostgreSQL in the document of etcd, until etcd has that version.
+    void deliver(const std::string& node);
     std::string sealed(const std::string& node, const nlohmann::json& content) const;
     nlohmann::json instances(const std::map<std::string, Entry>& states,
                              const std::string& node) const;
@@ -62,6 +78,8 @@ private:
     KeyValueStore& store_;
     aka_crypto::KeyRing ring_;
     Clock clock_;
+    SettingsTables* tables_;
+    std::map<std::string, std::string> without_place_; // node -> what is logged once
 };
 
 } // namespace node_config

@@ -93,6 +93,9 @@ void register_routes(sbi_core::http2::Server& server,
                      : sbi_core::http2::problem_response(
                            404, "Not Found", node + " has never started", std::nullopt);
     });
+    route("GET", "/{node}/history", true, [&nodes, ok](const auto& node, const auto&) {
+        return ok({{"history", nodes.history(node)}});
+    });
     route("PUT", "/{node}", true, [&nodes, ok](const auto& node, const auto& body) {
         return ok(nodes.change(node, body));
     });

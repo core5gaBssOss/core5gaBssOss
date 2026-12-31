@@ -49,6 +49,9 @@ for own in udr adrf smsc; do
     sql "$own" "$own" "$own" 'SELECT count(*) FROM pg_tables WHERE tableowner = current_user' | grep -qE '^[1-9]' || fail "$own owns its tables"
 done
 ok "the UDR, the ADRF and the SMSC own their tables"
+sql node_config node-config settings 'SELECT count(*) FROM amf.setting, common.node' > /dev/null || fail "node-config reads the settings"
+ok "node-config owns the settings of the functions (ADR-1053)"
+refused "the AMF does not read them" node_config amf settings 'SELECT 1'
 refused "the CHF does not open the subscribers' database" chf chf udr 'SELECT 1'
 refused "the CHF does not read the balances" chf chf charging 'SELECT 1 FROM balance_mgmt.bucket'
 refused "the catalogue does not read the customers" product_catalog product-catalog charging 'SELECT 1 FROM party.individual'

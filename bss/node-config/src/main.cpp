@@ -15,12 +15,15 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "nf_config/nf_config.hpp"
 #include "routes.hpp"
+#include "settings_tables.hpp"
 
 int main() {
     sbi_core::init_logging("node-config");
@@ -44,12 +47,24 @@ int main() {
                            {.cert_path = CERTS_DIR "/node-config/etcd/cert.pem",
                             .key_path = CERTS_DIR "/node-config/etcd/key.pem",
                             .ca_path = CERTS_DIR "/node-config/etcd/ca.crt"});
+    const auto ring = aka_crypto::KeyRing::from_file(CERTS_DIR "/node-config/settings-keys");
+    // ADR-1053: empty: etcd alone keeps the settings, as before.
+    const auto database = nf_config::optional<std::string>(
+                              config, "settings_database_url", "NODE_CONFIG_SETTINGS_DATABASE_URL")
+                              .value_or("");
+    std::optional<node_config::SettingsTables> tables;
+    if (!database.empty()) {
+        tables.emplace(database, ring);
+    }
     node_config::Nodes nodes(
-        etcd, aka_crypto::KeyRing::from_file(CERTS_DIR "/node-config/settings-keys"), [] {
+        etcd,
+        ring,
+        [] {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::system_clock::now().time_since_epoch())
                 .count();
-        });
+        },
+        tables ? &*tables : nullptr);
     // The cluster may still be starting. Every document must open with the key file.
     for (int left = 60;; --left) {
         try {
@@ -64,6 +79,25 @@ int main() {
             nf_config::fatal(std::string("node-config: ") + e.what());
         }
     }
+
+    const std::jthread synchronizer([&nodes, on = tables.has_value()](const std::stop_token& stop) {
+        bool good = true;
+        while (on && !stop.stop_requested()) {
+            try {
+                nodes.synchronize();
+                if (!good) {
+                    spdlog::info("node-config: PostgreSQL and etcd are the same again");
+                }
+                good = true;
+            } catch (const std::exception& e) {
+                if (good) {
+                    spdlog::error("node-config: the settings are not synchronized: {}", e.what());
+                }
+                good = false;
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+        }
+    });
 
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, tls);

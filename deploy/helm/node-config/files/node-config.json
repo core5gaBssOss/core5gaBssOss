@@ -7,6 +7,7 @@
     "https://etcd-2:2379",
     "https://etcd-3:2379"
   ],
+  "settings_database_url": "postgresql://node_config@postgres-chf:5432,postgres-chf-2:5432/settings?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/node-config/cert.pem&sslkey=/build/certs/node-config/key.pem",
   "operators": [
     "oam-gui-bff"
   ],

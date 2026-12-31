@@ -1,0 +1,215 @@
+// ADR-1053: the settings of the functions in PostgreSQL tables. Needs an empty database:
+//   NODE_CONFIG_TEST_DATABASE_URL (its schemas common, amf, chf, smf and upf are made anew).
+
+#include <cstdlib>
+#include <fstream>
+#include <pqxx/pqxx>
+#include <sstream>
+
+#include "../../bss/node-config/src/settings_tables.hpp"
+#include "node_config_memory.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using nlohmann::json;
+using node_config::Nodes;
+using node_config::Refused;
+using node_config::SettingsTables;
+using node_config_test::Memory;
+using node_config_test::test_ring;
+
+std::string text_of(const std::string& path) {
+    const std::ifstream in(std::string(SOURCE_ROOT) + "/" + path);
+    std::stringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+struct SettingsInTables : ::testing::Test {
+    std::string url;
+    Memory store;
+    std::optional<pqxx::connection> turn;
+    std::optional<SettingsTables> tables;
+    std::optional<Nodes> nodes;
+
+    void SetUp() override {
+        const auto* env = std::getenv("NODE_CONFIG_TEST_DATABASE_URL");
+        if (env == nullptr) {
+            GTEST_SKIP() << "NODE_CONFIG_TEST_DATABASE_URL is not set";
+        }
+        url = env;
+        // ctest runs several tests at once: one after the other has the database.
+        turn.emplace(url);
+        pqxx::nontransaction(*turn).exec("SELECT pg_advisory_lock(1053)");
+        pqxx::connection db(url);
+        pqxx::work txn(db);
+        txn.exec("SET client_min_messages = warning;"
+                 "DROP SCHEMA IF EXISTS common, amf, chf, smf, upf CASCADE");
+        txn.exec(text_of("deploy/db/migrations/settings/0001-settings.sql"));
+        txn.commit();
+        tables.emplace(url, test_ring());
+        nodes.emplace(store, test_ring(), [] { return 1'000'000; }, &*tables);
+    }
+    json start(const std::string& component, const json& initial) {
+        return nodes->start(
+            component,
+            {{"component", component}, {"instance", "1"}, {"host", "h"}, {"initial", initial}});
+    }
+    json change(const std::string& node, const json& patch) {
+        auto now = nodes->one(node).value();
+        auto settings = now.at("settings");
+        settings.merge_patch(patch);
+        return nodes->change(
+            node, {{"by", "anna"}, {"version", now.at("version")}, {"settings", settings}});
+    }
+    std::string value(const std::string& sql) {
+        pqxx::connection db(url);
+        pqxx::work txn(db);
+        const auto field = txn.exec(sql).one_field();
+        return field.is_null() ? "NULL" : field.as<std::string>();
+    }
+    static json shipped(const std::string& component) {
+        return json::parse(text_of("config/" + component + ".json"));
+    }
+};
+
+int status_of(const auto& work) {
+    try {
+        work();
+    } catch (const Refused& e) {
+        return e.status;
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_F(SettingsInTables, WhatAProgramBringsIsInItsTables) {
+    for (const auto* component : {"amf", "chf", "smf", "upf"}) {
+        auto initial = shipped(component);
+        initial["node_config_base_url"] = "https://node-config-1:7857"; // in every installation
+        start(component, initial);
+    }
+    nodes->synchronize();
+    EXPECT_EQ(value("SELECT count(*) FROM common.node"), "4");
+    EXPECT_EQ(value("SELECT port FROM amf.setting WHERE node = 'amf'"),
+              shipped("amf").at("port").dump());
+    // Nothing to do in the second round, and no history of nothing.
+    nodes->synchronize();
+    EXPECT_EQ(value("SELECT count(*) FROM common.history"), "4");
+}
+
+TEST_F(SettingsInTables, AnOperatorsChangeIsInItsColumnAndInTheHistory) {
+    start("amf", shipped("amf"));
+    nodes->synchronize();
+    EXPECT_EQ(change("amf", {{"max_tps", 77}}).at("version"), 1);
+    EXPECT_EQ(value("SELECT max_tps FROM amf.setting WHERE node = 'amf'"), "77");
+    EXPECT_EQ(nodes->one("amf")->at("settings").at("max_tps"), 77);
+    const auto history = nodes->history("amf");
+    ASSERT_EQ(history.size(), 2U);
+    EXPECT_EQ(history[0].at("by"), "anna");
+    EXPECT_EQ(history[0].at("reason"), "operator");
+    EXPECT_EQ(history[0].at("changes"),
+              json::array({{{"path", {"max_tps"}},
+                            {"old", {{"value", shipped("amf").at("max_tps")}}},
+                            {"new", {{"value", 77}}}}}));
+    EXPECT_EQ(history[1].at("reason"), "program");
+}
+
+TEST_F(SettingsInTables, OperatorsChangesSurviveTheLossOfEtcd) {
+    start("smf", shipped("smf"));
+    change("smf", {{"max_tps", 5}});
+    store.data.clear();
+    const auto back = start("smf", shipped("smf"));
+    EXPECT_EQ(back.at("settings").at("max_tps"), 5);
+    EXPECT_EQ(back.at("version"), 1);
+}
+
+TEST_F(SettingsInTables, ANewerVersionInPostgresGoesToEtcd) {
+    start("upf", shipped("upf"));
+    nodes->synchronize();
+    const auto before = store.data;
+    change("upf", {{"max_tps", 9}});
+    store.data = before; // etcd did not take it
+    EXPECT_NE(nodes->one("upf")->at("settings").at("max_tps"), 9);
+    nodes->synchronize();
+    nodes->synchronize();
+    EXPECT_EQ(nodes->one("upf")->at("settings").at("max_tps"), 9);
+    EXPECT_EQ(nodes->one("upf")->at("version"), 1);
+}
+
+TEST_F(SettingsInTables, ANewReleaseKeepsTheOperatorsChanges) {
+    auto initial = shipped("amf");
+    start("amf", initial);
+    change("amf", {{"max_tps", 77}});
+    initial["tps_burst"] = 123;
+    EXPECT_EQ(start("amf", initial).at("settings").at("max_tps"), 77);
+    nodes->synchronize();
+    EXPECT_EQ(value("SELECT max_tps || ' ' || tps_burst FROM amf.setting"), "77 123");
+    EXPECT_EQ(nodes->history("amf")[0].at("reason"), "program");
+}
+
+TEST_F(SettingsInTables, SecretsAreNotReadable) {
+    auto initial = shipped("chf");
+    initial["doris_password"] = "very-secret";
+    initial["rating_database_url"] = "postgresql://chf:very-secret@db/charging";
+    start("chf", initial);
+    nodes->synchronize();
+    change("chf", {{"doris_password", "more-secret"}});
+    EXPECT_EQ(value("SELECT doris_password LIKE 'sealed:1:%' AND rating_database_url LIKE"
+                    " 'sealed:1:%' FROM chf.setting"),
+              "t");
+    EXPECT_EQ(value("SELECT count(*) FROM common.history_change"
+                    " WHERE (coalesce(old_value, '') || coalesce(new_value, '')) LIKE '%secret%'"),
+              "0");
+    EXPECT_EQ(nodes->history("chf")[0].at("changes")[0].at("new"), (json{{"secret", true}}));
+    EXPECT_EQ(nodes->one("chf")->at("settings").at("doris_password"), "more-secret");
+    // A credential by the console's schemas, whatever is in it.
+    change("chf", {{"redis_url", "tcp://elsewhere:6379"}});
+    EXPECT_EQ(value("SELECT redis_url LIKE 'sealed:1:%' FROM chf.setting"), "t");
+    EXPECT_EQ(nodes->history("chf")[0].at("changes")[0].at("new"), (json{{"secret", true}}));
+    store.data.clear();
+    EXPECT_EQ(start("chf", initial).at("settings").at("doris_password"), "more-secret");
+}
+
+TEST_F(SettingsInTables, AValueWithoutAPlaceIsRefusedAndNothingChanges) {
+    start("amf", shipped("amf"));
+    nodes->synchronize();
+    EXPECT_EQ(status_of([&] { change("amf", {{"no_such_setting", 1}}); }), 400);
+    EXPECT_EQ(status_of([&] { change("amf", {{"max_tps", "many"}}); }), 400);
+    EXPECT_EQ(status_of([&] { change("amf", {{"nssf_slices_refresh_seconds", 1.5}}); }), 400);
+    EXPECT_EQ(value("SELECT version FROM common.node"), "0");
+    EXPECT_EQ(nodes->one("amf")->at("version"), 0);
+}
+
+TEST_F(SettingsInTables, TwoOperatorsDoNotOverwriteEachOther) {
+    start("amf", shipped("amf"));
+    const auto settings = nodes->one("amf")->at("settings");
+    const auto before = store.data;
+    change("amf", {{"max_tps", 1}});
+    store.data = before; // the other instance of node-config still sees the old one in etcd
+    EXPECT_EQ(status_of([&] {
+                  nodes->change("amf", {{"by", "ben"}, {"version", 0}, {"settings", settings}});
+              }),
+              409);
+    EXPECT_EQ(value("SELECT max_tps FROM amf.setting"), "1");
+}
+
+TEST(SettingsWithoutPostgres, FunctionsStartAndOnlyChangesWait) {
+    Memory store;
+    SettingsTables tables("postgresql://nobody@127.0.0.1:1/none?connect_timeout=1", test_ring());
+    Nodes nodes(store, test_ring(), [] { return 1'000'000; }, &tables);
+    const json initial{{"max_tps", 1}};
+    for (const auto* component : {"amf", "udr"}) {
+        const auto out = nodes.start(
+            component,
+            {{"component", component}, {"instance", "1"}, {"host", "h"}, {"initial", initial}});
+        EXPECT_EQ(out.at("settings"), initial);
+    }
+    const json body{{"by", "anna"}, {"version", 0}, {"settings", {{"max_tps", 2}}}};
+    EXPECT_THROW(nodes.change("amf", body), node_config::StoreUnavailable);
+    EXPECT_EQ(nodes.one("amf")->at("version"), 0);
+    EXPECT_EQ(nodes.change("udr", body).at("version"), 1); // has no tables yet
+}

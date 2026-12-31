@@ -27,6 +27,12 @@
         "type": "string"
       }
     },
+    "settings_database_url": {
+      "type": "string",
+      "x-env-override": "NODE_CONFIG_SETTINGS_DATABASE_URL",
+      "x-cpp-type": "std::string",
+      "x-sensitivity": "credential"
+    },
     "operators": {
       "type": "array",
       "items": {

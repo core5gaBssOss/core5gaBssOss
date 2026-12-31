@@ -52,6 +52,8 @@ spec:
               value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/operator_iam?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem"
             - name: MIGRATE_URL_MMSC
               value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/mmsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dmmsc"
+            - name: MIGRATE_URL_SETTINGS
+              value: "postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/settings?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dnode_config"
           volumeMounts:
             - {name: certs, mountPath: /certs, readOnly: true}
       volumes:

@@ -23,6 +23,8 @@ SOURCE = pathlib.Path(re.search(r'CMAKE_HOME_DIRECTORY:INTERNAL=(.*)', (BUILD / 
 CERTS = SOURCE / 'certs'
 IMAGE = 'quay.io/coreos/etcd:v3.6.7@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3'
 NAME = f'node-config-test-{os.getpid()}'
+POSTGRES = 'postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93'
+POSTGRES_PORT = 23432
 MEMBERS = [(23790 + 10 * i, 23791 + 10 * i) for i in range(3)]
 SERVICES = [23857, 23858]
 NRF_PORT = 23777
@@ -57,6 +59,14 @@ def until(what, condition, seconds):
             return check(what, True)
         time.sleep(0.3)
     check(what, False)
+
+
+def sql(text):
+    """In the database with the settings (ADR-1053)."""
+    out = subprocess.run(['docker', 'exec', '-i', f'{NAME}-pg', 'psql', '-U', 'postgres', '-h', '127.0.0.1', '-p',
+                          str(POSTGRES_PORT), '-v', 'ON_ERROR_STOP=1', '-qAt', 'settings'],
+                         input=text, capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else None
 
 
 def main():
@@ -111,10 +121,18 @@ def main():
                             f'--peer-trusted-ca-file={tls[2]}', '--peer-client-cert-auth',
                             '--tls-min-version=TLS1.3'],
                            check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(['docker', 'run', '-d', '--name', f'{NAME}-pg', '--network', 'host',
+                        '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '-e', 'POSTGRES_DB=settings', POSTGRES,
+                        '-c', f'port={POSTGRES_PORT}', '-c', 'listen_addresses=127.0.0.1'],
+                       check=True, stdout=subprocess.DEVNULL)
+        until('PostgreSQL answers', lambda: sql('SELECT 1') == '1', 30)
+        check('it has the tables of the settings',
+              sql((SOURCE / 'deploy/db/migrations/settings/0001-settings.sql').read_text()) is not None)
         endpoints = [f'https://127.0.0.1:{c}' for c, _ in MEMBERS]
         for i, port in enumerate(SERVICES):
             config = json.loads((SOURCE / 'config/node-config.json').read_text())
-            config |= {'port': port, 'metrics_bind_address': f'127.0.0.1:{port + 100}', 'etcd_endpoints': endpoints}
+            config |= {'port': port, 'metrics_bind_address': f'127.0.0.1:{port + 100}', 'etcd_endpoints': endpoints,
+                       'settings_database_url': f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/settings'}
             (work / f'node-config-{i}.json').write_text(json.dumps(config))
             program(f'node-config-{i}', 'bss/node-config/node-config',
                     {'NODE-CONFIG_CONFIG_FILE': str(work / f'node-config-{i}.json')})
@@ -331,6 +349,30 @@ def main():
         until('and has taken it', lambda: running('amf') == [(1, [], [])], 15)
         check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
         until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
+        # ADR-1053: the AMF's settings in PostgreSQL.
+        until('PostgreSQL has the AMF and the SMF', lambda: sql(
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'amf,smf', 15)
+        check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
+        check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
+        check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')
+        until('the AMF has them', lambda: running('amf') == [(3, [], [])], 15)
+        code, body = ask(b, 'GET', '/amf/history')
+        check('the history says who changed what', code == 200 and body['history'][0]['by'] == 'test'
+              and body['history'][0]['changes'][0]['path'] == ['supported_slices'])
+        check('a node may not read it', ask(b, 'GET', '/amf/history', who='udr')[0] == 403)
+        check('a setting that no table has is refused', slices('amf', 3, 'no_such_setting', 1) == 400)
+        subprocess.run(['docker', 'stop', '-t', '5', f'{NAME}-pg'], check=True, stdout=subprocess.DEVNULL)
+        print('     PostgreSQL is down')
+        check('a change of the AMF is refused', slices('amf', 3, 'supported_slices', [{'sst': 1}]) == 503)
+        check('a function without tables is changed', limit(4, 0) == 200)
+        programs['amf'].terminate()
+        programs['amf'].wait(15)
+        program('amf', 'nfs/amf/amf', {'AMF_CONFIG_FILE': str(work / 'amf.json')})
+        until('the AMF starts again with its settings', lambda: running('amf') == [(3, [], [])], 30)
+        subprocess.run(['docker', 'start', f'{NAME}-pg'], check=True, stdout=subprocess.DEVNULL)
+        until('PostgreSQL is back, and a change is taken',
+              lambda: slices('amf', 3, 'supported_slices', [{'sst': 1}, {'sst': 8}]) == 200, 30)
+        until('the AMF has it', lambda: running('amf') == [(4, [], [])], 15)
         check('it is the same process', programs['nrf'].pid == process and programs['nrf'].poll() is None)
 
         subprocess.run(['docker', 'kill', f'{NAME}-1'], check=True, stdout=subprocess.DEVNULL)
@@ -347,8 +389,8 @@ def main():
                 p.wait(10)
             except subprocess.TimeoutExpired:
                 p.kill()
-        for i in range(3):
-            subprocess.run(['docker', 'rm', '-f', f'{NAME}-{i}'], capture_output=True)
+        for i in (0, 1, 2, 'pg'):
+            subprocess.run(['docker', 'rm', '-f', '-v', f'{NAME}-{i}'], capture_output=True)
         print(f'{passed} passed, {failed} failed; logs in {work}')
     return failed != 0
 

@@ -53,6 +53,11 @@ API = {
     "/api/nodes/udr/databases": {"node": "udr", "editable": True, "databases": [
         {"setting": "database_url", "kind": "PostgreSQL", "host": "postgres-udr", "port": 5432, "name": "udr",
          "user": "udr"}]},
+    "/api/nodes/udr/history": {"history": [
+        {"version": 1, "at": 1767170000000, "by": "anna", "reason": "operator", "changes": [
+            {"path": ["max_tps"], "old": {"value": 0}, "new": {"value": 77}},
+            {"path": ["database_url"], "old": {"secret": True}, "new": {"secret": True}}]},
+        {"version": 0, "at": 1767160000000, "by": "", "reason": "program", "changes": []}]},
     "/api/products": [{"id": "77", "product": {
         "name": "Old plan", "sellable": True, "currency": "EUR",
         "prices": [{"name": "data", "services": [1], "amount": 1, "unit": "GB", "price": 3}]}}],
