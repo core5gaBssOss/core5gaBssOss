@@ -12,6 +12,24 @@
 # container: two independently-generated CAs would not trust each other's leaf certs, so the mTLS
 # handshake between nrf and amf would fail. See docs/DECISIONS.md ADR-0019.
 
+x-etcd-member: &etcd-member
+  ETCD_DATA_DIR: /state/etcd/data
+  ETCD_LISTEN_CLIENT_URLS: https://0.0.0.0:2379
+  ETCD_LISTEN_PEER_URLS: https://0.0.0.0:2380
+  ETCD_INITIAL_CLUSTER: etcd-1=https://etcd-1:2380,etcd-2=https://etcd-2:2380,etcd-3=https://etcd-3:2380
+  ETCD_INITIAL_CLUSTER_TOKEN: node-config
+  ETCD_CERT_FILE: /build/certs/node-config/etcd/cert.pem
+  ETCD_KEY_FILE: /build/certs/node-config/etcd/key.pem
+  ETCD_TRUSTED_CA_FILE: /build/certs/node-config/etcd/ca.crt
+  ETCD_CLIENT_CERT_AUTH: "true"
+  ETCD_PEER_CERT_FILE: /build/certs/node-config/etcd/cert.pem
+  ETCD_PEER_KEY_FILE: /build/certs/node-config/etcd/key.pem
+  ETCD_PEER_TRUSTED_CA_FILE: /build/certs/node-config/etcd/ca.crt
+  ETCD_PEER_CLIENT_CERT_AUTH: "true"
+  ETCD_TLS_MIN_VERSION: TLS1.3
+  ETCD_AUTO_COMPACTION_MODE: periodic
+  ETCD_AUTO_COMPACTION_RETENTION: 1h
+
 services:
   pki-init:
     image: ubuntu:26.04
@@ -19,23 +37,50 @@ services:
     volumes:
       - certs_data:/build/certs
       - ../../scripts:/build/scripts:ro
+      # ADR-1021: what the NFs write. A volume of an earlier release still belongs to root.
+      - ddnmf_charging:/state/ddnmf
+      - nwdaf_training_data:/state/nwdaf
+      - smsf_state:/state/smsf
+      - mmsc_charging:/state/mmsc
+      - chf_state:/state/chf
+      - etcd_1_data:/state/etcd-1
+      - openbao_1_data:/state/openbao-1
+      - openbao_2_data:/state/openbao-2
+      - openbao_3_data:/state/openbao-3
+      - bao:/state/bao
+      - etcd_2_data:/state/etcd-2
+      - etcd_3_data:/state/etcd-3
+    # PostgreSQL (user 999) refuses a key that others can read, and so does its client library (ADR-1023).
+    # A new volume gets the mode of the folder in our images, 770: PostgreSQL and OpenBao, who are not in
+    # group 0, must be able to pass through it to their own folders (ADR-1033).
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem"
 
   nrf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nrf", "/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nrf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      NRF_REDIS_URL: tcp://valkey:6379   # ADR-0873: its state survives a restart
+      NRF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core   # ADR-0873: its state survives a restart
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: nrf.Dockerfile's runtime stage never copied config/nrf.json (confirmed: neither
       # does any other NF's Dockerfile except amf/li-mdf/oam-gui-bff) -- a fresh container start
@@ -49,15 +94,24 @@ services:
       - "9464:9464"   # Prometheus /metrics
 
   amf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "amf", "/build/amf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/amf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     # docs/DECISIONS.md ADR-0077: config/amf.json's own defaults (127.0.0.1) are for direct
     # binary/lab runs; these two env vars override per-key for compose's own bridge-network
@@ -69,8 +123,10 @@ services:
     # loopback.
     environment:
       AMF_NRF_BASE_URL: https://nrf:7777
-      AMF_REDIS_URL: tcp://valkey:6379
+      AMF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -82,19 +138,30 @@ services:
       - "7807:7807"   # LI_X1 provisioning for the AMF IRI-POI (ADR-0377; bound only when li_poi.enabled)
 
   smf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "smf", "/build/smf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/smf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      SMF_REDIS_URL: tcp://valkey:6379   # ADR-0873: its state survives a restart
+      SMF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core   # ADR-0873: its state survives a restart
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -111,6 +178,7 @@ services:
   # makes it register the address it uses to reach the NRF (this container's own), which is what the SMF
   # sends PFCP to. First container run 2026-10-09: see ADR-0466 (libli_core, pki-init cert, datapath caps).
   upf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/upf.Dockerfile
@@ -149,10 +217,17 @@ services:
       - "9471:9471"       # Prometheus /metrics
 
   udm:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "udm", "/build/udm"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/udm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -163,6 +238,8 @@ services:
       udr:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -172,45 +249,35 @@ services:
       - "7780:7780"   # Nudm_UECM / Nudm_SDM (TLS 1.3 + mTLS)
       - "9467:9467"   # Prometheus /metrics
 
-  # Real PostgreSQL for UDR's context-data persistence (ADR-0068, deferred-item closure Tier 1a) -- own
-  # dedicated instance, same "one postgres per consumer" shape as every other PostgreSQL-backed
-  # service in this compose file.
-  postgres-udr:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: udr
-      POSTGRES_PASSWORD: udr
-      POSTGRES_DB: udr
-    volumes:
-      - postgres_udr_data:/var/lib/postgresql/data
-      - ../../nfs/udr/schema.postgres.sql:/docker-entrypoint-initdb.d/schema.sql:ro
-    ports:
-      - "5437:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U udr"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   udr:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "udr", "/build/udr"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/udr.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      postgres-udr:
-        condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
     environment:
-      UDR_DATABASE_URL: postgresql://udr:udr@postgres-udr:5432/udr
+      UDR_DATABASE_URL: postgresql://udr@postgres-chf:5432,postgres-chf-2:5432/udr?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/udr/cert.pem&sslkey=/build/certs/udr/key.pem
       # ADR-0077 retrofit: same real cross-container bug AMF's own AMF_NRF_BASE_URL already fixed
       # (127.0.0.1 inside this container is udr's own loopback, not nrf's).
       UDR_NRF_BASE_URL: https://nrf:7777
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -221,10 +288,17 @@ services:
       - "9468:9468"   # Prometheus /metrics
 
   ausf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "ausf", "/build/ausf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/ausf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -232,6 +306,8 @@ services:
       udm:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -242,9 +318,12 @@ services:
       - "9469:9469"   # Prometheus /metrics
 
   pcf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/pcf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -261,9 +340,12 @@ services:
       - "9470:9470"   # Prometheus /metrics
 
   nssf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nssf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -280,9 +362,12 @@ services:
       - "9486:9486"   # Prometheus /metrics
 
   bsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/bsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -299,14 +384,19 @@ services:
       - "9477:9477"   # Prometheus /metrics
 
   nef:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nef.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
+    environment:
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -318,9 +408,12 @@ services:
       - "9478:9478"   # Prometheus /metrics
 
   scp:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/scp.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -337,9 +430,12 @@ services:
       - "9479:9479"   # Prometheus /metrics
 
   eir:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/eir.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -359,9 +455,12 @@ services:
   # measurement jobs and TS 28.532 file data reporting. Every value it reports is generated from
   # config/oam-pm.json, not measured. Not an NF: it does not register with the NRF.
   oam-pm:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/oam-pm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -377,15 +476,24 @@ services:
   # partner SEPPs. config/sepp.json's partner (PLMN 001/02) is not part of this compose lab, so
   # the SEPP keeps retrying its exchange-capability towards it (logged) until one is configured.
   sepp:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "sepp", "/build/sepp"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/sepp.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -399,15 +507,24 @@ services:
   # ADR-0495: AAnF (AKMA). AKMA contexts in Valkey; the AUSF registers KAKMA here (config/ausf.json
   # "akma").
   aanf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "aanf", "/build/aanf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/aanf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -421,13 +538,22 @@ services:
   # register with the NRF. API invokers onboard on 7827 (server-certificate TLS, OAuth 2.0
   # credential); every other CAPIF API is on 7826 with mutual TLS.
   capif:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "capif", "/build/capif"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/capif.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -441,9 +567,12 @@ services:
   # ADR-0796: HSS, the UDM-HSS interworking services (TS 29.563 Nhss_*). Subscribers come from
   # config/hss.json; no S6a/Diameter toward an EPC.
   hss:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/hss.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -461,9 +590,12 @@ services:
 
   # ADR-0824: the S-CSCF, registration and authentication of IMS users (TS 24.229 5.4.1).
   scscf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/scscf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -486,9 +618,12 @@ services:
   # ADR-0841: the IMS-GWF, online charging of IMS calls over Diameter Ro (TS 32.260 4.3), a SIP
   # AS the S-CSCF reaches over ISC.
   imsgwf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/imsgwf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -512,9 +647,12 @@ services:
   # ADR-0920: an IMS AS that watches the data channels of calls and reports them to the HSS's
   # subscribers and the NEF (N71, N92), reached by the S-CSCF over ISC.
   imsas:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/imsas.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -537,9 +675,12 @@ services:
   # ADR-0925: the DCSF, which tells the IMS AS which data channels a call may have, by the user's
   # data at the HSS (N72).
   dcsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/dcsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -562,6 +703,7 @@ services:
   # published: a host with an IKE service of its own has the ports in use. Phones reach the gateway
   # in the compose network; publish them where they come from outside.
   n3iwf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/n3iwf.Dockerfile
@@ -587,10 +729,15 @@ services:
   # published: a host with an IKE service of its own has the ports in use. Phones reach the gateway
   # in the compose network; publish them where they come from outside.
   tngf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "tngf", "/build/tngf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/tngf.Dockerfile
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       amf:
@@ -601,6 +748,8 @@ services:
     devices:
       - /dev/net/tun
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453 (mandatory, DoD item 7): config/tngf.json is not in the image.
       - ../../config:/build/config:ro
@@ -609,9 +758,12 @@ services:
 
   # ADR-0825: the I-CSCF, entry of the home IMS for registrations and calls (TS 24.229 5.3).
   icscf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/icscf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -637,6 +789,7 @@ services:
   # are not published: an address translated by Docker would not match the associations, so UEs reach
   # it at its address in the lab network, over the UPF's N6.
   pcscf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/pcscf.Dockerfile
@@ -665,9 +818,12 @@ services:
 
   # ADR-0498: TSCTSF (Ntsctsf_QoSandTSCAssistance). The NEF routes GPSI-only AF QoS requests here.
   tsctsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/tsctsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -685,9 +841,12 @@ services:
 
   # ADR-0906: an application of the operator; phones sign in with their AKMA keys (N62).
   akma-af:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/akma-af.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -711,10 +870,17 @@ services:
   # ADR-0907: phones are authenticated for a slice by the AAA server of its owner (N58, N59). The
   # AAA server is the owner's own: config/nssaaf.json, `slices`.
   nssaaf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nssaaf", "/build/nssaaf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nssaaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -722,6 +888,8 @@ services:
       udm:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -732,9 +900,12 @@ services:
   # ADR-0913: Edge Application Server Discovery Function (TS 23.501 6.2.23), N88. The DNS server of
   # phones that look for servers at the edge; port 53 is not published on the host.
   easdf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/easdf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -749,19 +920,30 @@ services:
 
   # ADR-0909: UE radio Capability Management Function (TS 23.501 6.2.21), N55, N56 and N57.
   ucmf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "ucmf", "/build/ucmf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/ucmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      UCMF_REDIS_URL: tcp://valkey:6379
+      UCMF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -770,21 +952,33 @@ services:
 
   # ADR-0927: Edge Enabler Server (TS 23.558), charged at the CHF (N49).
   ees:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "ees", "/build/ees"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/ees.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
       chf:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      EES_REDIS_URL: tcp://valkey:6379
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
+      EES_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -793,21 +987,33 @@ services:
 
   # ADR-0972: UAE server (TS 29.257), the application enabler for drones.
   uae:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "uae", "/build/uae"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/uae.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
       nef:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      UAE_REDIS_URL: tcp://valkey:6379
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
+      UAE_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -817,10 +1023,17 @@ services:
 
   # ADR-0979: Ambient IoT Data Management (TS 29.369 Nadm_DM and Nadm_Sec).
   adm:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "adm", "/build/adm"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/adm.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -828,6 +1041,8 @@ services:
       udr:
         condition: service_started
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -836,10 +1051,19 @@ services:
 
   # ADR-0981: Ambient IoT Function (TS 29.569 Naiotf_AIoT).
   aiotf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "aiotf", "/build/aiotf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/aiotf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -848,7 +1072,13 @@ services:
         condition: service_started
       amf:
         condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
+    environment:
+      AIOTF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -857,21 +1087,33 @@ services:
 
   # ADR-0978: VAE server (TS 29.486), the application enabler for vehicles.
   vae:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "vae", "/build/vae"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/vae.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
       nef:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      VAE_REDIS_URL: tcp://valkey:6379
+      CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
+      VAE_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -880,10 +1122,19 @@ services:
 
   # ADR-0928: 5G DDNMF (TS 24.554), open ProSe discovery, charged at the CHF (N48).
   ddnmf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "ddnmf", "/build/ddnmf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/ddnmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -896,13 +1147,15 @@ services:
         condition: service_started
       chf:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      DDNMF_REDIS_URL: tcp://valkey:6379
+      DDNMF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       # ADR-0862: charges the CHF has not taken yet survive a restart.
       DDNMF_CHARGING_SPOOL_DIR: /var/lib/ddnmf/charging
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
       - ddnmf_charging:/var/lib/ddnmf
@@ -912,14 +1165,23 @@ services:
 
   # ADR-0935: the slice subnets of the core (TS 28.531), in the NSSF, the NSACF and the AMF.
   nssms:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nssms", "/build/nssms"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nssms.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
       nssf:
         condition: service_started
       nsacf:
@@ -927,8 +1189,10 @@ services:
       amf:
         condition: service_started
     environment:
-      NSSMS_REDIS_URL: tcp://valkey:6379
+      NSSMS_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -937,19 +1201,30 @@ services:
 
   # ADR-0936: network slices (TS 28.531), made of a slice subnet at nssms. provisioning orders them.
   nsms:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nsms", "/build/nsms"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nsms.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
       nssms:
         condition: service_started
     environment:
-      NSMS_REDIS_URL: tcp://valkey:6379
+      NSMS_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -958,9 +1233,12 @@ services:
 
   # ADR-0911: GBA Bootstrapping Server Function (TS 33.220), N65 to N68. The phone uses 7838.
   gba-bsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/gba-bsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -978,9 +1256,12 @@ services:
 
   # ADR-0912: Non-Seamless WLAN Offload Function (TS 33.501 annex S), N60 and SWa'.
   nswof:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nswof.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -997,19 +1278,30 @@ services:
 
   # ADR-0910: Cell Broadcast Centre Function (TS 23.041 3.4), N50.
   cbcf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "cbcf", "/build/cbcf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/cbcf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      valkey:
-        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
-      CBCF_REDIS_URL: tcp://valkey:6379
+      CBCF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
@@ -1017,9 +1309,12 @@ services:
       - "9535:9535"   # Prometheus /metrics
 
   nsacf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nsacf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1039,10 +1334,19 @@ services:
   # DataManagement; collects via the DCCF; takes its NF_LOAD model from nwdaf-mtlf below and
   # infers in-process (ONNX Runtime). One binary, `NWDAF_ROLE` selects the logical function.
   nwdaf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nwdaf", "/build/nwdaf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nwdaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -1052,7 +1356,7 @@ services:
       # The AnLF exits at startup without the chf_features database this creates (ADR-0503).
       doris-schema-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
       # ADR-0741: the OAM (SIMULATED, ADR-0740) whose file data reporting the AnLF collects.
       oam-pm:
@@ -1060,13 +1364,15 @@ services:
     environment:
       NWDAF_ROLE: anlf
       NWDAF_FEATURE_STORE_HOST: doris
-      NWDAF_REDIS_URL: tcp://valkey:6379   # ADR-0360: subscription state shared across replicas
+      NWDAF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core   # ADR-0360: subscription state shared across replicas
       NWDAF_SELF_BASE_URL: https://nwdaf:7798   # ADR-0368: where the DCCF's deliveries land
       NWDAF_DCCF_BASE_URL: https://dccf:7803
       NWDAF_MTLF_BASE_URL: https://nwdaf-mtlf:7797   # ADR-0369: Nnwdaf_MLModelProvision
       NWDAF_ADRF_BASE_URL: https://adrf:7804         # ADR-0369: model retrieval
       NWDAF_OAM_PM_BASE_URL: https://oam-pm:7840     # ADR-0741: TS 23.288 6.2.3.2
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1082,10 +1388,19 @@ services:
   # and tracks every run in MLflow (SQLite on the volume below; point
   # NWDAF_TRAINING_MLFLOW_TRACKING_URI at a self-hosted MLflow server to share lineage).
   nwdaf-mtlf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nwdaf", "/build/nwdaf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/nwdaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -1095,14 +1410,14 @@ services:
       # The MTLF trains on chf_features too (ADR-0885).
       doris-schema-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
       NWDAF_ROLE: mtlf
       NWDAF_PORT: "7797"
       NWDAF_METRICS_BIND_ADDRESS: 0.0.0.0:9486
       NWDAF_FEATURE_STORE_HOST: doris
-      NWDAF_REDIS_URL: tcp://valkey:6379
+      NWDAF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       NWDAF_SELF_BASE_URL: https://nwdaf-mtlf:7797
       NWDAF_DCCF_BASE_URL: https://dccf:7803
       NWDAF_ADRF_BASE_URL: https://adrf:7804
@@ -1111,6 +1426,8 @@ services:
       NWDAF_TRAINING_WORKDIR: /var/lib/nwdaf/training
       NWDAF_TRAINING_MLFLOW_TRACKING_URI: sqlite:////var/lib/nwdaf/training/mlflow.db
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1127,17 +1444,28 @@ services:
   # dependency: TS 33.127 keeps the LI architecture off the service-based plane, so this NF
   # registers with nothing and is discoverable only to the ADMF that provisions it over X1.
   li-mdf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "li-mdf", "/build/li-mdf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/li-mdf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      LI_MDF_REDIS_URL: tcp://valkey:6379
+      LI_MDF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1150,17 +1478,28 @@ services:
 
   # ADR-0464: MDF3 -- the content-of-communication counterpart of li-mdf (LI_X3 in, LI_HI3 out).
   li-mdf3:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "li-mdf3", "/build/li-mdf3"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/li-mdf3.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      LI_MDF3_REDIS_URL: tcp://valkey:6379
+      LI_MDF3_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1176,10 +1515,19 @@ services:
   # consumer group, so every configuration is visible everywhere and each notification is
   # delivered once.
   mfaf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "mfaf", "/build/mfaf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/mfaf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -1192,15 +1540,17 @@ services:
         condition: service_healthy
       kafka-topics-init:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      MFAF_REDIS_URL: tcp://valkey:6379
+      MFAF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       # ADR-0443: the 3-broker cluster's own INTERNAL listener (not kafka:9092's HOST listener --
       # that was reachable from another container only by accident, since its advertised address
       # was 127.0.0.1, meaningless inside a container; the real bug is disclosed there).
       MFAF_EVENT_BUS_BROKERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1220,9 +1570,12 @@ services:
   # isn't actually FORMED -- no slots assigned -- until that one-shot `--cluster create` completes;
   # starting UDSF against an unformed cluster would have every key operation fail with CLUSTERDOWN.
   udsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/udsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1248,25 +1601,36 @@ services:
   # ADR-0366: DCCF -- data collection coordination; one source subscription per data spec,
   # fanned out through the MFAF; state in Valkey (stateless replicas, --scale dccf=N).
   dccf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "dccf", "/build/dccf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/dccf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
       mfaf:
         condition: service_started
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      DCCF_REDIS_URL: tcp://valkey:6379
+      DCCF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       DCCF_MFAF_BASE_URL: https://mfaf:7800
       DCCF_AMF_BASE_URL: https://amf:7778
       DCCF_NSACF_BASE_URL: https://nsacf:7797
       DCCF_NWDAF_BASE_URL: https://nwdaf:7798
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1276,34 +1640,18 @@ services:
       - "7803:7803"   # Ndccf_DataManagement + Ndccf_ContextManagement (TLS 1.3 + mTLS)
       - "9489:9489"   # Prometheus /metrics
 
-  # ADR-0367: the ADRF's ML model store -- its own PostgreSQL (one datastore per NF, as UDR,
-  # CHF, the BSS services each have theirs); model bytes live here so every ADRF replica serves
-  # every model. Data/analytics records go to Doris (adrf_data, doris-schema-init above).
-  postgres-adrf:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: adrf
-      POSTGRES_PASSWORD: adrf
-      POSTGRES_DB: adrf
-    volumes:
-      - postgres_adrf_data:/var/lib/postgresql/data
-      - ../../nfs/adrf/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
-    ports:
-      - "5438:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U adrf"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   # ADR-0462: the ADMF -- LI_HI1 receiver for the LEA (ETSI TS 103 120) and X1 client of the POIs and
   # the MDF2. Deliberately NOT an SBI NF: it registers with no NRF (TS 33.127 keeps LI off the service
   # plane). Warrant state is its own PostgreSQL (postgres-li). ONE replica only: the reconcile loop
   # has no leader election yet, so a second replica would provision every task twice (disclosed).
   li-admf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/li-admf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1344,10 +1692,19 @@ services:
       retries: 10
 
   adrf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "adrf", "/build/adrf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/adrf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
@@ -1356,20 +1713,20 @@ services:
         condition: service_started
       doris-schema-init:
         condition: service_completed_successfully
-      postgres-adrf:
-        condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     environment:
-      ADRF_REDIS_URL: tcp://valkey:6379
+      ADRF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       ADRF_SELF_BASE_URL: https://adrf:7804
       ADRF_DCCF_BASE_URL: https://dccf:7803
       ADRF_NWDAF_BASE_URL: https://nwdaf:7798
       ADRF_DATA_STORE_HOST: doris
-      ADRF_ML_MODEL_STORE_DATABASE_URL: postgresql://adrf:adrf@postgres-adrf:5432/adrf
+      ADRF_ML_MODEL_STORE_DATABASE_URL: postgresql://adrf@postgres-chf:5432,postgres-chf-2:5432/adrf?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/adrf/cert.pem&sslkey=/build/certs/adrf/key.pem
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -1380,9 +1737,12 @@ services:
       - "9490:9490"   # Prometheus /metrics
 
   smsf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/smsf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1402,29 +1762,19 @@ services:
       - "7793:7793"   # Nsmsf_SMService (TLS 1.3 + mTLS)
       - "9481:9481"   # Prometheus /metrics
 
-  # ADR-0844: the SMSC's store-and-forward queue, its own PostgreSQL ("one postgres per consumer").
-  # The smsc binary applies nfs/smsc/schema.sql itself at start.
-  postgres-smsc:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: smsc
-      POSTGRES_PASSWORD: smsc
-      POSTGRES_DB: smsc
-    volumes:
-      - postgres_smsc_data:/var/lib/postgresql/data
-    ports:
-      - "5440:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U smsc"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   # ADR-0844: the SMSC -- SMS-IWMSC, SMS-SC and SMS-GMSC over SBI (TS 23.540).
   smsc:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/smsc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SMSC_DATABASE_URL: postgresql://smsc@postgres-chf:5432,postgres-chf-2:5432/smsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/smsc/cert.pem&sslkey=/build/certs/smsc/key.pem
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1434,8 +1784,6 @@ services:
         condition: service_started
       smsf:
         condition: service_started
-      postgres-smsc:
-        condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
     volumes:
@@ -1448,33 +1796,22 @@ services:
       - "7832:7832"   # Niwmsc_SMService (TLS 1.3 + mTLS)
       - "9505:9505"   # Prometheus /metrics
 
-  # ADR-0926: the MMSC's messages, its own PostgreSQL. The mmsc binary applies nfs/mmsc/schema.sql
-  # itself at start.
-  postgres-mmsc:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: mmsc
-      POSTGRES_PASSWORD: mmsc
-      POSTGRES_DB: mmsc
-    volumes:
-      - postgres_mmsc_data:/var/lib/postgresql/data
-    ports:
-      - "5441:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mmsc"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   # ADR-0926: the MMSC, the MMS Node of TS 32.270 (N100). It knows a phone by its IP address, so the
   # UPF has to route the phones' packets here without address translation.
   mmsc:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/mmsc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     environment:
       # ADR-0862: charges the CHF has not taken yet survive a restart.
       MMSC_CHARGING_SPOOL_DIR: /var/lib/mmsc/charging
+      MMSC_DATABASE_URL: postgresql://mmsc@postgres-chf:5432,postgres-chf-2:5432/mmsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/mmsc/cert.pem&sslkey=/build/certs/mmsc/key.pem
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1486,8 +1823,6 @@ services:
         condition: service_started
       chf:
         condition: service_started
-      postgres-mmsc:
-        condition: service_healthy
       db-migrate:
         condition: service_completed_successfully
     volumes:
@@ -1502,9 +1837,12 @@ services:
       - "9554:9554"   # Prometheus /metrics
 
   gmlc:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/gmlc.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1521,9 +1859,12 @@ services:
       - "9482:9482"   # Prometheus /metrics
 
   lmf:
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/lmf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1540,9 +1881,14 @@ services:
       - "9483:9483"   # Prometheus /metrics
 
   product-catalog:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/product-catalog.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1552,7 +1898,7 @@ services:
         condition: service_completed_successfully
     environment:
       # ADR-0384: the consolidated charging DB, schema product_catalog (normalized TMF620 model).
-      PRODUCT_CATALOG_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      PRODUCT_CATALOG_DATABASE_URL: postgresql://product_catalog@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/product-catalog/cert.pem&sslkey=/build/certs/product-catalog/key.pem
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -1564,9 +1910,14 @@ services:
       - "9473:9473"   # Prometheus /metrics
 
   balance-management:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/balance-management.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1576,7 +1927,7 @@ services:
         condition: service_completed_successfully
     environment:
       # ADR-0385: the consolidated charging DB, schema balance_mgmt.
-      BALANCE_MANAGEMENT_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      BALANCE_MANAGEMENT_DATABASE_URL: postgresql://balance_management@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/balance-management/cert.pem&sslkey=/build/certs/balance-management/key.pem
       # ADR-0077 retrofit: self_base_url is embedded in this service's own response payloads
       # (resource href/id) -- 127.0.0.1 inside this container is not reachable from any other
       # container, same class of bug as the *_NRF_BASE_URL fixes elsewhere in this file.
@@ -1591,94 +1942,145 @@ services:
       - "7786:7786"   # TMF654 Prepay Balance Management (TLS 1.3 + mTLS)
       - "9474:9474"   # Prometheus /metrics
 
-  # Real PostgreSQL hosting the consolidated `charging` + `orchestration` + `operator_iam` domain
-  # DBs (ADR-0384/0423) -- POSTGRES_HOST_AUTH_METHOD=trust matches CHF's own real default conninfo
-  # (postgresql://postgres@.../charging, no password -- a real, disclosed lab-only credential
-  # shape). Custom image (ADR-0392): postgres:16 + the real PGDG `postgresql-16-partman` package,
-  # for automatic partition maintenance on the charging DB's Tier-1-scale event tables.
-  postgres-chf:
+  # ADR-1025: the passwords and keys of the nodes, on three servers. `secrets` moves them there at each
+  # start of the lab; a node fetches its own into memory (openbao/with-secrets.sh).
+  openbao-1: &openbao
+    image: quay.io/openbao/openbao:2.7.4
+    restart: unless-stopped
+    hostname: openbao-1
+    user: "10002:10002" # no node runs as this user: the key that opens the storage is its own
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+    entrypoint: ["sh", "/scripts/server.sh"]
+    environment:
+      HOME: /tmp
+    volumes:
+      - openbao_1_data:/state/openbao
+      - certs_data:/build/certs:ro
+      - ./openbao:/scripts:ro
+  openbao-2:
+    <<: *openbao
+    hostname: openbao-2
+    volumes:
+      - openbao_2_data:/state/openbao
+      - certs_data:/build/certs:ro
+      - ./openbao:/scripts:ro
+  openbao-3:
+    <<: *openbao
+    hostname: openbao-3
+    volumes:
+      - openbao_3_data:/state/openbao
+      - certs_data:/build/certs:ro
+      - ./openbao:/scripts:ro
+  secrets:
+    image: quay.io/openbao/openbao:2.7.4
+    user: "0:0" # reads the files of all nodes and of OpenBao, to move them
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      openbao-1:
+        condition: service_started
+      openbao-2:
+        condition: service_started
+      openbao-3:
+        condition: service_started
+    entrypoint: ["sh", "/scripts/setup.sh"]
+    volumes:
+      - certs_data:/build/certs
+      - ./openbao:/scripts:ro
+      - bao:/bao
+
+  # The `charging`, `orchestration`, `operator_iam` and `keycloak` databases (ADR-0384/0423/0441) on two
+  # servers (ADR-1023): Patroni copies every change to the standby and makes it the primary when the
+  # primary is gone. The clients name both and take the one that accepts writes. Each program logs in
+  # with its certificate and reaches its own schema (deploy/db/charging/80-owners.sql).
+  postgres-chf: &postgres-chf
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: deploy/docker/postgres-chf.Dockerfile
-    # shared_preload_libraries can only be set at server start, not via ALTER SYSTEM + reload, so
-    # the BGW's own scheduling (ADR-0392) is enabled here rather than left to a manual maintenance
-    # call. pg_partman_bgw.dbname names every database this instance's part_config rows live in.
-    command:
-      - postgres
-      - -c
-      - shared_preload_libraries=pg_partman_bgw
-      - -c
-      - pg_partman_bgw.interval=3600
-      - -c
-      - pg_partman_bgw.role=postgres
-      - -c
-      - pg_partman_bgw.dbname=charging
-      - -c
-      - pg_partman_bgw.analyze=false
-      - -c
-      - pg_partman_bgw.jobmon=false
-      # ADR-0874: the pools of the BSS services, the CHF, Keycloak and the operator GUI together
-      # need more than the default 100; the services that started last were refused.
-      - -c
-      - max_connections=300
-      # ADR-0817: the charging DB is append-heavy (reserves, CDR-linked balance events and their audit
-      # rows). PostgreSQL's defaults vacuum a table only after 20% of it changed, which at
-      # millions of rows is one long pass; these settings make passes smaller and more frequent,
-      # finish them sooner, and space checkpoints out. Candidate values for the ADR-0817 A/B run,
-      # not measured yet; shared_buffers is sized for a 16 GiB lab machine.
-      - -c
-      - autovacuum_vacuum_scale_factor=0.05
-      - -c
-      - autovacuum_vacuum_insert_scale_factor=0.02
-      - -c
-      - autovacuum_analyze_scale_factor=0.05
-      - -c
-      - autovacuum_vacuum_cost_limit=2000
-      - -c
-      - shared_buffers=1GB
-      # ADR-0991: checkpoints by time, spread over minutes, not each time 1 GB is written.
-      - -c
-      - max_wal_size=4GB
-    environment:
-      POSTGRES_HOST_AUTH_METHOD: trust
-      # ADR-0390/0392: no POSTGRES_DB -- the per-service `chf_rating` database this used to
-      # auto-create at first start is unused since ADR-0388 moved it to a SCHEMA inside `charging`.
+    hostname: postgres-chf
+    user: postgres
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 60s
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      etcd-1:
+        condition: service_started
+      etcd-2:
+        condition: service_started
+      etcd-3:
+        condition: service_started
+    # PostgreSQL refuses a folder that others can open, and a new volume is one.
+    entrypoint: ["sh", "-c", "chmod 700 /var/lib/postgresql/data && exec patroni /etc/patroni.yml"]
+    environment: &postgres-chf-environment
+      PATRONI_NAME: postgres-chf
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres-chf:5432
     volumes:
       - postgres_chf_data:/var/lib/postgresql/data
-      # ADR-0384: the consolidated domain DBs (charging, orchestration) on this same instance.
+      - &postgres-chf-certs
+        type: volume
+        source: certs_data
+        target: /certs
+        read_only: true
+        volume:
+          subpath: postgres-chf
       - ../db:/domain-ddl:ro
-      - ../db/init-domain-dbs.sh:/docker-entrypoint-initdb.d/20-domain-dbs.sh:ro
     ports:
       - "5434:5432"
+    # Ready once the databases are there: Patroni names itself primary or standby after that.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request as r; r.urlopen('http://127.0.0.1:8008/health', timeout=3)\" && psql -U postgres -d keycloak -Atc 'SELECT 1'"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      start_period: 60s
+      retries: 20
+  postgres-chf-2:
+    <<: *postgres-chf
+    hostname: postgres-chf-2
+    # At the first start of this version `postgres-chf` must be first: it may have the data of the one
+    # server of before, and an empty server would begin a new cluster.
+    depends_on:
+      postgres-chf:
+        condition: service_healthy
+    environment:
+      PATRONI_NAME: postgres-chf-2
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: postgres-chf-2:5432
+    volumes:
+      - postgres_chf_2_data:/var/lib/postgresql/data
+      - *postgres-chf-certs
+      - ../db:/domain-ddl:ro
+    ports: []
 
   # ADR-0874: brings the PostgreSQL schemas to this version at every start (scripts/db/migrate.py), so
   # that an upgrade needs no extra step. The initdb scripts run only on a new volume.
   db-migrate:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
     build:
       context: ../..
       dockerfile: deploy/docker/postgres-chf.Dockerfile
     depends_on:
       postgres-chf:
         condition: service_healthy
-      postgres-udr:
-        condition: service_healthy
-      postgres-adrf:
-        condition: service_healthy
-      postgres-smsc:
-        condition: service_healthy
-      postgres-mmsc:
-        condition: service_healthy
     environment:
-      MIGRATE_URL_CHARGING: postgresql://postgres@postgres-chf:5432/charging
-      MIGRATE_URL_UDR: postgresql://udr:udr@postgres-udr:5432/udr
-      MIGRATE_URL_ADRF: postgresql://adrf:adrf@postgres-adrf:5432/adrf
-      MIGRATE_URL_SMSC: postgresql://smsc:smsc@postgres-smsc:5432/smsc
-      MIGRATE_URL_MMSC: postgresql://mmsc:mmsc@postgres-mmsc:5432/mmsc
+      MIGRATE_URL_SERVER: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/postgres?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem
+      MIGRATE_URL_CHARGING: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem
+      MIGRATE_URL_ORCHESTRATION: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/orchestration?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem
+      MIGRATE_URL_KEYCLOAK: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/keycloak?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem
+      MIGRATE_URL_UDR: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/udr?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dudr
+      MIGRATE_URL_ADRF: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/adrf?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dadrf
+      MIGRATE_URL_SMSC: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/smsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dsmsc
+      MIGRATE_URL_OPERATOR_IAM: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/operator_iam?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem
+      MIGRATE_URL_MMSC: postgresql://postgres@postgres-chf:5432,postgres-chf-2:5432/mmsc?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/cert.pem&sslkey=/certs/key.pem&options=-c%20role%3Dmmsc
     volumes:
       - ../../scripts/db:/src/scripts/db:ro
       - ../db:/src/deploy/db:ro
@@ -1686,7 +2088,9 @@ services:
       - ../../nfs/adrf/schema.sql:/src/nfs/adrf/schema.sql:ro
       - ../../nfs/smsc/schema.sql:/src/nfs/smsc/schema.sql:ro
       - ../../nfs/mmsc/schema.sql:/src/nfs/mmsc/schema.sql:ro
-    entrypoint: ["python3", "/src/scripts/db/migrate.py", "up", "--adopt"]
+      - *postgres-chf-certs
+    user: postgres
+    entrypoint: ["sh", "-c", "psql -q -v ON_ERROR_STOP=1 \"$$MIGRATE_URL_SERVER\" -f /src/deploy/db/databases.sql && exec python3 /src/scripts/db/migrate.py up --adopt"]
 
   # Keycloak (Apache-2.0, self-hosted) -- the real OIDC IdP for the operator GUI (ADR-0424,
   # ADR-0441): authorization-code + PKCE, real ES256/RS256-signed ID tokens, real JWKS, real TOTP
@@ -1702,24 +2106,27 @@ services:
   # same pattern as certs/) BEFORE `docker compose up keycloak`; Keycloak's `--import-realm` reads
   # it once, on first boot against an empty `keycloak` database.
   keycloak:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
     image: quay.io/keycloak/keycloak:26.0
+    restart: unless-stopped
     depends_on:
       pki-init:
         condition: service_completed_successfully
       postgres-chf:
         condition: service_healthy
     environment:
-      # Lab-only bootstrap credential for the MASTER realm admin console, same disclosed shape as
-      # postgres-chf's POSTGRES_HOST_AUTH_METHOD=trust above -- not used by the operator GUI login
+      # Lab-only bootstrap credential for the MASTER realm admin console, disclosed --
+      # not used by the operator GUI login
       # path at all (that is the imported 5gc-r19-operators realm, OIDC-only, no admin console).
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: lab-only-change-me
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres-chf:5432/keycloak
-      KC_DB_USERNAME: postgres
-      # Ignored by postgres-chf's trust auth; the Postgres JDBC driver still requires a non-empty
-      # value to be configured.
-      KC_DB_PASSWORD: unused-trust-auth
+      # ADR-1023: the certificate is the login; the driver wants the key as PKCS#8 (DER).
+      KC_DB_URL: jdbc:postgresql://postgres-chf:5432,postgres-chf-2:5432/keycloak?targetServerType=primary&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/keycloak/cert.pem&sslkey=/build/certs/keycloak/key.pk8
+      KC_DB_USERNAME: keycloak
+      # Not used by a certificate login; Keycloak still wants a value.
+      KC_DB_PASSWORD: unused
       KC_HOSTNAME: https://127.0.0.1:8443
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "false"
@@ -1762,9 +2169,16 @@ services:
   # An operator's browser must import THAT CA, not the host one, to reach this container without a
   # certificate warning.
   oam-gui-bff:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/oam-gui-bff.Dockerfile
+    # The user of the host whose secret (0600) is mounted below; make sets LAB_UID.
+    user: "${LAB_UID:-1000}:0"
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -1932,17 +2346,27 @@ services:
   # its NF's own ACL user (certs/valkey/users.acl from scripts/gen-lab-pki.sh; the default user is
   # off). Only the ACL file is mounted, not the rest of the certs volume. The healthcheck accepts
   # NOAUTH: it proves the server answers, without holding a credential.
-  valkey:
+  #
+  # ADR-1023: a primary, a replica and three watchers (Sentinel). When the primary is gone, the
+  # replica takes over within seconds. An NF asks the watchers for the primary, so its address names
+  # them. The copy is asynchronous: what was written in the last moment before a failure can be lost.
+  valkey: &valkey
+    hostname: valkey
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
     image: valkey/valkey:8-alpine
+    restart: unless-stopped
     depends_on:
       pki-init:
         condition: service_completed_successfully
     # ADR-0873: on disk, at most one second behind, so a restart of the whole site keeps the
     # registered UEs, the PDU sessions and the open charging sessions.
-    command: ["valkey-server", "--aclfile", "/etc/valkey/users.acl", "--appendonly", "yes", "--appendfsync", "everysec"]
+    command: ["sh", "/scripts/server.sh", "valkey-2"]
     volumes:
       - valkey_data:/data
-      - type: volume
+      - ./valkey:/scripts:ro
+      - &valkey-certs
+        type: volume
         source: certs_data
         target: /etc/valkey
         read_only: true
@@ -1953,6 +2377,35 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  valkey-2:
+    <<: *valkey
+    hostname: valkey-2
+    command: ["sh", "/scripts/server.sh", "valkey"]
+    volumes:
+      - valkey_2_data:/data
+      - ./valkey:/scripts:ro
+      - *valkey-certs
+  valkey-watch-1: &valkey-watch
+    <<: *valkey
+    hostname: valkey-watch-1
+    depends_on:
+      valkey:
+        condition: service_healthy
+    command: ["sh", "/scripts/watcher.sh"]
+    volumes: &valkey-watch-volumes
+      - ./valkey:/scripts:ro
+      - *valkey-certs
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -p 26379 ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  valkey-watch-2:
+    <<: *valkey-watch
+    hostname: valkey-watch-2
+  valkey-watch-3:
+    <<: *valkey-watch
+    hostname: valkey-watch-3
 
   # ADR-0443, cut over by ADR-0451: a real Valkey Cluster, additive to the single-node `valkey`
   # above -- every NF except UDSF (AMF, AUSF, CHF, ADRF, NWDAF, DCCF, LI-MDF, MFAF) keeps using the
@@ -2103,15 +2556,24 @@ services:
       - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' 2>/dev/null | grep -q 'Alive: true' && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && bash /migrate-cdr-key.sh /schema.doris.sql mariadb -h doris -P 9030 -u root --skip-ssl && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
 
   chf:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "chf", "/build/chf"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/chf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
       doris-schema-init:
         condition: service_completed_successfully
@@ -2124,7 +2586,7 @@ services:
       balance-management:
         condition: service_started
     environment:
-      CHF_REDIS_URL: tcp://valkey:6379
+      CHF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       CHF_DORIS_HOST: doris
       CHF_DORIS_PORT: "9030"
       CHF_DORIS_USER: root
@@ -2132,7 +2594,7 @@ services:
       # ADR-0861: CDRs stay on disk (volume chf_state) until Doris has them.
       CHF_CDR_JOURNAL_DIR: /build/state/cdr-journal
       # ADR-0388: the consolidated charging DB, schema chf_rating.
-      CHF_RATING_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      CHF_RATING_DATABASE_URL: postgresql://chf@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/chf/cert.pem&sslkey=/build/certs/chf/key.pem
       # ADR-0077 retrofit: same real cross-container bug AMF/UDR's own *_NRF_BASE_URL already fixed
       # (127.0.0.1 inside this container is chf's own loopback, not nrf's).
       CHF_NRF_BASE_URL: https://nrf:7777
@@ -2154,6 +2616,8 @@ services:
       # comment for why that default was raised from the original 5000us.
       CHF_AI_QUOTA_LATENCY_BUDGET_US: "${CHF_AI_QUOTA_LATENCY_BUDGET_US:-50000}"
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
@@ -2173,9 +2637,14 @@ services:
       # same compose network and dial `chf:2905` directly, not a host-published port.
 
   subscriber-management:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/subscriber-management.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2185,7 +2654,7 @@ services:
         condition: service_completed_successfully
     environment:
       # ADR-0386: the consolidated charging DB, schemas party + subscriber_mgmt.
-      SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      SUBSCRIBER_MANAGEMENT_DATABASE_URL: postgresql://subscriber_management@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/subscriber-management/cert.pem&sslkey=/build/certs/subscriber-management/key.pem
       # ADR-0077 retrofit: same class of self-referential-URL fix as balance-management's own.
       SUBSCRIBER_MANAGEMENT_SELF_BASE_URL: https://subscriber-management:7787
     volumes:
@@ -2199,9 +2668,14 @@ services:
       - "9475:9475"   # Prometheus /metrics
 
   roaming-interconnect:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/roaming-interconnect.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2211,7 +2685,7 @@ services:
         condition: service_completed_successfully
     environment:
       # ADR-0387: the consolidated charging DB, schemas subscriber_mgmt (TMF651) + roaming.
-      ROAMING_INTERCONNECT_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      ROAMING_INTERCONNECT_DATABASE_URL: postgresql://roaming_interconnect@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/roaming-interconnect/cert.pem&sslkey=/build/certs/roaming-interconnect/key.pem
       # ADR-0077 retrofit: same class of self-referential-URL fix as balance-management's own.
       ROAMING_INTERCONNECT_SELF_BASE_URL: https://roaming-interconnect:7788
     volumes:
@@ -2224,13 +2698,131 @@ services:
       - "7788:7788"   # TMF651 Agreement Management, E7 InterconnectAgreement (TLS 1.3 + mTLS)
       - "9476:9476"   # Prometheus /metrics
 
+  # ADR-1022: the settings of all nodes and what the nodes report about themselves. Three etcd members
+  # and two instances of the service, so that one of each can fail. The members have a certificate
+  # authority of their own: only node-config gets a connection.
+  etcd-1:
+    image: quay.io/coreos/etcd:v3.6.7@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10001:0"
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+    environment:
+      ETCD_NAME: etcd-1
+      ETCD_ADVERTISE_CLIENT_URLS: https://etcd-1:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: https://etcd-1:2380
+      <<: *etcd-member
+    volumes:
+      - certs_data:/build/certs:ro
+      - etcd_1_data:/state/etcd
+
+  etcd-2:
+    image: quay.io/coreos/etcd:v3.6.7@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10001:0"
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+    environment:
+      ETCD_NAME: etcd-2
+      ETCD_ADVERTISE_CLIENT_URLS: https://etcd-2:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: https://etcd-2:2380
+      <<: *etcd-member
+    volumes:
+      - certs_data:/build/certs:ro
+      - etcd_2_data:/state/etcd
+
+  etcd-3:
+    image: quay.io/coreos/etcd:v3.6.7@sha256:5e1f10a335d3e0f0274f1062f6ea5def062027ddeb2d5d3d5d6ae5a4383f5bc3
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "10001:0"
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+    environment:
+      ETCD_NAME: etcd-3
+      ETCD_ADVERTISE_CLIENT_URLS: https://etcd-3:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: https://etcd-3:2380
+      <<: *etcd-member
+    volumes:
+      - certs_data:/build/certs:ro
+      - etcd_3_data:/state/etcd
+
+  node-config-1:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "node-config", "/build/node-config"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/node-config.Dockerfile
+    image: 5gc-node-config
+    restart: unless-stopped
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      etcd-1:
+        condition: service_started
+      etcd-2:
+        condition: service_started
+      etcd-3:
+        condition: service_started
+    volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro # ADR-0453
+    ports:
+      - "7857:7857" # the console and the nodes (TLS 1.3 + mTLS)
+      - "9563:9563" # Prometheus /metrics
+
+  node-config-2:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "node-config", "/build/node-config"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/node-config.Dockerfile
+    image: 5gc-node-config
+    restart: unless-stopped
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      etcd-1:
+        condition: service_started
+      etcd-2:
+        condition: service_started
+      etcd-3:
+        condition: service_started
+    volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro # ADR-0453
+    ports:
+      - "7858:7857" # the console and the nodes (TLS 1.3 + mTLS)
+      - "9564:9563" # Prometheus /metrics
+
   # ADR-0516 (REVIEW-5ae0ef1 DEP-03): the customer order-to-activation runner (ADR-0382). Its UDR
   # address comes from the lab config set (`make lab-config`); the oam-gui-bff names it
   # https://provisioning:7802 (oam-gui-bff.compose.json).
   provisioning:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
     build:
       context: ../..
       dockerfile: deploy/docker/provisioning.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       pki-init:
         condition: service_completed_successfully
@@ -2241,8 +2833,8 @@ services:
     environment:
       # ADR-0384: the consolidated domain DBs on postgres-chf -- orchestration (the saga) and
       # charging (the BSS SID chain it writes).
-      PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://postgres@postgres-chf:5432/orchestration
-      PROVISIONING_CHARGING_DATABASE_URL: postgresql://postgres@postgres-chf:5432/charging
+      PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/orchestration?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem
+      PROVISIONING_CHARGING_DATABASE_URL: postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
@@ -2275,27 +2867,34 @@ services:
   # NF's ACL user and its password (ADR-0514), e.g. `docker compose exec amf cat
   # /build/certs/amf/valkey.password`; that user sees only what the NF itself may.
   redisinsight:
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
     image: redis/redisinsight:latest
     depends_on:
-      valkey:
+      valkey-watch-1:
         condition: service_healthy
     ports:
       - "5540:5540"
     restart: unless-stopped
 
 volumes:
+  etcd_1_data: # ADR-1022: the settings of the nodes, on each of three members
+  etcd_2_data:
+  etcd_3_data:
   valkey_data: # ADR-0873
+  valkey_2_data: # ADR-0873
   doris_fe:    # ADR-0874: Doris's catalogue ...
   doris_be:    # ... and its data, the charging records
   certs_data:
   smsf_state:  # ADR-0862: SMS outcomes the CHF has not taken yet
   chf_state:   # ADR-0861: the CHF's CDR journal; holds charging records Doris has not taken
+  openbao_1_data:
+  openbao_2_data:
+  openbao_3_data:
+  bao:
   postgres_chf_data:
-  postgres_udr_data:
-  postgres_adrf_data:
+  postgres_chf_2_data:
   postgres_li_data:
-  postgres_smsc_data:
-  postgres_mmsc_data:
   mmsc_charging:
   ddnmf_charging:
   nwdaf_training_data:   # ADR-0369: the MTLF's trained models, reports and MLflow lineage

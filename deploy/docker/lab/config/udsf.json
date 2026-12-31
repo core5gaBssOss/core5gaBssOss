@@ -1,6 +1,6 @@
 {
   "port": 7830,
-  "advertised_ipv4": "172.30.0.88",
+  "advertised_ipv4": "172.30.0.94",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9530",
   "nrf_base_url": "https://nrf:7777",
@@ -20,5 +20,7 @@
   "max_record_ttl_seconds": 0,
   "max_subscription_seconds": 86400,
   "cache_max_age_seconds": 60,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

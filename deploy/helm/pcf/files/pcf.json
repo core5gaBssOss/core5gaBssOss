@@ -198,6 +198,79 @@
       }
     }
   ],
+  "qos_reference_policies": [
+    {
+      "qosReference": "v2x-high",
+      "precedence": 30,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 3,
+        "gbrUl": "2 Mbps",
+        "gbrDl": "2 Mbps",
+        "maxbrUl": "4 Mbps",
+        "maxbrDl": "4 Mbps",
+        "arp": {
+          "priorityLevel": 5,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    },
+    {
+      "qosReference": "v2x-medium",
+      "precedence": 32,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 79,
+        "arp": {
+          "priorityLevel": 8,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    },
+    {
+      "qosReference": "v2x-low",
+      "precedence": 34,
+      "flowDirection": "BIDIRECTIONAL",
+      "qosData": {
+        "5qi": 9,
+        "arp": {
+          "priorityLevel": 10,
+          "preemptCap": "NOT_PREEMPT",
+          "preemptVuln": "PREEMPTABLE"
+        }
+      },
+      "chargingData": {
+        "ratingGroup": 1,
+        "online": true,
+        "meteringMethod": "VOLUME"
+      }
+    }
+  ],
+  "background_data": {
+    "utc_offset_minutes": 0,
+    "most_offers": 5,
+    "look_every_seconds": 30,
+    "windows": []
+  },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "access_policies": {
     "default_rfsp": 1,
     "sessions": []
@@ -213,5 +286,7 @@
     "sepp"
   ],
   "partner_networks": [],
-  "inter_plmn_fqdn": ""
+  "inter_plmn_fqdn": "",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

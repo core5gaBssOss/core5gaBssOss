@@ -368,8 +368,45 @@ nlohmann::json SmPolicyDataStore::merge_patch(const std::string& ue_id,
     return doc;
 }
 
-AuthenticationSubscriptionDataStore::AuthenticationSubscriptionDataStore(nf_config::PgPool& pool)
-    : pool_(pool) {}
+AuthenticationSubscriptionDataStore::AuthenticationSubscriptionDataStore(nf_config::PgPool& pool,
+                                                                         const SimKeys& sim_keys)
+    : pool_(pool), sim_keys_(sim_keys) {}
+
+std::size_t AuthenticationSubscriptionDataStore::reseal() {
+    if (sim_keys_.current().empty()) {
+        return 0;
+    }
+    std::size_t sealed = 0;
+    std::string last;
+    while (true) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto lease = pool_.acquire();
+        pqxx::work txn(lease.conn());
+        const auto rows = txn.exec(
+            "SELECT ue_id, data FROM udr_authentication_subscription WHERE ue_id > $1 AND "
+            "data->>'protectionParameterId' IS DISTINCT FROM $2 AND (data->'encPermanentKey' IS "
+            "NOT NULL OR data->'encOpcKey' IS NOT NULL OR data->'encTopcKey' IS NOT NULL) ORDER "
+            "BY ue_id LIMIT 1000 FOR UPDATE",
+            pqxx::params{last, sim_keys_.current()});
+        if (rows.empty()) {
+            return sealed;
+        }
+        auto changed = nlohmann::json::array();
+        for (const auto& row : rows) {
+            last = row[0].as<std::string>();
+            changed.push_back(
+                {{"ue_id", last},
+                 {"data",
+                  sim_keys_.at_rest(last, nlohmann::json::parse(row[1].as<std::string>()))}});
+        }
+        txn.exec("UPDATE udr_authentication_subscription t SET data = n.data FROM "
+                 "jsonb_to_recordset($1::jsonb) AS n(ue_id text, data jsonb) WHERE t.ue_id = "
+                 "n.ue_id",
+                 pqxx::params{changed.dump()});
+        txn.commit();
+        sealed += static_cast<std::size_t>(rows.size());
+    }
+}
 
 std::optional<nlohmann::json> AuthenticationSubscriptionDataStore::get(const std::string& ue_id) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -390,7 +427,7 @@ void AuthenticationSubscriptionDataStore::seed(const std::string& ue_id,
     pqxx::work txn(lease.conn());
     txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, $2::jsonb) "
              "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
-             pqxx::params{ue_id, data.dump()});
+             pqxx::params{ue_id, sim_keys_.at_rest(ue_id, data).dump()});
     txn.commit();
 }
 
@@ -408,6 +445,7 @@ nlohmann::json AuthenticationSubscriptionDataStore::apply_patch(const std::strin
     auto doc = result.empty() ? nlohmann::json::object()
                               : nlohmann::json::parse(result.front()["data"].as<std::string>());
     doc = doc.patch(patch_ops); // may throw nlohmann::json::exception -- caller catches
+    doc = sim_keys_.at_rest(ue_id, std::move(doc));
     txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, $2::jsonb) "
              "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
              pqxx::params{ue_id, doc.dump()});
@@ -3841,7 +3879,9 @@ void DataRestorationSubscriptionStore::add(const std::string& subscription_id,
     txn.commit();
 }
 
-SubscriberProvisioningStore::SubscriberProvisioningStore(nf_config::PgPool& pool) : pool_(pool) {}
+SubscriberProvisioningStore::SubscriberProvisioningStore(nf_config::PgPool& pool,
+                                                         const SimKeys& sim_keys)
+    : pool_(pool), sim_keys_(sim_keys) {}
 
 namespace {
 
@@ -3912,7 +3952,8 @@ ProvisionWrite SubscriberProvisioningStore::replace(const std::string& ue_id,
     if (docs.authentication_subscription.has_value()) {
         txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, $2::jsonb) "
                  "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
-                 pqxx::params{ue_id, docs.authentication_subscription->dump()});
+                 pqxx::params{ue_id,
+                              sim_keys_.at_rest(ue_id, *docs.authentication_subscription).dump()});
     }
     txn.exec("INSERT INTO udr_am_policy_data (ue_id, policy_data) VALUES ($1, $2::jsonb) "
              "ON CONFLICT (ue_id) DO UPDATE SET policy_data = EXCLUDED.policy_data",
@@ -3935,7 +3976,7 @@ bool SubscriberProvisioningStore::replace_authentication(const std::string& ue_i
                              .empty();
     txn.exec("INSERT INTO udr_authentication_subscription (ue_id, data) VALUES ($1, $2::jsonb) "
              "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
-             pqxx::params{ue_id, auth.dump()});
+             pqxx::params{ue_id, sim_keys_.at_rest(ue_id, auth).dump()});
     txn.commit();
     return created;
 }

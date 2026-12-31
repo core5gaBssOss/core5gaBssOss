@@ -6,7 +6,7 @@ metadata:
     app.kubernetes.io/name: aiotf
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
-  # One replica: its running operations are in memory (ADR-0981).
+  # One replica: running operations are read from Valkey at the start only (ADR-0999).
   replicas: 1
   selector:
     matchLabels:
@@ -24,10 +24,22 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. AANF_PORT=tcp://10.96.0.12:7853 would
       # replace the NF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: aiotf
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: sbi
               containerPort: 7853
@@ -63,5 +75,8 @@ spec:
                 path: aiotf/cert.pem
               - key: key.pem
                 path: aiotf/key.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: aiotf/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

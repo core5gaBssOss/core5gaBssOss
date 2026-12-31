@@ -220,4 +220,91 @@ deconceal_profile_b(const std::vector<std::uint8_t>& scheme_output,
     return result;
 }
 
+namespace {
+
+struct FreePkey {
+    void operator()(EVP_PKEY* key) const { EVP_PKEY_free(key); }
+};
+struct FreePkeyCtx {
+    void operator()(EVP_PKEY_CTX* ctx) const { EVP_PKEY_CTX_free(ctx); }
+};
+using Pkey = std::unique_ptr<EVP_PKEY, FreePkey>;
+
+// Annex C.3.2 with a fresh ephemeral key: scheme output = `ephemeral` || cipher text || MAC tag.
+std::optional<std::vector<std::uint8_t>> conceal(const Pkey& own,
+                                                 const Pkey& home,
+                                                 const std::vector<std::uint8_t>& ephemeral,
+                                                 const std::vector<std::uint8_t>& plaintext) {
+    const std::unique_ptr<EVP_PKEY_CTX, FreePkeyCtx> ctx(EVP_PKEY_CTX_new(own.get(), nullptr));
+    std::vector<std::uint8_t> z(32);
+    std::size_t size = z.size();
+    if (!ctx || EVP_PKEY_derive_init(ctx.get()) != 1 ||
+        EVP_PKEY_derive_set_peer(ctx.get(), home.get()) != 1 ||
+        EVP_PKEY_derive(ctx.get(), z.data(), &size) != 1) {
+        return std::nullopt;
+    }
+    z.resize(size);
+    const auto k = x963_kdf_sha256(z, ephemeral);
+    // CTR mode: the same operation both ways.
+    const auto ciphertext =
+        k ? aes_128_ctr_decrypt(plaintext, k->data(), k->data() + 16) : std::nullopt;
+    if (!ciphertext) {
+        return std::nullopt;
+    }
+    const auto tag = hmac_sha256_truncated(k->data() + 32, 32, *ciphertext);
+    auto out = ephemeral;
+    out.insert(out.end(), ciphertext->begin(), ciphertext->end());
+    out.insert(out.end(), tag.begin(), tag.end());
+    return out;
+}
+
+} // namespace
+
+std::optional<std::vector<std::uint8_t>>
+conceal_profile_a(const std::vector<std::uint8_t>& plaintext,
+                  const std::vector<std::uint8_t>& home_network_public_key) {
+    const Pkey home(EVP_PKEY_new_raw_public_key(
+        EVP_PKEY_X25519, nullptr, home_network_public_key.data(), home_network_public_key.size()));
+    const Pkey own(EVP_PKEY_Q_keygen(nullptr, nullptr, "X25519"));
+    std::vector<std::uint8_t> ephemeral(32);
+    std::size_t size = ephemeral.size();
+    if (!home || !own || EVP_PKEY_get_raw_public_key(own.get(), ephemeral.data(), &size) != 1) {
+        return std::nullopt;
+    }
+    return conceal(own, home, ephemeral, plaintext);
+}
+
+std::optional<std::vector<std::uint8_t>>
+conceal_profile_b(const std::vector<std::uint8_t>& plaintext,
+                  const std::vector<std::uint8_t>& home_network_public_key) {
+    const Pkey own(EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256"));
+    const std::unique_ptr<EVP_PKEY_CTX, FreePkeyCtx> ctx(
+        EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr));
+    char curve[] = "prime256v1";
+    const std::array<OSSL_PARAM, 3> params{
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, curve, 0),
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY,
+                                          const_cast<std::uint8_t*>(home_network_public_key.data()),
+                                          home_network_public_key.size()),
+        OSSL_PARAM_construct_end()};
+    EVP_PKEY* read = nullptr;
+    if (!own || !ctx || EVP_PKEY_fromdata_init(ctx.get()) != 1 ||
+        EVP_PKEY_fromdata(
+            ctx.get(), &read, EVP_PKEY_PUBLIC_KEY, const_cast<OSSL_PARAM*>(params.data())) != 1) {
+        return std::nullopt;
+    }
+    const Pkey home(read);
+    std::array<std::uint8_t, 65> point{}; // 04 || X || Y
+    std::size_t size = 0;
+    if (EVP_PKEY_get_octet_string_param(
+            own.get(), OSSL_PKEY_PARAM_PUB_KEY, point.data(), point.size(), &size) != 1 ||
+        size != point.size()) {
+        return std::nullopt;
+    }
+    // C.3.4.2: the point goes out compressed, and it is the KDF's input like that.
+    std::vector<std::uint8_t> ephemeral{static_cast<std::uint8_t>(2 + (point.back() & 1))};
+    ephemeral.insert(ephemeral.end(), point.begin() + 1, point.begin() + 33);
+    return conceal(own, home, ephemeral, plaintext);
+}
+
 } // namespace aka_crypto

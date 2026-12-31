@@ -1,7 +1,7 @@
 {
   "metrics_bind_address": "0.0.0.0:9504",
   "nrf_base_url": "https://nrf:7777",
-  "advertised_ipv4": "172.30.0.36",
+  "advertised_ipv4": "172.30.0.39",
   "hss_base_url": "https://hss:7828",
   "identity_cache_seconds": 300,
   "sip_bind_address": "0.0.0.0",
@@ -27,5 +27,7 @@
   "requested_seconds": 300,
   "reauthorise_before_seconds": 5,
   "charge_terminating": false,
-  "continue_uncharged": false
+  "continue_uncharged": false,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

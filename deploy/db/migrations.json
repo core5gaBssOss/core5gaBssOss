@@ -49,6 +49,31 @@
       ],
       "dir": "deploy/db/migrations/mmsc"
     },
+    "orchestration": {
+      "database": "orchestration",
+      "url_env": "MIGRATE_URL_ORCHESTRATION",
+      "initdb_through": "0001",
+      "files": [
+        {
+          "version": "0001",
+          "file": "deploy/db/orchestration/schema.sql"
+        }
+      ],
+      "dir": "deploy/db/orchestration"
+    },
+    "keycloak": {
+      "database": "keycloak",
+      "url_env": "MIGRATE_URL_KEYCLOAK",
+      "initdb_through": null,
+      "_initdb_through": "ADR-1023: null = Keycloak makes its tables itself, none of the migrations below.",
+      "dir": "deploy/db/keycloak"
+    },
+    "operator_iam": {
+      "database": "operator_iam",
+      "url_env": "MIGRATE_URL_OPERATOR_IAM",
+      "initdb_through": "0010",
+      "dir": "deploy/db/operator_iam"
+    },
     "charging": {
       "database": "charging",
       "url_env": "MIGRATE_URL_CHARGING",

@@ -24,7 +24,7 @@
 <tr>
 <td align="right"><b>Standards</b></td>
 <td>
-  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-217%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 217 of 472"></a>
+  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-236%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 236 of 472"></a>
   <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-84%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 84 built, 0 one side, of 84"></a>
   <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-56-FF6B00.svg" alt="Network functions: 56"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>
@@ -40,7 +40,7 @@
 <tr>
 <td align="right"><b>Engineering</b></td>
 <td>
-  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-860%2B%20ADRs-00599C.svg" alt="Decisions: 860 ADRs or more"></a>
+  <a href="docs/DECISIONS.md"><img src="https://img.shields.io/badge/decisions-870%2B%20ADRs-00599C.svg" alt="Decisions: 870 ADRs or more"></a>
   <a href="deploy/docker"><img src="https://img.shields.io/badge/Docker-Compose%20lab-064F8C.svg" alt="Docker Compose lab"></a>
   <a href="deploy/helm"><img src="https://img.shields.io/badge/Kubernetes-Helm%20charts-064F8C.svg" alt="Kubernetes Helm charts"></a>
 </td>
@@ -57,8 +57,8 @@
 </h1>
 
 <p align="center">
-  <img src="docs/diagrams/web/hero-diagram-v0.4.0.webp"
-       alt="Hero diagram (v0.4.0): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. The stack in v0.4.0: access, 5G core, voice and messaging, charging, BSS, OSS, AI plane, data and observability, with 52 network functions and 84 of 84 reference points. Measured since the first release, in 5 test runs with simulated phones: 1,642,998 customers set up and 85,335,442 CDRs. Every product is tested for consumer and enterprise customers: 107 product cases, 0 wrong charges in v0.4.0, 0 calls and SMS failed. New in v0.4.0: quota, Wi-Fi, voice, slices, roaming, edge and recovery. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
+  <img src="docs/diagrams/web/hero-diagram-v0.5.0.webp"
+       alt="Hero diagram (v0.5.0, in development): 5G-Advanced to 6G, built today for what's next. Six promises around an AI core: own it, trust nothing, spec in core out, sell anything, see it coming, what's next. The stack in v0.5.0: access, 5G core, voice and messaging, charging, BSS, OSS, AI plane, data and observability, with 56 network functions and 84 of 84 reference points. Measured since the first release, in 5 test runs with simulated phones: 1,642,998 customers set up and 85,335,442 CDRs. Every product is tested for consumer and enterprise customers: 250 product cases in the small test of v0.5.0, 53 new products and 55 packages, 0 wrong charges. New in v0.5.0: drones, connected vehicles, Ambient IoT, partner applications, packages and phone identities that are encrypted. Release 19 today, 6G as the horizon. AI-built, sovereign by design, spec-bound, human-governed" width="920">
 </p>
 
 <p align="center">
@@ -98,14 +98,14 @@ Phones register, call, text and browse. Every second and every megabyte is price
 <h2 align="center">Architecture</h2>
 
 <p align="center">
-  <a href="docs/diagrams/view/readme-architecture-v0.4.0.md">
-    <img src="docs/diagrams/web/readme-architecture-v0.4.0.webp"
+  <a href="docs/diagrams/view/readme-architecture-v0.5.0.md">
+    <img src="docs/diagrams/web/readme-architecture-v0.5.0.webp"
          alt="Architecture overview showing 5G-Advanced access and core, SBI security, roaming, charging, BSS, OSS, NWDAF, shared runtime and the Release 19 roadmap"
          width="100%">
   </a>
 </p>
 
-<p align="center"><a href="docs/readme/architecture.md">All diagrams and every reference point</a> · <a href="docs/diagrams/crystal/readme-architecture-v0.4.0.svg">this map as SVG</a> · <a href="docs/diagrams/view/the-road-to-6g-v0.4.0.md">The Road to 6G, for a phone</a> · <a href="docs/diagrams/the-road-to-6g-32k-v0.4.0.png">The Road to 6G: the 32K poster</a> (38 MB, for a computer)</p>
+<p align="center"><a href="docs/readme/architecture.md">All diagrams and every reference point</a> · <a href="docs/diagrams/crystal/readme-architecture-v0.5.0.svg">this map as SVG</a> · <a href="docs/diagrams/view/the-road-to-6g-v0.5.0.md">The Road to 6G, for a phone</a> · <a href="docs/diagrams/the-road-to-6g-32k-v0.5.0.png">The Road to 6G: the 32K poster</a> (38 MB, for a computer)</p>
 
 <h2 align="center">Run it</h2>
 

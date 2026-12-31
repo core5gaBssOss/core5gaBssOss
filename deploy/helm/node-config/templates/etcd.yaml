@@ -1,0 +1,113 @@
+# The names etcd-1, etcd-2 and etcd-3 are those in the certificate (scripts/gen-lab-pki.sh).
+{{- range $i := list 1 2 3 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd-{{ $i }}
+  labels:
+    app.kubernetes.io/name: node-config-etcd
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true # the members find each other before they are ready
+  selector:
+    app.kubernetes.io/name: node-config-etcd
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    member: "{{ $i }}"
+  ports:
+    - {name: client, port: 2379}
+    - {name: peer, port: 2380}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $.Release.Name }}-etcd-{{ $i }}
+  labels:
+    app.kubernetes.io/name: node-config-etcd
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  serviceName: etcd-{{ $i }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: node-config-etcd
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      member: "{{ $i }}"
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: node-config-etcd
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        member: "{{ $i }}"
+    spec:
+      enableServiceLinks: false
+      {{- include "node-config.apart" (dict "name" "node-config-etcd" "root" $) | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: etcd
+          image: {{ $.Values.etcd.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - {name: ETCD_NAME, value: "etcd-{{ $i }}"}
+            - {name: ETCD_DATA_DIR, value: /state/data}
+            - {name: ETCD_LISTEN_CLIENT_URLS, value: "https://0.0.0.0:2379"}
+            - {name: ETCD_LISTEN_PEER_URLS, value: "https://0.0.0.0:2380"}
+            - {name: ETCD_ADVERTISE_CLIENT_URLS, value: "https://etcd-{{ $i }}:2379"}
+            - {name: ETCD_INITIAL_ADVERTISE_PEER_URLS, value: "https://etcd-{{ $i }}:2380"}
+            - name: ETCD_INITIAL_CLUSTER
+              value: etcd-1=https://etcd-1:2380,etcd-2=https://etcd-2:2380,etcd-3=https://etcd-3:2380
+            - {name: ETCD_INITIAL_CLUSTER_TOKEN, value: node-config}
+            - {name: ETCD_CERT_FILE, value: /certs/etcd-cert.pem}
+            - {name: ETCD_KEY_FILE, value: /certs/etcd-key.pem}
+            - {name: ETCD_TRUSTED_CA_FILE, value: /certs/etcd-ca.crt}
+            - {name: ETCD_CLIENT_CERT_AUTH, value: "true"}
+            - {name: ETCD_PEER_CERT_FILE, value: /certs/etcd-cert.pem}
+            - {name: ETCD_PEER_KEY_FILE, value: /certs/etcd-key.pem}
+            - {name: ETCD_PEER_TRUSTED_CA_FILE, value: /certs/etcd-ca.crt}
+            - {name: ETCD_PEER_CLIENT_CERT_AUTH, value: "true"}
+            - {name: ETCD_TLS_MIN_VERSION, value: TLS1.3}
+            - {name: ETCD_AUTO_COMPACTION_MODE, value: periodic}
+            - {name: ETCD_AUTO_COMPACTION_RETENTION, value: 1h}
+          ports:
+            - {name: client, containerPort: 2379}
+            - {name: peer, containerPort: 2380}
+          livenessProbe:
+            tcpSocket: {port: client}
+            initialDelaySeconds: 30
+          volumeMounts:
+            - {name: data, mountPath: /state}
+            - {name: certs, mountPath: /certs, readOnly: true}
+          resources:
+            {{- toYaml $.Values.etcd.resources | nindent 12 }}
+      volumes:
+        - name: certs
+          secret:
+            secretName: {{ $.Values.certs.secretName | default "node-config-certs" }}
+            defaultMode: 0440
+            items:
+              - {key: etcd-ca.crt, path: etcd-ca.crt}
+              - {key: etcd-cert.pem, path: etcd-cert.pem}
+              - {key: etcd-key.pem, path: etcd-key.pem}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $.Values.etcd.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $.Values.etcd.storage }}
+{{- end }}

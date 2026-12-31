@@ -66,6 +66,8 @@ export function OnboardingScreen() {
     const body = (prune(change) ?? {}) as Record<string, unknown>;
     const errs = valid(changeForm, body);
     if ((body.action === 'modify' || body.action === 'buy') !== Boolean(body.productOfferingId)) errs.push('productOfferingId: needed for modify and buy, and only then');
+    if (body.action !== 'buy' && (body.members || body.memberLimits || body.renew)) errs.push('members, memberLimits and renew: only for buy');
+    if (body.memberLimits && !body.members) errs.push('memberLimits: needs members');
     setChangeErrors(errs);
     if (errs.length) return;
     if (body.action === 'terminate' && !window.confirm(`End the service of ${String(body.supi)}? The SIM keys are deleted.`)) return;
@@ -126,6 +128,7 @@ export function OnboardingScreen() {
       )}
       <button onClick={() => void submitChange()}>Submit change</button>
       <Result r={changeResult} />
+      <IncludedAmounts />
       <h3>Look up an order</h3>
       <input value={lookup} onChange={(e) => setLookup(e.target.value)} placeholder="order id, e.g. ord-shop-a.123" />
       <button onClick={() => void call('GET', `/api/provisioning/customerOrder/${encodeURIComponent(lookup)}`).then(setResult)}>
@@ -133,6 +136,65 @@ export function OnboardingScreen() {
       </button>
       {orders.length > 0 && <p>Created in this session: {orders.join(', ')}</p>}
     </section>
+  );
+}
+
+// ---- what is left of included amounts (ADR-1006) ------------------------------------------------
+
+interface Included {
+  product: string;
+  productOfferingId: string;
+  name: string;
+  unit: string;
+  left: number;
+  held: number;
+  until: string;
+  leftForThisMember?: number;
+}
+
+const amountText = (n: number, unit: string): string =>
+  unit === 'octets' ? `${(n / 1e9).toFixed(2)} GB` : unit === 'seconds' ? `${(n / 60).toFixed(1)} min` : n.toLocaleString('en');
+
+function IncludedAmounts() {
+  const [supi, setSupi] = useState('');
+  const [result, setResult] = useState<ApiResult | null>(null);
+  const rows = result?.ok && Array.isArray(result.body) ? (result.body as Included[]) : null;
+  return (
+    <>
+      <h3>What is left of the included amounts</h3>
+      <input aria-label="SUPI" value={supi} onChange={(e) => setSupi(e.target.value)} placeholder="imsi-..." />
+      <button onClick={() => void call('GET', `/api/provisioning/included/${encodeURIComponent(supi)}`).then(setResult)}>
+        Show
+      </button>
+      {rows === null && <Result r={result} />}
+      {rows?.length === 0 && <p>No product of this customer includes an amount now.</p>}
+      {rows && rows.length > 0 && (
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Amount</th>
+              <th>Left</th>
+              <th>Held by open sessions</th>
+              <th>Left for this member</th>
+              <th>Until</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => (
+              <tr key={`${a.productOfferingId} ${a.name} ${a.until}`}>
+                <td>{a.product || a.productOfferingId}</td>
+                <td>{a.name}</td>
+                <td>{amountText(a.left, a.unit)}</td>
+                <td>{amountText(a.held, a.unit)}</td>
+                <td>{a.leftForThisMember === undefined ? 'no own limit' : amountText(a.leftForThisMember, a.unit)}</td>
+                <td>{a.until}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 
@@ -315,21 +377,25 @@ export function ApprovalsScreen() {
 interface ConfigView {
   nf: string;
   editable: boolean;
+  started: boolean;
   apply: string;
   content: unknown;
   versions: { version: number; createdBy: string; createdAt: string; appliedAt: string; comment: string }[];
 }
 
-export function ConfigScreen({ canChange }: { canChange: boolean }) {
+export function ConfigScreen({ can }: { can: (permission: string) => boolean }) {
   const all = Object.keys(nfSchemas)
     .map((p) => p.replace(/^.*\/(.*)\.schema\.json$/, '$1'))
+    .filter((n) => can(n.startsWith('li-') ? 'li_config:read' : 'nf_config:read'))
+    .concat(can('nf_config:read') ? ['nwdaf-mtlf'] : []) // a second NWDAF with settings of its own (ADR-0517)
     .sort();
-  const [nf, setNf] = useState('product-catalog');
+  const [nf, setNf] = useState(all.includes('product-catalog') ? 'product-catalog' : (all[0] ?? ''));
+  const canChange = can(nf.startsWith('li-') ? 'li_config:change' : 'nf_config:change');
   const [view, setView] = useState<ConfigView | null>(null);
   const [data, setData] = useState<unknown>(null);
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<ApiResult | null>(null);
-  const schema = nfSchemas[`./schemas/nf-config/${nf}.schema.json`];
+  const schema = nfSchemas[`./schemas/nf-config/${nf === 'nwdaf-mtlf' ? 'nwdaf' : nf}.schema.json`];
   const load = useCallback(
     () =>
       void call('GET', `/api/config/${nf}`).then((r) => {
@@ -346,8 +412,9 @@ export function ConfigScreen({ canChange }: { canChange: boolean }) {
     <section>
       <h2>Network function configuration</h2>
       <p className="note">
-        Schemas are derived from each component's config file and source. Every component reads its configuration at
-        start-up only: an applied change is written to the file and takes effect on the next restart.
+        Schemas are derived from each component's config file and source. The settings are kept in one place for all
+        instances of a component. A component reads them when it starts: an approved change takes effect with the next
+        restart, which you ask for under Nodes. A component's own addresses stay in its file.
       </p>
       <select value={nf} onChange={(e) => setNf(e.target.value)}>
         {all.map((n) => (
@@ -367,7 +434,11 @@ export function ConfigScreen({ canChange }: { canChange: boolean }) {
       {view && schema && (
         <>
           <p>
-            {view.editable ? 'Editable (four-eyes)' : 'Read-only in this increment'} -- applies on: {view.apply}
+            {view.editable
+              ? 'Editable (four-eyes)'
+              : view.started === false
+                ? 'This component has never started: these are its shipped settings'
+                : 'Read-only'} -- applies on: {view.apply}
           </p>
           <SchemaForm schema={schema} data={data} readonly={!view.editable || !canChange} onChange={(d) => setData(d)} />
           {view.editable && canChange && (

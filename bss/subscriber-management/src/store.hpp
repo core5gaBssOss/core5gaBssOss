@@ -111,6 +111,7 @@ struct Subscriber {
     // ADR-0850, read only: the products active now. Those that end come first, the next to end
     // before the others (ADR-0986), then the oldest.
     std::vector<std::string> productOfferingIds;
+    std::vector<std::optional<std::string>> includedOf;      // ADR-1006: the purchase of each one
     std::vector<std::optional<std::string>> productEndDates; // of each one above; absent: no end
     // ADR-0876, read only: pendingActive | active | suspended | terminated.
     std::optional<std::string> status;

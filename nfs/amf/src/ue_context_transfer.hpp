@@ -46,6 +46,7 @@ struct TransferredUe {
     UeSecurityContext security;
     // smContextRefs, smContextSnssais and smContextDnns, as the UeContextStore keeps them.
     nlohmann::json sessions = nlohmann::json::object();
+    nlohmann::json v2x = nlohmann::json::object(); // ADR-0998: kV2xContext and kV2xPc5Qos
 };
 // Why not, when a UE cannot be served with what `ue_context` holds.
 tl::expected<TransferredUe, std::string> read_transferred_ue(const nlohmann::json& ue_context);

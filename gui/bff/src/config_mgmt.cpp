@@ -1,13 +1,18 @@
 #include "config_mgmt.hpp"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
+#include "nf_config/node_agent.hpp"
 #include "util.hpp"
 
 namespace oam_gui_bff {
@@ -68,9 +73,8 @@ void check_value(const json& s,
         const auto& options = s["oneOf"];
         const auto is_const = [](const json& o) { return o.is_object() && o.contains("const"); };
         if (std::all_of(options.begin(), options.end(), is_const) &&
-            std::none_of(options.begin(), options.end(), [&](const json& o) {
-                return o["const"] == v;
-            })) {
+            std::none_of(
+                options.begin(), options.end(), [&](const json& o) { return o["const"] == v; })) {
             errs.push_back(at + ": must be one of the listed values");
         }
     }
@@ -147,12 +151,17 @@ void check(const json& s, const json& v, const std::string& path, std::vector<st
     if (v.is_object() && (s.contains("properties") || is_map)) {
         const auto props = s.value("properties", json::object());
         for (const auto& r : s.value("required", json::array())) {
-            if (!v.contains(r.get<std::string>())) {
+            // A node's own address can come from its environment, as the pod's in Kubernetes.
+            if (!v.contains(r.get<std::string>()) &&
+                !(path.empty() && nf_config::is_local(r.get<std::string>()))) {
                 errs.push_back((path.empty() ? "" : path + ".") + r.get<std::string>() +
                                ": required");
             }
         }
         for (const auto& [k, sub] : v.items()) {
+            if (k.starts_with("//")) {
+                continue; // a comment
+            }
             const std::string p = path.empty() ? k : path + "." + k;
             if (!props.contains(k)) {
                 if (is_map) {
@@ -174,9 +183,10 @@ void check(const json& s, const json& v, const std::string& path, std::vector<st
     }
 }
 
-// `other` is the document the credentials are compared with. Entries of an array can have moved, and
-// an entry must never take the credential of another one: `other` is followed into an array only
-// where the schema names what identifies an entry (x-unique), to the entry with that same value.
+// `other` is the document the credentials are compared with. Entries of an array can have moved,
+// and an entry must never take the credential of another one: `other` is followed into an array
+// only where the schema names what identifies an entry (x-unique), to the entry with that same
+// value.
 const json* same_entry(const json& s, const json& item, const json* other) {
     const auto id = s.value("x-unique", "");
     if (id.empty() || other == nullptr || !other->is_array() || !item.is_object() ||
@@ -197,7 +207,8 @@ const json* same_entry(const json& s, const json& item, const json* other) {
 
 template <typename Fn> void each_credential(const json& s, json& v, const json* other, Fn&& fn) {
     if (v.is_array() && s.contains("items")) {
-        for (auto& item : v) each_credential(s["items"], item, same_entry(s, item, other), fn);
+        for (auto& item : v)
+            each_credential(s["items"], item, same_entry(s, item, other), fn);
         return;
     }
     if (!v.is_object() || !s.contains("properties"))
@@ -217,22 +228,87 @@ template <typename Fn> void each_credential(const json& s, json& v, const json* 
 
 } // namespace
 
+CentralSettings::Answer
+CentralSettings::ask(const std::string& method, const std::string& path, const json& body) {
+    Answer out;
+    for (const auto& base : base_urls_) {
+        sbi_core::http2::ClientRequest request{.method = method,
+                                               .url = base + "/node-config/v1/nodes" + path};
+        request.timeout = std::chrono::seconds(5);
+        if (!body.is_null()) {
+            request.headers.emplace("content-type", "application/json");
+            request.body = body.dump();
+        }
+        const auto answer = client_.send(request);
+        if (!answer) {
+            spdlog::warn("oam-gui-bff: node-config at {}: {}", base, answer.error());
+            continue;
+        }
+        out = {answer->status, json::parse(answer->body, nullptr, false)};
+        if (answer->status < 500) {
+            break;
+        }
+    }
+    return out;
+}
+
 NfConfigManager::NfConfigManager(std::string config_dir,
                                  std::string schema_dir,
-                                 std::set<std::string> editable)
+                                 std::set<std::string> editable,
+                                 CentralSettings* central)
     : config_dir_(std::move(config_dir)), schema_dir_(std::move(schema_dir)),
-      editable_(std::move(editable)) {}
+      editable_(std::move(editable)), central_(central) {}
+
+std::vector<std::string> NfConfigManager::components() const {
+    constexpr std::string_view kEnd = ".schema.json";
+    std::vector<std::string> out;
+    for (const auto& file : fs::directory_iterator(schema_dir_)) {
+        const auto name = file.path().filename().string();
+        if (name.ends_with(kEnd) && name != "node-config.schema.json") { // it cannot ask itself
+            out.push_back(name.substr(0, name.size() - kEnd.size()));
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::string NfConfigManager::component_of(const std::string& node) const {
+    for (auto name = node; safe_name(name);) {
+        if (fs::exists(fs::path(schema_dir_) / (name + ".schema.json"))) {
+            return name;
+        }
+        const auto dash = name.rfind('-');
+        if (dash == std::string::npos) {
+            break;
+        }
+        name.resize(dash);
+    }
+    return node;
+}
 
 std::optional<json> NfConfigManager::schema(const std::string& nf) const {
     if (!safe_name(nf))
         return std::nullopt;
-    return read_json(fs::path(schema_dir_) / (nf + ".schema.json"));
+    return read_json(fs::path(schema_dir_) / (component_of(nf) + ".schema.json"));
 }
 
-std::optional<json> NfConfigManager::current(const std::string& nf) const {
+std::optional<NfConfigManager::Current> NfConfigManager::current(const std::string& nf) const {
     if (!safe_name(nf))
         return std::nullopt;
-    return read_json(fs::path(config_dir_) / (nf + ".json"));
+    if (central_ != nullptr) {
+        auto answer = central_->ask("GET", "/" + nf);
+        if (answer.status == 200 && answer.body.is_object()) {
+            auto content = answer.body.at("settings");
+            content.erase("node_config_base_url"); // no setting of the component
+            content.erase("node_config_certs_dir");
+            return Current{std::move(content), answer.body.at("version").get<int>()};
+        }
+        if (answer.status != 404) {
+            throw std::runtime_error("the node-config service does not answer");
+        }
+    }
+    auto file = read_json(fs::path(config_dir_) / (nf + ".json"));
+    return file ? std::optional{Current{std::move(*file), std::nullopt}} : std::nullopt;
 }
 
 std::vector<std::string> NfConfigManager::validate(const json& schema, const json& doc) {
@@ -247,12 +323,13 @@ std::vector<std::string> NfConfigManager::validate(const json& schema, const jso
     return errs;
 }
 
-std::vector<std::string> NfConfigManager::locked_changes(const json& schema, const json& proposed,
-                                                         const json& current) {
+std::vector<std::string>
+NfConfigManager::locked_changes(const json& schema, const json& proposed, const json& current) {
     std::vector<std::string> out;
     const auto props = schema.value("properties", json::object()); // items() refers to it
     for (const auto& [key, prop] : props.items()) {
-        if (prop.contains("x-locked") && proposed.value(key, json()) != current.value(key, json())) {
+        if (prop.contains("x-locked") &&
+            proposed.value(key, json()) != current.value(key, json())) {
             out.push_back(key + ": " + prop["x-locked"].get<std::string>());
         }
     }
@@ -275,9 +352,26 @@ json NfConfigManager::unmask_unchanged(const json& schema, json proposed, const 
     return proposed;
 }
 
-void NfConfigManager::apply(const std::string& nf, const json& content) const {
+void NfConfigManager::apply(const std::string& nf,
+                            const json& content,
+                            std::optional<int> version,
+                            const std::string& by) const {
     if (!safe_name(nf))
         throw std::runtime_error("invalid component name");
+    if (central_ != nullptr) {
+        if (!version) {
+            throw std::runtime_error("this node has never started: it has no settings to change");
+        }
+        const auto answer = central_->ask(
+            "PUT", "/" + nf, {{"settings", content}, {"version", *version}, {"by", by}});
+        if (answer.status != 200) {
+            throw std::runtime_error(
+                answer.status == 0 || !answer.body.is_object()
+                    ? "the node-config service does not answer"
+                    : answer.body.value("detail", "the node-config service refused"));
+        }
+        return;
+    }
     const fs::path target = fs::path(config_dir_) / (nf + ".json");
     const fs::path tmp = fs::path(config_dir_) / ("." + nf + ".json." + random_token(6));
     {

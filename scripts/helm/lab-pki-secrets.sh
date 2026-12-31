@@ -8,10 +8,13 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
+#   sim-keys            (udr, udm) encrypts the SIM keys -> <nf>/sim-keys           (ADR-1018)
+#   suci-1.key, suci-2.key (udm only) open the SUCIs    -> udm/suci-<n>.key        (ADR-1017)
 #   entries.kek         (ddnmf only) seals its entries  -> ddnmf/entries.kek      (ADR-0928)
 #   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
 #   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
 #   device-keys.json    (adm) of the Ambient IoT devices -> adm/device-keys.json       (ADR-0979)
+#   settings-keys, etcd-ca.crt, etcd-cert.pem, etcd-key.pem (node-config only) -> node-config/... (ADR-1022)
 #   capif only (ADR-0794): trust-bundle.pem -> capif/trust-bundle.pem, regsec.kek -> capif/regsec.kek,
 #   capif-ca.crt / capif-ca.key -> capif-ca/ca.{crt,key} (the CA that signs API invoker and API
 #   provider function certificates), capif-issuer-public.pem -> capif-issuer/public.pem
@@ -66,6 +69,13 @@ EOF
         need "${CERTS_DIR}/tngf/radius-secret"
         echo "  radius-secret: $(b64 "${CERTS_DIR}/tngf/radius-secret")"
     fi
+    if [ "${nf}" = "node-config" ]; then # ADR-1022: the seal of the settings; its etcd cluster's identity
+        need "${CERTS_DIR}/node-config/settings-keys"
+        echo "  settings-keys: $(b64 "${CERTS_DIR}/node-config/settings-keys")"
+        for f in ca.crt cert.pem key.pem; do
+            echo "  etcd-${f}: $(b64 "${CERTS_DIR}/node-config/etcd/${f}")"
+        done
+    fi
     if [ "${nf}" = "adm" ]; then # ADR-0979: the keys of the Ambient IoT devices
         need "${CERTS_DIR}/adm/device-keys.json"
         echo "  device-keys.json: $(b64 "${CERTS_DIR}/adm/device-keys.json")"
@@ -84,13 +94,27 @@ EOF
         need "${CERTS_DIR}/aanf/kakma.kek"
         echo "  kakma.kek: $(b64 "${CERTS_DIR}/aanf/kakma.kek")"
     fi
+    if [ "${nf}" = "udr" ] || [ "${nf}" = "udm" ]; then
+        need "${CERTS_DIR}/${nf}/sim-keys"
+        echo "  sim-keys: $(b64 "${CERTS_DIR}/${nf}/sim-keys")"
+    fi
+    if [ "${nf}" = "udm" ]; then
+        for f in suci-1.key suci-2.key; do
+            need "${CERTS_DIR}/udm/${f}"
+            echo "  ${f}: $(b64 "${CERTS_DIR}/udm/${f}")"
+        done
+    fi
+    if [ "${nf}" = "sepp" ]; then
+        need "${CERTS_DIR}/sepp/topology.key"
+        echo "  topology.key: $(b64 "${CERTS_DIR}/sepp/topology.key")"
+    fi
     if [ "${nf}" = "ddnmf" ]; then
         need "${CERTS_DIR}/ddnmf/entries.kek"
         echo "  entries.kek: $(b64 "${CERTS_DIR}/ddnmf/entries.kek")"
     fi
     if [ "${nf}" = "capif" ]; then
         for f in capif/trust-bundle.pem capif/regsec.kek capif-ca/ca.crt capif-ca/ca.key \
-            capif-issuer/public.pem; do
+            capif-issuer/public.pem capif-token/private.pem; do
             need "${CERTS_DIR}/${f}"
         done
         echo "  trust-bundle.pem: $(b64 "${CERTS_DIR}/capif/trust-bundle.pem")"
@@ -98,7 +122,16 @@ EOF
         echo "  capif-ca.crt: $(b64 "${CERTS_DIR}/capif-ca/ca.crt")"
         echo "  capif-ca.key: $(b64 "${CERTS_DIR}/capif-ca/ca.key")"
         echo "  capif-issuer-public.pem: $(b64 "${CERTS_DIR}/capif-issuer/public.pem")"
+        echo "  capif-token-private.pem: $(b64 "${CERTS_DIR}/capif-token/private.pem")"
     fi
+    # ADR-0994: what an API provider domain of CAPIF is given by the operator of the CCF.
+    case "${nf}" in nef | uae | vae | ees)
+        for f in ccf-ca.crt trust-bundle.pem token-public.pem credential.jwt; do
+            need "${CERTS_DIR}/capif-provider/${f}"
+            echo "  capif-provider-${f}: $(b64 "${CERTS_DIR}/capif-provider/${f}")"
+        done
+        ;;
+    esac
 done
 
 # ADR-0571: the ACL file those passwords belong to (users.acl, SHA-256 hashes only), for the Valkey

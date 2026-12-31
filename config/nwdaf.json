@@ -53,6 +53,16 @@
     "floor_octets": 200000000,
     "max_reported": 1000
   },
+  "location_facts": {
+    "enabled": false,
+    "still_after_seconds": 300,
+    "things": []
+  },
+  "strange_use": {
+    "enabled": false,
+    "period_seconds": 300,
+    "min_exception_level": 3
+  },
   "energy_static_watts_per_slice": 120.0,
   "energy_joules_per_gigabyte": 300.0,
   "feature_store_host": "127.0.0.1",
@@ -257,5 +267,12 @@
     "x1_keepalive_p3_seconds": 300,
     "x1_allow_deactivate_all": true
   },
-  "oauth2_required": true
+  "oauth2_required": true,
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  }
 }

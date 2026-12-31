@@ -34,7 +34,9 @@
 //     target authority -> a reachable apiRoot): it stands in for the DNS resolution of the
 //     3gppnetwork.org FQDN, which this lab does not run.
 //   * Roaming intermediaries (5.5), N32-f keepalive PINGs (5.3.3.5), TLSCOR OPTIONS (5.3.3.2.2),
-//     SNDN32F (senderN32fFqdn / port), topology hiding and message filtering are not built.
+//     SNDN32F (senderN32fFqdn / port) are not built.
+//   * Topology hiding (ADR-1026, topology.hpp): URIs and the addresses of NF profiles; not the
+//     smfInfo / upfInfo and similar parts of a profile, and not NF instance IDs.
 //   * The SEPP does not validate the NFs' OAuth2 tokens (they are for the target producer).
 //   * NRF: registered as nfType SEPP (fqdn, plmnList) with heartbeat; no SeppInfo (ports / N32
 //     purposes) is advertised, and NFs do not discover the SEPP through the NRF here.
@@ -59,6 +61,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
@@ -69,9 +72,11 @@
 
 #include "TS29573_JOSEProtectedMessageForwarding.hpp"
 #include "TS29573_SeppTelescopicFqdnMapping.hpp"
+#include "aka_crypto/hex.hpp"
 #include "n32.hpp"
 #include "nf_config/nf_config.hpp"
 #include "prins_codec.hpp"
+#include "topology.hpp"
 #include "trust_anchors.hpp"
 
 namespace {
@@ -407,6 +412,14 @@ int main() {
                                                 p.at("n32_api_root").get<std::string>(),
                                                 p.value("initiate", false)});
     }
+    // ADR-1026: which services (API names) a partner may call; without the list, all.
+    std::map<std::string, std::vector<std::string>> allowed_services;
+    for (const auto& p : config.at("peers")) {
+        if (p.contains("allowed_services")) {
+            allowed_services.emplace(lower(p.at("fqdn").get<std::string>()),
+                                     p.at("allowed_services").get<std::vector<std::string>>());
+        }
+    }
     // Target authority ("host:port", lower case) -> apiRoot this SEPP can reach (see header).
     std::map<std::string, std::string> local_nf_routes;
     if (config.contains("local_nf_routes")) {
@@ -415,6 +428,24 @@ int main() {
         }
     }
     const std::string own_domain = sepp::home_network_domain(policy.own_mcc, policy.own_mnc);
+
+    // ADR-1026: topology hiding, unless the operator leaves the key out.
+    std::optional<sepp::TopologyHider> topology;
+    if (const auto file = config.value("topology_key_file", std::string{}); !file.empty()) {
+        std::ifstream in(std::string(CERTS_DIR) + "/" + file);
+        std::string hex;
+        in >> hex;
+        const auto key = aka_crypto::from_hex(hex);
+        if (!key || key->size() != 64) {
+            spdlog::critical("sepp: {} does not hold 64 octets in hexadecimal", file);
+            return 1;
+        }
+        topology.emplace(std::string(key->begin(), key->end()),
+                         own_domain,
+                         policy.own_fqdn,
+                         config.value("internal_domains", std::vector<std::string>{}));
+    }
+    sepp::RateLimiter limiter(config.value("partner_requests_per_second", 0.0));
 
     sbi_core::init_metrics(metrics_bind_address);
     auto meter = sbi_core::get_meter("sepp");
@@ -437,6 +468,92 @@ int main() {
     boost::asio::io_context ioc;
     http2::Server sbi(ioc, bind, port, sepp_tls());
     http2::Server n32(ioc, bind, n32_port, n32_tls());
+    // Everything on the N32 port counts for the partner of the certificate (TS 33.501 5.9.3.2).
+    const auto n32_route = [&](const char* method, const std::string& path, auto handler) {
+        n32.add_route(method, path, [&, handler](const http2::Request& req) {
+            const auto partner =
+                req.peer_cert_dns_names.empty() ? std::string{} : req.peer_cert_dns_names.front();
+            if (!limiter.allow(partner)) {
+                refused->Add(1);
+                auto busy = problem(429,
+                                    "Too Many Requests",
+                                    "more requests than this partner may send",
+                                    "NF_CONGESTION_RISK",
+                                    policy.own_fqdn);
+                busy.headers.emplace("retry-after", "1");
+                return busy;
+            }
+            return handler(req);
+        });
+    };
+    // Where a target of this PLMN is reached: a hidden address, or one of local_nf_routes. A target
+    // without a port is the https default.
+    const auto route_to = [&](std::string authority) -> std::optional<std::string> {
+        std::optional<std::string> direct;
+        if (topology && (direct = topology->reveal(authority))) {
+            authority = split_api_root(*direct).first;
+        }
+        auto route = local_nf_routes.find(authority);
+        if (route == local_nf_routes.end() && !authority.ends_with("]") &&
+            authority.rfind(':') == std::string::npos) {
+            route = local_nf_routes.find(authority + ":443");
+        }
+        return route != local_nf_routes.end() ? std::optional{route->second} : direct;
+    };
+    const auto may_call = [&](const std::string& partner,
+                              const std::string& authority,
+                              const std::string& path) {
+        const auto list = allowed_services.find(partner);
+        const auto api = sepp::api_name(path);
+        return list == allowed_services.end() ||
+               std::ranges::find(list->second, api) != list->second.end() ||
+               // A callback of one of our NFs has a path of its own, at an address that we gave.
+               (!sepp::is_service_name(api) && topology && topology->reveal(authority));
+    };
+    const auto not_allowed = [&](const std::string& partner, const std::string& path) {
+        refused->Add(1);
+        return problem(403,
+                       "Forbidden",
+                       "the service " + sepp::api_name(path) + " is not open to " + partner,
+                       "UNSPECIFIED",
+                       policy.own_fqdn);
+    };
+    // A request or response on its way to the partner, and one from it.
+    const auto hide = [&](auto& message) {
+        if (!topology) {
+            return;
+        }
+        const auto type = message.headers.find("content-type");
+        if (type != message.headers.end()) {
+            message.body = topology->hide_body(message.body, type->second);
+        }
+        for (auto& [name, value] : message.headers) {
+            value = topology->hide_uri(value);
+        }
+        // Which SCPs and proxies it passed in this PLMN is nobody's business; this SEPP stays.
+        if (const auto via = message.headers.find("via"); via != message.headers.end()) {
+            const auto me = "2.0 SEPP-" + policy.own_fqdn;
+            const auto ours = via->second.ends_with(me);
+            message.headers.erase("via");
+            if (ours) {
+                message.headers.emplace("via", me);
+            }
+        }
+    };
+    const auto reveal = [&](auto& message) {
+        if (!topology) {
+            return;
+        }
+        const auto type = message.headers.find("content-type");
+        if (type != message.headers.end()) {
+            message.body = topology->reveal_body(message.body, type->second);
+        }
+        for (auto& [name, value] : message.headers) {
+            if (lower(name) != kTargetApiRootHeader) {
+                value = topology->reveal_uri(value);
+            }
+        }
+    };
     // ADR-0493: every N32-c connection exports the N32-f master key candidate (TS 33.501
     // 13.2.4.4.1); exchange-params uses the one of the connection it arrived on.
     n32.set_tls_exporters({{sepp::kN32MasterExporterLabel, sepp::kN32MasterKeyLength}});
@@ -467,7 +584,7 @@ int main() {
     };
 
     // ---- N32-c (TS 29.573 6.1) ----------------------------------------------------------------
-    n32.add_route(
+    n32_route(
         "POST",
         std::string(kHandshakeRoot) + "/exchange-capability",
         [&](const http2::Request& req) {
@@ -513,7 +630,7 @@ int main() {
             return http2::Response::json(200, json(*d.response).dump());
         });
     // 5.2.3 Parameter Exchange (PRINS only; ADR-0493).
-    n32.add_route(
+    n32_route(
         "POST", std::string(kHandshakeRoot) + "/exchange-params", [&](const http2::Request& req) {
             sbi_gen::SecParamExchReqData body;
             try {
@@ -576,7 +693,7 @@ int main() {
             }
             return http2::Response::json(200, json(*d.response).dump());
         });
-    n32.add_route(
+    n32_route(
         "POST", std::string(kHandshakeRoot) + "/n32f-terminate", [&](const http2::Request& req) {
             sbi_gen::N32fContextInfo body;
             try {
@@ -606,22 +723,21 @@ int main() {
             out.n32fContextId = ctx->peer_id;
             return http2::Response::json(200, json(out).dump());
         });
-    n32.add_route(
-        "POST", std::string(kHandshakeRoot) + "/n32f-error", [&](const http2::Request& req) {
-            sbi_gen::N32fErrorInfo body;
-            try {
-                body = json::parse(req.body).get<sbi_gen::N32fErrorInfo>();
-            } catch (const std::exception& e) {
-                return problem(400, "Bad Request", e.what(), "INVALID_MSG_FORMAT", policy.own_fqdn);
-            }
-            // 5.2.5 step 2a: log that the N32-f message was not processed by the peer.
-            spdlog::warn("sepp: peer reports N32-f message {} not processed: {}",
-                         body.n32fMessageId,
-                         body.n32fErrorType.value);
-            http2::Response r;
-            r.status = 204;
-            return r;
-        });
+    n32_route("POST", std::string(kHandshakeRoot) + "/n32f-error", [&](const http2::Request& req) {
+        sbi_gen::N32fErrorInfo body;
+        try {
+            body = json::parse(req.body).get<sbi_gen::N32fErrorInfo>();
+        } catch (const std::exception& e) {
+            return problem(400, "Bad Request", e.what(), "INVALID_MSG_FORMAT", policy.own_fqdn);
+        }
+        // 5.2.5 step 2a: log that the N32-f message was not processed by the peer.
+        spdlog::warn("sepp: peer reports N32-f message {} not processed: {}",
+                     body.n32fMessageId,
+                     body.n32fErrorType.value);
+        http2::Response r;
+        r.status = 204;
+        return r;
+    });
 
     // ---- N32-f with PRINS, receiving SEPP (TS 29.573 5.3.2, TS 33.501 13.2.4.7; ADR-0494) -------
     // 5.2.5: the error goes to the peer over N32-c, best effort, off the request's thread.
@@ -655,7 +771,7 @@ int main() {
                 reports_in_flight.fetch_sub(1);
             }).detach();
         };
-    n32.add_route("POST", "/n32f-forward/v1/n32f-process", [&](const http2::Request& req) {
+    n32_route("POST", "/n32f-forward/v1/n32f-process", [&](const http2::Request& req) {
         sbi_gen::N32fReformattedReqMsg body;
         try {
             body = json::parse(req.body).get<sbi_gen::N32fReformattedReqMsg>();
@@ -750,6 +866,10 @@ int main() {
                            policy.own_fqdn);
         }
 
+        if (!may_call(pc->peer_fqdn, in.authority, in.path)) {
+            return not_allowed(pc->peer_fqdn, in.path);
+        }
+
         // The NF of this PLMN: requestLine.authority, through local_nf_routes as for TLS.
         sepp::HttpMessage out;
         const std::string authority = lower(in.authority);
@@ -764,15 +884,12 @@ int main() {
                                                            std::string("MANDATORY_IE_INCORRECT")))
                            .dump();
         } else {
-            auto route = local_nf_routes.find(authority);
-            if (route == local_nf_routes.end() && authority.find(':') == std::string::npos) {
-                route = local_nf_routes.find(authority + ":443");
-            }
+            const auto route = route_to(authority);
             std::optional<http2::ClientResponse> nf_rsp;
-            if (route != local_nf_routes.end()) {
+            if (route) {
                 http2::ClientRequest fwd;
                 fwd.method = in.method;
-                fwd.url = route->second + in.path;
+                fwd.url = *route + in.path;
                 for (const auto& [name, value] : in.headers) {
                     if (!hop_by_hop(name) && name != "via" &&
                         lower(name) != kOriginatingNetworkHeader) {
@@ -782,6 +899,7 @@ int main() {
                 fwd.headers.emplace(kOriginatingNetworkHeader, *network);
                 fwd.headers.emplace("via", "2.0 SEPP-" + policy.own_fqdn);
                 fwd.body = in.body;
+                reveal(fwd);
                 if (auto r = client.send(fwd)) {
                     nf_rsp = std::move(*r);
                 }
@@ -797,6 +915,7 @@ int main() {
                                                         std::string("TARGET_NF_NOT_REACHABLE")))
                         .dump();
             } else {
+                hide(*nf_rsp);
                 out.status = static_cast<int>(nf_rsp->status);
                 for (const auto& [name, value] : nf_rsp->headers) {
                     const std::string n = lower(name);
@@ -834,7 +953,7 @@ int main() {
     });
 
     // ---- N32-f, receiving SEPP (5.3.3, TS 29.500 6.1.4.3.4) ----------------------------------
-    n32.add_route("*", "/**", [&](const http2::Request& req) {
+    n32_route("*", "/**", [&](const http2::Request& req) {
         const auto via = header(req, "via").value_or("");
         std::vector<sepp::Context> tls_contexts;
         for (auto& c : contexts.all()) {
@@ -890,11 +1009,11 @@ int main() {
         const auto [authority, prefix] = split_api_root(*target);
         // A target apiRoot without a port is the https default (e.g. one rebuilt from a telescopic
         // FQDN, which carries no port): "host" or "host:443" in config.
-        auto route = local_nf_routes.find(authority);
-        if (route == local_nf_routes.end() && authority.find(':') == std::string::npos) {
-            route = local_nf_routes.find(authority + ":443");
+        if (!may_call(ctx->peer_fqdn, authority, prefix + req.path)) {
+            return not_allowed(ctx->peer_fqdn, prefix + req.path);
         }
-        if (route == local_nf_routes.end()) {
+        const auto route = route_to(authority);
+        if (!route) {
             refused->Add(1);
             return problem(504,
                            "Gateway Timeout",
@@ -905,12 +1024,16 @@ int main() {
         forwarded->Add(1);
         // 5.3.3.3: the handshake id is removed by the receiving SEPP; the target apiRoot is
         // consumed here.
-        return relay(client,
-                     req,
-                     route->second + prefix + req.path,
-                     {kTargetApiRootHeader, kHandshakeIdHeader, kOriginatingNetworkHeader},
-                     {{kOriginatingNetworkHeader, *network}},
-                     policy.own_fqdn);
+        http2::Request inside = req;
+        reveal(inside);
+        auto answer = relay(client,
+                            inside,
+                            *route + prefix + req.path,
+                            {kTargetApiRootHeader, kHandshakeIdHeader, kOriginatingNetworkHeader},
+                            {{kOriginatingNetworkHeader, *network}},
+                            policy.own_fqdn);
+        hide(answer);
+        return answer;
     });
 
     // ---- Nsepp_Telescopic_FQDN_Mapping (TS 29.573 5.4, ADR-0492) ------------------------------
@@ -1004,6 +1127,17 @@ int main() {
                            policy.own_fqdn,
                            std::move(invalid));
         }
+        // TS 33.501 5.9.3.2: only a SEPP puts references to encrypted parts into a message.
+        const auto type = header(req, "content-type").value_or("");
+        if (sepp::has_enc_block_index(req.body, type)) {
+            return problem(400,
+                           "Bad Request",
+                           "encBlockIndex is not for an NF to send",
+                           "INVALID_MSG_FORMAT",
+                           policy.own_fqdn);
+        }
+        http2::Request outside = req;
+        hide(outside);
         const auto ctx = contexts.by_domain(*domain);
         if (ctx && ctx->security != "TLS") {
             // PRINS (TS 29.573 5.3.2.3 / 5.3.2.4, TS 33.501 13.2.4.8 steps 1-3; ADR-0494).
@@ -1020,7 +1154,7 @@ int main() {
             m.method = req.method;
             m.authority = authority;
             m.path = prefix + req.path;
-            for (const auto& [name, value] : req.headers) {
+            for (const auto& [name, value] : outside.headers) {
                 const std::string n = lower(name);
                 if (!hop_by_hop(n) && n != "via" && n != kTargetApiRootHeader &&
                     n != kHandshakeIdHeader) {
@@ -1031,7 +1165,7 @@ int main() {
                 m.headers.emplace_back(kOriginatingNetworkHeader,
                                        policy.own_mcc + "-" + policy.own_mnc);
             }
-            m.body = req.body;
+            m.body = std::move(outside.body);
             const std::string api_path = m.path.substr(0, m.path.find('?'));
             const auto use = sepp::key_use(pc->initiator, false);
             const auto keys = sepp::derive_keys(pc->master_key, pc->peer_id, use, pc->jwe_cipher);
@@ -1138,6 +1272,7 @@ int main() {
             const std::string me = "2.0 SEPP-" + policy.own_fqdn;
             back.headers.emplace("via", via_chain.empty() ? me : via_chain + ", " + me);
             back.body = opened->body;
+            reveal(back);
             return back;
         }
         if (!ctx) {
@@ -1175,7 +1310,8 @@ int main() {
         while (!api_root.empty() && api_root.back() == '/') {
             api_root.pop_back();
         }
-        auto resp = relay(n32_client, req, api_root + req.path, drop, extra, policy.own_fqdn);
+        auto resp = relay(n32_client, outside, api_root + req.path, drop, extra, policy.own_fqdn);
+        reveal(resp);
         if (via_telescopic) {
             // 6.1.4.3.2: a link relation URI of the other PLMN goes back to the NF in telescopic
             // form (here: the Location header; URIs inside bodies are not rewritten, ADR-0492).

@@ -7,14 +7,20 @@
 #include <NGAP-PDU.h>
 #include <NRUESidelinkAggregateMaximumBitrate.h>
 #include <NRV2XServicesAuthorized.h>
+#include <PC5FlowBitRates.h>
+#include <PC5QoSFlowItem.h>
+#include <PC5QoSFlowList.h>
 #include <PC5QoSParameters.h>
 #include <RAN-UE-NGAP-ID.h>
+#include <Range.h>
 #include <UEContextModificationRequest.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fmt/format.h>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -92,8 +98,34 @@ V2xForGnb v2x_of(const json& ue_context) {
     return out;
 }
 
+std::string pc5_qos_hex(const std::vector<std::uint8_t>& encoded) {
+    std::string hex;
+    for (const auto octet : encoded) {
+        hex += fmt::format("{:02x}", octet);
+    }
+    return hex;
+}
+
 namespace ngap {
 namespace {
+
+// Range of specs/NGAP/ngap-17.9.asn, in its order.
+constexpr std::array<int, 9> kRanges{50, 80, 180, 200, 350, 400, 500, 700, 1000};
+
+std::string bit_rate(const BitRate_t& rate) {
+    unsigned long bits = 0;
+    asn_INTEGER2ulong(&rate, &bits);
+    return fmt::format("{} bps", bits);
+}
+
+bool set_rate(BitRate_t& out, const json& from, const char* name) {
+    const auto bits = bits_per_second(from, name);
+    return bits.has_value() && asn_ulong2INTEGER(&out, *bits) == 0;
+}
+
+template <typename T> T* made() {
+    return static_cast<T*>(std::calloc(1, sizeof(T)));
+}
 
 // The two radios have IEs of the same shape.
 template <typename Services>
@@ -168,6 +200,67 @@ bool is_pc5_qos(const std::vector<std::uint8_t>& encoded) {
     }
     ASN_STRUCT_FREE(asn_DEF_PC5QoSParameters, qos);
     return true;
+}
+
+json pc5_qos_to_json(const std::vector<std::uint8_t>& encoded) {
+    auto* qos = encoded.empty() ? nullptr
+                                : static_cast<PC5QoSParameters_t*>(
+                                      ::ngap::decode_value(&asn_DEF_PC5QoSParameters, encoded));
+    if (qos == nullptr) {
+        return nullptr;
+    }
+    json out{{"pc5QosFlowList", json::array()}};
+    for (int i = 0; qos->pc5QoSFlowList != nullptr && i < qos->pc5QoSFlowList->list.count; ++i) {
+        const auto& flow = *qos->pc5QoSFlowList->list.array[i];
+        json one = json::object();
+        one["pqi"] = flow.pQI;
+        if (flow.pc5FlowBitRates != nullptr) {
+            one["pc5FlowBitRates"] = {
+                {"guaFbr", bit_rate(flow.pc5FlowBitRates->guaranteedFlowBitRate)},
+                {"maxFbr", bit_rate(flow.pc5FlowBitRates->maximumFlowBitRate)}};
+        }
+        if (flow.range != nullptr && *flow.range >= 0 &&
+            static_cast<std::size_t>(*flow.range) < kRanges.size()) {
+            one["range"] = kRanges.at(static_cast<std::size_t>(*flow.range));
+        }
+        out["pc5QosFlowList"].push_back(std::move(one));
+    }
+    if (qos->pc5LinkAggregateBitRates != nullptr) {
+        out["pc5LinkAmbr"] = bit_rate(*qos->pc5LinkAggregateBitRates);
+    }
+    ASN_STRUCT_FREE(asn_DEF_PC5QoSParameters, qos);
+    return out;
+}
+
+std::vector<std::uint8_t> pc5_qos_from_json(const json& parameters) {
+    PC5QoSParameters_t qos{};
+    bool good = true;
+    for (const auto& flow : parameters.value("pc5QosFlowList", json::array())) {
+        auto* item = made<PC5QoSFlowItem_t>();
+        ASN_SEQUENCE_ADD(&::ngap::ensure(qos.pc5QoSFlowList).list, item);
+        item->pQI = flow.value("pqi", 0L);
+        if (const auto rates = flow.find("pc5FlowBitRates"); rates != flow.end()) {
+            item->pc5FlowBitRates = made<PC5FlowBitRates>();
+            good = good &&
+                   set_rate(item->pc5FlowBitRates->guaranteedFlowBitRate, *rates, "guaFbr") &&
+                   set_rate(item->pc5FlowBitRates->maximumFlowBitRate, *rates, "maxFbr");
+        }
+        if (const auto range = flow.find("range"); range != flow.end()) {
+            const auto* const at = std::ranges::find(kRanges, range->get<int>());
+            good = good && at != kRanges.end();
+            item->range = made<Range_t>();
+            *item->range = std::distance(kRanges.begin(), at);
+        }
+    }
+    if (parameters.contains("pc5LinkAmbr")) {
+        qos.pc5LinkAggregateBitRates = made<BitRate_t>();
+        good = good && set_rate(*qos.pc5LinkAggregateBitRates, parameters, "pc5LinkAmbr");
+    }
+    auto out = good && qos.pc5QoSFlowList != nullptr
+                   ? ::ngap::encode_value(&asn_DEF_PC5QoSParameters, &qos)
+                   : std::vector<std::uint8_t>{};
+    ASN_STRUCT_FREE_CONTENTS_ONLY(asn_DEF_PC5QoSParameters, &qos);
+    return out;
 }
 
 std::vector<std::uint8_t>

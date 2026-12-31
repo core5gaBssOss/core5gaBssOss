@@ -41,6 +41,7 @@ public:
         std::size_t most_connections = 1000;
         std::size_t largest_body = std::size_t{64} * 1024;
         std::chrono::seconds idle{15};
+        bool put = false; // takes PUT too
     };
 
     // Listens from here on; throws boost::system::system_error when it cannot.

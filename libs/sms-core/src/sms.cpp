@@ -1,6 +1,8 @@
 #include "sms_core/sms.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <ctime>
 #include <format>
 
@@ -561,6 +563,36 @@ Bytes encode_scts(std::chrono::system_clock::time_point t, int tz_quarter_hours)
     }
     out.push_back(tz);
     return out;
+}
+
+std::optional<std::chrono::system_clock::time_point>
+service_centre_time(std::span<const std::uint8_t> deliver) {
+    // Clause 9.2.2.1: first octet, TP-OA, TP-PID, TP-DCS, TP-SCTS.
+    std::size_t address = 0;
+    if (deliver.empty() || !decode_tp_address(deliver.subspan(1), address) ||
+        deliver.size() < 1 + address + 2 + 7) {
+        return std::nullopt;
+    }
+    const auto scts = deliver.subspan(1 + address + 2, 7);
+    std::array<int, 7> value{};
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        // Semi-octets are swapped; bit 3 of the last octet is the sign of the time zone.
+        const int tens = scts[i] & (i == 6 ? 0x07 : 0x0F);
+        const int units = scts[i] >> 4;
+        if (tens > 9 || units > 9) {
+            return std::nullopt;
+        }
+        value[i] = tens * 10 + units;
+    }
+    const std::chrono::year_month_day day{std::chrono::year(2000 + value[0]),
+                                          std::chrono::month(static_cast<unsigned>(value[1])),
+                                          std::chrono::day(static_cast<unsigned>(value[2]))};
+    if (!day.ok() || value[3] > 23 || value[4] > 59 || value[5] > 59) {
+        return std::nullopt;
+    }
+    const auto zone = std::chrono::minutes(15 * value[6]) * ((scts[6] & 0x08) != 0 ? -1 : 1);
+    return std::chrono::sys_days(day) + std::chrono::hours(value[3]) +
+           std::chrono::minutes(value[4]) + std::chrono::seconds(value[5]) - zone;
 }
 
 Bytes encode_submit_report_ack(const Bytes& scts) {

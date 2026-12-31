@@ -22,5 +22,7 @@
   "answer_ttl_seconds": 60,
   "max_contexts": 100000,
   "max_buffered_messages": 32,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

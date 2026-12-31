@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests of equal_plan.py: all cases get the same, nothing is lost by rounding, and what cannot be done is named."""
+import types
 import unittest
-import unittest.mock
+from unittest import mock
 
 import equal_plan as ep
 import equal_traffic as et
@@ -99,6 +100,32 @@ class Traffic(unittest.TestCase):
         self.assertEqual(bad({**cdrs, first: (rows - 1, finals, cost)}, balances), (1, 0, 0))
         self.assertEqual(bad({**cdrs, first: (rows, finals, cost + 0.01)}, balances), (0, 1, 0))
         self.assertEqual(bad(cdrs, {**balances, first: (balances[first][0], 0.5)}), (0, 0, 1))
+
+        # A customer set aside: fewer CDRs are right, but only when the balance lost what they say.
+        def aside(cost, left):
+            cells, wrong = et.check(self.customers, {**cdrs, first: (1, 1, cost)}, {**balances, first: (left, 0.0)}, [first])
+            return sum(plan != rows for _, _, _, plan, rows, _ in cells), sum(c[5] for c in cells), wrong
+        full = balances[first][0] + cost
+        self.assertEqual(aside(0.0, full), (0, 0, 0))
+        self.assertEqual(aside(0.0, full - 0.01), (0, 0, 1))
+        self.assertEqual(aside(cost + 0.01, full - cost - 0.01), (0, 1, 0))
+
+    def test_a_request_without_an_answer_is_counted_and_a_wrong_answer_ends_the_run(self):
+        answers = {"a": "201", "b": "000", "c": "503"}
+
+        def curl(*_, **__):
+            out = "".join("\n%d %s /x\n" % (n, code) for n, code in enumerate(answers.values()))
+            return types.SimpleNamespace(stdout=out, stderr="")
+        with mock.patch.object(pr.subprocess, "run", curl):
+            ask, failed = {k: ("https://127.0.0.1:9/", {}) for k in answers}, []
+            tls = ["--cacert", "a", "--cert", "b", "--key", "c"]
+            self.assertEqual(pr.post_many(ask, "201", tls, failed=failed), {"a": "/x"})
+            self.assertEqual(failed, ["b", "c"])
+            with self.assertRaises(SystemExit):
+                pr.post_many(ask, "201", tls)
+            answers["c"] = "403"
+            with self.assertRaises(SystemExit):
+                pr.post_many(ask, "201", tls, failed=[])
 
 
 if __name__ == "__main__":

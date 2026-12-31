@@ -22,6 +22,8 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <InitiatingMessage.h>
+#include <NGAP-PDU.h>
 #include <algorithm>
 #include <arpa/inet.h>
 #include <array>
@@ -47,6 +49,7 @@
 #include "../../nfs/smf/src/nf_profile.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "location_path.hpp"
+#include "ngap_core/ngap_codec.hpp"
 #include "ngap_test_gnb.hpp"
 #include "no_charging.hpp"
 #include "oauth2_enforcement.hpp"
@@ -2886,9 +2889,12 @@ protected:
 
     // The mobility registration update of the UE at the second AMF, and what comes back. Uplink
     // COUNT 3: the UE has sent three messages to its first AMF.
-    std::vector<std::uint8_t> come_back(std::uint32_t ran_ue_id, bool forged) {
+    std::vector<std::uint8_t> come_back(std::uint32_t ran_ue_id,
+                                        bool forged,
+                                        const std::vector<std::uint8_t>& capability = {}) {
         // Uplink data status and PDU session status: session 5.
-        const std::vector<std::uint8_t> container{0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00};
+        auto container = capability;
+        container.insert(container.end(), {0x40, 0x02, 0x20, 0x00, 0x50, 0x02, 0x20, 0x00});
         auto request = nf_test::build_registration_update_request(ue.keys,
                                                                   /*uplink_count=*/3,
                                                                   ue.guti_value,
@@ -2957,6 +2963,39 @@ TEST_F(ChangeOfAmf, TheNewAmfTakesTheUeAndItsSessionFromTheOldOne) {
     ASSERT_TRUE(end.has_value());
     EXPECT_EQ(end->at(2), 0x46) << "expected a DEREGISTRATION ACCEPT";
     EXPECT_TRUE(wait([this] { return upf.deletions() == 1; }));
+}
+
+// ADR-0998, TS 23.287 6.5.2: a vehicle that moves is authorized for PC5 at its new AMF at once, and
+// the PCF of that AMF sends the PC5 QoS.
+TEST_F(ChangeOfAmf, AVehicleIsAuthorizedAtTheNewAmfToo) {
+    constexpr std::uint32_t kRanUeId = 2;
+    const auto pc5 = [](const std::vector<std::uint8_t>& bytes) {
+        std::pair<bool, bool> services_and_qos;
+        auto* pdu = ngap::decode_pdu(bytes);
+        if (pdu != nullptr && pdu->present == NGAP_PDU_PR_initiatingMessage) {
+            const auto& value = pdu->choice.initiatingMessage->value;
+            const auto* ies =
+                value.present == InitiatingMessage__value_PR_InitialContextSetupRequest
+                    ? value.choice.InitialContextSetupRequest.protocolIEs
+                : value.present == InitiatingMessage__value_PR_UEContextModificationRequest
+                    ? value.choice.UEContextModificationRequest.protocolIEs
+                    : nullptr;
+            services_and_qos = {ngap::find_ie(ies, 216) != nullptr,
+                                ngap::find_ie(ies, 219) != nullptr};
+        }
+        ASN_STRUCT_FREE(asn_DEF_NGAP_PDU, pdu);
+        return services_and_qos;
+    };
+    // 5GMM capability (TS 24.501 9.11.3.1): V2XCNPC5.
+    const auto answer = come_back(kRanUeId, /*forged=*/false, {0x10, 0x02, 0x00, 0x10});
+    NgapTestGnb::InitialContextSetupRequestInfo setup;
+    ASSERT_TRUE(NgapTestGnb::parse_initial_context_setup_request(answer, setup));
+    EXPECT_TRUE(pc5(answer).first) << "NR V2X Services Authorized";
+    second_gnb.send_raw(
+        NgapTestGnb::build_initial_context_setup_response(setup.amf_ue_id, kRanUeId));
+    second_gnb.send_raw(second_gnb.build_uplink_nas_transport(
+        setup.amf_ue_id, kRanUeId, nf_test::build_registration_complete(ue.keys, 4)));
+    EXPECT_EQ(pc5(second_gnb.receive_raw()), std::pair(true, true)) << "the PC5 QoS of the PCF";
 }
 
 // --- ADR-0905 ---------------------------------------------------------------------------------

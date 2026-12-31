@@ -1,11 +1,13 @@
 {
   "port": 7791,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.75",
+  "advertised_ipv4": "172.30.0.80",
   "metrics_bind_address": "0.0.0.0:9479",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://scp:7791",
   "oauth2_required": true,
   "fqdn": "scp.5gc.mnc070.mcc999.3gppnetwork.org",
-  "relay_threads": 128
+  "relay_threads": 128,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

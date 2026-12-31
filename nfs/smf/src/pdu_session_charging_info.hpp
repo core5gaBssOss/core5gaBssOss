@@ -20,7 +20,8 @@ namespace smf {
 // std::nullopt when the context lacks pduSessionId or dnn: no value is invented for either.
 // ADR-0851: servingCNPlmnId (the AMF's servingNetwork), hPlmnId and ratType, each when the context
 // holds it, so roaming- and RAT-scoped prices can match.
-// Not filled (the SMF holds no value for them): chargingId / sMFchargingId, userInformation,
+// ADR-1004: userInformation.servedGPSI, when the AMF sent the GPSI.
+// Not filled (the SMF holds no value for them): chargingId / sMFchargingId,
 // userLocationinfo, uetimeZone, pduType, pduAddress, servingNetworkFunctionID.
 std::optional<sbi_gen::PDUSessionChargingInformation_Nchf_ConvergedCharging>
 pdu_session_charging_information_from(const nlohmann::json& sm_context);

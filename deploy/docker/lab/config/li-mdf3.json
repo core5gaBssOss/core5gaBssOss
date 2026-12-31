@@ -3,7 +3,7 @@
   "x2x3_port": 7812,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9493",
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "ne_identifier": "mdf3-01",
   "network_identifier": {
     "operator_identifier": "5GC-R19-OP",
@@ -31,5 +31,7 @@
   },
   "cc_pdu_form": "extended",
   "redis_user": "li-mdf3",
-  "redis_password_file": "/build/certs/li-mdf3/valkey.password"
+  "redis_password_file": "/build/certs/li-mdf3/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

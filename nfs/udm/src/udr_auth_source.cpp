@@ -54,8 +54,10 @@ aka_crypto::Sqn sqn_add(const aka_crypto::Sqn& sqn, std::uint64_t n) {
 
 UdrAuthSubscriptionSource::UdrAuthSubscriptionSource(sbi_core::http2::Client& client,
                                                      sbi_core::OAuth2Client& oauth,
-                                                     std::string udr_base_url)
-    : client_(client), oauth_(oauth), udr_base_url_(std::move(udr_base_url)) {}
+                                                     std::string udr_base_url,
+                                                     std::optional<aka_crypto::KeyRing> sim_keys)
+    : sim_keys_(std::move(sim_keys)), client_(client), oauth_(oauth),
+      udr_base_url_(std::move(udr_base_url)) {}
 
 std::string UdrAuthSubscriptionSource::resource_url(const std::string& supi) const {
     // ADR-0570: the SUPI came from a decoded request path; re-encode it as one segment.
@@ -96,9 +98,18 @@ UdrAuthSubscriptionSource::fetch(const std::string& supi) {
     }
 
     // AuthenticationSubscription (TS29505_Subscription_Data.yaml). The AKA path needs K and OPc
-    // (encPermanentKey/encOpcKey -- clear hex in this lab, ADR-0382), the AMF field and the SQN.
-    const auto k = aka_crypto::from_hex<16>(str_or_empty(doc, "encPermanentKey"));
-    const auto opc = aka_crypto::from_hex<16>(str_or_empty(doc, "encOpcKey"));
+    // (ADR-1018: sealed with the key that protectionParameterId names; in the clear without one),
+    // the AMF field and the SQN.
+    const auto key_id = str_or_empty(doc, "protectionParameterId");
+    const auto clear = [&](const char* name) {
+        const auto value = str_or_empty(doc, name);
+        if (key_id.empty()) {
+            return value;
+        }
+        return sim_keys_ ? sim_keys_->open(key_id, value, supi + "/" + name).value_or("") : "";
+    };
+    const auto k = aka_crypto::from_hex<16>(clear("encPermanentKey"));
+    const auto opc = aka_crypto::from_hex<16>(clear("encOpcKey"));
     const auto amf = aka_crypto::from_hex<2>(str_or_empty(doc, "authenticationManagementField"));
     const std::string method = str_or_empty(doc, "authenticationMethod");
     std::string sqn_text;

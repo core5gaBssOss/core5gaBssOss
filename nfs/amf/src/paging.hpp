@@ -81,6 +81,7 @@ struct PagingTarget {
 struct PendingTransfer {
     std::string location; // the URI returned in the 202 Location header
     std::optional<std::string> failure_notify_uri;
+    bool ue_policy = false; // ADR-0998: `n1` is a UE policy container, for no PDU session
     std::uint8_t pdu_session_id = 0;
     std::vector<std::uint8_t> n1;
     // The SMF's PDU Session Resource Setup Request Transfer and the slice of its list item.

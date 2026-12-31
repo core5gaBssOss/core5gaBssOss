@@ -12,6 +12,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -69,14 +70,14 @@ Bytes from_phone(const sms_core::RpMessage& rp, std::uint8_t ti, bool ti_flag) {
     return sms_core::encode_cp(cp);
 }
 
-Bytes sms_data(sms_core::RpMti mti) {
+Bytes sms_data(sms_core::RpMti mti, Bytes deliver = kDeliver) {
     sms_core::RpMessage rp;
     rp.mti = mti;
     rp.message_reference = 0x21;
     const Bytes sc = {0x91, 0x99, 0x79, 0x00, 0x00, 0x00, 0xF0}; // +999700000000
     const bool mo = mti == sms_core::RpMti::DataMsToNetwork;
     (mo ? rp.destination_address : rp.originator_address) = sc;
-    rp.user_data = mo ? kSubmit : kDeliver;
+    rp.user_data = mo ? kSubmit : std::move(deliver);
     return from_phone(rp, 1, false);
 }
 
@@ -172,6 +173,7 @@ public:
         while_at_the_centre_ = std::move(event);
     }
     std::atomic<double> credit{1.0};
+    std::atomic<bool> late_is_free{false}; // before start()
     std::atomic<int> centre_messages{0};
     std::atomic<int> reservations{0};
 
@@ -197,8 +199,23 @@ private:
                 [body](const http2::Request&) { return http2::Response::json(200, body.dump()); };
         };
         server_.add_route("GET", catalog + "/productOffering", ok(json::array({offering})));
-        server_.add_route("GET", catalog + "/productOfferingPrice", ok(json::array({price})));
-        server_.add_route("GET", catalog + "/productOfferingPrice/{id}", ok(price));
+        const auto shown = [this, price] {
+            auto now = price;
+            if (late_is_free) {
+                now["prodSpecCharValueUse"].push_back(
+                    {{"name", "chargedIf"},
+                     {"productSpecCharacteristicValue",
+                      json::array({{{"value", {{"fact", "late"}, {"isNot", true}}}}})}});
+            }
+            return now;
+        };
+        server_.add_route("GET", catalog + "/productOfferingPrice", [shown](const http2::Request&) {
+            return http2::Response::json(200, json::array({shown()}).dump());
+        });
+        server_.add_route(
+            "GET", catalog + "/productOfferingPrice/{id}", [shown](const http2::Request&) {
+                return http2::Response::json(200, shown().dump());
+            });
         server_.add_route("GET", prepay + "/bucket", [this](const http2::Request&) {
             return http2::Response::json(balance_up ? 200 : 500, "[]");
         });
@@ -308,6 +325,7 @@ protected:
         cfg["udm_registration_enabled"] = false; // no UDM here (ADR-0845)
         cfg["li_poi"]["enabled"] = false;
         cfg["mo_sms"]["iwmsc"] = json{{"enabled", true}, {"base_url", peers.base()}};
+        cfg["charging_facts"]["enabled"] = peers.late_is_free.load();
         cfg["sms_charging"]["mode"] = mode;
         cfg["sms_charging"]["continue_on_chf_failure"] = continue_on_chf_failure;
         cfg["sms_charging"]["timeout_ms"] = 1500;
@@ -376,11 +394,15 @@ protected:
         ::setenv("CHF_BALANCE_MANAGEMENT_BASE", peers.base().c_str(), 1);
         ::setenv("CHF_SETTLEMENT_RETRY_SECONDS", "1", 1);
         ::setenv("CHF_SMS_SESSION_TIMEOUT_SECONDS", session_timeout.c_str(), 1);
+        // As in an installation: its answers do not wait for Doris, which can take longer than the
+        // SMSF waits.
+        ::setenv("CHF_CDR_BATCH_SIZE", "100", 1);
         chf_.emplace(CHF_PATH);
         ::unsetenv("CHF_PRODUCT_CATALOG_BASE");
         ::unsetenv("CHF_BALANCE_MANAGEMENT_BASE");
         ::unsetenv("CHF_SETTLEMENT_RETRY_SECONDS");
         ::unsetenv("CHF_SMS_SESSION_TIMEOUT_SECONDS");
+        ::unsetenv("CHF_CDR_BATCH_SIZE");
     }
     void start_smsf() {
         ::setenv("SMSF_CONFIG_FILE", smsf_config.c_str(), 1);
@@ -418,6 +440,10 @@ protected:
         }
         return count;
     }
+    // The CHF settles first and answers then, so the SMSF knows a little later than the balance.
+    bool spool_empties() const {
+        return nf_test::wait_until_ready([this] { return spooled() == 0; }, 10s);
+    }
     static http2::ClientRequest request(const std::string& method,
                                         const std::string& url,
                                         const std::string& type,
@@ -448,7 +474,7 @@ protected:
         return rp ? std::optional(*rp) : std::nullopt;
     }
     // One SMS for the phone, which answers it with RP-ACK or RP-ERROR.
-    http2::ClientResponse deliver(bool phone_accepts = true) {
+    http2::ClientResponse deliver(bool phone_accepts = true, Bytes tpdu = kDeliver) {
         const auto before = peers.downlink().size();
         std::jthread phone([this, before, phone_accepts](std::stop_token stop) {
             while (!stop.stop_requested() && peers.downlink().size() <= before) {
@@ -476,7 +502,8 @@ protected:
             own.send(request("POST", std::string(kSmsf) + kSupi + "/sendsms", type, body));
         });
         std::string type;
-        auto body = multipart_sms(json::object(), sms_data(sms_core::RpMti::DataNetworkToMs), type);
+        auto body = multipart_sms(
+            json::object(), sms_data(sms_core::RpMti::DataNetworkToMs, std::move(tpdu)), type);
         const auto r =
             client.send(request("POST", std::string(kSmsf) + kSupi + "/send-mt-sms", type, body));
         return r ? *r : http2::ClientResponse{};
@@ -525,6 +552,28 @@ TEST_F(SmsCharging, EcurChargesOnlyWhatIsDelivered) {
     EXPECT_EQ(deliver().status, 504);
     EXPECT_EQ(peers.reservations, reservations + 1);
     EXPECT_TRUE(spent_becomes(2 * kOneSms)) << "an SMS for an unreachable phone was charged";
+}
+
+// ADR-1013: "Message on time". The receiver pays; the time stamp of kDeliver is long over.
+TEST_F(SmsCharging, AnSmsThatComesLateIsFree) {
+    peers.late_is_free = true;
+    ASSERT_NO_FATAL_FAILURE(start("ECUR"));
+    const auto sent = [](std::chrono::seconds ago) {
+        auto tpdu = kDeliver;
+        const auto scts = sms_core::encode_scts(std::chrono::system_clock::now() - ago);
+        std::ranges::copy(scts, tpdu.begin() + 11);
+        return tpdu;
+    };
+    EXPECT_EQ(deliver(true, sent(5s)).status, 200);
+    EXPECT_TRUE(spent_becomes(kOneSms)) << "on time: " << peers.spent();
+    EXPECT_EQ(deliver(true, sent(300s)).status, 200);
+    EXPECT_TRUE(stays(kOneSms)) << "a late one was charged";
+    EXPECT_EQ(deliver(true, sent(5s)).status, 200);
+    EXPECT_TRUE(spent_becomes(2 * kOneSms)) << "the next one is on time again";
+    EXPECT_EQ(deliver(true, sent(300s)).status, 200);
+    EXPECT_EQ(deliver(true, sent(5s)).status, 200);
+    EXPECT_TRUE(spent_becomes(3 * kOneSms)) << "one after the other without a pause";
+    EXPECT_TRUE(stays(3 * kOneSms));
 }
 
 TEST_F(SmsCharging, AnEmptyAccountStopsTheSms) {
@@ -667,7 +716,7 @@ TEST_F(SmsCharging, ALostInitialAnswerLeavesNothingHeld) {
         << "the CHF never held anything: the test shows nothing";
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // ADR-0880: the balance is so slow that the SMSF asks again, more than once, while the CHF still
@@ -685,7 +734,7 @@ TEST_F(SmsCharging, ARequestThatComesAgainWhileItIsWorkedOnHoldsTheMoneyOnce) {
     EXPECT_TRUE(spent_becomes(0.0)) << "held: " << peers.held();
     EXPECT_TRUE(stays(0.0));
     EXPECT_EQ(peers.reservations.load(), reservations + 1);
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // The CHF dies while the SMS is delivered, then the SMSF too. Both come back: the SMS is paid once.
@@ -703,7 +752,7 @@ TEST_F(SmsCharging, AnOutcomeSurvivesTheDeathOfTheChfAndTheSmsf) {
         [this] { return std::abs(peers.spent() - spent_at_start - kOneSms) < 1e-6; }, 20s))
         << peers.spent();
     EXPECT_TRUE(stays(kOneSms));
-    EXPECT_EQ(spooled(), 0u);
+    EXPECT_TRUE(spool_empties());
 }
 
 // The SMSF dies with the SMS on its way: it does not know the outcome, so the SMS is not paid.

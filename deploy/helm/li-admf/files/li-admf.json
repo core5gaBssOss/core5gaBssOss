@@ -79,5 +79,7 @@
   "maximum_list_records": 500,
   "extra_document_content_types": [],
   "keepalive_interval_seconds": 30,
-  "//": "Compose-only overlay of config/li-admf.json (ADR-0462), selected by the LI-ADMF_CONFIG_FILE env var (nf_config::load's <SERVICE>_CONFIG_FILE convention, uppercased with hyphens intact). Only the container-network addresses differ: the NEs are reached by compose service name, not 127.0.0.1. Deliberately NOT under config/: gui/schema-gen globs every config/*.json as one NF-config component (same reason as oam-gui-bff.compose.json)."
+  "//": "Compose-only overlay of config/li-admf.json (ADR-0462), selected by the LI-ADMF_CONFIG_FILE env var (nf_config::load's <SERVICE>_CONFIG_FILE convention, uppercased with hyphens intact). Only the container-network addresses differ: the NEs are reached by compose service name, not 127.0.0.1. Deliberately NOT under config/: gui/schema-gen globs every config/*.json as one NF-config component (same reason as oam-gui-bff.compose.json).",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

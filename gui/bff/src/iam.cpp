@@ -1,10 +1,9 @@
 #include "iam.hpp"
 
-#include "util.hpp"
-
 #include <pqxx/pqxx>
-
 #include <utility>
+
+#include "util.hpp"
 
 namespace oam_gui_bff {
 
@@ -18,7 +17,9 @@ std::optional<std::string> opt(const std::string& s) {
 std::optional<std::string> opt_json(const std::optional<json>& j) {
     return j.has_value() ? std::optional<std::string>(j->dump()) : std::nullopt;
 }
-std::string str(const pqxx::field_ref& f) { return f.is_null() ? std::string() : f.as<std::string>(); }
+std::string str(const pqxx::field_ref& f) {
+    return f.is_null() ? std::string() : f.as<std::string>();
+}
 
 constexpr const char* kTs = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
 std::string ts(const std::string& col) {
@@ -67,16 +68,21 @@ void IamStore::audit(const AuditEvent& e) {
 
 // ---- login state ---------------------------------------------------------------------------
 
-void IamStore::put_login_state(const std::string& state, const std::string& nonce,
+void IamStore::put_login_state(const std::string& state,
+                               const std::string& nonce,
                                const std::string& code_verifier,
-                               const std::string& browser_binding, const std::string& terminal_cn) {
+                               const std::string& browser_binding,
+                               const std::string& terminal_cn) {
     auto l = pool_.acquire();
     pqxx::work t(l.conn());
     t.exec("DELETE FROM iam.login_state WHERE expires_at < now()");
     t.exec("INSERT INTO iam.login_state(state_hash, nonce, code_verifier, browser_binding_hash, "
            "terminal_cn, expires_at) SELECT $1,$2,$3,$4,$5, now() + make_interval(secs => "
            "(SELECT login_state_ttl_seconds FROM iam.auth_policy))",
-           pqxx::params{sha256_hex(state), nonce, code_verifier, sha256_hex(browser_binding),
+           pqxx::params{sha256_hex(state),
+                        nonce,
+                        code_verifier,
+                        sha256_hex(browser_binding),
                         opt(terminal_cn)});
     t.commit();
 }
@@ -95,7 +101,8 @@ std::optional<LoginState> IamStore::take_login_state(const std::string& state,
         r[0]["browser_binding_hash"].as<std::string>() != sha256_hex(browser_binding)) {
         return std::nullopt;
     }
-    return LoginState{r[0]["nonce"].as<std::string>(), r[0]["code_verifier"].as<std::string>(),
+    return LoginState{r[0]["nonce"].as<std::string>(),
+                      r[0]["code_verifier"].as<std::string>(),
                       str(r[0]["terminal_cn"])};
 }
 
@@ -105,20 +112,24 @@ std::optional<UserRecord> IamStore::find_user(const std::string& issuer,
                                               const std::string& subject) {
     auto l = pool_.acquire();
     pqxx::nontransaction t(l.conn());
-    const auto r = t.exec(
-        "SELECT u.id, u.username, coalesce(u.display_name, u.username) AS display_name, "
-        "u.home_org_unit_id, u.status, u.mfa_required, "
-        "(u.last_login_at IS NOT NULL AND u.last_login_at < now() - make_interval(days => "
-        " p.dormant_after_days)) AS dormant "
-        "FROM iam.operator_user u CROSS JOIN iam.auth_policy p "
-        "WHERE u.idp_issuer = $1 AND u.idp_subject = $2",
-        pqxx::params{issuer, subject});
-    if (r.empty()) return std::nullopt;
+    const auto r =
+        t.exec("SELECT u.id, u.username, coalesce(u.display_name, u.username) AS display_name, "
+               "u.home_org_unit_id, u.status, u.mfa_required, "
+               "(u.last_login_at IS NOT NULL AND u.last_login_at < now() - make_interval(days => "
+               " p.dormant_after_days)) AS dormant "
+               "FROM iam.operator_user u CROSS JOIN iam.auth_policy p "
+               "WHERE u.idp_issuer = $1 AND u.idp_subject = $2",
+               pqxx::params{issuer, subject});
+    if (r.empty())
+        return std::nullopt;
     const auto row = r[0];
-    return UserRecord{row["id"].as<std::string>(), row["username"].as<std::string>(),
+    return UserRecord{row["id"].as<std::string>(),
+                      row["username"].as<std::string>(),
                       row["display_name"].as<std::string>(),
-                      row["home_org_unit_id"].as<std::string>(), row["status"].as<std::string>(),
-                      row["mfa_required"].as<bool>(), row["dormant"].as<bool>()};
+                      row["home_org_unit_id"].as<std::string>(),
+                      row["status"].as<std::string>(),
+                      row["mfa_required"].as<bool>(),
+                      row["dormant"].as<bool>()};
 }
 
 void IamStore::mark_dormant(const std::string& user_id) {
@@ -133,15 +144,19 @@ void IamStore::mark_dormant(const std::string& user_id) {
     t.commit();
 }
 
-std::string IamStore::create_session(const UserRecord& user, const std::string& auth_method,
-                                     const std::string& idp_session_id, const std::string& acr,
+std::string IamStore::create_session(const UserRecord& user,
+                                     const std::string& auth_method,
+                                     const std::string& idp_session_id,
+                                     const std::string& acr,
                                      const std::vector<std::string>& amr,
-                                     const std::string& terminal_cn, const std::string& client_ip,
+                                     const std::string& terminal_cn,
+                                     const std::string& client_ip,
                                      const std::string& user_agent) {
     const std::string token = random_token(32);
     std::string amr_csv;
     for (const auto& a : amr) {
-        if (a.find(',') != std::string::npos) continue; // not a token; not stored
+        if (a.find(',') != std::string::npos)
+            continue; // not a token; not stored
         amr_csv += (amr_csv.empty() ? "" : ",") + a;
     }
     auto l = pool_.acquire();
@@ -150,8 +165,15 @@ std::string IamStore::create_session(const UserRecord& user, const std::string& 
            "idp_session_id, acr, amr, terminal_cn, client_ip, user_agent, expires_at) "
            "SELECT $1,$2,$3,$4,$5,$6, string_to_array($7, ','), $8,$9,$10, now() + "
            "make_interval(mins => (SELECT session_absolute_minutes FROM iam.auth_policy))",
-           pqxx::params{sha256_hex(token), user.id, user.home_unit, auth_method,
-                        opt(idp_session_id), opt(acr), amr_csv, opt(terminal_cn), opt(client_ip),
+           pqxx::params{sha256_hex(token),
+                        user.id,
+                        user.home_unit,
+                        auth_method,
+                        opt(idp_session_id),
+                        opt(acr),
+                        amr_csv,
+                        opt(terminal_cn),
+                        opt(client_ip),
                         opt(user_agent.substr(0, 256))});
     t.exec("UPDATE iam.operator_user SET last_login_at = now() WHERE id = $1",
            pqxx::params{user.id});
@@ -207,12 +229,15 @@ std::optional<Principal> IamStore::resolve_session(const std::string& cookie_val
         t.commit();
         return std::nullopt;
     }
-    t.exec("UPDATE iam.operator_session SET last_seen_at = now() WHERE id = $1",
-           pqxx::params{sid});
+    t.exec("UPDATE iam.operator_session SET last_seen_at = now() WHERE id = $1", pqxx::params{sid});
     t.commit();
-    return Principal{row["user_id"].as<std::string>(),  row["username"].as<std::string>(),
-                     row["display_name"].as<std::string>(), sid,
-                     row["active_org_unit_id"].as<std::string>(), terminal_cn, client_ip};
+    return Principal{row["user_id"].as<std::string>(),
+                     row["username"].as<std::string>(),
+                     row["display_name"].as<std::string>(),
+                     sid,
+                     row["active_org_unit_id"].as<std::string>(),
+                     terminal_cn,
+                     client_ip};
 }
 
 void IamStore::end_session(const std::string& session_id, const std::string& reason) {
@@ -235,7 +260,8 @@ constexpr const char* kLiveGrants =
     "AND (ra.valid_to IS NULL OR ra.valid_to > now()) ";
 }
 
-bool IamStore::allowed(const std::string& user_id, const std::string& permission,
+bool IamStore::allowed(const std::string& user_id,
+                       const std::string& permission,
                        const std::string& org_unit) {
     auto l = pool_.acquire();
     pqxx::nontransaction t(l.conn());
@@ -279,8 +305,8 @@ std::vector<FieldRule> IamStore::field_rules(const std::string& resource) {
                                   "coalesce(unmask_permission, '') FROM iam.field_policy "
                                   "WHERE resource = $1 ORDER BY field_path",
                                   pqxx::params{resource})) {
-        out.push_back({row[0].as<std::string>(), row[1].as<std::string>(),
-                       row[2].as<std::string>()});
+        out.push_back(
+            {row[0].as<std::string>(), row[1].as<std::string>(), row[2].as<std::string>()});
     }
     return out;
 }
@@ -291,13 +317,15 @@ std::optional<std::string> IamStore::approver_permission(const std::string& perm
     const auto r = t.exec("SELECT approver_permission FROM iam.approval_policy "
                           "WHERE permission_id = $1",
                           pqxx::params{permission});
-    if (r.empty()) return std::nullopt;
+    if (r.empty())
+        return std::nullopt;
     return r[0][0].as<std::string>();
 }
 
 // ---- scope registry ------------------------------------------------------------------------
 
-IamStore::Claim IamStore::claim_customer(const std::string& supi, const std::string& unit,
+IamStore::Claim IamStore::claim_customer(const std::string& supi,
+                                         const std::string& unit,
                                          const std::string& user_id) {
     auto l = pool_.acquire();
     pqxx::work t(l.conn());
@@ -322,7 +350,8 @@ std::optional<std::string> IamStore::customer_owner(const std::string& supi) {
     pqxx::nontransaction t(l.conn());
     const auto rows = t.exec("SELECT org_unit_id FROM iam.customer_ownership WHERE supi = $1",
                              pqxx::params{supi});
-    if (rows.empty()) return std::nullopt;
+    if (rows.empty())
+        return std::nullopt;
     return rows[0][0].as<std::string>();
 }
 
@@ -335,8 +364,10 @@ void IamStore::release_customer(const std::string& supi, const std::string& unit
     t.commit();
 }
 
-void IamStore::record_order(const std::string& order_id, const std::string& supi,
-                            const std::string& unit, const std::string& user_id) {
+void IamStore::record_order(const std::string& order_id,
+                            const std::string& supi,
+                            const std::string& unit,
+                            const std::string& user_id) {
     auto l = pool_.acquire();
     pqxx::work t(l.conn());
     t.exec("INSERT INTO iam.order_ownership(order_id, supi, org_unit_id, created_by) "
@@ -351,25 +382,29 @@ IamStore::order_owner(const std::string& order_id) {
     pqxx::nontransaction t(l.conn());
     const auto r = t.exec("SELECT org_unit_id, supi FROM iam.order_ownership WHERE order_id = $1",
                           pqxx::params{order_id});
-    if (r.empty()) return std::nullopt;
+    if (r.empty())
+        return std::nullopt;
     return std::make_pair(r[0][0].as<std::string>(), r[0][1].as<std::string>());
 }
 
 // ---- maker-checker -------------------------------------------------------------------------
 
-std::string IamStore::create_approval(const std::string& permission, const std::string& unit,
-                                      const std::string& target_ref, const json& payload,
+std::string IamStore::create_approval(const std::string& permission,
+                                      const std::string& unit,
+                                      const std::string& target_ref,
+                                      const json& payload,
                                       const std::string& reason,
                                       const std::string& requested_by) {
     const std::string id = "apr-" + random_token(12);
     const std::string body = payload.dump();
     auto l = pool_.acquire();
     pqxx::work t(l.conn());
-    t.exec("INSERT INTO iam.approval_request(id, permission_id, org_unit_id, target_ref, payload, "
-           "payload_sha256, requested_by, reason, expires_at) SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8, "
-           "now() + make_interval(hours => (SELECT approval_ttl_hours FROM iam.auth_policy))",
-           pqxx::params{id, permission, unit, opt(target_ref), body, sha256_hex(body),
-                        requested_by, reason});
+    t.exec(
+        "INSERT INTO iam.approval_request(id, permission_id, org_unit_id, target_ref, payload, "
+        "payload_sha256, requested_by, reason, expires_at) SELECT $1,$2,$3,$4,$5::jsonb,$6,$7,$8, "
+        "now() + make_interval(hours => (SELECT approval_ttl_hours FROM iam.auth_policy))",
+        pqxx::params{
+            id, permission, unit, opt(target_ref), body, sha256_hex(body), requested_by, reason});
     t.commit();
     return id;
 }
@@ -411,11 +446,14 @@ std::optional<ApprovalRequest> IamStore::approval(const std::string& id) {
                               " AS expires_at FROM iam.approval_request a JOIN "
                               "iam.operator_user u ON u.id = a.requested_by WHERE a.id = $1",
                           pqxx::params{id});
-    if (r.empty()) return std::nullopt;
+    if (r.empty())
+        return std::nullopt;
     return approval_from(r[0]);
 }
 
-bool IamStore::decide(const std::string& id, const std::string& decider, bool approve,
+bool IamStore::decide(const std::string& id,
+                      const std::string& decider,
+                      bool approve,
                       const std::string& reason) {
     auto l = pool_.acquire();
     pqxx::work t(l.conn());
@@ -455,8 +493,10 @@ std::vector<ApprovalRequest> IamStore::approvals(const std::string& status, int 
 
 // ---- NF configuration versions -------------------------------------------------------------
 
-int IamStore::add_config_version(const std::string& nf, const json& content,
-                                 const std::string& created_by, const std::string& approval_id,
+int IamStore::add_config_version(const std::string& nf,
+                                 const json& content,
+                                 const std::string& created_by,
+                                 const std::string& approval_id,
                                  const std::string& comment) {
     const std::string body = content.dump();
     auto l = pool_.acquire();
@@ -464,14 +504,15 @@ int IamStore::add_config_version(const std::string& nf, const json& content,
     // Serialise version numbering per NF.
     t.exec("SELECT pg_advisory_xact_lock(hashtext('iam.nf_config_version:' || $1))",
            pqxx::params{nf});
-    const int v = t.exec("INSERT INTO iam.nf_config_version(nf_name, version, content, "
-                         "content_sha256, created_by, approval_request_id, comment) SELECT $1, "
-                         "coalesce(max(version), 0) + 1, $2::jsonb, $3, $4, $5, $6 FROM "
-                         "iam.nf_config_version WHERE nf_name = $1 RETURNING version",
-                         pqxx::params{nf, body, sha256_hex(body), opt(created_by),
-                                      opt(approval_id), opt(comment)})
-                      .one_field()
-                      .as<int>();
+    const int v =
+        t.exec("INSERT INTO iam.nf_config_version(nf_name, version, content, "
+               "content_sha256, created_by, approval_request_id, comment) SELECT $1, "
+               "coalesce(max(version), 0) + 1, $2::jsonb, $3, $4, $5, $6 FROM "
+               "iam.nf_config_version WHERE nf_name = $1 RETURNING version",
+               pqxx::params{
+                   nf, body, sha256_hex(body), opt(created_by), opt(approval_id), opt(comment)})
+            .one_field()
+            .as<int>();
     t.commit();
     return v;
 }
@@ -489,16 +530,19 @@ std::vector<ConfigVersion> IamStore::config_versions(const std::string& nf) {
     auto l = pool_.acquire();
     pqxx::nontransaction t(l.conn());
     std::vector<ConfigVersion> out;
-    for (const auto& r : t.exec(
-             "SELECT v.version, coalesce(u.username, '(imported from file)') AS created_by, " +
-                 ts("v.created_at") + " AS created_at, coalesce(" + ts("v.applied_at") +
-                 ", '') AS applied_at, coalesce(v.comment, '') AS comment, v.content_sha256, "
-                 "v.restart_required FROM iam.nf_config_version v LEFT JOIN iam.operator_user u "
-                 "ON u.id = v.created_by WHERE v.nf_name = $1 ORDER BY v.version DESC",
-             pqxx::params{nf})) {
-        out.push_back({r["version"].as<int>(), r["created_by"].as<std::string>(),
-                       r["created_at"].as<std::string>(), r["applied_at"].as<std::string>(),
-                       r["comment"].as<std::string>(), r["content_sha256"].as<std::string>(),
+    for (const auto& r :
+         t.exec("SELECT v.version, coalesce(u.username, '(imported from file)') AS created_by, " +
+                    ts("v.created_at") + " AS created_at, coalesce(" + ts("v.applied_at") +
+                    ", '') AS applied_at, coalesce(v.comment, '') AS comment, v.content_sha256, "
+                    "v.restart_required FROM iam.nf_config_version v LEFT JOIN iam.operator_user u "
+                    "ON u.id = v.created_by WHERE v.nf_name = $1 ORDER BY v.version DESC",
+                pqxx::params{nf})) {
+        out.push_back({r["version"].as<int>(),
+                       r["created_by"].as<std::string>(),
+                       r["created_at"].as<std::string>(),
+                       r["applied_at"].as<std::string>(),
+                       r["comment"].as<std::string>(),
+                       r["content_sha256"].as<std::string>(),
                        r["restart_required"].as<bool>()});
     }
     return out;
@@ -510,7 +554,8 @@ std::optional<json> IamStore::config_version(const std::string& nf, int version)
     const auto r = t.exec("SELECT content::text FROM iam.nf_config_version WHERE nf_name = $1 "
                           "AND version = $2",
                           pqxx::params{nf, version});
-    if (r.empty()) return std::nullopt;
+    if (r.empty())
+        return std::nullopt;
     return std::optional<json>(json::parse(r[0][0].as<std::string>()));
 }
 

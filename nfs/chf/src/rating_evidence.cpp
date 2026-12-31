@@ -47,6 +47,20 @@ json snapshot(const SettlementInputs& in) {
              {"usedTime", in.used_time},
              {"poolOctetsPerSecond", in.pool_octets_per_second},
              {"poolOctetsPerServiceUnit", in.pool_octets_per_service_unit}};
+    if (in.charged_part != 1.0) {
+        out["chargedPart"] = in.charged_part;
+    }
+    if (in.free_below > 0.0) {
+        out["freeBelow"] = in.free_below;
+    }
+    if (in.included > 0.0) {
+        out["included"] = in.included;
+        out["includedUnit"] = in.included_unit;
+    }
+    if (!in.share_to.empty()) {
+        out["share"] = in.share;
+        out["shareTo"] = in.share_to;
+    }
     if (in.rating_group.has_value()) {
         out["ratingGroup"] = *in.rating_group;
     }
@@ -65,7 +79,14 @@ SettlementInputs from_snapshot(const json& in) {
             .used_service_units = in.at("usedServiceUnits").get<double>(),
             .used_time = in.at("usedTime").get<double>(),
             .pool_octets_per_second = in.at("poolOctetsPerSecond").get<double>(),
-            .pool_octets_per_service_unit = in.at("poolOctetsPerServiceUnit").get<double>()};
+            .pool_octets_per_service_unit = in.at("poolOctetsPerServiceUnit").get<double>(),
+            .charged_part = in.value("chargedPart", 1.0),
+            .free_below = in.value("freeBelow", 0.0),
+            .share = in.value("share", 0.0),
+            .share_to = in.value("shareTo", ""),
+            .included = in.value("included", 0.0),
+            .included_unit = in.value("includedUnit", ""),
+            .holds = {}};
 }
 
 } // namespace
@@ -116,6 +137,62 @@ double settlement_amount(const std::vector<SettlementInputs>& parts) {
         sum += settlement_amount(part);
     }
     return std::round(sum * 1e6) / 1e6; // each has 6 decimals (ADR-0867), their sum too
+}
+
+std::vector<Share> shares_of(const std::vector<SettlementInputs>& parts) {
+    std::map<std::string, double> sums;
+    for (const auto& part : parts) {
+        if (!part.share_to.empty() && part.share > 0.0) {
+            sums[part.share_to] += settlement_amount(part) * part.share;
+        }
+    }
+    std::vector<Share> out;
+    for (const auto& [to, sum] : sums) {
+        if (const auto amount = std::round(sum * 1e6) / 1e6; amount > 0.0) {
+            out.push_back({.person = to, .amount = amount});
+        }
+    }
+    return out;
+}
+
+namespace {
+
+double used_of(const SettlementInputs& in) {
+    return in.included_unit == "octets"    ? in.used_volume
+           : in.included_unit == "seconds" ? in.used_time
+                                           : in.used_service_units;
+}
+
+} // namespace
+
+double included_used(const SettlementInputs& in) {
+    if (in.included <= 0.0 || in.used_time < in.free_below) {
+        return 0.0;
+    }
+    // What costs nothing (ADR-1003) does not use up the included amount either.
+    return std::round(std::min(in.included, used_of(in)) * in.charged_part);
+}
+
+std::vector<SettlementInputs> all_included_used(const SessionGrants& grants) {
+    auto parts = grants.groups;
+    for (auto& part : parts) {
+        part.used_volume = part.used_service_units = part.used_time = part.included;
+        part.free_below = 0.0;
+    }
+    return parts;
+}
+
+std::vector<IncludedHold> included_debits(const std::vector<SettlementInputs>& parts) {
+    std::vector<IncludedHold> out;
+    for (const auto& part : parts) {
+        double left = included_used(part);
+        for (const auto& hold : part.holds) {
+            const double here = std::min(left, hold.units);
+            left -= here;
+            out.push_back({hold.bucket, here});
+        }
+    }
+    return out;
 }
 
 std::vector<ClosingShare> closing_shares(const std::vector<SettlementInputs>& parts,
@@ -172,9 +249,18 @@ std::vector<CdrRecord> closing_cdrs(const CdrRecord& last,
 }
 
 double settlement_amount(const SettlementInputs& in) {
+    if (in.used_time < in.free_below) {
+        return 0.0;
+    }
     double volume = in.used_volume;
     double service_units = in.used_service_units;
     double time = in.used_time;
+    if (in.included > 0.0) { // ADR-1006
+        auto& used = in.included_unit == "octets"    ? volume
+                     : in.included_unit == "seconds" ? time
+                                                     : service_units;
+        used = std::max(0.0, used - in.included);
+    }
     if (in.pool_octets_per_second > 0.0 || in.pool_octets_per_service_unit > 0.0) {
         UnitPooling pooling;
         if (in.pool_octets_per_second > 0.0) {
@@ -188,13 +274,14 @@ double settlement_amount(const SettlementInputs& in) {
         service_units = 0.0;
         time = 0.0;
     }
-    return proportional_debit(in.reserved,
-                              in.granted_volume,
-                              volume,
-                              in.granted_service_units,
-                              service_units,
-                              in.granted_time,
-                              time);
+    const auto cost = proportional_debit(in.reserved,
+                                         in.granted_volume,
+                                         volume,
+                                         in.granted_service_units,
+                                         service_units,
+                                         in.granted_time,
+                                         time);
+    return in.charged_part == 1.0 ? cost : std::round(cost * in.charged_part * 1e6) / 1e6;
 }
 
 RatingDecisionRecord settlement_decision(const std::string& charging_data_ref,

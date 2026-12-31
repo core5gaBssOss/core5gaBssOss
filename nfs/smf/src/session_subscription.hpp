@@ -29,6 +29,13 @@ enum class SessionAccess {
 // SmSubsData (TS29503_Nudm_SDM.yaml), or one SessionManagementSubscriptionData.
 SessionAccess session_access(const nlohmann::json& sm_subs_data);
 
+// ADR-1019, TS 33.501 6.6.1: the user plane security policy of a session as an UpSecurity (TS
+// 29.571): that of the subscription for this DNN, else the first of `local` that has the DNN or "*"
+// ({"dnn", "integrity", "confidentiality"}); null when neither has one.
+nlohmann::json up_security_of(const nlohmann::json& sm_subs_data,
+                              const std::string& dnn,
+                              const nlohmann::json& local);
+
 // One session: whose, and where.
 struct SubscribedSession {
     std::string supi;
@@ -55,7 +62,8 @@ public:
     void start(End end);
     void stop(); // `end` is not called any more
 
-    SessionAccess check(const SubscribedSession& session);
+    // `sm_data`: what the UDM answered, when it did.
+    SessionAccess check(const SubscribedSession& session, nlohmann::json* sm_data = nullptr);
 
     // Subscribes to changes for a session that was set up. The subscription is read once more after
     // it, so a change in between is not missed.

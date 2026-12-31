@@ -1041,7 +1041,7 @@ int main() {
             // RetrieveCompleteSearch (below) can re-fetch this same result.
             const auto search_id = stored_searches->put(instances);
             json result{
-                {"validityPeriod", 60},
+                {"validityPeriod", nrf::kSearchValidity.count()},
                 {"nfInstances", instances},
                 {"searchId", search_id},
             };

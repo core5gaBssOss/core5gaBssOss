@@ -31,6 +31,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 #include "sbi_core/io_context_pool.hpp"
@@ -273,6 +274,8 @@ int main() {
                          "default_error_budget_ns of 1 to 1000000");
     }
     tsctsf::Producer amfs(client, nrf_base, {}, "AMF", "namf-evts");
+    const auto charging_facts = // ADR-1004
+        sbi_core::make_charging_facts(config, "tsctsf", instance_id, nrf_base, client.tls());
     http2::Client asti_client(client.tls());
     http2::Client notify_client(client.tls());
     auto asti_jobs = std::make_unique<sbi_core::BoundedWorker>(100'000);
@@ -329,7 +332,13 @@ int main() {
                      spdlog::warn("tsctsf: ASTI notification to {} dropped: queue full", url);
                  }
              },
-         .now = [] { return std::chrono::system_clock::now(); }});
+         .now = [] { return std::chrono::system_clock::now(); },
+         .clock_exact =
+             [&charging_facts](const std::string& supi, bool active) {
+                 if (charging_facts != nullptr) {
+                     charging_facts->tell(supi, "clock-exact", active);
+                 }
+             }});
 
     const auto bearer = [](sbi_core::OAuth2Client& o, http2::ClientRequest& r) {
         if (auto t = o.get_bearer_token()) {

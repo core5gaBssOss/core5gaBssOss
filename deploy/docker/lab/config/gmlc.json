@@ -1,11 +1,13 @@
 {
   "port": 7794,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.32",
+  "advertised_ipv4": "172.30.0.35",
   "metrics_bind_address": "0.0.0.0:9482",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://gmlc:7794",
-  "oauth2_required": true
+  "oauth2_required": true,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

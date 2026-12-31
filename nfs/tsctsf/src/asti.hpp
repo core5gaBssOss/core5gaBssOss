@@ -48,6 +48,8 @@ public:
         // An AstiConfigNotification for the consumer, away from the caller.
         std::function<void(const std::string& url, const nlohmann::json& body)> notify;
         std::function<Clock::time_point()> now;
+        // ADR-1004: the network gives this UE its time, or no longer. May be empty.
+        std::function<void(const std::string& supi, bool active)> clock_exact{};
     };
     struct Settings {
         std::string self_base;

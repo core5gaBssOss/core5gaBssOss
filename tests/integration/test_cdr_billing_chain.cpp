@@ -143,9 +143,14 @@ TEST(CdrBillingChain, ARowWithNoRatedCostProducesNoLineItem) {
     query.period_start = sql_time(kFixtureTimestamp - 3600);
     query.period_end = sql_time(kFixtureTimestamp + 3600);
     query.subscriber_identifier = supi;
-    const auto cdrs = writer.query(query);
+    auto cdrs = writer.query(query);
     ASSERT_EQ(cdrs.size(), 1u);
 
     // Billing an unrated row would charge for usage that was never priced.
     EXPECT_TRUE(chf::cdrs_to_billing_items(cdrs).empty());
+
+    cdrs[0].reserved_cost = 0.0; // a request that a pass covers
+    EXPECT_TRUE(chf::cdrs_to_billing_items(cdrs).empty()) << "a line of 0 on the bill";
+    cdrs[0].reserved_cost = 0.02;
+    EXPECT_EQ(chf::cdrs_to_billing_items(cdrs).size(), 1u);
 }

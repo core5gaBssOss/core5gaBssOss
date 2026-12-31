@@ -125,6 +125,19 @@ TEST(SmfPduSessionChargingInfo, TheNetworksAndTheRadioAreSentWhenKnownAndLeftOut
     EXPECT_EQ(pdu.at("ratType"), "NR");
 }
 
+// ADR-1004: servers for vehicles and drones know a UE by its GPSI, and tell the CHF facts by it.
+TEST(SmfPduSessionChargingInfo, TheNumberOfTheSubscriberIsSentWhenTheAmfNamedIt) {
+    auto context = sm_context("internet");
+    EXPECT_FALSE(charging_request_on_the_wire(context)
+                     .at("pDUSessionChargingInformation")
+                     .contains("userInformation"));
+    context["gpsi"] = "msisdn-99970000001";
+    EXPECT_EQ(charging_request_on_the_wire(context)
+                  .at("pDUSessionChargingInformation")
+                  .at("userInformation"),
+              (json{{"servedGPSI", "msisdn-99970000001"}}));
+}
+
 TEST(SmfPduSessionChargingInfo, TheHomeNetworkIsTheLongestConfiguredMatchOrUnknown) {
     const json plmns = json::array({{{"mcc", "310"}, {"mnc", "26"}},
                                     {{"mcc", "310"}, {"mnc", "260"}},

@@ -15,5 +15,84 @@
   "consumers": [],
   "v2x_ues": {},
   "service_areas": {},
-  "cells": []
+  "cells": [],
+  "v2x_groups": {},
+  "v2x_service_addresses": {},
+  "vehicle_link": {
+    "enabled": false,
+    "bind_address": "0.0.0.0",
+    "port": 7855,
+    "threads": 16,
+    "max_connections": 1000,
+    "fqdn": "vehicles.operator.test",
+    "aanf_base_url": "https://127.0.0.1:7824",
+    "context_seconds": 300,
+    "timeout_ms": 3000,
+    "max_vehicles": 10000,
+    "registration_lifetime_seconds": 86400
+  },
+  "vehicle_messages": {
+    "port": 7856,
+    "timeout_ms": 3000,
+    "at_a_time": 8,
+    "report_seconds": 30
+  },
+  "layer2_groups": {
+    "first": 15728641,
+    "last": 15732735
+  },
+  "pc5_parameters": {},
+  "service_levels": {
+    "HIGH": "v2x-high",
+    "MEDIUM": "v2x-medium",
+    "LOW": "v2x-low"
+  },
+  "qos_allocation_seconds": 5,
+  "levels_of_automation": {
+    "qos_guaranteed": "4_HIGH_AUTOMATION",
+    "qos_not_guaranteed": "2_PARTIAL_AUTOMATION"
+  },
+  "exposure_charging": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "mode": "PEC",
+    "no_answer": "reject",
+    "rating_group": 0,
+    "rating_groups": {},
+    "apis": [],
+    "charge": [
+      "INVOCATION"
+    ],
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://127.0.0.1:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/vae",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://127.0.0.1:7851",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
+  },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  }
 }

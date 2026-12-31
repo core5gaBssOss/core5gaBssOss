@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 
@@ -269,7 +270,8 @@ std::optional<bss_sid::Bucket> BalanceStore::find_shared_bucket_for(const std::s
         txn,
         "WHERE b.is_shared AND (b.status IS NULL OR b.status = 'active') AND EXISTS (SELECT 1 FROM "
         "balance_mgmt.bucket_related_party rp WHERE rp.bucket_id = b.id AND rp.party_id = $1) "
-        "ORDER BY b.id LIMIT 1",
+        "ORDER BY EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id) DESC, b.id "
+        "LIMIT 1", // ADR-1002: a purse before the company's balance
         pqxx::params{party_id});
     if (all.empty()) {
         return std::nullopt;
@@ -450,33 +452,31 @@ std::optional<bss_sid::TopupBalance> BalanceStore::get_topup(const std::string& 
 namespace {
 
 // ADR-0862. The answer of the first request with this key, or nullopt when this is the first. A
-// concurrent one waits here for the first's transaction (the primary key).
+// concurrent one waits here for the first's transaction. The row is written once, with its answer
+// (ADR-1007): a second write would leave a dead row for each request.
 std::optional<json> first_answer(pqxx::work& txn, const std::optional<std::string>& key) {
     if (!key.has_value() || key->empty()) {
         return std::nullopt;
     }
-    if (txn.exec("INSERT INTO balance_mgmt.idempotent_request (idempotency_key) VALUES ($1) "
-                 "ON CONFLICT DO NOTHING",
-                 pqxx::params{*key})
-            .affected_rows() > 0) {
-        static std::atomic<std::uint64_t> kept{0};
-        if (++kept % 10000 == 0) {
-            txn.exec("DELETE FROM balance_mgmt.idempotent_request WHERE created_at < now() - "
-                     "interval '7 days'");
-        }
-        return std::nullopt;
-    }
-    return json::parse(txn.exec("SELECT response::text FROM balance_mgmt.idempotent_request "
+    txn.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 862))", pqxx::params{*key});
+    const auto first = txn.exec("SELECT response::text FROM balance_mgmt.idempotent_request "
                                 "WHERE idempotency_key = $1",
-                                pqxx::params{*key})
-                           .one_field()
-                           .as<std::string>());
+                                pqxx::params{*key});
+    if (!first.empty()) {
+        return json::parse(first.one_field().as<std::string>());
+    }
+    static std::atomic<std::uint64_t> kept{0};
+    if (++kept % 10000 == 0) {
+        txn.exec("DELETE FROM balance_mgmt.idempotent_request WHERE created_at < now() - "
+                 "interval '7 days'");
+    }
+    return std::nullopt;
 }
 
 void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const json& answer) {
     if (key.has_value() && !key->empty()) {
-        txn.exec("UPDATE balance_mgmt.idempotent_request SET response = $2::jsonb "
-                 "WHERE idempotency_key = $1",
+        txn.exec("INSERT INTO balance_mgmt.idempotent_request (idempotency_key, response) "
+                 "VALUES ($1, $2::jsonb)",
                  pqxx::params{*key, answer.dump()});
     }
 }
@@ -484,6 +484,37 @@ void keep_answer(pqxx::work& txn, const std::optional<std::string>& key, const j
 } // namespace
 
 namespace {
+
+// The limits of a party on a bucket ($1, $2) and of the level above it.
+const std::string kLevels =
+    "FROM balance_mgmt.spending_limit l WHERE l.bucket_id = $1 AND (l.party_id = $2 OR "
+    "l.party_id = (SELECT parent_id FROM balance_mgmt.spending_limit WHERE bucket_id = $1 AND "
+    "party_id = $2))";
+// The period in UTC; what was used in an earlier one does not count.
+const std::string kSince =
+    "(CASE l.period WHEN 'none' THEN l.period_start ELSE date_trunc(l.period, now() AT TIME "
+    "ZONE 'UTC') AT TIME ZONE 'UTC' END)";
+const std::string kUsed = "(CASE WHEN l.period_start < " + kSince + " THEN 0 ELSE l.used END)";
+
+// ADR-1006: the whole units that this party can still take. Locks the bucket's row.
+double room_in(pqxx::work& txn,
+               const std::string& bucket_id,
+               const std::vector<bss_sid::RelatedParty>& parties) {
+    const auto left = txn.exec("SELECT floor(remaining_value_amount)::float8 FROM "
+                               "balance_mgmt.bucket WHERE id = $1 FOR UPDATE",
+                               pqxx::params{bucket_id});
+    if (left.empty()) {
+        return 0.0;
+    }
+    double room = left[0][0].as<double>();
+    if (!parties.empty()) {
+        const auto limit = txn.exec("SELECT floor(min(l.amount - " + kUsed + "))::float8 " +
+                                        kLevels + " AND l.amount IS NOT NULL",
+                                    pqxx::params{bucket_id, parties.front().id});
+        room = std::min(room, limit[0][0].as<double>(room));
+    }
+    return room;
+}
 
 // ADR-0987: `delta` more for the party that uses a shared balance and for its department. False,
 // and nothing changed, when that takes one of them over its limit; less is always possible. A
@@ -497,16 +528,6 @@ bool count_for_party(pqxx::work& txn,
     if (parties.empty() || delta == 0.0) {
         return true;
     }
-    static const std::string kLevels =
-        "FROM balance_mgmt.spending_limit l WHERE l.bucket_id = $1 AND (l.party_id = $2 OR "
-        "l.party_id = (SELECT parent_id FROM balance_mgmt.spending_limit WHERE bucket_id = $1 AND "
-        "party_id = $2))";
-    // The period in UTC; what was used in an earlier one does not count.
-    static const std::string kSince =
-        "(CASE l.period WHEN 'none' THEN l.period_start ELSE date_trunc(l.period, now() AT TIME "
-        "ZONE 'UTC') AT TIME ZONE 'UTC' END)";
-    static const std::string kUsed =
-        "(CASE WHEN l.period_start < " + kSince + " THEN 0 ELSE l.used END)";
     if (enforce && delta > 0.0) {
         const auto over =
             txn.exec("SELECT l.party_id " + kLevels + " AND l.amount IS NOT NULL AND " + kUsed +
@@ -528,16 +549,9 @@ bool count_for_party(pqxx::work& txn,
 
 } // namespace
 
-MutationResult<bss_sid::AdjustBalance>
-BalanceStore::adjust(bss_sid::AdjustBalance request,
-                     const std::optional<std::string>& idempotency_key) {
-    auto lease = pool_.acquire();
-    pqxx::work txn(lease.conn());
-    if (const auto first = first_answer(txn, idempotency_key)) {
-        const auto record = first->get<bss_sid::AdjustBalance>();
-        return {record, record.status == "completed", true};
-    }
+namespace {
 
+bool adjust_in(pqxx::work& txn, const std::string& base_url, bss_sid::AdjustBalance& request) {
     const std::string bucket_id = request.bucket->id;
     const double amount = amount_value_of(request.amount);
     const auto units = amount_units_of(request.amount);
@@ -555,7 +569,7 @@ BalanceStore::adjust(bss_sid::AdjustBalance request,
 
     const auto adjust_id = next_id(txn, "adjust_balance_id_seq");
     request.id = adjust_id;
-    request.href = resource_base_url_ + "/adjustBalance/" + adjust_id;
+    request.href = base_url + "/adjustBalance/" + adjust_id;
     request.status = succeeded ? "completed" : "failed";
     txn.exec("INSERT INTO balance_mgmt.adjust_balance (id, href, description, bucket_id, "
              "party_account_id, party_account, reason, adjust_type, amount_value, amount_units, "
@@ -585,6 +599,44 @@ BalanceStore::adjust(bss_sid::AdjustBalance request,
                           vf_start(request.validFor),
                           vf_end(request.validFor)});
     write_audit(txn, "ADJUST_BALANCE", adjust_id, "balance.adjust", json(request).dump());
+    return succeeded;
+}
+
+// ADR-1000: the debit that settles a reservation, recorded as the CHF's own adjustBalance would be.
+std::string debit_in(pqxx::work& txn,
+                     const std::string& base_url,
+                     const bss_sid::ReserveBalance& unreserve,
+                     double amount) {
+    static constexpr std::string_view kStep = " (unreserve before commit)";
+    bss_sid::AdjustBalance debit{};
+    bss_sid::Quantity quantity{};
+    quantity.amount = -amount;
+    debit.amount = quantity;
+    debit.bucket = unreserve.bucket;
+    debit.adjustType = "oneTime";
+    auto description = unreserve.description.value_or("");
+    if (description.ends_with(kStep)) {
+        description.resize(description.size() - kStep.size());
+    }
+    debit.description = description + " (commit)";
+    debit.usageType = unreserve.usageType;
+    debit.relatedParty = unreserve.relatedParty;
+    return adjust_in(txn, base_url, debit) ? "completed" : "failed";
+}
+
+} // namespace
+
+MutationResult<bss_sid::AdjustBalance>
+BalanceStore::adjust(bss_sid::AdjustBalance request,
+                     const std::optional<std::string>& idempotency_key) {
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    if (const auto first = first_answer(txn, idempotency_key)) {
+        const auto record = first->get<bss_sid::AdjustBalance>();
+        return {record, record.status == "completed", true};
+    }
+
+    const bool succeeded = adjust_in(txn, resource_base_url_, request);
     keep_answer(txn, idempotency_key, json(request));
     txn.commit();
     return {request, succeeded};
@@ -611,15 +663,40 @@ std::optional<bss_sid::AdjustBalance> BalanceStore::get_adjust(const std::string
 MutationResult<bss_sid::ReserveBalance>
 BalanceStore::reserve(bss_sid::ReserveBalance request,
                       std::optional<std::string> charging_data_ref,
-                      const std::optional<std::string>& idempotency_key) {
+                      const std::optional<std::string>& idempotency_key,
+                      std::optional<double> debit,
+                      bool up_to) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
     if (const auto first = first_answer(txn, idempotency_key)) {
         const auto record = first->get<bss_sid::ReserveBalance>();
-        return {record, record.status == "completed", true};
+        return {record,
+                record.status == "completed",
+                true,
+                first->contains("debited") ? std::make_optional(first->at("debited"))
+                                           : std::nullopt};
     }
 
+    // ADR-1002: a session stays with the balance that holds its money, also when its customer has
+    // joined or left a shared one since. Else the money would be given back to the wrong balance.
+    if (charging_data_ref.has_value()) {
+        const auto holds =
+            txn.exec("SELECT bucket_id FROM balance_mgmt.reserve_balance WHERE "
+                     "charging_data_ref = $1 AND status = 'completed' GROUP BY "
+                     "bucket_id HAVING sum(amount_value) > 0 ORDER BY bucket_id = $2 "
+                     "DESC, bucket_id LIMIT 1",
+                     pqxx::params{*charging_data_ref, request.bucket->id});
+        if (!holds.empty()) {
+            request.bucket->id = holds[0][0].as<std::string>();
+        }
+    }
     const std::string bucket_id = request.bucket->id;
+    if (up_to) { // ADR-1006
+        const auto left = room_in(txn, bucket_id, request.relatedParty);
+        if (left >= 1.0 && left < amount_value_of(request.amount)) {
+            request.amount->amount = left;
+        }
+    }
     const double amount = amount_value_of(request.amount);
     const auto units = amount_units_of(request.amount);
 
@@ -628,7 +705,9 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
         // Reserve: remaining -> reserved, atomically, only if enough remains.
         upd = txn.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = "
                        "remaining_value_amount - $1, reserved_value_amount = reserved_value_amount "
-                       "+ $1, updated_at = now() WHERE id = $2 AND remaining_value_amount >= $1",
+                       "+ $1, updated_at = now() WHERE id = $2 AND remaining_value_amount >= $1 "
+                       "AND NOT EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = $2 "
+                       "AND (p.closing OR p.ends_at <= now()))", // ADR-1002
                        pqxx::params{amount, bucket_id});
     } else {
         // Unreserve/refund (negative amount, the disclosed sign convention in store.hpp): reserved
@@ -686,9 +765,15 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
                           vf_end(request.validFor),
                           charging_data_ref});
     write_audit(txn, "RESERVE_BALANCE", reserve_id, "balance.reserve", json(request).dump());
-    keep_answer(txn, idempotency_key, json(request));
+    json answer = request;
+    std::optional<std::string> debited;
+    if (debit.has_value()) {
+        debited = debit_in(txn, resource_base_url_, request, *debit);
+        answer["debited"] = *debited; // for a repeat of this request; not a TMF654 field
+    }
+    keep_answer(txn, idempotency_key, answer);
     txn.commit();
-    return {request, succeeded};
+    return {request, succeeded, false, debited};
 }
 
 std::optional<bss_sid::ReserveBalance> BalanceStore::get_reserve(const std::string& id) {

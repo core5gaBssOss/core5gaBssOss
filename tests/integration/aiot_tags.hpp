@@ -141,6 +141,18 @@ public:
     std::atomic<bool> refuses = false;     // the inventory
     std::atomic<bool> completes = true;    // says when the inventory is complete
     std::atomic<bool> hears_twice = false; // every tag, with reader 2, too
+    std::atomic<bool> holds = false;       // the answers to commands, until let_go()
+
+    void let_go() {
+        holds = false;
+        const std::lock_guard lock(mutex_);
+        for (const auto& [message, nas] : held_) {
+            answer(message,
+                   n2::Kind::CommandResponse,
+                   n2::CommandResponse{message.correlation, message.device.value(), nas});
+        }
+        held_.clear();
+    }
 
 private:
     void answer(const n2::Message& to, n2::Kind kind, const n2::Transfer& transfer) {
@@ -177,7 +189,10 @@ private:
                 page(*message, *inventory);
             } else if (const auto* command = std::get_if<n2::CommandRequest>(&*transfer)) {
                 const auto nas = tags.at(command->device - 1).commanded(command->nas);
-                if (nas.has_value()) {
+                if (nas.has_value() && holds) {
+                    const std::lock_guard lock(mutex_);
+                    held_.emplace_back(*message, *nas);
+                } else if (nas.has_value()) {
                     answer(*message,
                            n2::Kind::CommandResponse,
                            n2::CommandResponse{message->correlation, command->device, *nas});
@@ -232,6 +247,7 @@ private:
     NgapTestGnb socket_;
     std::mutex mutex_;
     std::vector<n2::Message> taken_;
+    std::vector<std::pair<n2::Message, aiot::Bytes>> held_;
     std::thread thread_;
 };
 

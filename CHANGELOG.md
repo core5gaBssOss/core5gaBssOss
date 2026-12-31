@@ -10,6 +10,62 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
+  ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
+  the drone, vehicle and edge servers publish their APIs there, check each call and charge it
+  ([ADR-0994](docs/decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md));
+  two operators can share APIs, and a person can allow an application to use an API about them and take it back
+  ([ADR-0995](docs/decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md)).
+- **Drones, the whole application server:** the UAE server serves all 8 APIs of TS 29.257 and sends messages to the
+  drones: control modes, change of the drone system, collision warnings, flight path monitoring and no-transmit
+  zones. A new product, drone traffic management, has a price for each request
+  ([ADR-0996](docs/decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md)).
+- **Vehicles, the application server:** the VAE server serves 10 of the 12 APIs of TS 29.486 and sends messages to the
+  vehicles: messages to one or a group, sessions for remote driving, settings for vehicle to vehicle radio, and quality
+  of service with a warning when the network cannot keep it. A QoS reference of an application now has an effect at
+  the PCF (`qos_reference_policies`). A new product, connected vehicle services, has a price for each request
+  ([ADR-0997](docs/decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md)).
+- **Vehicles in the core:** an idle phone is paged for its V2X policy, or gets it when it connects again; a vehicle stays
+  authorized for direct communication when it moves to another AMF. A changed vehicle policy reaches the phone at once:
+  the UDR now tells the PCF, and the PCF sends to the AMF that serves the phone
+  ([ADR-0998](docs/decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md)).
+- **Ambient IoT:** running inventories and commands go on after a restart of the AIOTF
+  ([ADR-0999](docs/decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md)).
+- **A person earns when an application asks about them:** a price can give a part of itself to the person whom a request is about (`personSharePercent`, ADR-1001).
+- **Prices that depend on what happens in the network:** a price can be charged only while or only if something is true, can depend on the load of a slice or the size of a group, can make short calls free, and can refuse (ADR-1003). With shares and purses
+  this gives 53 products that are not common, in `docs/PRODUCT_IDEAS.md`. The VAE and UAE servers, the NWDAF and the TSCTSF tell the CHF some of these facts, the test the others (ADR-1004). The SMF now sends the GPSI to the CHF.
+- **Packages with several services:** a product can include amounts, such as 20 GB, 500 minutes and 100 SMS, for one price. They run out, can be shared with a limit for each member, and start again when the product is renewed
+  ([ADR-1006](docs/decisions/ADR-1006-a-product-includes-amounts-that-run-out.md)). With it come 55 packages for people, drones, vehicles, IoT, medicine, industry and companies: [`docs/PRODUCT_PACKAGES.md`](docs/PRODUCT_PACKAGES.md).
+- **Operator console:** a purchase can have members, a limit for each and a renewal, and a table shows what is left of the included amounts. CI now builds the web app and opens its screens; it did not compile since
+  the company limits were added (no released version has this fault).
+- **Balance:** the answer to a request is written once instead of twice, so the database has far less to clean up under load ([ADR-1007](docs/decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md)).
+- **Two more products work without the test's help:** "No-wait promise" (the SMF tells that a phone has to wait) and "Green data" (the NWDAF tells the estimated energy for a GB) ([ADR-1008](docs/decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md)).
+- **Encrypted identity of phones:** the AMF takes a SUCI of profile A or B and only the UDM opens it, with the network's own keys ([ADR-1017](docs/decisions/ADR-1017-phones-encrypt-their-identity-and-only-the-udm-opens-it.md)).
+- **Encrypted SIM keys:** K and OPc are encrypted in the UDR's database, also those of the customers of an earlier release ([ADR-1018](docs/decisions/ADR-1018-the-keys-of-the-sims-are-encrypted-in-the-udr-s-database.md)). Before an upgrade, run `scripts/gen-lab-pki.sh udr udm` or make the key files.
+- **Encrypted user data on the radio:** the SMF tells the base station what to protect ([ADR-1019](docs/decisions/ADR-1019-the-smf-tells-the-base-station-to-encrypt-the-user-data.md)).
+- **Login that counts:** the NEF charges a partner for each AKMA login that succeeds, and nothing for a failed try; tested with the real NEF and CHF (`NefCharging.APartnerPaysForALoginAndNotForAFailedTry`).
+- **Drones:** only the drone control system (USS) that authenticated a drone can take its authorization back ([ADR-1028](docs/decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md)). Before, any holder of a certificate of the operator could. v0.4.0 has the relay of the NEF with this fault too.
+- **Certificates as 3GPP describes them:** they name the home domain, the type of the function and a revocation address ([ADR-1027](docs/decisions/ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md)). Limit: the ID of the running copy is not in them.
+- **Partner networks see no internal address:** the SEPP hides the addresses of our network functions, limits the requests of each partner, and opens only the listed services ([ADR-1026](docs/decisions/ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md)).
+- **Passwords and keys in a vault:** the lab keeps them in OpenBao on three servers, and each network function gets only its own, in memory ([ADR-1025](docs/decisions/ADR-1025-the-passwords-and-keys-of-the-nodes-are-in-openbao.md)). Limit: the Helm charts still use Kubernetes Secrets.
+- **Databases that survive a failure:** each network function reaches only its own data, with its certificate instead of a password. A second PostgreSQL and a second Valkey server take over when the first one fails ([ADR-1023](docs/decisions/ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md)). Limit: Doris, with the charging records, still runs once.
+- **All nodes in the operator console:** one dashboard shows what runs and whether its databases answer. The settings of 65 components can be changed, with a second person, and so can each node's databases. The settings are in three places at once (etcd), so one can fail ([ADR-1022](docs/decisions/ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md)). Limit: a change takes effect with a restart.
+- **Containers without root:** 62 of 63 images run as an ordinary user, and CI scans their packages ([ADR-1021](docs/decisions/ADR-1021-the-containers-run-without-root-and-their-packages-are.md)). Limit: the UPF still needs root.
+- **Load runs without a person:** a queue runs, checks, saves, cleans and starts the next run ([ADR-1020](docs/decisions/ADR-1020-load-runs-follow-each-other-without-a-person.md)).
+- **Security diagram:** one picture of what protects the network, what is built in part and what is missing ([security page](docs/readme/security.md)).
+- **It can wait:** an application asks the NEF for a time window, knows its price class before, and applies it to one customer ([ADR-1016](docs/decisions/ADR-1016-the-nef-asks-the-pcf-for-time-windows-and-applies-them-to.md)).
+- **Patient machines:** the PCF offers and books time windows for data that can wait, and tells the CHF while one is open ([ADR-1015](docs/decisions/ADR-1015-the-pcf-offers-time-windows-for-data-that-can-wait-and.md)).
+- **Message on time, Hands on the wheel:** an SMS that comes late is free for its receiver ([ADR-1013](docs/decisions/ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md)), and remote driving is paid while its session stands ([ADR-1014](docs/decisions/ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md)).
+- **Pay while it moves, Silent guard:** the NWDAF tells whether a rental car moves or a tracker left its area, never where it is ([ADR-1012](docs/decisions/ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md)).
+- **Strange use stops:** the customer is asked by SMS, and without an answer the use goes on ([ADR-1011](docs/decisions/ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md)).
+- **Found or free:** the NEF can charge only the results of an API, so a search for a tag costs only when the tag answers ([ADR-1010](docs/decisions/ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md)).
+- **Two drone products:** "Pay on arrival" and "No flight, no fee" get their signal from the UAE server ([ADR-1009](docs/decisions/ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md)).
+- **Proof of place:** the NEF can sign its location reports, so that others can check them later (ADR-1005).
+- **Purses:** a shared balance with a purpose, an end and limits, which gives back the rest, or pays the seller when both sides have confirmed (ADR-1002). A session now stays with the balance that holds its money when its customer joins or leaves a shared one.
+- **Shared balances under a rush:** when many people used one nearly empty balance at the same moment, some uses were not paid. The balance now settles a use in one step
+  ([ADR-1000](docs/decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)). With it come 106 new product cases (250 in all) and nine patterns of use as tests.
+- **NRF memory:** the NRF kept the result of every discovery for ever and grew by about 2 MB an hour in the 8 million run.
+  A result is now kept for its validity period, and at most 10,000 of them.
 - **Charging PostgreSQL for append-heavy tables** ([ADR-0817](docs/decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md)):
   `balance_mgmt.audit_record` is partitioned by day under pg_partman, like the other balance event
   tables, and `postgres-chf` vacuums in smaller, more frequent passes with 1 GB `shared_buffers`
@@ -96,6 +152,12 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- The upgrade from v0.4.0, the way back and the second upgrade are run for real, and eleven faults are corrected; five of them would
+  have stopped a new Compose lab too: nodes with a hyphen in their name had no settings, the CHF ended at its start, Keycloak could not read
+  its key, OpenBao could not read its own, and a restart of OpenBao stopped the lab
+  ([ADR-1033](docs/decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md)).
+- A Valkey server that starts again waits until the watchers have decided which one is the primary; two at once were possible when it had a new address (ADR-1023).
+- The services that a partner network may call (`allowed_services` of the SEPP) can be set in the console (ADR-1026).
 - The CHF speaks CAP the way an MSC does: octet strings as in TS 29.078, Continue and ReleaseCall,
   calls from mobiles, and several calls at once on an association. It had worked only with our own
   test client ([ADR-0985](docs/decisions/ADR-0985-the-chf-speaks-cap-the-way-an-msc-does.md)).

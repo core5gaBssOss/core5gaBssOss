@@ -24,10 +24,22 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. AANF_PORT=tcp://10.96.0.12:7849 would
       # replace the NF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: uae
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: sbi
               containerPort: 7849
@@ -38,6 +50,13 @@ spec:
             - name: metrics
               containerPort: 9559
               protocol: TCP
+          {{- if .Values.capif.enabled }}
+          env:
+            - name: CAPIF_ENABLED
+              value: "true"
+            - name: CAPIF_STATE_DIR
+              value: /build/capif-state
+          {{- end }}
           volumeMounts:
             # ADR-0453 in Helm: the image holds only the binary.
             - name: config
@@ -47,9 +66,18 @@ spec:
             - name: certs
               mountPath: /build/certs
               readOnly: true
+            {{- if .Values.capif.enabled }}
+            - name: capif-state
+              mountPath: /build/capif-state
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        {{- if .Values.capif.enabled }}
+        - name: capif-state
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-uae-capif
+        {{- end }}
         - name: config
           configMap:
             name: {{ .Release.Name }}-uae-config
@@ -71,3 +99,14 @@ spec:
                 path: uae/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem
+              {{- if .Values.capif.enabled }}
+              # ADR-0994: from the operator of the CAPIF core function.
+              - key: capif-provider-ccf-ca.crt
+                path: capif-provider/ccf-ca.crt
+              - key: capif-provider-trust-bundle.pem
+                path: capif-provider/trust-bundle.pem
+              - key: capif-provider-token-public.pem
+                path: capif-provider/token-public.pem
+              - key: capif-provider-credential.jwt
+                path: capif-provider/credential.jwt
+              {{- end }}

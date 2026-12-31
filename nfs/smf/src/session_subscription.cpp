@@ -51,6 +51,37 @@ SessionAccess session_access(const json& sm_subs_data) {
                           : SessionAccess::Allowed;
 }
 
+json up_security_of(const json& sm_subs_data, const std::string& dnn, const json& local) {
+    const auto known = [](const json& need) {
+        return need == "REQUIRED" || need == "PREFERRED" || need == "NOT_NEEDED";
+    };
+    const auto lists = sm_subs_data.is_object() && sm_subs_data.contains("individualSmSubsData")
+                           ? sm_subs_data.at("individualSmSubsData")
+                       : sm_subs_data.is_object() ? json::array({sm_subs_data})
+                                                  : sm_subs_data;
+    for (const auto& entry : lists.is_array() ? lists : json::array()) {
+        const auto found = entry.is_object()
+                               ? entry.value(json::json_pointer("/dnnConfigurations"), json())
+                               : json();
+        const auto one = found.is_object() ? found.find(dnn) : found.end();
+        if (found.is_object() && one != found.end() && one->is_object() &&
+            one->contains("upSecurity")) {
+            const auto& policy = one->at("upSecurity");
+            if (policy.is_object() && known(policy.value("upIntegr", json())) &&
+                known(policy.value("upConfid", json()))) {
+                return {{"upIntegr", policy["upIntegr"]}, {"upConfid", policy["upConfid"]}};
+            }
+        }
+    }
+    for (const auto& one : local) {
+        const auto of = one.value("dnn", std::string{"*"});
+        if (of == "*" || of == dnn) {
+            return {{"upIntegr", one.at("integrity")}, {"upConfid", one.at("confidentiality")}};
+        }
+    }
+    return nullptr;
+}
+
 SessionSubscriptions::SessionSubscriptions(std::string udm_base,
                                            std::string callback_base,
                                            const std::string& nrf_base,
@@ -119,7 +150,7 @@ SessionSubscriptions::call(const std::string& method, const std::string& url, co
     return std::move(*resp);
 }
 
-SessionAccess SessionSubscriptions::check(const SubscribedSession& session) {
+SessionAccess SessionSubscriptions::check(const SubscribedSession& session, json* sm_data) {
     if (udm_base_.empty()) {
         return SessionAccess::Allowed;
     }
@@ -127,10 +158,13 @@ SessionAccess SessionSubscriptions::check(const SubscribedSession& session) {
     if (resp.has_value() && resp->status == 404) {
         return SessionAccess::NotSubscribed;
     }
-    const auto access =
-        resp.has_value() && resp->status == 200
-            ? session_access(json::parse(resp->body, nullptr, /*allow_exceptions=*/false))
-            : SessionAccess::Unknown;
+    const auto answer = resp.has_value() && resp->status == 200
+                            ? json::parse(resp->body, nullptr, /*allow_exceptions=*/false)
+                            : json();
+    const auto access = answer.is_null() ? SessionAccess::Unknown : session_access(answer);
+    if (sm_data != nullptr) {
+        *sm_data = answer;
+    }
     if (access == SessionAccess::Unknown) {
         spdlog::warn("smf: the UDM gave no session subscription for {}: {}",
                      session.supi,

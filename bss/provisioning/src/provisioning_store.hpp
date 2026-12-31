@@ -62,7 +62,12 @@ public:
     // buy (ADR-0986): a product for a time, next to the customer's own, for its one-time price.
     // The same key again returns the same order, or finishes it. A failed order can no longer be
     // finished once there is a newer one for the customer.
+    // With buy also (ADR-1006): "members": [SUPIs] who use what the product includes together with
+    // the buyer, "memberLimits": {name: {"amount", "unit"}} for each of them, "renew": true to buy
+    // it again when it ends, as long as the balance covers it.
     ProvisionResult change_customer(const nlohmann::json& request);
+    // What is left of the amounts that the products of a customer include.
+    nlohmann::json included(const std::string& supi);
 
     // ADR-0986: the products whose time is over. The UDR is written, so the SMF ends the open
     // sessions and the next ones have the price of what is left. Returns how many are done; the
@@ -79,6 +84,25 @@ public:
     // Every department and employee with a row, and what each has used in its period; nullopt: no
     // such shared balance.
     std::optional<nlohmann::json> company_limits(const std::string& company);
+
+    // ADR-1002: a purse, a shared balance with a purpose, filled from its owner's balance. Our own
+    // API:
+    //   { "purse": its name, "owner": the balance that pays (or "owners": [..], in equal parts),
+    //     "amount", "members": [who uses it: a SUPI, or the name under which a partner is charged],
+    //     "until"?: a time, "restTo"?: owners | members | a balance: who gets the rest,
+    //     "repaidBy"?: a balance that pays back what was used (a loan),
+    //     "payTo"? + "confirmBy"?: [..]: when all of them have confirmed, the rest goes to payTo }
+    // Departments and limits are those of a company's balance (set_company_limit with "company" =
+    // the purse). status: completed | rejected | notFound | conflict.
+    ProvisionResult open_purse(const nlohmann::json& request);
+    // No new use from now on; the rest goes back when the running sessions have paid.
+    ProvisionResult close_purse(const std::string& purse);
+    ProvisionResult confirm_purse(const std::string& purse, const nlohmann::json& request);
+    // {"add": [names]} or {"remove": [names]}
+    ProvisionResult change_purse_members(const std::string& purse, const nlohmann::json& request);
+    std::optional<nlohmann::json> purse(const std::string& purse);
+    // Gives back the rest of every purse that has ended and of which nothing is held.
+    std::size_t end_purses();
 
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
@@ -102,15 +126,19 @@ private:
     std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
 
-    // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else the
-    // service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
+    // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else
+    // the service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
     std::string network_profile(const std::string& offering);
 
     void
     provision_bss(const nlohmann::json& request, const ProvisionResult& r, const std::string& k);
     // One transaction in the charging database; a repeat finds its own event and does nothing.
-    void
-    change_bss(const ProvisionResult& r, const std::string& action, const std::string& offering);
+    void change_bss(const ProvisionResult& r,
+                    const std::string& action,
+                    const std::string& offering,
+                    const nlohmann::json& sharing);
+    // ADR-1006: ends a product, and buys it again when that was wanted and can be paid.
+    void end_or_renew(const std::string& purchase);
     tl::expected<nlohmann::json, std::string> change_udr(const ProvisionResult& r,
                                                          const std::string& action);
     bool task_done(const std::string& task_id);
@@ -129,9 +157,8 @@ private:
     };
     std::optional<TimedProduct> timed_product(const std::string& offering);
     // Why this customer cannot pay `product`; empty: they can.
-    std::string cannot_pay(const std::string& supi,
-                           const Customer& customer,
-                           const TimedProduct& product);
+    std::string
+    cannot_pay(const std::string& supi, const Customer& customer, const TimedProduct& product);
     bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,

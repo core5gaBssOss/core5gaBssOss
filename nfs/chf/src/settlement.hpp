@@ -7,12 +7,18 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "nf_config/redis_router.hpp"
 
 namespace chf {
 
 // What a finished session does to the balance: everything held goes back, what was used is debited.
+struct Share {
+    std::string person; // the name of a balance, or "msisdn-..."
+    double amount = 0.0;
+};
+
 struct Settlement {
     std::string charging_data_ref;
     std::string supi;
@@ -26,8 +32,15 @@ struct Settlement {
     // whose answer was lost, so nobody knows whether the balance holds it.
     std::string undo_in_bucket;
     std::string unit;
+    // ADR-1001: who gets a part of the debit, and how much.
+    std::vector<Share> shares = {};
     // ADR-0950: what the subscriber's spending counters had for the session. nullopt: `reserved`.
     std::optional<double> counted = std::nullopt;
+    // ADR-1006: units of an included amount instead of money: which part of the session this is,
+    // and the balance of that amount. `up_to`: the reservation took no more than was left.
+    std::string part = {};
+    std::string bucket = {};
+    bool up_to = false;
 };
 
 // ADR-0862: a settlement is written to Valkey before it is tried and removed once the balance has

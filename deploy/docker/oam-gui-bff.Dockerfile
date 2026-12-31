@@ -124,7 +124,8 @@ RUN --mount=type=cache,id=vcpkg-bincache,target=/root/.cache/vcpkg-bincache,shar
 
 FROM ubuntu:26.04 AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -153,5 +154,8 @@ COPY --from=web-builder /web/dist /build/gui/web/dist
 # 8710: the operator-facing HTTPS listener (TLS 1.3 + operator-CA mTLS + OIDC session cookie).
 # 9510: Prometheus /metrics.
 EXPOSE 8710/tcp 9510/tcp
+
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
 
 ENTRYPOINT ["/build/oam-gui-bff"]

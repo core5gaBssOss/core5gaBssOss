@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-node-config
+  labels:
+    app.kubernetes.io/name: node-config
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  # It has no state of its own (scripts/test/node-config-cluster.py stops one of two).
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: node-config
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      labels:
+        app.kubernetes.io/name: node-config
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      # No Kubernetes service-link variables: they are named <SERVICE>_PORT etc., the same names
+      # as nf_config's <SERVICE>_<KEY> overrides (ADR-0513).
+      enableServiceLinks: false
+      {{- include "node-config.apart" (dict "name" "node-config" "root" .) | nindent 6 }}
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-config
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: api
+              containerPort: 7857
+              protocol: TCP
+            - name: metrics
+              containerPort: 9563
+              protocol: TCP
+          volumeMounts:
+            # ADR-0453 in Helm: the image holds only the binary.
+            - name: config
+              mountPath: /build/config/node-config.json
+              subPath: node-config.json
+              readOnly: true
+            - name: certs
+              mountPath: /build/certs
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-node-config-config
+        # The component's own TLS material only, laid out as CERTS_DIR expects. Create it with
+        # scripts/helm/lab-pki-secrets.sh (lab PKI) or from your own CA with the same keys.
+        - name: certs
+          secret:
+            secretName: {{ .Values.certs.secretName | default "node-config-certs" }}
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca/ca.crt
+              - key: cert.pem
+                path: node-config/cert.pem
+              - key: key.pem
+                path: node-config/key.pem
+              # Seals the settings at rest: they have passwords in them.
+              - key: settings-keys
+                path: node-config/settings-keys
+              - key: etcd-ca.crt
+                path: node-config/etcd/ca.crt
+              - key: etcd-cert.pem
+                path: node-config/etcd/cert.pem
+              - key: etcd-key.pem
+                path: node-config/etcd/key.pem

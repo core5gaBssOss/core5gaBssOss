@@ -9,7 +9,7 @@ and tested, dashed = in scope and not built) are in `../ARCHITECTURE.md`.
 
 ## File names
 
-The name of every picture ends with the release it shows: `5gc-interface-map-v0.4.0.svg`. The current edition is
+The name of every picture ends with the release it shows: `5gc-interface-map-v0.5.0.svg`. The current edition is
 in this folder, `crystal/`, `web/` and `../assets/` (hero). When a release changes a picture, the edition before moves to
 `releases/<its release>/` under its own name, so that a picture can be followed back through the releases
 ([list](releases/README.md)). `architecture.json` keeps its name; its `release` field gives the name of the two
@@ -20,13 +20,13 @@ maps drawn from it. `tools/diagrams/check_readme_sync.py` checks the names in CI
 
 | File | What it shows | Published in | Owner of truth |
 |---|---|---|---|
-| `architecture.json` → `architecture-v0.4.0.svg`, `architecture-dark-v0.4.0.svg` | System architecture: access harness, 5GC control plane with wired reference points, SBI framework, charging, datastores, BSS, AI plane, observability, built/planned distinguished | `README.md` (complete map in expandable section, light + dark) | the JSON; `tools/diagrams/check_readme_sync.py` fails if the SVGs are stale, README does not embed them, or a solid tile's `source` does not exist |
+| `architecture.json` → `architecture-v0.5.0.svg`, `architecture-dark-v0.5.0.svg` | System architecture: access harness, 5GC control plane with wired reference points, SBI framework, charging, datastores, BSS, AI plane, observability, built/planned distinguished | `README.md` (complete map in expandable section, light + dark) | the JSON; `tools/diagrams/check_readme_sync.py` fails if the SVGs are stale, README does not embed them, or a solid tile's `source` does not exist |
 
 ## Crystal architecture series
 
 Each SVG links to the repository snapshot it describes. The PNG versions provide standalone previews.
 
-All eight, the hero, and the two reference-point pictures (`r19-*`) are drawn from the v0.4.0 state (`1121363e`, 2026-12-29), as their footers or headings say. The
+All eight, the hero, and the two reference-point pictures (`r19-*`) are drawn from the v0.5.0 state (`fd195167`, 2026-12-30), as their footers or headings say. The
 editions before are in `releases/`. The
 README shows web-sized WebP previews from `web/` (1,600 px wide, about 1.2 MB for the four
 together instead of about 7 MB of PNGs) and links each to its full-resolution PNG and SVG.
@@ -34,14 +34,15 @@ Regenerate a preview whenever its source image changes (Pillow, `quality=85`, 1,
 
 | Diagram | Coverage | PNG |
 |---|---|---|
-| [README overview](crystal/readme-architecture-v0.4.0.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture-v0.4.0.png) |
-| [5G Core interface map](crystal/5gc-interface-map-v0.4.0.svg) | Individual network functions, wired reference points and protocols | [PNG](crystal/5gc-interface-map-v0.4.0.png) |
-| [NWDAF and AI flow](crystal/nwdaf-ai-flow-v0.4.0.svg) | Event delivery, analytics, training, inference and CHF quota advice | [PNG](crystal/nwdaf-ai-flow-v0.4.0.png) |
-| [Deployment topology](crystal/deployment-topology-v0.4.0.svg) | Compose lab, shared infrastructure and Helm dependencies | [PNG](crystal/deployment-topology-v0.4.0.png) |
-| [Charging, BSS and OSS](crystal/charging-bss-oss-flow-v0.4.0.svg) | Activation, charging, CDR storage and billing | [PNG](crystal/charging-bss-oss-flow-v0.4.0.png) |
-| [Release 19 coverage atlas](crystal/coverage-atlas-v0.4.0.svg) | Complete tile inventory and connection register from the checked map | [PNG](crystal/coverage-atlas-v0.4.0.png) |
-| [SBI trust and authorization](crystal/sbi-trust-flow-v0.4.0.svg) | NF mutual TLS, NRF tokens, partner networks over the SEPPs, and the other trust boundaries | [PNG](crystal/sbi-trust-flow-v0.4.0.png) |
-| [5G-AKA and UE registration](crystal/5g-aka-registration-v0.4.0.svg) | The first registration, in the order the AMF does it, with the UDM, NSACF and PCF | [PNG](crystal/5g-aka-registration-v0.4.0.png) |
+| [README overview](crystal/readme-architecture-v0.5.0.svg) | Network lifecycle, SBI security, roaming, operator stack and the Release 19 roadmap | [PNG](crystal/readme-architecture-v0.5.0.png) |
+| [5G Core interface map](crystal/5gc-interface-map-v0.5.0.svg) | Individual network functions, wired reference points and protocols | [PNG](crystal/5gc-interface-map-v0.5.0.png) |
+| [NWDAF and AI flow](crystal/nwdaf-ai-flow-v0.5.0.svg) | Event delivery, analytics, training, inference and CHF quota advice | [PNG](crystal/nwdaf-ai-flow-v0.5.0.png) |
+| [Deployment topology](crystal/deployment-topology-v0.5.0.svg) | Compose lab, shared infrastructure and Helm dependencies | [PNG](crystal/deployment-topology-v0.5.0.png) |
+| [Charging, BSS and OSS](crystal/charging-bss-oss-flow-v0.5.0.svg) | Activation, charging, CDR storage and billing | [PNG](crystal/charging-bss-oss-flow-v0.5.0.png) |
+| [Release 19 coverage atlas](crystal/coverage-atlas-v0.5.0.svg) | Complete tile inventory and connection register from the checked map | [PNG](crystal/coverage-atlas-v0.5.0.png) |
+| [SBI trust and authorization](crystal/sbi-trust-flow-v0.5.0.svg) | NF mutual TLS, NRF tokens, partner networks over the SEPPs, and the other trust boundaries | [PNG](crystal/sbi-trust-flow-v0.5.0.png) |
+| [5G-AKA and UE registration](crystal/5g-aka-registration-v0.5.0.svg) | The first registration, in the order the AMF does it, with the UDM, NSACF and PCF | [PNG](crystal/5g-aka-registration-v0.5.0.png) |
+| [Security of the network](crystal/security-map-v0.5.0.svg) | What protects each part, what is built in part and what is missing (v0.5.0, in development) | [PNG](crystal/security-map-v0.5.0.png) |
 
 The Deployment, SBI trust, registration, and NWDAF views cover D1, D5, D7, and D10 below.
 The NWDAF, charging, and coverage views together document the D9 pipeline.
@@ -50,9 +51,9 @@ The NWDAF, charging, and coverage views together document the D9 pipeline.
 
 | File | What it is |
 |---|---|
-| [`the-road-to-6g-32k-v0.4.0.png`](the-road-to-6g-32k-v0.4.0.png) | The Road to 6G, Release 19 architecture and protocol map, v0.4.0 edition of 2026-12-28: 170 nodes and peers, 220 mapped connections, 13 domains, 32,768 × 37,680 px |
-| [`the-road-to-6g-32k-v0.4.0.svg`](the-road-to-6g-32k-v0.4.0.svg) | The same poster as SVG, with the protocol and reference-point register as text; selecting a connection highlights its route (CSS `:target`, no script) |
-| [`the-road-to-6g-preview-v0.4.0.png`](the-road-to-6g-preview-v0.4.0.png) | 1,600 px preview; the README shows its WebP copy in `web/` |
+| [`the-road-to-6g-32k-v0.5.0.png`](the-road-to-6g-32k-v0.5.0.png) | The Road to 6G, Release 19 architecture and protocol map, v0.5.0 edition of 2026-12-30: 170 nodes and peers, 220 mapped connections, 13 domains, 32,768 × 37,680 px |
+| [`the-road-to-6g-32k-v0.5.0.svg`](the-road-to-6g-32k-v0.5.0.svg) | The same poster as SVG, with the protocol and reference-point register as text; selecting a connection highlights its route (CSS `:target`, no script) |
+| [`the-road-to-6g-preview-v0.5.0.png`](the-road-to-6g-preview-v0.5.0.png) | 1,600 px preview; the README shows its WebP copy in `web/` |
 | [`releases/`](releases/README.md) | Earlier editions of the poster and of the architecture map, by release, and what changed |
 
 The poster is a standards map (TS 23.501/23.502 reference points and their protocols), not a

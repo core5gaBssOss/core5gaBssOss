@@ -192,7 +192,8 @@ std::vector<std::uint8_t> ccr(const std::string& session_id,
                               std::int32_t type,
                               std::uint32_t number,
                               std::optional<std::uint32_t> requested_s,
-                              std::optional<std::uint32_t> used_s) {
+                              std::optional<std::uint32_t> used_s,
+                              bool data = false) { // Gy: octets of an LTE session
     using namespace diameter_core;
     std::vector<Avp> avps = {
         make(dict::Avp::kSessionId, encode_octet_string(session_id)),
@@ -200,7 +201,8 @@ std::vector<std::uint8_t> ccr(const std::string& session_id,
         make(dict::Avp::kOriginRealm, encode_octet_string("ims.example")),
         make(dict::Avp::kDestinationRealm, encode_octet_string("example.com")),
         make(dict::Avp::kAuthApplicationId, encode_unsigned32(dict::Dcc::kApplicationId)),
-        make(dict::Dcc::kServiceContextId, encode_octet_string("32260@3gpp.org")),
+        make(dict::Dcc::kServiceContextId,
+             encode_octet_string(data ? "32251@3gpp.org" : "32260@3gpp.org")),
         make(dict::Dcc::kCcRequestType, encode_integer32(type)),
         make(dict::Dcc::kCcRequestNumber, encode_unsigned32(number)),
         make(dict::Dcc::kSubscriptionId,
@@ -208,29 +210,33 @@ std::vector<std::uint8_t> ccr(const std::string& session_id,
                          encode_integer32(dict::Dcc::SubscriptionIdType::kEndUserImsi)),
                     make(dict::Dcc::kSubscriptionIdData, encode_octet_string(imsi))}))};
     std::vector<Avp> mscc = {make(dict::Dcc::kRatingGroup, encode_unsigned32(kRatingGroup))};
+    const auto units = [&](std::uint32_t n) {
+        return group({data ? make(dict::Dcc::kCcTotalOctets, encode_unsigned64(n))
+                           : make(dict::Dcc::kCcTime, encode_unsigned32(n))});
+    };
     if (requested_s.has_value()) {
-        mscc.push_back(make(dict::Dcc::kRequestedServiceUnit,
-                            group({make(dict::Dcc::kCcTime, encode_unsigned32(*requested_s))})));
+        mscc.push_back(make(dict::Dcc::kRequestedServiceUnit, units(*requested_s)));
     }
     if (used_s.has_value()) {
-        mscc.push_back(make(dict::Dcc::kUsedServiceUnit,
-                            group({make(dict::Dcc::kCcTime, encode_unsigned32(*used_s))})));
+        mscc.push_back(make(dict::Dcc::kUsedServiceUnit, units(*used_s)));
     }
     avps.push_back(make(dict::Dcc::kMultipleServicesCreditControl, group(mscc)));
-    const auto v = dict::Ro::kVendorId;
-    avps.push_back(make(
-        dict::Ro::kServiceInformation,
-        group({make(
-            dict::Ro::kImsInformation,
-            group({make(dict::Ro::kRoleOfNode, encode_integer32(0), v),
-                   make(dict::Ro::kNodeFunctionality, encode_integer32(0), v),
-                   make(dict::Ro::kCallingPartyAddress,
-                        encode_octet_string("sip:" + std::string(imsi) + "@ims.example"),
-                        v),
-                   make(dict::Ro::kCalledPartyAddress, encode_octet_string("tel:+15550199"), v),
-                   make(dict::Ro::kImsChargingIdentifier, encode_octet_string(session_id), v)}),
-            v)}),
-        v));
+    if (!data) {
+        const auto v = dict::Ro::kVendorId;
+        avps.push_back(make(
+            dict::Ro::kServiceInformation,
+            group({make(
+                dict::Ro::kImsInformation,
+                group({make(dict::Ro::kRoleOfNode, encode_integer32(0), v),
+                       make(dict::Ro::kNodeFunctionality, encode_integer32(0), v),
+                       make(dict::Ro::kCallingPartyAddress,
+                            encode_octet_string("sip:" + std::string(imsi) + "@ims.example"),
+                            v),
+                       make(dict::Ro::kCalledPartyAddress, encode_octet_string("tel:+15550199"), v),
+                       make(dict::Ro::kImsChargingIdentifier, encode_octet_string(session_id), v)}),
+                v)}),
+            v));
+    }
 
     std::vector<std::uint8_t> body;
     for (const auto& a : avps) {
@@ -1121,4 +1127,145 @@ TEST(ChfCapCalls, AnMscHasSeveralCallsAtOnce) {
         nf_test::wait_until_ready([&] { return held(first) < 1e-6 && held(second) < 1e-6; }, 10s));
     EXPECT_NEAR(first_before - remaining(first), 1.5, 0.001);
     EXPECT_NEAR(second_before - remaining(second), 0.2, 0.001);
+}
+
+// ADR-1006: one package for the phone in every network: its 12 minutes are used by an IMS call
+// (Ro) and by a 2G/3G call (CAP), its data by an LTE session (Gy). Only the rest is paid.
+TEST(ChfIncludedAmounts, ACallOverRoAnotherOverCapAndLteDataUseOnePackage) {
+    const auto run = std::to_string(::getpid());
+    const std::string purchase = "ps-test-" + run;
+    const std::string supi = std::string("imsi-") + kPayingImsi;
+    seed_balances();
+    {
+        pqxx::connection c(conninfo());
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ($1, 'Every Network', 'Active', true)",
+               pqxx::params{"off-" + run});
+        const auto price = [&](const char* protocol, double amount, const char* unit, json held) {
+            const auto id = "pop-" + run + protocol;
+            t.exec("INSERT INTO product_catalog.product_offering_price (id, name, price_type, "
+                   "lifecycle_status, price_unit, price_value, unit_of_measure_amount, "
+                   "unit_of_measure_units) VALUES ($1, $1, 'usage', 'Active', 'EUR', 1, $2, $3)",
+                   pqxx::params{id, amount, unit});
+            for (const auto& [name, value] : {std::pair<std::string, json>{"ratingGroup", 4390},
+                                              {"chargingScope", {{"protocol", protocol}}},
+                                              {"included", std::move(held)}}) {
+                const auto use = id + name;
+                t.exec("INSERT INTO product_catalog.prod_spec_char_value_use (id, price_id, name) "
+                       "VALUES ($1, $2, $3)",
+                       pqxx::params{use, id, name});
+                t.exec("INSERT INTO product_catalog.char_value_specification "
+                       "(char_value_use_id, value) VALUES ($1, $2::jsonb)",
+                       pqxx::params{use, value.dump()});
+            }
+            t.exec("INSERT INTO product_catalog.offering_price_ref (offering_id, price_id) "
+                   "VALUES ($1, $2)",
+                   pqxx::params{"off-" + run, id});
+        };
+        const json minutes{{"name", "calls"}, {"amount", 12}, {"unit", "MIN"}};
+        price("Ro", 5, "MIN", minutes);
+        price("CAP", 5, "MIN", minutes);
+        price("Gy", 1, "MB", {{"name", "data"}, {"amount", 1.5}, {"unit", "MB"}});
+        const std::string sub = "sub-" + std::string(kPayingImsi);
+        t.exec("INSERT INTO subscriber_mgmt.account (id, account_kind) VALUES ($1, 'CONSUMER')",
+               pqxx::params{"acc-" + run});
+        t.exec("INSERT INTO subscriber_mgmt.subscriber (id, account_id, charging_mode, status) "
+               "VALUES ($1, $2, 'PREPAID', 'active') ON CONFLICT (id) DO UPDATE SET status = "
+               "'active'",
+               pqxx::params{sub, "acc-" + run});
+        t.exec("DELETE FROM subscriber_mgmt.resource WHERE subscriber_id = $1", pqxx::params{sub});
+        t.exec("INSERT INTO subscriber_mgmt.resource (id, subscriber_id, resource_type, "
+               "resource_value, status) VALUES ($1, $2, 'SUPI', $3, 'active')",
+               pqxx::params{"res-" + run, sub, supi});
+        t.exec("DELETE FROM subscriber_mgmt.product_subscription WHERE subscriber_id = $1",
+               pqxx::params{sub});
+        t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
+               "product_offering_id, end_date, characteristics) VALUES ($1, $2, $3, $4, now() + "
+               "interval '1 day', jsonb_build_object('includedOf', $1::text))",
+               pqxx::params{purchase, sub, "acc-" + run, "off-" + run});
+        t.exec("INSERT INTO balance_mgmt.bucket (id, name, usage_type, remaining_value_unit, "
+               "remaining_value_amount, reserved_value_amount, status) VALUES "
+               "($1, 'calls', 'included', 'seconds', 720, 0, 'active'), "
+               "($2, 'data', 'included', 'octets', 1500000, 0, 'active')",
+               pqxx::params{"inc-" + purchase + "-calls", "inc-" + purchase + "-data"});
+        t.commit();
+    }
+    const auto calls = "inc-" + purchase + "-calls";
+    const auto data = "inc-" + purchase + "-data";
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    nf_test::SpawnedProcess balance(BALANCE_MANAGEMENT_PATH);
+    const auto config_path = ::testing::TempDir() + "chf_included.json";
+    {
+        std::ifstream in(CHF_CONFIG_TEMPLATE);
+        auto config = json::parse(in);
+        config["customer_products"]["enabled"] = true;
+        std::ofstream(config_path) << config.dump(1);
+    }
+    const EnvValue config_file("CHF_CONFIG_FILE", config_path.c_str());
+    nf_test::SpawnedProcess customers(SUBSCRIBER_MANAGEMENT_PATH);
+    nf_test::SpawnedProcess chf(CHF_PATH, log_file("chf-included").c_str());
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    for (const std::uint16_t port : {7785, 7786, 7787}) {
+        ASSERT_TRUE(nf_test::wait_tcp_listening(port));
+    }
+    std::this_thread::sleep_for(1s);
+    boost::asio::io_context ioc;
+    boost::asio::ip::tcp::socket sock(ioc);
+    sock.connect({boost::asio::ip::make_address("127.0.0.1"), diameter_core::kDiameterTcpPort});
+    boost::asio::write(sock, boost::asio::buffer(cer()));
+    ASSERT_TRUE(read_answer(sock).has_value());
+    namespace type = dict::Dcc::CcRequestType;
+    const auto settled = [&](const std::string& bucket) {
+        return nf_test::wait_until_ready([&] { return held(bucket) < 1e-6; }, 10s);
+    };
+
+    // 330 s over Ro, all of them included.
+    const std::string ims = "ims-gwf.ims.example;included;" + run;
+    EXPECT_EQ(transact(sock, ccr(ims, kPayingImsi, type::kInitial, 0, 300, {})).granted_s, 300U);
+    EXPECT_EQ(transact(sock, ccr(ims, kPayingImsi, type::kUpdate, 1, 300, 240)).granted_s, 300U);
+    transact(sock, ccr(ims, kPayingImsi, type::kTermination, 2, {}, 90));
+    EXPECT_TRUE(settled(calls));
+    EXPECT_EQ(remaining(calls), 390.0);
+    EXPECT_EQ(remaining(supi), 100.0);
+
+    // 450 s over CAP: 390 are left, 60 of the next 300 are paid.
+    nf_test::GsmSsf msc;
+    ASSERT_TRUE(msc.connect());
+    msc.send_initial_dp(static_cast<std::int32_t>(kRatingGroup), kPayingImsi);
+    auto answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->granted_s, 300);
+    msc.send_report(300, /*active=*/true);
+    answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->granted_s, 90) << "what was left";
+    msc.send_report(390, /*active=*/true);
+    answer = msc.reply();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->granted_s, 300) << "paid";
+    msc.send_final_report(450);
+    ASSERT_TRUE(msc.reply().has_value());
+    EXPECT_TRUE(settled(calls));
+    EXPECT_TRUE(settled(supi));
+    EXPECT_EQ(remaining(calls), 0.0);
+    EXPECT_NEAR(remaining(supi), 100.0 - 0.2, 0.001);
+
+    // 1.25 MB over Gy: 0.25 MB more than one grant, and still included.
+    const std::string lte = "pgw.epc.example;included;" + run;
+    transact(sock, ccr(lte, kPayingImsi, type::kInitial, 0, 1000000, {}, true));
+    EXPECT_EQ(remaining(data), 500000.0);
+    transact(sock, ccr(lte, kPayingImsi, type::kUpdate, 1, 1000000, 1000000, true));
+    transact(sock, ccr(lte, kPayingImsi, type::kTermination, 2, {}, 250000, true));
+    EXPECT_TRUE(settled(data));
+    EXPECT_EQ(remaining(data), 250000.0);
+    EXPECT_NEAR(remaining(supi), 100.0 - 0.2, 0.001);
+
+    // Later tests charge this customer by the products for everybody.
+    pqxx::connection c(conninfo());
+    pqxx::work t(c);
+    t.exec("DELETE FROM subscriber_mgmt.product_subscription WHERE id = $1",
+           pqxx::params{purchase});
+    t.commit();
 }

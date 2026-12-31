@@ -228,6 +228,55 @@
   }
  },
  "pcf": {
+  "background_data.windows": {
+   "source": "nfs/pcf/src/background_data.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Hours of each day with room for big transfers that can wait",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "from",
+      "to",
+      "rating_group",
+      "max_volume_bytes"
+     ],
+     "properties": {
+      "from": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+       "title": "Opens at"
+      },
+      "to": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+       "title": "Closes at; before the opening time it is on the next day"
+      },
+      "rating_group": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "Rating group of the data in it"
+      },
+      "max_volume_bytes": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "Room for all transfers together, in bytes"
+      },
+      "max_bit_rate_dl": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+       "title": "Highest downlink rate that is told"
+      },
+      "max_bit_rate_ul": {
+       "type": "string",
+       "pattern": "^\\d+(\\.\\d+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+       "title": "Highest uplink rate that is told"
+      }
+     }
+    }
+   }
+  },
   "policy_counter_actions": {
    "source": "nfs/pcf/src/main.cpp",
    "schema": {
@@ -744,6 +793,34 @@
   }
  },
  "smf": {
+  "up_security": {
+   "source": "nfs/smf/src/session_subscription.cpp",
+   "schema": {
+    "type": "array",
+    "title": "User data on the radio, for subscriptions without a policy of their own",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": ["integrity", "confidentiality"],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "title": "Data network, or * for each"
+      },
+      "integrity": {
+       "type": "string",
+       "title": "Protected against changes",
+       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+      },
+      "confidentiality": {
+       "type": "string",
+       "title": "Encrypted",
+       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+      }
+     }
+    }
+   }
+  },
   "ue_ipv6_prefix_pools": {
    "source": "nfs/smf/src/ue_ip_pool.cpp",
    "schema": {
@@ -2436,6 +2513,11 @@
      "max_concurrent": {
       "type": "integer",
       "minimum": 1
+     },
+     "late_after_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "An SMS that takes longer than this is late: the CHF is told, for prices that depend on it"
      }
     }
    }
@@ -2480,6 +2562,17 @@
    "source": "nfs/nef/src/main.cpp",
    "schema": {
     "type": "object",
+    "additionalProperties": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "uss_certificate_names": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Name in the certificate of each USS, by its address (empty: the host of the address)",
     "additionalProperties": {
      "type": "string",
      "minLength": 1
@@ -2552,6 +2645,15 @@
         "INVOCATION",
         "NOTIFICATION"
        ]
+      }
+     },
+     "only_results": {
+      "type": "array",
+      "title": "APIs of which only a notification with a result is charged, e.g. 3gpp-aiot: the search is free",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "pattern": "^3gpp-"
       }
      },
      "timeout_ms": {
@@ -2794,6 +2896,47 @@
   }
  },
  "udm": {
+  "suci": {
+   "source": "nfs/udm/src/suci.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Concealed identity of phones (SUCI)",
+    "properties": {
+     "accept_null_scheme": {
+      "type": "boolean",
+      "title": "Accept a phone that does not encrypt its identity"
+     },
+     "keys": {
+      "type": "array",
+      "title": "Private keys of the home network",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": ["id", "profile", "private_key_file"],
+       "properties": {
+        "id": {
+         "type": "integer",
+         "title": "Home network public key ID, as on the SIM",
+         "minimum": 0,
+         "maximum": 255
+        },
+        "profile": {
+         "type": "string",
+         "title": "Protection profile (TS 33.501 annex C)",
+         "enum": ["A", "B"]
+        },
+        "private_key_file": {
+         "type": "string",
+         "title": "File with the private key (64 hex digits)"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "home_plmns": {
    "source": "nfs/udm/src/main.cpp",
    "schema": {
@@ -3022,6 +3165,14 @@
       },
       "initiate": {
        "type": "boolean"
+      },
+      "allowed_services": {
+       "type": "array",
+       "title": "Services (API names) that this partner may call; without it, all",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
       }
      }
     },
@@ -4131,6 +4282,36 @@
   }
  },
  "nwdaf": {
+  "location_facts.things": {
+   "source": "nfs/nwdaf/src/location_facts.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Rental cars, trackers and the like: the CHF is told whether they move and whether they left their area",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "supi_prefix"
+     ],
+     "properties": {
+      "supi_prefix": {
+       "type": "string",
+       "pattern": "^imsi-[0-9]{6,15}$",
+       "title": "How their SUPIs begin, or one whole SUPI"
+      },
+      "area": {
+       "type": "array",
+       "title": "Tracking area codes of their area; empty: they have none",
+       "uniqueItems": true,
+       "items": {
+        "type": "string",
+        "pattern": "^[A-Fa-f0-9]{6}$"
+       }
+      }
+     }
+    }
+   }
+  },
   "data_collection.slice_quotas": {
    "source": "nfs/nwdaf/src/main.cpp",
    "schema": {

@@ -91,6 +91,7 @@ decode_establishment_request(const std::vector<std::uint8_t>& p) {
     EstablishmentRequestInfo out;
     out.pdu_session_id = p[1];
     out.pti = p[2];
+    out.integrity_at_full_rate = p.size() > 4 && p[4] == 0xFF;
     // ADR-0655: octets 4-5 are the Integrity protection maximum data rate (M, V, 2); a PDU session
     // type IE, if present, is the next octet: IEI 9 in the high nibble, the value in bits 1-3.
     constexpr std::size_t kFirstOptionalIe = 6;

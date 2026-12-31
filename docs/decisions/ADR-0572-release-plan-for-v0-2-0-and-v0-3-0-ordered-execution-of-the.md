@@ -653,3 +653,18 @@ Update 2026-12-27: ADR-0946 (NWDAF SIGNALLING_STORM) is for the version after v0
 Update 2026-12-30: ADR-0990 (the usage model learns only from subscribers with enough history) goes into v0.5.0.
 Update 2026-12-30: ADR-0991 (the charging database writes its checkpoints by time) goes into v0.5.0.
 Update 2026-12-19: ADR-0817 -- the balance audit trail is partitioned by day and the charging PostgreSQL gets autovacuum and memory settings for append-heavy tables, after the v0.3.3 run slowed 9% and its CHF timeout alert coincided with autovacuum of a 6.2M-row audit table. Proposed; an A/B load run on the dev laptop decides. Ships after v0.3.3; the live run is not touched.
+Update 2026-12-30: ADR-0993, ADR-0994 and ADR-0995 (the whole of CAPIF: the core function, the servers that offer APIs, two core functions together and the resource owner) go into v0.5.0.
+
+Update 2026-12-30: ADR-0996 (all APIs of the UAE server, messages to drones, the product drone traffic management) goes into v0.5.0.
+
+Update 2026-12-30: ADR-0997 (ten APIs of the VAE server, messages to vehicles, QoS by reference, the product connected vehicle services) goes into v0.5.0.
+
+Update 2026-12-30: ADR-0998 (V2X at a new AMF, paging for a UE policy) and ADR-0999 (Ambient IoT operations outlast a restart) go into v0.5.0. With them the list of 2026-12-30 (CAPIF, drones, vehicles, gaps) is built.
+
+Update 2026-12-30: ADR-1000 goes into v0.5.0: a settlement debits in one step (a rush on a shared balance served more than it pays for), 250 product cases and nine patterns of use.
+
+Update 2026-12-30: the user decided that all 53 ideas of [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md) go into v0.5.0. ADR-1001 (a share for the person asked about) and ADR-1002 (purses) are the first two of their charging rules, and ADR-1003 (prices that depend on facts) the others. The load run of v0.5.0 waits until the network functions tell these facts and the products have their cases.
+
+Update 2026-12-30: the user wants at least 50 packages of several services in v0.5.0, for consumers and for enterprises with shared models, with test cases for all and without MMS. ADR-1006 (a product includes amounts that run out) and the 55 packages of [`PRODUCT_PACKAGES.md`](../PRODUCT_PACKAGES.md) are built. They are part of the load run of v0.5.0.
+
+Update 2026-12-30: the user put 12 points into v0.6.0 (ADR-1024). The operations dashboard and the settings of all nodes (ADR-1022) and the separate, highly available databases (ADR-1023) are v0.5.0.

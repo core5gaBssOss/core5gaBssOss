@@ -1,12 +1,12 @@
 {
   "port": 7798,
-  "advertised_ipv4": "172.30.0.59",
+  "advertised_ipv4": "172.30.0.64",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9485",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "nrf_heartbeat_seconds": 30,
   "notification_interval_seconds": 30,
   "nf_load_default_nf_types": [
@@ -52,6 +52,16 @@
     "abnormal_ratio": 5.0,
     "floor_octets": 200000000,
     "max_reported": 1000
+  },
+  "location_facts": {
+    "enabled": false,
+    "still_after_seconds": 300,
+    "things": []
+  },
+  "strange_use": {
+    "enabled": false,
+    "period_seconds": 300,
+    "min_exception_level": 3
   },
   "energy_static_watts_per_slice": 120.0,
   "energy_joules_per_gigabyte": 300.0,
@@ -258,6 +268,15 @@
     "x1_allow_deactivate_all": true
   },
   "oauth2_required": true,
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "redis_user": "nwdaf",
-  "redis_password_file": "/build/certs/nwdaf/valkey.password"
+  "redis_password_file": "/build/certs/nwdaf/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 
 namespace chf {
@@ -89,6 +90,16 @@ std::optional<std::vector<PolicyCounter>> parse_policy_counters(const nlohmann::
         }
     }
     return counters;
+}
+
+std::optional<std::time_t> counter_period_end(const PolicyCounter& counter, std::time_t now) {
+    if (!counter.monthly) {
+        return std::nullopt;
+    }
+    using namespace std::chrono;
+    const auto today = floor<days>(system_clock::from_time_t(now));
+    const year_month_day date{today};
+    return system_clock::to_time_t(sys_days{(date.year() / date.month() + months{1}) / 1});
 }
 
 } // namespace chf

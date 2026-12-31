@@ -29,5 +29,7 @@
   "radius_disconnect_port": 3799,
   "login_seconds": 120,
   "max_logins": 10000,
-  "oauth2_required": true
+  "oauth2_required": true,
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -146,6 +146,7 @@ protected:
             return answer("AUTH_FAIL", "no");
         });
         ::setenv("NEF_USS_DEFAULT_BASE_URL", uss.base().c_str(), 1);
+        ::setenv("NEF_USS_CERTIFICATE_NAMES", json{{uss.base(), "hello-nf"}}.dump().c_str(), 1);
         ::setenv("NEF_USS_RESPONSE_TIMEOUT_MS", "1500", 1);
 
         const std::string name = at_session ? "smf" : "amf";
@@ -197,6 +198,7 @@ protected:
     }
     ~DroneAuthentication() override {
         ::unsetenv("NEF_USS_DEFAULT_BASE_URL");
+        ::unsetenv("NEF_USS_CERTIFICATE_NAMES");
         ::unsetenv("NEF_USS_RESPONSE_TIMEOUT_MS");
     }
 

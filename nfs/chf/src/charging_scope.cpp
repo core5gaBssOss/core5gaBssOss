@@ -3,6 +3,7 @@
 // test for it should not have to link the HTTP/2 client, the CDR writer and the ONNX quota sizer
 // that charging_engine.cpp pulls in.
 
+#include "charging_condition.hpp"
 #include "charging_engine.hpp"
 
 namespace chf {
@@ -16,21 +17,12 @@ bool charging_scope_matches(const nlohmann::json& scope, const nlohmann::json& a
     for (const auto& [key, required] : scope.items()) {
         const auto actual = attributes.find(key);
         if (actual == attributes.end()) {
+            if (key.starts_with("fact.") && fits(required, nullptr)) { // ADR-1003: not known
+                continue;
+            }
             return false; // the request does not carry an attribute this offering constrains
         }
-        if (required.is_array()) {
-            // "usable on slice 1 OR slice 10" -- one offering, not two.
-            bool any = false;
-            for (const auto& candidate : required) {
-                if (candidate == *actual) {
-                    any = true;
-                    break;
-                }
-            }
-            if (!any) {
-                return false;
-            }
-        } else if (required != *actual) {
+        if (!fits(required, *actual)) { // an array: "usable on slice 1 OR slice 10", one offering
             return false;
         }
     }

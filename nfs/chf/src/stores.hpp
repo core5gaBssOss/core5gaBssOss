@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "facts.hpp"
 #include "nf_config/redis_router.hpp"
 #include "rating_evidence.hpp"
 
@@ -50,7 +51,7 @@ public:
     // (ADR-0888). Longer than anyone waits with a repeat; the CDRs and the ledger stay (ADR-0957).
     explicit ChargingDataStore(nf_config::RedisRouter redis,
                                std::chrono::seconds keep_ended = std::chrono::hours(1))
-        : redis_(std::move(redis)), keep_ended_(keep_ended) {}
+        : redis_(std::move(redis)), keep_ended_(keep_ended), facts_(redis_) {}
 
     // Allocates a new ChargingDataRef, marks it active, and records the real per-session content
     // P4.3's real ABMF integration needs (nfs/chf/src/main.cpp's own header comment): which
@@ -111,6 +112,13 @@ public:
         std::optional<double> used;
         bool used_is_interval = false;
         std::string upf;
+        double share = 0.0; // ADR-1001: the part of the price that share_to gets
+        std::string share_to;
+        double free_below = 0.0; // ADR-1003: seconds; a shorter use is free
+        std::string condition;   // ADR-1003: a ChargingCondition as JSON, or empty
+        // ADR-1006: units of an included amount, then the grant has no others and costs nothing.
+        double included = 0.0;
+        std::string included_unit, included_bucket;
     };
     // What the grant adds to the subscriber's spending: its cost without the part of the last grant
     // that was not used, which the consumer gives up for the new one (ADR-0950). nullopt: the
@@ -137,7 +145,13 @@ public:
     // ADR-0297, ADR-0304, ADR-0890: the money held and the units GRANTED for it, of the session and
     // of each rating group. Octets, service units and seconds are never summed: they are not
     // commensurable, and one grant has one of them.
+    // Asked when the session ends: the part of its price that a condition leaves (ADR-1003) is
+    // calculated the first time and stays, so that a repeat gives the same amount.
     SessionGrants get_grants(const std::string& ref);
+
+    // ADR-1003: the facts of its first charge hold for a session's choice of a price.
+    nlohmann::json pin_facts(const std::string& ref, const std::vector<std::string>& subjects);
+    Facts& facts() { return facts_; }
 
     // ADR-0850: records whether this session is postpaid, unless that is recorded already, and
     // returns what is recorded.
@@ -150,6 +164,7 @@ public:
 private:
     nf_config::RedisRouter redis_;
     std::chrono::seconds keep_ended_;
+    Facts facts_;
 };
 
 // P4.2 (ADR-0055): Nchf_OfflineOnlyCharging's own OfflineChargingDataRef resource collection --

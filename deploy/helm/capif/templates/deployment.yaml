@@ -24,10 +24,22 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. CAPIF_PORT=tcp://10.96.0.12:7826 would
       # replace the CCF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: capif
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: capif
               containerPort: 7826
@@ -81,3 +93,6 @@ spec:
               # ADR-0794: the onboarding credential / regSec issuer the CCF trusts.
               - key: capif-issuer-public.pem
                 path: capif-issuer/public.pem
+              # ADR-0993: the key the CCF signs the access tokens of the API invokers with.
+              - key: capif-token-private.pem
+                path: capif-token/private.pem

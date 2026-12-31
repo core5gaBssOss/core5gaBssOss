@@ -9,7 +9,6 @@ INSERT INTO org_unit(id, kind, parent_id, name) VALUES ('hq', 'HQ', NULL, 'Headq
 INSERT INTO permission(id, resource, action, description) VALUES
  ('customer_order:create',          'customer_order',   'create', 'Submit a customer onboarding order'),
  ('customer_order:read',            'customer_order',   'read',   'Read onboarding orders (PII masked)'),
- ('company_limit:manage',           'company_limit',    'manage', 'Read and set the limits of a company''s departments and employees'),
  ('pii:unmask',                     'pii',              'unmask', 'See PII unmasked, with a stated reason'),
  ('product_offering:read',          'product_offering', 'read',   'Read TMF620 product offerings'),
  ('product_offering:create',        'product_offering', 'create', 'Propose a TMF620 product offering (four-eyes)'),
@@ -47,7 +46,6 @@ INSERT INTO role_permission(role_id, permission_id, scope) VALUES
  ('shop_supervisor', 'product_offering:read', 'GLOBAL'),
  ('shop_supervisor', 'product_offering_price:read', 'GLOBAL'),
  ('back_office_agent', 'customer_order:read', 'OWN_SUBTREE'),
- ('back_office_agent', 'company_limit:manage', 'GLOBAL'), -- a company is not a customer of one shop (ADR-0987)
  ('back_office_agent', 'pii:unmask', 'OWN_SUBTREE'),
  ('back_office_agent', 'product_offering:read', 'GLOBAL'),
  ('back_office_agent', 'product_offering_price:read', 'GLOBAL'),

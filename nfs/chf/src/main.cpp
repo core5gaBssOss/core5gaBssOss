@@ -163,6 +163,7 @@
 #include "spending_counters.hpp"
 #include "ss7_core/m3ua_dictionary.hpp"
 #include "stores.hpp"
+#include "strange_use.hpp"
 #include "unit_pooling.hpp"
 #include "usage_settlement.hpp"
 #include "visited_networks.hpp"
@@ -830,11 +831,50 @@ int main() {
             try {
                 if (spending_counters.add(supi, amount)) {
                     spending_limit_notifier.status_changed(supi);
+                    // ADR-1004: a price can depend on it, as "counter.<policyCounterId>".
+                    for (const auto& counter : spending_counters.counters()) {
+                        const auto end = chf::counter_period_end(counter, std::time(nullptr));
+                        charging_data_store.facts().set(
+                            supi,
+                            "counter." + counter.id,
+                            spending_counters.status(supi, counter.id).value_or(""),
+                            end.has_value() ? std::optional(static_cast<std::int64_t>(*end) * 1000)
+                                            : std::nullopt);
+                    }
                 }
             } catch (const std::exception& e) {
                 spdlog::error("chf: policy counters of {} not updated: {}", supi, e.what());
             }
         });
+    }
+
+    // ADR-1011: a use that looks strange is stopped until the customer answers, or for a time.
+    const auto strange_settings =
+        chf::parse_strange_use(config.value("strange_use", json::object()));
+    if (!strange_settings.has_value()) {
+        nf_config::fatal("chf: strange_use: " + strange_settings.error());
+    }
+    std::optional<chf::StrangeUse> strange_use;
+    if (strange_settings->enabled) {
+        const sbi_core::http2::TlsConfig tls{.cert_path = CERTS_DIR "/chf/cert.pem",
+                                             .key_path = CERTS_DIR "/chf/key.pem",
+                                             .ca_path = CERTS_DIR "/ca/ca.crt"};
+        strange_use.emplace(
+            *strange_settings,
+            charging_data_store.facts(),
+            redis,
+            chf::send_by_smsc(strange_settings->smsc_base_url, nrf_base_url, chf_instance_id, tls));
+        chf::set_refusal_observer(
+            [&](const std::string& supi, const std::string& fact, const std::string& message) {
+                if (fact != chf::StrangeUse::kFact) {
+                    return;
+                }
+                try { // that the customer is not told must not fail the charging request
+                    strange_use->refused(supi, message);
+                } catch (const std::exception& e) {
+                    spdlog::error("chf: {} is not told: {}", supi, e.what());
+                }
+            });
     }
 
     // ADR-0850: rate each customer from the products they bought.
@@ -1447,6 +1487,12 @@ int main() {
                             ref,
                             charging_data_store.is_postpaid(ref),
                             charging_data_store.get_counted(ref));
+                        chf::settle_included(settlement_client,
+                                             charging_data_store.get_grants(ref),
+                                             supi,
+                                             ref,
+                                             "SMS session timeout " + ref,
+                                             {});
                         chf::CdrRecord cdr{};
                         cdr.charging_data_ref = ref;
                         cdr.invocation_sequence_number = 2; // after the Initial
@@ -1575,6 +1621,7 @@ int main() {
             bool refused = false;
             bool service_denied = false; // ADR-0876
             bool reserve_failed = false;
+            std::vector<chf::Share> shares; // ADR-1001
             if (body->multipleUnitUsage.has_value()) {
                 std::vector<sbi_gen::MultipleUnitInformation> granted;
                 for (const auto& usage : *body->multipleUnitUsage) {
@@ -1609,6 +1656,12 @@ int main() {
                     service_denied = service_denied || charged.service_denied;
                     reserve_failed =
                         reserve_failed || (!charged.reserved && !charged.balance_refused);
+                    if (one_time && charged.reserved && charged.rating.cost.has_value() &&
+                        !charged.rating.share_to.empty()) {
+                        shares.push_back({.person = charged.rating.share_to,
+                                          .amount = charged.rating.cost->value.value_or(0.0) *
+                                                    charged.rating.share});
+                    }
                     if (charged.reserved && charged.rating.grant.has_value()) {
                         info.grantedUnit = charged.rating.grant;
                         // ADR-0072 (gap-closure: real N40 product-configurability): real
@@ -1648,6 +1701,9 @@ int main() {
                               (*event == chf::EventKind::Iec || (single_sms && !one_time));
             if (one_time || deny) {
                 const auto reserved_total = charging_data_store.get_reserved_total(ref);
+                if (deny) {
+                    shares.clear();
+                }
                 chf::finalize_subscriber_balance(balance_client,
                                                  supi,
                                                  reserved_total,
@@ -1655,7 +1711,16 @@ int main() {
                                                  "Nchf_ConvergedCharging_Event " + ref,
                                                  ref,
                                                  charging_data_store.is_postpaid(ref),
-                                                 charging_data_store.get_counted(ref));
+                                                 charging_data_store.get_counted(ref),
+                                                 shares);
+                const auto held = charging_data_store.get_grants(ref); // ADR-1006
+                chf::settle_included(balance_client,
+                                     held,
+                                     supi,
+                                     ref,
+                                     "Nchf_ConvergedCharging_Event " + ref,
+                                     deny ? std::vector<chf::SettlementInputs>{}
+                                          : chf::all_included_used(held));
                 charging_data_store.release(ref);
                 if (single_sms && !one_time) {
                     charging_data_store.remove_open_sms(ref);
@@ -1954,9 +2019,21 @@ int main() {
                                                  "Nchf_ConvergedCharging_Release " + ref,
                                                  ref,
                                                  charging_data_store.is_postpaid(ref),
-                                                 charging_data_store.get_counted(ref));
+                                                 charging_data_store.get_counted(ref),
+                                                 chf::shares_of(parts));
             }
-            if (reserved_total > 0.0) { // ADR-0867
+            const bool included = std::any_of(grants.groups.begin(),
+                                              grants.groups.end(),
+                                              [](const auto& g) { return g.included > 0.0; });
+            if (included) { // ADR-1006
+                chf::settle_included(balance_client,
+                                     grants,
+                                     supi.value_or(""),
+                                     ref,
+                                     "Nchf_ConvergedCharging_Release " + ref,
+                                     parts);
+            }
+            if (reserved_total > 0.0 || included) { // ADR-0867
                 rating_decision_store.record(
                     chf::settlement_decision(ref,
                                              supi.value_or(""),
@@ -2345,6 +2422,97 @@ int main() {
                          new_status,
                          notified);
 
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+
+    // ADR-1003: a fact that prices depend on. {"value": true|false|number|string|null, "until"?,
+    // "since"?}. Not a 3GPP resource, as the routes above.
+    server.add_route(
+        "PUT",
+        "/chf-admin/v1/facts/{subject}/{fact}",
+        [&charging_data_store, &strange_use](const sbi_core::http2::Request& req) {
+            const auto refuse = [](const std::string& why) {
+                return sbi_core::http2::problem_response(400, "Bad Request", why, std::nullopt);
+            };
+            const auto body = json::parse(req.body, nullptr, false);
+            const auto& subject = req.path_params.at("subject");
+            const auto& fact = req.path_params.at("fact");
+            if (!chf::Facts::is_subject(subject) || !chf::Facts::is_fact(fact)) {
+                return refuse("the name of the subject or of the fact is not possible");
+            }
+            if (!body.is_object() || !body.contains("value") || body.at("value").is_structured() ||
+                body.at("value").dump().size() > 256 ||
+                body.size() != 1U + body.count("until") + body.count("since")) {
+                return refuse(
+                    R"(body must be {"value": one value, "until"?: a time, "since"?: a time})");
+            }
+            std::optional<std::int64_t> since;
+            if (body.contains("since")) {
+                const auto time = body.at("since").is_string()
+                                      ? sbi_core::parse_rfc3339(body.at("since").get<std::string>())
+                                      : std::nullopt;
+                if (!time.has_value()) {
+                    return refuse("since must be a time");
+                }
+                since =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(time->time_since_epoch())
+                        .count();
+            }
+            std::optional<std::int64_t> until;
+            if (body.contains("until")) {
+                const auto time =
+                    body.at("until").is_string()
+                        ? sbi_core::parse_rfc3339_to_time_t(body.at("until").get<std::string>())
+                        : std::nullopt;
+                if (!time.has_value() || *time * 1000 <= chf::unix_ms()) {
+                    return refuse("until must be a time to come");
+                }
+                until = static_cast<std::int64_t>(*time) * 1000;
+            }
+            charging_data_store.facts().set(subject, fact, body.at("value"), until, since);
+            if (strange_use.has_value() && fact == chf::StrangeUse::kSeen &&
+                body.at("value") == true) {
+                strange_use->seen(subject);
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+    server.add_route(
+        "GET",
+        "/chf-admin/v1/facts/{subject}",
+        [&charging_data_store](const sbi_core::http2::Request& req) {
+            return sbi_core::http2::Response::json(
+                200, charging_data_store.facts().now({req.path_params.at("subject")}).dump());
+        });
+
+    // ADR-1011: what a customer answers, from the SMSC or from an app of the operator:
+    // {"supi", "text"}. Not a 3GPP resource, as the routes above.
+    server.add_route(
+        "POST",
+        "/chf-admin/v1/strange-use/answers",
+        [&strange_use](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_object() || !body.contains("supi") || !body.at("supi").is_string() ||
+                !chf::Facts::is_subject(body.at("supi").get<std::string>()) ||
+                !body.contains("text") || !body.at("text").is_string()) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", R"(body must be {"supi", "text"})", std::nullopt);
+            }
+            const auto supi = body.at("supi").get<std::string>();
+            const auto how = strange_use.has_value()
+                                 ? strange_use->answer(supi, body.at("text").get<std::string>())
+                                 : chf::StrangeUse::Answer::NotAsked;
+            if (how == chf::StrangeUse::Answer::NotAsked) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "nothing was asked of this customer", std::nullopt);
+            }
+            if (how == chf::StrangeUse::Answer::NotUnderstood) {
+                return sbi_core::http2::problem_response(
+                    400, "Bad Request", "neither of the two answers", std::nullopt);
+            }
             sbi_core::http2::Response resp;
             resp.status = 204;
             return resp;

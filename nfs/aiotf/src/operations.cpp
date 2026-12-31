@@ -111,6 +111,7 @@ Operations::Operations(Settings settings, Outside outside)
     for (std::size_t i = 0; i < std::max<std::size_t>(settings_.workers, 1); ++i) {
         shards_.push_back(std::make_unique<Shard>());
     }
+    restore();
 }
 
 Operations::Shard& Operations::shard_of(const std::string& operation) {
@@ -183,6 +184,7 @@ Operations::begin(Request request, std::vector<Chosen> where, const aiot::Rand& 
     if (!good || !post(shard, [this, &shard, op] {
             auto& mine = shard.operations.emplace(op->id, std::move(*op)).first->second;
             start(mine);
+            save(mine);
             if (mine.sessions.empty()) {
                 shard.operations.erase(mine.id);
             }
@@ -204,6 +206,7 @@ void Operations::start(Operation& op) {
         all.push_back(correlation);
         session.deadline = Clock::now() + settings_.time_limit;
     }
+    save(op); // its first answer may come to the next start
     for (const auto correlation : all) {
         auto& session = op.sessions.at(correlation);
         n2::InventoryRequest inventory{.correlation = correlation,
@@ -265,6 +268,7 @@ bool Operations::message(const std::string& operation,
                     }
                     take(it->second, correlation, kind, transfer);
                     tell(it->second);
+                    save(it->second);
                     if (it->second.sessions.empty()) {
                         shard.operations.erase(it);
                     }
@@ -449,7 +453,7 @@ void Operations::found(Operation& op,
         add(op, session, reader, device, failure(nas::Cause::Unspecified));
         return;
     }
-    session.waiting.emplace(*answer.id, Waiting{device, keys, reader});
+    session.waiting.emplace(*answer.id, Waiting{device, nas.rand_d, keys, reader});
 }
 
 void Operations::take_answer(Operation& op, Session& session, const n2::CommandResponse& answer) {
@@ -457,8 +461,17 @@ void Operations::take_answer(Operation& op, Session& session, const n2::CommandR
     if (it == session.waiting.end()) {
         return;
     }
-    const auto& waiting = it->second;
-    const auto taken = nas::unprotect(answer.nas, waiting.keys, nas::Direction::FromDevice);
+    auto& waiting = it->second;
+    if (!waiting.keys.has_value()) { // of the run before
+        if (const auto key = outside_.session_key(waiting.device, op.rand_n, waiting.rand_d)) {
+            waiting.keys = aiot::command_keys(*key);
+        }
+    }
+    if (!waiting.keys.has_value()) {
+        spdlog::warn("aiotf: operation {}: no key for a device's answer", op.id);
+        return;
+    }
+    const auto taken = nas::unprotect(answer.nas, *waiting.keys, nas::Direction::FromDevice);
     if (!taken.has_value() && !taken.error().cause.has_value()) {
         // Not from the device: it is discarded, and the device may still answer.
         spdlog::warn(
@@ -577,6 +590,7 @@ void Operations::look_at_the_clock() {
                 }
                 if (!late.empty()) {
                     tell(op);
+                    save(op);
                 }
                 it = op.sessions.empty() ? shard.operations.erase(it) : std::next(it);
             }

@@ -26,10 +26,22 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. AANF_PORT=tcp://10.96.0.12:7824 would
       # replace the NF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: udr
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: sbi
               containerPort: 7781
@@ -65,5 +77,8 @@ spec:
                 path: udr/cert.pem
               - key: key.pem
                 path: udr/key.pem
+              # ADR-1018: encrypts K and OPc of the SIMs at rest; the UDR's and the UDM's are the same.
+              - key: sim-keys
+                path: udr/sim-keys
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

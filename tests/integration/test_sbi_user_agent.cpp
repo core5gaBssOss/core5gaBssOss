@@ -6,6 +6,8 @@
 
 #include <boost/asio.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -97,4 +99,37 @@ TEST(SbiUserAgent, ClientSendsItUnlessTheRequestCarriesOne) {
     EXPECT_EQ(srv.ping(), "SMF");
     EXPECT_EQ(srv.ping("PCF-explicit"), "PCF-explicit"); // the caller's own value wins
     ::unsetenv("SBI_USER_AGENT");
+}
+
+// ADR-1033: the CHF reads its settings more than once. The second time must not start a second
+// agent: that ended the process (std::terminate).
+TEST(NodeConfigAgent, SettingsReadTwiceAreAskedForOnce) {
+    std::atomic<int> starts{0};
+    std::atomic<int> reports{0};
+    RunningServer node_config; // last: its thread uses the two
+    node_config.server.add_route(
+        "POST", "/node-config/v1/nodes/hello-nf/start", [&](const sbi_core::http2::Request&) {
+            ++starts;
+            return sbi_core::http2::Response::json(200, R"({"version":3,"settings":{"pool":9}})");
+        });
+    node_config.server.add_route(
+        "POST", "/node-config/v1/nodes/hello-nf/report", [&](const sbi_core::http2::Request&) {
+            ++reports;
+            return sbi_core::http2::Response::json(200, R"({"restart":false})");
+        });
+    const std::string base = "https://127.0.0.1:" + std::to_string(node_config.server.local_port());
+    ::setenv("NODE_CONFIG_BASE_URL", base.c_str(), 1);
+    ::setenv("NODE_CONFIG_CERTS_DIR", CERTS_DIR, 1);
+    const std::string dir = std::string(::testing::TempDir()) + "twice_cfg";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir + "/hello-nf.json") << R"({"pool":8})";
+    EXPECT_EQ(nf_config::load("hello-nf", dir).at("pool"), 9);
+    EXPECT_EQ(nf_config::load("hello-nf", dir).at("pool"), 9);
+    ::unsetenv("NODE_CONFIG_BASE_URL");
+    ::unsetenv("NODE_CONFIG_CERTS_DIR");
+    EXPECT_EQ(starts, 1);
+    for (int i = 0; i < 100 && reports == 0; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_GE(reports, 1); // the agent of the first time goes on
 }

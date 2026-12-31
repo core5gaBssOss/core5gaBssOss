@@ -15,7 +15,7 @@ resources:
     memory: 256Mi
 
 # Overrides merged over the generated files/product-catalog.json (tools/lab/gen_helm_config.py), e.g.
-#   configOverrides: {database_url: "postgresql://postgres@charging-db.5gc.svc.cluster.local:5432/charging"}
+#   configOverrides: {database_url: "postgresql://product_catalog@charging-db.5gc.svc.cluster.local:5432/charging"}
 configOverrides: {}
 
 certs:

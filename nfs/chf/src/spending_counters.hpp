@@ -38,6 +38,7 @@ public:
     SpendingCounters(nf_config::RedisRouter redis, std::vector<PolicyCounter> counters);
 
     bool enabled() const { return !counters_.empty(); }
+    const std::vector<PolicyCounter>& counters() const { return counters_; }
     bool manages(const std::string& policy_counter_id) const;
 
     // Adds `amount` (negative: gives it back). True when a status changed. Each increment is one

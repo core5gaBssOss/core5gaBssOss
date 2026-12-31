@@ -5,10 +5,9 @@
 # onboarding saga, deploy/db/orchestration/schema.sql) and `operator_iam` (the operator GUI's
 # identity, access, maker-checker, NF-config-version and audit domain, deploy/db/operator_iam/*.sql,
 # ADR-0423) and `keycloak` (the operator GUI's real OIDC IdP, ADR-0441 -- created EMPTY: Keycloak
-# migrates and owns that database's schema itself via Liquibase at boot, no DDL of ours applies).
+# migrates and owns that database's schema itself via Liquibase at boot; ours only makes its login).
 #
-# Runs as a postgres /docker-entrypoint-initdb.d/ script in compose (first start of an empty volume
-# only), and is invoked the same way by CI against its service container. Idempotent on the database
+# Patroni runs it in compose on the first primary (deploy/docker/postgres-chf/new-database.sh), and is invoked the same way by CI against its service container. Idempotent on the database
 # level (CREATE only if missing); the DDL files themselves assume a fresh database, except
 # 31-product-lossless.sql which is re-runnable by design.
 set -euo pipefail
@@ -23,6 +22,8 @@ create_db() {
     fi
 }
 
+"${PSQL[@]}" -d postgres -f "${DDL_ROOT}/databases.sql"
+
 create_db charging
 for f in "${DDL_ROOT}"/charging/*.sql; do
     echo "init-domain-dbs: charging <- $(basename "$f")"
@@ -30,8 +31,10 @@ for f in "${DDL_ROOT}"/charging/*.sql; do
 done
 
 create_db orchestration
-echo "init-domain-dbs: orchestration <- schema.sql"
-"${PSQL[@]}" -d orchestration -f "${DDL_ROOT}/orchestration/schema.sql"
+for f in schema 80-owner; do
+    echo "init-domain-dbs: orchestration <- ${f}.sql"
+    "${PSQL[@]}" -d orchestration -f "${DDL_ROOT}/orchestration/${f}.sql"
+done
 
 create_db operator_iam
 for f in "${DDL_ROOT}"/operator_iam/*.sql; do
@@ -40,4 +43,5 @@ for f in "${DDL_ROOT}"/operator_iam/*.sql; do
 done
 
 create_db keycloak
+"${PSQL[@]}" -d keycloak -f "${DDL_ROOT}/keycloak/10-owner.sql"
 echo "init-domain-dbs: keycloak <- (empty; Keycloak migrates its own schema at boot)"

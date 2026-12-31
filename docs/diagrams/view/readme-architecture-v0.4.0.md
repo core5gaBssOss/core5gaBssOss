@@ -1,7 +1,9 @@
 # The project map
 
-![The project map, v0.4.0](../web/readme-architecture-phone-v0.4.0.webp)
+This is the v0.4.0 edition. [The current one](readme-architecture-v0.5.0.md)
 
-Full resolution, best on a computer: [PNG](../crystal/readme-architecture-v0.4.0.png) · [SVG](../crystal/readme-architecture-v0.4.0.svg)
+![The project map, v0.4.0](../releases/v0.4.0/readme-architecture-phone-v0.4.0.webp)
+
+Full resolution, best on a computer: [PNG](../releases/v0.4.0/readme-architecture-v0.4.0.png) · [SVG](../releases/v0.4.0/readme-architecture-v0.4.0.svg)
 
 [All diagrams](../../readme/architecture.md)

@@ -118,6 +118,15 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(self.run_cli("up", "--adopt"), 0)
         self.assertEqual(self.ex.ran, ["0001", "0002", "0003"])
 
+    def test_adopt_runs_all_when_the_owner_made_the_tables(self):
+        self.adoptable()
+        m = json.loads(self.manifest.read_text())
+        m["stores"]["s"]["initdb_through"] = None
+        self.manifest.write_text(json.dumps(m))
+        self.ex.tables = True
+        self.assertEqual(self.run_cli("up", "--adopt"), 0)
+        self.assertEqual(self.ex.ran, ["0001", "0002", "0003"])
+
     def test_adopt_refuses_when_the_manifest_does_not_say_what_is_there(self):
         self.ex.tables = True
         self.assertEqual(self.run_cli("up", "--adopt"), 2)
@@ -150,6 +159,28 @@ class MigrateTest(unittest.TestCase):
             self.assertTrue(migrations, name)
             versions = [m.version for m in migrations]
             self.assertEqual(versions, sorted(versions), name)
+
+    def test_a_released_migration_never_changes(self):
+        # ADR-1033: an installation refuses its upgrade when a migration that it has applied is another one now.
+        manifest = json.loads(migrate.MANIFEST.read_text())
+        shipped = {m.relpath: m for name in manifest["stores"] for m in migrate.load_store(manifest, name)[1]}
+        lines = (migrate.REPO / "deploy/db/released-migrations.sha256").read_text().splitlines()
+        released = dict(reversed(line.split("  ", 1)) for line in lines if not line.startswith("#"))
+        self.assertTrue(released)
+        for path, sha256 in released.items():
+            self.assertIn(path, shipped, "a released migration is gone")
+            self.assertEqual(shipped[path].sha256, sha256, f"{path} changed after its release: add a new migration instead")
+
+    def test_a_new_migration_comes_after_the_released_ones(self):
+        manifest = json.loads(migrate.MANIFEST.read_text())
+        text = (migrate.REPO / "deploy/db/released-migrations.sha256").read_text()
+        for name in manifest["stores"]:
+            seen_new = None
+            for m in migrate.load_store(manifest, name)[1]:
+                if m.relpath in text:
+                    self.assertIsNone(seen_new, f"{name}: {seen_new} is older than the released {m.relpath}")
+                else:
+                    seen_new = m.relpath
 
 
 if __name__ == "__main__":

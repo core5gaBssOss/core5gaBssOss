@@ -134,7 +134,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N26 | AMF: `n26` | ✅ Ready |  |
 | N27 | NRF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks` | ✅ Ready |  |
 | N28 | CHF: `policy_counters`; PCF: `chf_base_url`, `policy_counter_actions` | ✅ Ready |  |
-| N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas`; NEF: `uss_base_urls`, `uss_default_base_url`, `uss_response_timeout_ms` | ✅ Ready |  |
+| N29 | UDM: `smf_base_urls`; SMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas`; NEF: `uss_base_urls`, `uss_default_base_url`, `uss_certificate_names`, `uss_response_timeout_ms` | ✅ Ready |  |
 | N30 | NEF: `pcf_base_url`, `bsf_base_url`; PCF: `media_component_policies`, `traffic_influence_policies` | ✅ Ready |  |
 | N31 | NSSF: `home_plmns`, `sepp_base_url`, `sepp_certificate_names`, `partner_networks`, `inter_plmn_fqdn`, `inter_plmn_nrf_api_root` | ✅ Ready |  |
 | N32 | SEPP: `n32_port`, `peers`, `trust_anchors`, `security_capabilities`, `protection_policy`, `allowed_purposes`, `handshake_retry_seconds` | ✅ Ready |  |
@@ -155,7 +155,7 @@ Which settings of each node belong to the point (GUI, *Network function configur
 | N48 | DDNMF: `prose_charging`, `applications` | ✅ Ready |  |
 | N49 | EES: `edge_charging`, `providers` | ✅ Ready |  |
 | N50 | CBCF: `self_base_url`, `cbe_names`, `amf_refresh_seconds`, `amf_retry_seconds`, `max_warnings`; AMF: `advertised_ipv4`, `nrf_base_url` | ✅ Ready |  |
-| N51 | NEF: `amf_base_urls`, `uss_base_urls`, `uss_default_base_url`, `uss_response_timeout_ms`; AMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas` | ✅ Ready |  |
+| N51 | NEF: `amf_base_urls`, `uss_base_urls`, `uss_default_base_url`, `uss_certificate_names`, `uss_response_timeout_ms`; AMF: `port`, `advertised_ipv4`, `nef_base_url`, `uas` | ✅ Ready |  |
 | N52 | NEF: `udm_base_url`; UDM: `home_plmns`, `store_max_entries_per_consumer` | ✅ Ready |  |
 | N55 | AMF: `ucmf_base_url`, `radio_capability_ids`; UCMF: `version_id`, `both_formats_required`, `manufacturer_operation_tacs`, `max_entries`, `max_subscriptions`, `subscription_max_lifetime_seconds` | ✅ Ready |  |
 | N56 | NEF: `ucmf_base_url`; UCMF: `max_entries` | ✅ Ready |  |

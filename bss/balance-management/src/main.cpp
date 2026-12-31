@@ -58,6 +58,8 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -309,43 +311,61 @@ int main() {
 
     // --- ReserveBalance (real signed reserve/unreserve) ---
 
-    server.add_route("POST",
-                     std::string(kApiRoot) + "/reserveBalance",
-                     guarded([&store, &reserve_counter, &reserve_rejected_counter](
-                                 const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = tmf_core::parse_json_body<bss_sid::ReserveBalance>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         if (!body->bucket.has_value() || body->bucket->id.empty()) {
-                             return balance_management::bucket_id_required();
-                         }
-                         // ADR-0445/0446 increment 2: NOT a TMF654 field -- see
-                         // BalanceStore::reserve's own header comment. Absent on any caller that
-                         // isn't CHF's own real charging path, a real, valid state.
-                         std::optional<std::string> charging_data_ref;
-                         if (const auto it = req.headers.find("x-chf-charging-data-ref");
-                             it != req.headers.end()) {
-                             charging_data_ref = it->second;
-                         }
-                         const auto result =
-                             store.reserve(*body, charging_data_ref, idempotency_key_of(req));
-                         reserve_counter->Add(1);
-                         if (!result.succeeded) {
-                             reserve_rejected_counter->Add(1);
-                         }
+    server.add_route(
+        "POST",
+        std::string(kApiRoot) + "/reserveBalance",
+        guarded([&store, &reserve_counter, &reserve_rejected_counter](
+                    const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto body = tmf_core::parse_json_body<bss_sid::ReserveBalance>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            if (!body->bucket.has_value() || body->bucket->id.empty()) {
+                return balance_management::bucket_id_required();
+            }
+            // ADR-0445/0446 increment 2: NOT a TMF654 field -- see
+            // BalanceStore::reserve's own header comment. Absent on any caller that
+            // isn't CHF's own real charging path, a real, valid state.
+            std::optional<std::string> charging_data_ref;
+            if (const auto it = req.headers.find("x-chf-charging-data-ref");
+                it != req.headers.end()) {
+                charging_data_ref = it->second;
+            }
+            std::optional<double> debit; // ADR-1000: no TMF654 field either
+            if (const auto it = req.headers.find("x-chf-debit"); it != req.headers.end()) {
+                double value = 0.0;
+                const auto* end = it->second.data() + it->second.size();
+                const auto [at, error] = std::from_chars(it->second.data(), end, value);
+                if (error != std::errc{} || at != end || !std::isfinite(value) || value <= 0.0 ||
+                    !body->amount.has_value() || body->amount->amount >= 0.0) {
+                    return tmf_core::error_response(
+                        400, "x-chf-debit is a positive amount, with an unreserve");
+                }
+                debit = value;
+            }
+            // ADR-1006: as much as is left, if that is less. The answer has what was taken.
+            const bool up_to = req.headers.contains("x-chf-take-up-to");
+            const auto result =
+                store.reserve(*body, charging_data_ref, idempotency_key_of(req), debit, up_to);
+            reserve_counter->Add(1);
+            if (!result.succeeded) {
+                reserve_rejected_counter->Add(1);
+            }
 
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         if (result.replayed) {
-                             resp.headers.emplace("x-idempotent-replay", "true");
-                         }
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace("location", *result.record.href);
-                         resp.body = json(result.record).dump();
-                         return resp;
-                     }));
+            sbi_core::http2::Response resp;
+            resp.status = 201;
+            if (result.debited.has_value()) {
+                resp.headers.emplace("x-debit-status", *result.debited);
+            }
+            if (result.replayed) {
+                resp.headers.emplace("x-idempotent-replay", "true");
+            }
+            resp.headers.emplace("content-type", "application/json");
+            resp.headers.emplace("location", *result.record.href);
+            resp.body = json(result.record).dump();
+            return resp;
+        }));
 
     server.add_route("GET",
                      std::string(kApiRoot) + "/reserveBalance/{id}",

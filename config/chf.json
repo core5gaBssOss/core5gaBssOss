@@ -17,7 +17,7 @@
     "default_offering_ids": [],
     "cache_seconds": 60
   },
-  "rating_database_url": "postgresql://postgres@127.0.0.1:5434/charging",
+  "rating_database_url": "postgresql://chf@127.0.0.1:5434/charging",
   "idempotency_key_ttl_seconds": 3600,
   "settlement_retry_seconds": 10,
   "sms_session_timeout_seconds": 3600,
@@ -55,6 +55,14 @@
   "usage_settlement_mode": "release_figure",
   "max_volume_grant_megabytes": 512,
   "sms_rating_group": 5,
+  "strange_use": {
+    "enabled": false,
+    "hold_seconds": 3600,
+    "quiet_seconds": 86400,
+    "smsc_base_url": "https://127.0.0.1:7832",
+    "answer_yes": "1",
+    "answer_no": "2"
+  },
   "policy_counters": [
     {
       "policyCounterId": "speed-limit",

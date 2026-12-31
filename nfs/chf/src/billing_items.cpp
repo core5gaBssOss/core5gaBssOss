@@ -42,8 +42,9 @@ cdrs_to_billing_items(const std::vector<CdrRecord>& cdrs) {
     items.reserve(cdrs.size());
 
     for (const auto& cdr : cdrs) {
-        if (!cdr.reserved_cost.has_value()) {
+        if (cdr.reserved_cost.value_or(0.0) == 0.0) {
             // Nothing was committed against the balance for this row -- see billing_items.hpp.
+            // What a pass covers costs 0: a request then has a cost of 0 and a session has none.
             continue;
         }
 

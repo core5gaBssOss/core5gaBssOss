@@ -7,22 +7,23 @@ compared side by side (ADR-0966). An edition is named after the release that was
 
 | Hero, the first picture of the README | Files |
 |---|---|
-| v0.4.0 (current) | [PNG](../../assets/hero-diagram-v0.4.0.png) · [SVG](../../assets/hero-diagram-v0.4.0.svg) |
+| v0.5.0 (current) | [PNG](../../assets/hero-diagram-v0.5.0.png) · [SVG](../../assets/hero-diagram-v0.5.0.svg) |
+| v0.4.0 | [PNG](v0.4.0/hero-diagram-v0.4.0.png) · [SVG](v0.4.0/hero-diagram-v0.4.0.svg) |
 | v0.3.2, shown until v0.4.0 | [PNG](v0.3.2/hero-diagram-v0.3.2.png) |
 | v0.2.0 | [PNG](v0.2.0/hero-diagram-v0.2.0.png) · [SVG](v0.2.0/hero-diagram-v0.2.0.svg) |
 
-| Diagram | v0.3.3 | v0.4.0 (current) |
-|---|---|---|
-| README overview | [PNG](v0.3.3/readme-architecture-v0.3.3.png) · [SVG](v0.3.3/readme-architecture-v0.3.3.svg) | [PNG](../crystal/readme-architecture-v0.4.0.png) · [SVG](../crystal/readme-architecture-v0.4.0.svg) |
-| 5G Core interface map | [PNG](v0.3.3/5gc-interface-map-v0.3.3.png) · [SVG](v0.3.3/5gc-interface-map-v0.3.3.svg) | [PNG](../crystal/5gc-interface-map-v0.4.0.png) · [SVG](../crystal/5gc-interface-map-v0.4.0.svg) |
-| NWDAF and AI flow | [PNG](v0.3.3/nwdaf-ai-flow-v0.3.3.png) · [SVG](v0.3.3/nwdaf-ai-flow-v0.3.3.svg) | [PNG](../crystal/nwdaf-ai-flow-v0.4.0.png) · [SVG](../crystal/nwdaf-ai-flow-v0.4.0.svg) |
-| Deployment topology | [PNG](v0.3.3/deployment-topology-v0.3.3.png) · [SVG](v0.3.3/deployment-topology-v0.3.3.svg) | [PNG](../crystal/deployment-topology-v0.4.0.png) · [SVG](../crystal/deployment-topology-v0.4.0.svg) |
-| Charging, BSS and OSS | [PNG](v0.3.3/charging-bss-oss-flow-v0.3.3.png) · [SVG](v0.3.3/charging-bss-oss-flow-v0.3.3.svg) | [PNG](../crystal/charging-bss-oss-flow-v0.4.0.png) · [SVG](../crystal/charging-bss-oss-flow-v0.4.0.svg) |
-| Coverage atlas | [PNG](v0.3.3/coverage-atlas-v0.3.3.png) · [SVG](v0.3.3/coverage-atlas-v0.3.3.svg) | [PNG](../crystal/coverage-atlas-v0.4.0.png) · [SVG](../crystal/coverage-atlas-v0.4.0.svg) |
-| SBI trust and authorization | [PNG](v0.3.3/sbi-trust-flow-v0.3.3.png) · [SVG](v0.3.3/sbi-trust-flow-v0.3.3.svg) | [PNG](../crystal/sbi-trust-flow-v0.4.0.png) · [SVG](../crystal/sbi-trust-flow-v0.4.0.svg) |
-| 5G-AKA and UE registration | [PNG](v0.3.3/5g-aka-registration-v0.3.3.png) · [SVG](v0.3.3/5g-aka-registration-v0.3.3.svg) | [PNG](../crystal/5g-aka-registration-v0.4.0.png) · [SVG](../crystal/5g-aka-registration-v0.4.0.svg) |
-| Reference points in number order | [PNG](v0.3.3/r19-n0-n100-4k-v0.3.3.png) · [SVG](v0.3.3/r19-n0-n100-4k-v0.3.3.svg) | [PNG](../r19-n0-n100-4k-v0.4.0.png) · [SVG](../r19-n0-n100-4k-v0.4.0.svg) |
-| Connections by network function | [PNG](v0.3.3/r19-nf-connections-4k-v0.3.3.png) · [SVG](v0.3.3/r19-nf-connections-4k-v0.3.3.svg) | [PNG](../r19-nf-connections-4k-v0.4.0.png) · [SVG](../r19-nf-connections-4k-v0.4.0.svg) |
+| Diagram | v0.3.3 | v0.4.0 | v0.5.0 (current) |
+|---|---|---|---|
+| README overview | [PNG](v0.3.3/readme-architecture-v0.3.3.png) · [SVG](v0.3.3/readme-architecture-v0.3.3.svg) | [PNG](v0.4.0/readme-architecture-v0.4.0.png) · [SVG](v0.4.0/readme-architecture-v0.4.0.svg) | [PNG](../crystal/readme-architecture-v0.5.0.png) · [SVG](../crystal/readme-architecture-v0.5.0.svg) |
+| 5G Core interface map | [PNG](v0.3.3/5gc-interface-map-v0.3.3.png) · [SVG](v0.3.3/5gc-interface-map-v0.3.3.svg) | [PNG](v0.4.0/5gc-interface-map-v0.4.0.png) · [SVG](v0.4.0/5gc-interface-map-v0.4.0.svg) | [PNG](../crystal/5gc-interface-map-v0.5.0.png) · [SVG](../crystal/5gc-interface-map-v0.5.0.svg) |
+| NWDAF and AI flow | [PNG](v0.3.3/nwdaf-ai-flow-v0.3.3.png) · [SVG](v0.3.3/nwdaf-ai-flow-v0.3.3.svg) | [PNG](v0.4.0/nwdaf-ai-flow-v0.4.0.png) · [SVG](v0.4.0/nwdaf-ai-flow-v0.4.0.svg) | [PNG](../crystal/nwdaf-ai-flow-v0.5.0.png) · [SVG](../crystal/nwdaf-ai-flow-v0.5.0.svg) |
+| Deployment topology | [PNG](v0.3.3/deployment-topology-v0.3.3.png) · [SVG](v0.3.3/deployment-topology-v0.3.3.svg) | [PNG](v0.4.0/deployment-topology-v0.4.0.png) · [SVG](v0.4.0/deployment-topology-v0.4.0.svg) | [PNG](../crystal/deployment-topology-v0.5.0.png) · [SVG](../crystal/deployment-topology-v0.5.0.svg) |
+| Charging, BSS and OSS | [PNG](v0.3.3/charging-bss-oss-flow-v0.3.3.png) · [SVG](v0.3.3/charging-bss-oss-flow-v0.3.3.svg) | [PNG](v0.4.0/charging-bss-oss-flow-v0.4.0.png) · [SVG](v0.4.0/charging-bss-oss-flow-v0.4.0.svg) | [PNG](../crystal/charging-bss-oss-flow-v0.5.0.png) · [SVG](../crystal/charging-bss-oss-flow-v0.5.0.svg) |
+| Coverage atlas | [PNG](v0.3.3/coverage-atlas-v0.3.3.png) · [SVG](v0.3.3/coverage-atlas-v0.3.3.svg) | [PNG](v0.4.0/coverage-atlas-v0.4.0.png) · [SVG](v0.4.0/coverage-atlas-v0.4.0.svg) | [PNG](../crystal/coverage-atlas-v0.5.0.png) · [SVG](../crystal/coverage-atlas-v0.5.0.svg) |
+| SBI trust and authorization | [PNG](v0.3.3/sbi-trust-flow-v0.3.3.png) · [SVG](v0.3.3/sbi-trust-flow-v0.3.3.svg) | [PNG](v0.4.0/sbi-trust-flow-v0.4.0.png) · [SVG](v0.4.0/sbi-trust-flow-v0.4.0.svg) | [PNG](../crystal/sbi-trust-flow-v0.5.0.png) · [SVG](../crystal/sbi-trust-flow-v0.5.0.svg) |
+| 5G-AKA and UE registration | [PNG](v0.3.3/5g-aka-registration-v0.3.3.png) · [SVG](v0.3.3/5g-aka-registration-v0.3.3.svg) | [PNG](v0.4.0/5g-aka-registration-v0.4.0.png) · [SVG](v0.4.0/5g-aka-registration-v0.4.0.svg) | [PNG](../crystal/5g-aka-registration-v0.5.0.png) · [SVG](../crystal/5g-aka-registration-v0.5.0.svg) |
+| Reference points in number order | [PNG](v0.3.3/r19-n0-n100-4k-v0.3.3.png) · [SVG](v0.3.3/r19-n0-n100-4k-v0.3.3.svg) | [PNG](v0.4.0/r19-n0-n100-4k-v0.4.0.png) · [SVG](v0.4.0/r19-n0-n100-4k-v0.4.0.svg) | [PNG](../r19-n0-n100-4k-v0.5.0.png) · [SVG](../r19-n0-n100-4k-v0.5.0.svg) |
+| Connections by network function | [PNG](v0.3.3/r19-nf-connections-4k-v0.3.3.png) · [SVG](v0.3.3/r19-nf-connections-4k-v0.3.3.svg) | [PNG](v0.4.0/r19-nf-connections-4k-v0.4.0.png) · [SVG](v0.4.0/r19-nf-connections-4k-v0.4.0.svg) | [PNG](../r19-nf-connections-4k-v0.5.0.png) · [SVG](../r19-nf-connections-4k-v0.5.0.svg) |
 
 What changed in these from v0.3.3 to v0.4.0:
 
@@ -39,7 +40,8 @@ What changed in these from v0.3.3 to v0.4.0:
 
 | Edition | Drawn | Files |
 |---|---|---|
-| v0.4.0 (current) | 2026-12-28 | [PNG](../the-road-to-6g-32k-v0.4.0.png) · [SVG](../the-road-to-6g-32k-v0.4.0.svg) · [preview](../the-road-to-6g-preview-v0.4.0.png) |
+| v0.5.0 (current) | 2026-12-30 | [PNG](../the-road-to-6g-32k-v0.5.0.png) · [SVG](../the-road-to-6g-32k-v0.5.0.svg) · [preview](../the-road-to-6g-preview-v0.5.0.png) |
+| v0.4.0 | 2026-12-28 | [PNG](v0.4.0/the-road-to-6g-32k-v0.4.0.png) · [SVG](v0.4.0/the-road-to-6g-32k-v0.4.0.svg) · [preview](v0.4.0/the-road-to-6g-preview-v0.4.0.png) |
 | v0.3.3 | 2026-12-19 | [PNG](v0.3.3/the-road-to-6g-32k-v0.3.3.png) · [SVG](v0.3.3/the-road-to-6g-32k-v0.3.3.svg) · [preview](v0.3.3/the-road-to-6g-preview-v0.3.3.png) |
 
 The v0.3.3 edition was drawn six days after that release was tagged, and was the one on GitHub until v0.4.0. The tag itself does not contain it.
@@ -67,7 +69,8 @@ A solid line means that both ends have code, not that every procedure of the spe
 
 | Edition | Drawn | Files |
 |---|---|---|
-| v0.4.0 (current) | 2026-12-28 | [light](../architecture-v0.4.0.svg) · [dark](../architecture-dark-v0.4.0.svg) · [with the reference points, 4K PNG](../architecture-protocols-4k-v0.4.0.png) · [SVG](../architecture-protocols-4k-v0.4.0.svg) · [source](../architecture.json) |
+| v0.5.0 (current) | 2026-12-30 | [light](../architecture-v0.5.0.svg) · [dark](../architecture-dark-v0.5.0.svg) · [with the reference points, 4K PNG](../architecture-protocols-4k-v0.5.0.png) · [SVG](../architecture-protocols-4k-v0.5.0.svg) · [source](../architecture.json) |
+| v0.4.0 | 2026-12-28 | [light](v0.4.0/architecture-v0.4.0.svg) · [dark](v0.4.0/architecture-dark-v0.4.0.svg) · [with the reference points, 4K PNG](v0.4.0/architecture-protocols-4k-v0.4.0.png) · [SVG](v0.4.0/architecture-protocols-4k-v0.4.0.svg) · [source](v0.4.0/architecture-v0.4.0.json) |
 | v0.3.3 | 2026-12-20; the 4K picture 2026-12-14 | [light](v0.3.3/architecture-v0.3.3.svg) · [dark](v0.3.3/architecture-dark-v0.3.3.svg) · [with the reference points, 4K PNG](v0.3.3/architecture-protocols-4k-v0.3.3.png) · [SVG](v0.3.3/architecture-protocols-4k-v0.3.3.svg) · [source](v0.3.3/architecture-v0.3.3.json) |
 
 | | v0.3.3 | v0.4.0 |

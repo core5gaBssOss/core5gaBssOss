@@ -68,6 +68,7 @@ int find_key(SSL* ssl, const unsigned char* identity, std::size_t size, SSL_SESS
         }
         SSL_SESSION_up_ref(made.get());
         *session = made.get();
+        key->id = text.substr(separator + 1);
         phone->key = std::move(key);
         return 1;
     } catch (const std::exception& e) {
@@ -102,6 +103,10 @@ asio::awaitable<void> PhoneListener::Shared::talk(Shared& self,
         spdlog::info("{}: a phone has no key: {}", self.config.name, failed.message());
         co_return;
     }
+    if (const auto peer = beast::get_lowest_layer(stream).socket().remote_endpoint(failed);
+        !failed) {
+        phone.key->address = peer.address().to_string();
+    }
     beast::flat_buffer buffer(kLargestHeader + 16 * 1024);
     for (bool more = true; more;) {
         http::request_parser<http::string_body> parser;
@@ -120,11 +125,13 @@ asio::awaitable<void> PhoneListener::Shared::talk(Shared& self,
         Reply reply;
         if (too_large) {
             reply.status = 413;
-        } else if (req.method() != http::verb::post) {
+        } else if (req.method() != http::verb::post &&
+                   !(self.config.put && req.method() == http::verb::put)) {
             reply.status = 405;
         } else if (!type.starts_with(self.config.media_type)) {
             reply.status = 415;
         } else if (!over) {
+            phone.key->path = std::string(req.target());
             reply = self.handler(*phone.key, req.body());
         }
         if (over) {
@@ -135,7 +142,7 @@ asio::awaitable<void> PhoneListener::Shared::talk(Shared& self,
         resp.version(req.version());
         resp.keep_alive(req.keep_alive() && !too_large);
         if (reply.status == 405) {
-            resp.set(http::field::allow, "POST");
+            resp.set(http::field::allow, self.config.put ? "POST, PUT" : "POST");
         }
         if (reply.status == 503) {
             resp.set(http::field::retry_after, "5");

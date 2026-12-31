@@ -1,7 +1,7 @@
 {
   "port": 7831,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.63",
+  "advertised_ipv4": "172.30.0.71",
   "metrics_bind_address": "0.0.0.0:9503",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://pcscf:7831",
@@ -60,5 +60,7 @@
   "icscfs": [
     "sip:icscf:6061;transport=tcp"
   ],
-  "icscf_response_timeout_ms": 8000
+  "icscf_response_timeout_ms": 8000,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

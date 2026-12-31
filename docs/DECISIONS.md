@@ -884,6 +884,43 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [0990](decisions/ADR-0990-the-usage-model-learns-only-from-subscribers-with-enough.md) The usage model learns only from subscribers with enough history
 - [0991](decisions/ADR-0991-the-charging-database-writes-its-checkpoints-by-time.md) The charging database writes its checkpoints by time
 - [0817](decisions/ADR-0817-balance-audit-record-partitioned-by-day-and-charging.md) Balance audit record partitioned by day and charging Postgres autovacuum tuned for append-heavy tables
+- [0993](decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md) The CAPIF core function serves all APIs of TS 29.222
+- [0994](decisions/ADR-0994-the-nef-the-uae-server-the-vae-server-and-the-ees-are-api.md) The NEF, the UAE server, the VAE server and the EES are API provider domains of CAPIF
+- [0995](decisions/ADR-0995-capif-core-functions-share-service-apis-and-a-resource.md) CAPIF core functions share service APIs, and a resource owner allows an API invoker
+- [0996](decisions/ADR-0996-the-uae-server-sends-messages-to-drones-and-serves-all-its.md) The UAE server sends messages to drones and serves all its APIs
+- [0997](decisions/ADR-0997-the-vae-server-sends-messages-to-vehicles-and-serves-ten-of.md) The VAE server sends messages to vehicles and serves ten of its APIs
+- [0998](decisions/ADR-0998-a-vehicle-keeps-its-v2x-authorization-at-a-new-amf-and-is.md) A vehicle keeps its V2X authorization at a new AMF and is paged for its policy
+- [0999](decisions/ADR-0999-ambient-iot-operations-go-on-after-a-restart-of-the-aiotf.md) Ambient IoT operations go on after a restart of the AIOTF
+- [1000](decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md) A settlement debits in one step, and patterns of use find what single charges do not
+- [1001](decisions/ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md) The person whom a request is about gets a share of its price
+- [1002](decisions/ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md) A purse pays for a purpose and gives back the rest
+- [1003](decisions/ADR-1003-prices-that-depend-on-what-is-true-in-the-network.md) Prices that depend on what is true in the network
+- [1004](decisions/ADR-1004-network-functions-tell-the-chf-what-prices-depend-on.md) Network functions tell the CHF what prices depend on
+- [1005](decisions/ADR-1005-a-report-of-a-place-comes-with-a-signed-record.md) A report of a place comes with a signed record
+- [1006](decisions/ADR-1006-a-product-includes-amounts-that-run-out.md) A product includes amounts that run out
+- [1007](decisions/ADR-1007-the-balance-writes-the-answer-to-a-request-once.md) The balance writes the answer to a request once
+- [1008](decisions/ADR-1008-the-smf-and-the-nwdaf-tell-two-more-facts-to-the-chf.md) The SMF and the NWDAF tell two more facts to the CHF
+- [1009](decisions/ADR-1009-the-uae-server-tells-whether-a-drone-arrived-or-may-not-fly.md) The UAE server tells whether a drone arrived or may not fly
+- [1010](decisions/ADR-1010-a-search-for-a-tag-costs-only-when-the-tag-answers.md) A search for a tag costs only when the tag answers
+- [1011](decisions/ADR-1011-use-that-looks-strange-stops-the-customer-is-asked-and.md) Use that looks strange stops, the customer is asked, and silence means go on
+- [1012](decisions/ADR-1012-the-nwdaf-tells-whether-a-listed-thing-moves-or-left-its.md) The NWDAF tells whether a listed thing moves or left its area, never where it is
+- [1013](decisions/ADR-1013-the-smsf-tells-whether-an-sms-came-late-before-its-charge.md) The SMSF tells whether an SMS came late, before its charge is closed
+- [1014](decisions/ADR-1014-the-vae-tells-whether-a-person-steers-a-vehicle-from-afar.md) The VAE tells whether a person steers a vehicle from afar
+- [1015](decisions/ADR-1015-the-pcf-offers-time-windows-for-data-that-can-wait-and.md) The PCF offers time windows for data that can wait, and books them
+- [1016](decisions/ADR-1016-the-nef-asks-the-pcf-for-time-windows-and-applies-them-to.md) The NEF asks the PCF for time windows and applies them to one customer
+- [1017](decisions/ADR-1017-phones-encrypt-their-identity-and-only-the-udm-opens-it.md) Phones encrypt their identity and only the UDM opens it
+- [1018](decisions/ADR-1018-the-keys-of-the-sims-are-encrypted-in-the-udr-s-database.md) The keys of the SIMs are encrypted in the UDR's database
+- [1019](decisions/ADR-1019-the-smf-tells-the-base-station-to-encrypt-the-user-data.md) The SMF tells the base station to encrypt the user data
+- [1020](decisions/ADR-1020-load-runs-follow-each-other-without-a-person.md) Load runs follow each other without a person
+- [1021](decisions/ADR-1021-the-containers-run-without-root-and-their-packages-are.md) The containers run without root and their packages are scanned
+- [1022](decisions/ADR-1022-every-node-is-set-and-watched-from-the-operator-console.md) Every node is set and watched from the operator console
+- [1023](decisions/ADR-1023-each-network-function-has-a-database-space-of-its-own-that.md) Each network function has a database space of its own that survives a failure
+- [1024](decisions/ADR-1024-the-scope-of-version-0-6-0.md) The scope of version 0.6.0
+- [1025](decisions/ADR-1025-the-passwords-and-keys-of-the-nodes-are-in-openbao.md) The passwords and keys of the nodes are in OpenBao
+- [1026](decisions/ADR-1026-the-sepp-hides-the-topology-and-limits-what-a-partner-may-do.md) The SEPP hides the topology and limits what a partner may do
+- [1027](decisions/ADR-1027-the-certificates-have-the-sba-profile-of-ts-33-310.md) The certificates have the SBA profile of TS 33.310
+- [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
+- [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

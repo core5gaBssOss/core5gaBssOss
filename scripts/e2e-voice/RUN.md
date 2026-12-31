@@ -128,7 +128,7 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    and compare each with its CDRs. Keep the evidence.
 8. **Product round**, in every run, also at a stop in between, with the traffic stopped and the same programs. All roaming customers
    (`roaming_sessions.py --limit 5000`), the three speed steps on a customer who has used nothing yet, and all product cases, each for 100 consumers and 100 enterprise customers
-   (IMSIs 999700900000001 to 999700900021400, about 4 minutes, measured on another machine):
+   (IMSIs 999700900000001 to 999700900050000 with 250 cases, about 4 minutes, measured on another machine):
 
    ```sh
    python3 scripts/e2e-voice/product_round.py shared-balances --first-imsi 999700900000001 | psql <charging database> -q -v ON_ERROR_STOP=1
@@ -136,6 +136,33 @@ Stop at a step that does not pass. Each `$RUN` is a new folder outside the repos
    python3 scripts/e2e-voice/product_round.py check --expected $RUN/expected.json --cdrs $RUN/round-cdrs.tsv --balances $RUN/balances.tsv
    python3 scripts/e2e-voice/product_round.py bills $ARGS --cdrs $RUN/bills.tsv --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
    python3 scripts/e2e-voice/product_round.py shared-bills --expected $RUN/expected.json --period-start "2026-12-29 03:18:54" --period-end "2026-12-30 00:00:00"
+   ```
+
+   Then the patterns of use, on other customers (ADR-1000). Between `run` and `resume` kill the CHF (`SIGKILL`) and start it again:
+
+   ```sh
+   python3 scripts/e2e-voice/usage_patterns.py shared-balances --first-imsi 999700960000001 | psql <charging database> -q -v ON_ERROR_STOP=1
+   python3 scripts/e2e-voice/usage_patterns.py run --first-imsi 999700960000001 --first-msisdn 99971600000001 --state $RUN/patterns.json
+   python3 scripts/e2e-voice/usage_patterns.py resume --state $RUN/patterns.json
+   python3 scripts/e2e-voice/usage_patterns.py check --state $RUN/patterns.json --cdrs $RUN/pattern-cdrs.tsv --balances $RUN/balances.tsv
+   ```
+
+   Then the 53 products of `docs/PRODUCT_IDEAS.md`, 100 times for each segment. They need 17,000 free IMSIs and MSISDNs:
+
+   ```sh
+   python3 scripts/e2e-voice/idea_products.py run --first-imsi 999703000000001 --first-msisdn 99973000000001 --times 100 --threads 48 --state $RUN/ideas.json
+   python3 scripts/e2e-voice/idea_products.py check --state $RUN/ideas.json --cdrs $RUN/idea-cdrs.tsv --balances $RUN/balances.tsv
+   ```
+
+   Its CDRs are those of `operation IN ('Release', 'Event')`, as in `scripts/test/ideas-in-containers.sh`.
+
+   Then the 55 packages of `docs/PRODUCT_PACKAGES.md`, each bought 100 times. They need 16,800 free IMSIs and MSISDNs. After the first
+   month the script writes `month-over` and waits: end the 30 days with the SQL of `scripts/test/packages-in-containers.sh` for these IMSIs,
+   then remove the file. The CDRs are asked for in the same way as those of the products above.
+
+   ```sh
+   python3 scripts/e2e-voice/packages.py run --first-imsi 999703000100001 --first-msisdn 99973000100001 --times 100 --threads 48 --month-over $RUN/month-over --state $RUN/packages.json
+   python3 scripts/e2e-voice/packages.py check --state $RUN/packages.json --cdrs $RUN/package-cdrs.tsv --balances $RUN/balances.tsv
    ```
 
    `product_round.py --help` has the queries. The period is the one of the run, in UTC. Nothing needs new settings or a restart.
@@ -236,3 +263,33 @@ python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances bal
 ```
 
 It names every case with a missing CDR or a wrong charge, and ends with an error if there is one.
+
+## Runs one after the other, without a person (ADR-1020)
+
+`run_queue.py` does the steps of this page for each run in a list: traffic, checks, evidence, cleaning, next run. It needs no approval in between.
+Each step is a command of the machine's own scripts, and a check is a step that ends with an error when something is wrong.
+
+- It deletes the data of a run only after all its checks passed and its evidence is copied. If not, it stops and deletes nothing.
+- A check that counts faults has `"at_most": 0`. No answer, an error text or a higher number stops the queue.
+- Each run has its own compose project and its own named volumes. A clean step removes those by name. No `prune`, no "unused", no `DELETE` in a shared table.
+- No `du` and no `docker system df` while the traffic runs: on 2026-12-30 twelve calls failed in the minute of such a scan.
+- `python3 scripts/e2e-voice/run_queue.py check queue.json` shows each command and runs nothing. Read it once, then start the queue.
+
+To go on after a logout or a reboot, as `~/.config/systemd/user/run-queue.service`:
+
+```ini
+[Unit]
+Description=Load runs, one after the other
+[Service]
+ExecStart=/usr/bin/python3 <repository>/scripts/e2e-voice/run_queue.py start <folder>/queue.json
+[Install]
+WantedBy=default.target
+```
+
+```sh
+loginctl enable-linger
+systemctl --user enable --now run-queue
+python3 scripts/e2e-voice/run_queue.py status <folder>/queue.json
+```
+
+A step that ran when the machine went down stops the queue, because its traffic could be sent twice. Give a step `"repeat": true` only when it can be started again.

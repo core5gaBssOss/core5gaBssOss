@@ -180,9 +180,13 @@ protected:
     void start_aiotf(int time_limit = 60) {
         auto cfg = config("aiotf");
         cfg["session_timeout_seconds"] = time_limit;
+        const char* const valkey = std::getenv("AIOTF_REDIS_URL");
+        cfg["redis_url"] = valkey != nullptr ? valkey : "";
+        cfg["state_name"] = state_name_;
         cfg["ng_ran_nodes"][0]["readers"].push_back({{"index", 2}, {"areas", {area("000003")}}});
         aiotf_.reset();
         spawn(aiotf_, AIOTF_PATH, "AIOTF", cfg);
+        ASSERT_TRUE(nf_test::wait_tcp_listening(7853));
         ASSERT_TRUE(nf_test::wait_registered("AIOTF", "naiotf-aiot"));
     }
 
@@ -233,6 +237,8 @@ protected:
                json::parse(resp.body, nullptr, false).value("cause", "");
     }
 
+    const std::string state_name_ =
+        "aiotf-test-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
     nf_test::TagReader gnb_{kGnb};
     Listener application_;
     http2::Client client_{{.cert_path = CERTS_DIR "/af/cert.pem",
@@ -429,6 +435,40 @@ TEST_F(Aiotf, SessionsEnd) {
     });
     EXPECT_EQ(devices(done("/request-inv", kEverywhere)).size(), 3U);
     ends.join();
+}
+
+// ADR-0999: the AIOTF ends while devices still have their command. The next start takes their
+// answers and tells the application, as if nothing had been.
+TEST_F(Aiotf, ARestartEndsNoOperation) {
+    if (std::getenv("AIOTF_REDIS_URL") == nullptr) {
+        GTEST_SKIP() << "AIOTF_REDIS_URL is not set";
+    }
+    ASSERT_EQ(devices(done("/request-inv", kEverywhere)).size(), 3U); // all NFs are there
+    gnb_.holds = true;
+    auto read = kEverywhere;
+    read.update({{"commandType", "READ"}, {"offset", 0}, {"length", 4}});
+    const auto resp = post(std::string(kAiotf) + "/request-cmd", request(read));
+    ASSERT_EQ(resp.status, 200) << resp.body;
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return gnb_.count(n2::Kind::CommandRequest) == 3; },
+                                          std::chrono::seconds(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    ASSERT_NO_FATAL_FAILURE(start_aiotf());
+    gnb_.let_go();
+    const auto told = application_.of(json::parse(resp.body).at("transId").get<std::string>());
+    const json read_it{{"readCmdRep", base64({0, 0, 0, 0})}};
+    EXPECT_EQ(devices(told), (json{{kIds[0], read_it}, {kIds[1], read_it}, {kIds[2], read_it}}));
+    ASSERT_FALSE(told.empty());
+    EXPECT_EQ(told.back().at("lastRepInd"), true);
+
+    // Also one that nobody answers ends in time, after a restart.
+    gnb_.completes = false;
+    ASSERT_NO_FATAL_FAILURE(start_aiotf(3));
+    const auto slow = post(std::string(kAiotf) + "/request-inv", request(kEverywhere));
+    ASSERT_EQ(slow.status, 200) << slow.body;
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_NO_FATAL_FAILURE(start_aiotf(3));
+    const auto ended = application_.of(json::parse(slow.body).at("transId").get<std::string>());
+    EXPECT_EQ(devices(ended).size(), 3U);
 }
 
 // TS 29.522 4.4.49: an application outside the operator's network, through the NEF. The second

@@ -3,7 +3,7 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9558",
   "self_base_url": "https://nsms:7848",
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 2,
   "state_name": "nsms",
@@ -25,5 +25,7 @@
   },
   "reapply_seconds": 30,
   "redis_user": "nsms",
-  "redis_password_file": "/build/certs/nsms/valkey.password"
+  "redis_password_file": "/build/certs/nsms/valkey.password",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

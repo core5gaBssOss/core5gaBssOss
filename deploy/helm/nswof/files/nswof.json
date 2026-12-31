@@ -19,5 +19,7 @@
   "login_seconds": 30,
   "max_logins": 10000,
   "session_seconds": 0,
-  "watchdog_seconds": 30
+  "watchdog_seconds": 30,
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

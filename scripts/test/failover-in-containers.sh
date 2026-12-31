@@ -54,6 +54,11 @@ BEGIN
                       CASE t WHEN 'udr_authentication_subscription' THEN 'imsi-$first' ELSE 'imsi-999700000000002' END;
         END LOOP;
     END LOOP;
+    -- ADR-1018: the encrypted SIM keys of the first belong to it alone; these are the same in the clear (TS 35.207 test
+    -- set 1), as a customer of an earlier release has them.
+    UPDATE udr_authentication_subscription SET data = data - 'protectionParameterId' ||
+        '{"encPermanentKey": "465b5ce8b199b49faa5f0a2ee238a6bc", "encOpcKey": "cd63cb71954a9f4e48a5994e37a02baf"}'
+        WHERE ue_id >= 'imsi-$more' AND ue_id <= 'imsi-' || ($more + $((SUBSCRIBERS - 2)))::text;
 END \$\$;
 SQL
 sed "s/imsi-$first/imsi-$more/" "$out/ue.yaml" > "$out/more.yaml"

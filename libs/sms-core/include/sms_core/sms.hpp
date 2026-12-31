@@ -156,6 +156,9 @@ tl::expected<Bytes, std::string> redact_tpdu(std::span<const std::uint8_t> tpdu,
 
 // TS 23.040 clause 9.2.3.11: 7 semi-octet-swapped octets; tz in quarter hours (signed).
 Bytes encode_scts(std::chrono::system_clock::time_point t, int tz_quarter_hours = 0);
+// The TP-SCTS of an SMS-DELIVER: when the service centre took the message. Whole seconds.
+std::optional<std::chrono::system_clock::time_point>
+service_centre_time(std::span<const std::uint8_t> deliver);
 
 // TS 23.040 clause 9.2.2.2a SMS-SUBMIT-REPORT, no optional parameters (TP-PI = 0).
 Bytes encode_submit_report_ack(const Bytes& scts);

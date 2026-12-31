@@ -55,6 +55,27 @@ TEST(PcfMediaPolicy, AnAudioComponentBecomesOnePccRuleWithItsOwnQosAndChargingDa
     EXPECT_NO_THROW((void)decision->get<sbi_gen::SmPolicyDecision>());
 }
 
+// ADR-0997: what an AF asks for by name (TS 29.514 qosReference), with the shipped policies.
+TEST(PcfMediaPolicy, AQosReferenceGivesTheQosThatTheOperatorHasForIt) {
+    std::ifstream in(PCF_CONFIG_FIXTURE_PATH);
+    const auto templates = pcf::media_policy::parse(json::parse(in));
+    ASSERT_TRUE(templates.has_value()) << templates.error();
+    auto wanted = call("OTHER");
+    EXPECT_TRUE(pcf::media_policy::decision_for(*templates, "7", wanted)->empty());
+    wanted["medComponents"]["1"]["qosReference"] = "v2x-high";
+    auto decision = pcf::media_policy::decision_for(*templates, "7", wanted);
+    ASSERT_TRUE(decision.has_value()) << decision.error();
+    EXPECT_EQ(decision->at("qosDecs").at("af-7-1-qos").at("5qi"), 3);
+    EXPECT_EQ(decision->at("chgDecs").at("af-7-1-chg").at("online"), true);
+    EXPECT_NO_THROW((void)decision->get<sbi_gen::SmPolicyDecision>());
+    wanted["medComponents"]["1"]["qosReference"] = "unheard-of";
+    EXPECT_TRUE(pcf::media_policy::decision_for(*templates, "7", wanted)->empty());
+
+    auto twice = json::parse(R"({"qos_reference_policies": [
+        {"qosReference": "a", "qosData": {}}, {"qosReference": "a", "qosData": {}}]})");
+    EXPECT_FALSE(pcf::media_policy::parse(twice).has_value());
+}
+
 // ADR-0837, TS 29.512 4.2.6.1: an update names what is new or changed, and null for what goes.
 TEST(PcfMediaPolicy, AChangedCallSendsItsRuleAgainAndAnEndedOneSendsNulls) {
     const auto templates = pcf::media_policy::parse(config());

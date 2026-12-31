@@ -156,6 +156,8 @@ item deferred for future implementation, but one CI inherits, so nothing proves 
 
 ### F7. SBA certificate profile not verified -- TS 33.501 §13.1.0 -> TS 33.310 §6.1.3c
 
+**Checked against V19.5.0 on 2026-12-30 and corrected, but for the NF instance ID in subjectAltName (ADR-1027).**
+
 Certificates "shall be compliant with the SBA certificate profile specified in clause 6.1.3c of TS
 33.310". The lab certificates carry `DNS:<nf>, DNS:localhost, IP:127.0.0.1` in SAN and `CN=<nf>`.
 Whether that satisfies §6.1.3c cannot be judged without TS 33.310, which was not in the requested
@@ -163,6 +165,7 @@ set. **Not assessed** -- recorded as the next document to fetch.
 
 ### F8. SEPP / N32 not implemented -- TS 33.501 §5.9.3, §13.2, §13.5
 
+**Topology hiding, rate limiting, allowed services and the `encBlockIndex` check of 5.9.3.2 are built since 2026-12-30 (ADR-1026).**
 **Partly closed (noted 2026-12-24):** `nfs/sepp` exists: N32 with TLS security or PRINS and telescopic FQDN (ADR-0491 to
 ADR-0494), no roaming intermediaries. What follows is the finding as it was.
 
@@ -218,8 +221,8 @@ content is TS 33.117.
 | 33.108 | 3G/EPS LI handover interface | V19.0.0 | Superseded by 33.128 | Superseded |
 | 33.246 | MBMS security (UTRAN/GERAN/E-UTRAN) | V19.0.0 | Out of scope -- 5MBS security lives in 33.501 | Out of scope |
 | 33.511 | SCAS for gNodeB | V19.3.0 | Out of scope -- RAN | Out of scope |
-| 33.256 | Security of UAS | V19.2.0 | Out of scope | Out of scope |
-| 33.536 | Security of V2X | V19.0.0 | Out of scope | Out of scope |
+| 33.256 | Security of UAS | V19.2.0 | Assessed 2026-12-30 (ADR-1028) | In part: authentication, revocation and C2 built; location only for the USS of the drone, A2X policy and change of USS open |
+| 33.536 | Security of V2X | V19.0.0 | Assessed 2026-12-30 (ADR-1028) | Mostly for the phones; the PC5 security policy from the PCF to the phone is open |
 | 33.258 | *(requested as "Security in the OSS")* | -- | **Does not exist in the 3GPP archive** | Not a published TS |
 
 ## Not yet assessed, in priority order

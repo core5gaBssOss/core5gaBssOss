@@ -35,6 +35,7 @@
 #include <string_view>
 #include <unordered_map>
 
+#include "nf_config/node_agent.hpp"
 #include "nf_config/pg_pool.hpp"
 
 namespace {
@@ -187,6 +188,10 @@ Response Response::json(int status, std::string body_json) {
     return r;
 }
 
+std::multimap<std::string, std::string> parse_form(const std::string& body) {
+    return parse_query_string("?" + body);
+}
+
 std::vector<std::string> split_form_array(const std::string& value) {
     std::vector<std::string> out;
     if (value.empty()) {
@@ -330,6 +335,11 @@ private:
             X509_get_subject_name(cert), NID_commonName, cn.data(), static_cast<int>(cn.size()));
         if (cn_len > 0) {
             peer_cert_cn_.assign(cn.data(), static_cast<std::size_t>(cn_len));
+        }
+        const int issuer_len = X509_NAME_get_text_by_NID(
+            X509_get_issuer_name(cert), NID_commonName, cn.data(), static_cast<int>(cn.size()));
+        if (issuer_len > 0) {
+            peer_cert_issuer_cn_.assign(cn.data(), static_cast<std::size_t>(issuer_len));
         }
         auto* sans = static_cast<GENERAL_NAMES*>(
             X509_get_ext_d2i(cert, NID_subject_alt_name, nullptr, nullptr));
@@ -542,6 +552,7 @@ private:
         req->body = ctx.body;
         req->query_params = parse_query_string(ctx.path);
         req->peer_cert_cn = peer_cert_cn_;
+        req->peer_cert_issuer_cn = peer_cert_issuer_cn_;
         req->peer_address = peer_address_;
         req->peer_cert_dns_names = peer_cert_dns_names_;
         req->tls_exports = tls_exports_;
@@ -679,6 +690,7 @@ private:
                     resp = std::move(*verdict.rejection);
                 } else {
                     req->token_sub = std::move(verdict.sub); // ADR-0535
+                    req->token_owner = std::move(verdict.owner);
                     resp = handler(*req);
                 }
             } catch (const nf_config::PoolExhaustedError& e) {
@@ -718,6 +730,7 @@ private:
             return;
         }
         StreamContext& ctx = it->second;
+        nf_config::NodeFacts::instance().answered(resp.status); // ADR-1022
 
         // REVIEW-5ae0ef1 SBI-05: every YAML describes Location as "{apiRoot}/<path>" (e.g.
         // TS29503_Nudm_EE.yaml), an absolute URI. A handler's bare path is made absolute here,
@@ -906,6 +919,7 @@ private:
     bool read_in_flight_ = false; // ADR-0667, see do_read()
     // Set once in capture_peer_identity() on the strand before any stream exists; read-only after.
     std::string peer_cert_cn_;
+    std::string peer_cert_issuer_cn_;
     std::string peer_address_;
     std::vector<std::string> peer_cert_dns_names_;
     const std::vector<TlsExport>& exporters_;
@@ -1047,6 +1061,14 @@ public:
                                 std::move(path_pattern)});
     }
 
+    std::vector<std::pair<std::string, std::string>> route_patterns() const {
+        std::vector<std::pair<std::string, std::string>> out;
+        for (const auto& route : routes_) {
+            out.emplace_back(route.method, route.path_pattern);
+        }
+        return out;
+    }
+
     void set_interceptor(const Interceptor& interceptor) {
         for (auto& route : routes_) {
             route.handler = [interceptor, pattern = route.path_pattern, handler = route.handler](
@@ -1147,6 +1169,10 @@ Server::~Server() = default;
 
 void Server::set_tps_limit(double sustained_tps, double burst_capacity) {
     impl_->set_tps_limit(sustained_tps, burst_capacity);
+}
+
+std::vector<std::pair<std::string, std::string>> Server::route_patterns() const {
+    return impl_->route_patterns();
 }
 
 void Server::set_interceptor(const Interceptor& interceptor) {

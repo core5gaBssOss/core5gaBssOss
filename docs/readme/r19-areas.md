@@ -19,15 +19,15 @@ Every major area of the project, with what is built and what is already in the p
 | Operations (observability · GUI · OAM) | 2 — OpenTelemetry, Operator GUI | 1 — OAM / media | ADR-0547 | ✅ Built + 🕒 extensions Already in Pipeline |
 | Security (AAnF · NSSAAF) | 2 — AAnF, NSSAAF | 0 | — | ✅ Built |
 | Lawful interception | 1 — LI | 0 | — | ✅ Built |
-| V2X · A2X | 1 — PCF V2X | 4 — AMF V2X, NRF V2X, CHF V2X, VAE | ADR-0540 · 0542 · 0551 | ✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) · ✅ AMF V2X over PC5 (ADR-0976) · ✅ NRF V2X (ADR-0977) · VAE server with two of its 12 APIs (ADR-0978) + 🕒 rest Already in Pipeline |
-| UAS — drones · UAE | 0 | 3 — USS, UAE, UAV | ADR-0541 | 🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798; next step built 2026-12-29: the AMF authenticates a drone at registration, the SMF when it sets up a session, ADR-0971; the UAE server with two of its 8 APIs, ADR-0972) |
-| Ambient IoT | 0 | 3 — AIOTF, ADM, AIoT | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797; built 2026-12-29: the ADM, ADR-0979, NGAP in the AMF, ADR-0980, the AIOTF and the way through the NEF, ADR-0981) |
+| V2X · A2X | 4 — PCF V2X, AMF V2X, NRF V2X, VAE | 1 — CHF V2X | ADR-0540 · 0542 · 0551 | ✅ PCF V2X/A2X UE policy built (ADR-0551 · 0555 · 0563; P6b and P7 re-delivery deferred) · ✅ AMF V2X over PC5 (ADR-0976) · ✅ NRF V2X (ADR-0977) · VAE server with 10 of its 12 APIs and messages to the vehicles (ADR-0978 · 0997) + 🕒 rest Already in Pipeline |
+| UAS — drones · UAE | 2 — UAE, UAV | 1 — USS | ADR-0541 | 🕒 Already in Pipeline (first step in progress: the NEF relays UUAA to a USS over `Naf_Authentication`, tested with a USS test double, ADR-0798; next step built 2026-12-29: the AMF authenticates a drone at registration, the SMF when it sets up a session, ADR-0971; the UAE server with two of its 8 APIs, ADR-0972) |
+| Ambient IoT | 3 — AIOTF, ADM, AIoT | 0 | ADR-0543 | 🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797; built 2026-12-29: the ADM, ADR-0979, NGAP in the AMF, ADR-0980, the AIOTF and the way through the NEF, ADR-0981) |
 | Edge (EES/ECS · EASDF) | 2 — EES/ECS, EASDF | 0 | ADR-0544 | ✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927) + 🕒 the ECS and the rest Already in Pipeline |
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 1 — CAPIF | 11 — NSCE, SM/SAn, AIMLE, LMS, ETC, SEAL, ADAES, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built + 🕒 extensions Already in Pipeline |
 | IMS and messaging | 10 — HSS, GBA BSF, IMS AS, SMSC, P-CSCF, I-CSCF, S-CSCF, DCSF, IMS-GWF, MMSC | 4 — MF, MMTel, SMS-R, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
 | Network slice management (NSMF · NSSMF) | 2 — NSMF, NSSMF | 0 | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
 | ProSe · 5MBS · positioning | 3 — LMF, GMLC, 5G DDNMF | 6 — ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
-Totals: 70 built tiles, 34 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
+Totals: 78 built tiles, 26 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
 
 <!-- r19-areas:end -->

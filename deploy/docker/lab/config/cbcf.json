@@ -7,7 +7,7 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://cbcf:7836",
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
   "state_name": "cbcf",
@@ -18,5 +18,7 @@
   "amf_retry_seconds": 2,
   "max_warnings": 500,
   "redis_user": "cbcf",
-  "redis_password_file": "/build/certs/cbcf/valkey.password"
+  "redis_password_file": "/build/certs/cbcf/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

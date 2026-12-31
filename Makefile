@@ -18,6 +18,8 @@
 #   make lab-backup  write PostgreSQL, Doris and Valkey to lab-backups/
 #   make lab-config  only regenerate deploy/docker/lab/ from config/
 
+# ADR-1021: the operator GUI reads this user's secret
+export LAB_UID := $(shell id -u)
 COMPOSE := docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml
 S ?=
 

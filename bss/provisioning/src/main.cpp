@@ -242,6 +242,71 @@ int main() {
                                     : provisioning::order_api::company_not_found();
                      });
 
+    // ADR-1006: what is left of the included amounts.
+    server.add_route(
+        "GET", "/provisioning/v1/included/{supi}", [&store](const sbi_core::http2::Request& req) {
+            return sbi_core::http2::Response::json(
+                200, store.included(req.path_params.at("supi")).dump());
+        });
+
+    // ADR-1002: purses.
+    const auto purse_answer = [&store](const provisioning::ProvisionResult& result,
+                                       const std::string& purse,
+                                       int status) {
+        namespace api = provisioning::order_api;
+        if (result.status == "completed") {
+            return sbi_core::http2::Response::json(status, store.purse(purse)->dump());
+        }
+        return result.status == "conflict"   ? api::order_conflict(*result.error)
+               : result.status == "notFound" ? api::purse_not_found()
+                                             : api::order_rejected(*result.error);
+    };
+    server.add_route("POST",
+                     "/provisioning/v1/purse",
+                     [&store, purse_answer](const sbi_core::http2::Request& req) {
+                         const auto body = json::parse(req.body, nullptr, false);
+                         if (!body.is_object()) {
+                             return provisioning::order_api::malformed_body();
+                         }
+                         const auto result = store.open_purse(body);
+                         if (result.status == "notFound") { // the owner's balance, not the purse
+                             return provisioning::order_api::order_rejected(*result.error);
+                         }
+                         const auto name = result.status == "completed"
+                                               ? body.at("purse").get<std::string>()
+                                               : std::string();
+                         return purse_answer(result, name, 201);
+                     });
+    server.add_route(
+        "GET", "/provisioning/v1/purse/{purse}", [&store](const sbi_core::http2::Request& req) {
+            const auto purse = store.purse(req.path_params.at("purse"));
+            return purse.has_value() ? sbi_core::http2::Response::json(200, purse->dump())
+                                     : provisioning::order_api::purse_not_found();
+        });
+    server.add_route("POST",
+                     "/provisioning/v1/purse/{purse}/close",
+                     [&store, purse_answer](const sbi_core::http2::Request& req) {
+                         const auto& purse = req.path_params.at("purse");
+                         return purse_answer(store.close_purse(purse), purse, 200);
+                     });
+    using PurseChange = provisioning::ProvisionResult (provisioning::ProvisioningStore::*)(
+        const std::string&, const json&);
+    for (const auto& [what, change] :
+         {std::pair<const char*, PurseChange>{"confirm",
+                                              &provisioning::ProvisioningStore::confirm_purse},
+          {"members", &provisioning::ProvisioningStore::change_purse_members}}) {
+        server.add_route("POST",
+                         std::string("/provisioning/v1/purse/{purse}/") + what,
+                         [&store, purse_answer, change](const sbi_core::http2::Request& req) {
+                             const auto body = json::parse(req.body, nullptr, false);
+                             if (!body.is_object()) {
+                                 return provisioning::order_api::malformed_body();
+                             }
+                             const auto& purse = req.path_params.at("purse");
+                             return purse_answer((store.*change)(purse, body), purse, 200);
+                         });
+    }
+
     server.add_route("GET",
                      "/provisioning/v1/customerOrder/{id}",
                      [&store](const sbi_core::http2::Request& req) {
@@ -437,6 +502,9 @@ int main() {
             try {
                 if (const auto ended = store.end_expired_products(); ended > 0) {
                     spdlog::info("provisioning: {} bought product(s) ended", ended);
+                }
+                if (const auto ended = store.end_purses(); ended > 0) { // ADR-1002
+                    spdlog::info("provisioning: {} purse(s) ended", ended);
                 }
             } catch (const std::exception& e) {
                 spdlog::warn("provisioning: ended products are looked for again: {}", e.what());

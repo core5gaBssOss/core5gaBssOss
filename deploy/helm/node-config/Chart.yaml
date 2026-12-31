@@ -1,0 +1,11 @@
+apiVersion: v2
+name: node-config
+description: >
+  The settings of all nodes and what the nodes report about themselves (ADR-1022): two instances of
+  bss/node-config and an etcd cluster of three, so that one of each can fail. Lab-grade Helm chart. Config
+  as ADR-0513; certificates from the Secret node-config-certs (scripts/helm/lab-pki-secrets.sh for the lab
+  PKI). Install it before the nodes. A cluster with fewer than three machines keeps the three members on
+  the same ones: then the loss of a machine can stop changes.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

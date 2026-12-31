@@ -32,6 +32,7 @@
 #include "n2_sm_info.hpp"
 #include "ngap_core/ngap_codec.hpp"
 #include "no_charging.hpp"
+#include "session_subscription.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -50,6 +51,7 @@ extern "C" {
 #include <QosFlowLevelQosParameters.h>
 #include <QosFlowSetupRequestItem.h>
 #include <QosFlowSetupRequestList.h>
+#include <SecurityIndication.h>
 #include <UPTransportLayerInformation.h>
 }
 
@@ -230,6 +232,30 @@ part_bytes(const std::vector<sbi_core::multipart::Part>& parts, const std::strin
     return std::nullopt;
 }
 
+// The Security Indication of a transfer: integrity, confidentiality, uplink rate (-1: none).
+std::optional<std::array<long, 3>> security_of(const std::vector<std::uint8_t>& bytes) {
+    auto* t = static_cast<PDUSessionResourceSetupRequestTransfer_t*>(
+        ::ngap::decode_value(&asn_DEF_PDUSessionResourceSetupRequestTransfer, bytes));
+    std::optional<std::array<long, 3>> out;
+    if (t == nullptr) {
+        return out;
+    }
+    if (const auto* ie = ::ngap::find_ie(t->protocolIEs, 138); ie != nullptr) {
+        auto* one = static_cast<SecurityIndication_t*>(
+            ::ngap::decode_ie_value(&asn_DEF_SecurityIndication, *ie));
+        if (one != nullptr) {
+            out = {one->integrityProtectionIndication,
+                   one->confidentialityProtectionIndication,
+                   one->maximumIntegrityProtectedDataRate_UL != nullptr
+                       ? *one->maximumIntegrityProtectedDataRate_UL
+                       : -1};
+            ASN_STRUCT_FREE(asn_DEF_SecurityIndication, one);
+        }
+    }
+    ASN_STRUCT_FREE(asn_DEF_PDUSessionResourceSetupRequestTransfer, t);
+    return out;
+}
+
 } // namespace
 
 TEST(SmfN2SetupTransfer, EncodesTheMandatoryIesAndTheGivenQosFlow) {
@@ -269,11 +295,52 @@ TEST(SmfN2SetupTransfer, EncodesTheMandatoryIesAndTheGivenQosFlow) {
     EXPECT_FALSE(without_ambr->ambr_dl_bps.has_value());
     EXPECT_EQ(without_ambr->qfi, 5);
 
+    // ADR-1019: what the gNB does with the user data on the radio (IE 138).
+    using Need = smf::n2::SetupRequestTransferInput::Security::Need;
+    EXPECT_FALSE(security_of(bytes).has_value());
+    const auto told = [&](Need integrity, Need confidentiality, bool full_rate) {
+        in.security = {.integrity = integrity,
+                       .confidentiality = confidentiality,
+                       .integrity_at_full_rate = full_rate};
+        return security_of(smf::n2::encode_setup_request_transfer(in));
+    };
+    EXPECT_EQ(told(Need::Preferred, Need::Required, false),
+              (std::array<long, 3>{IntegrityProtectionIndication_preferred,
+                                   ConfidentialityProtectionIndication_required,
+                                   MaximumIntegrityProtectedDataRate_bitrate64kbs}));
+    EXPECT_EQ(told(Need::Required, Need::NotNeeded, true),
+              (std::array<long, 3>{IntegrityProtectionIndication_required,
+                                   ConfidentialityProtectionIndication_not_needed,
+                                   MaximumIntegrityProtectedDataRate_maximum_UE_rate}));
+    EXPECT_EQ(told(Need::NotNeeded, Need::Preferred, true),
+              (std::array<long, 3>{IntegrityProtectionIndication_not_needed,
+                                   ConfidentialityProtectionIndication_preferred,
+                                   -1}));
+
     // ADR-0881: the gNB is told the type that the session has.
     in.pdu_session_type = PDUSessionType_ipv4v6;
     const auto dual = decode_transfer(smf::n2::encode_setup_request_transfer(in));
     ASSERT_TRUE(dual.has_value());
     EXPECT_EQ(dual->pdu_session_type, PDUSessionType_ipv4v6);
+}
+
+// ADR-1019, TS 33.501 6.6.1: the subscription first, then the SMF's own setting.
+TEST(SmfN2SetupTransfer, TheUserPlaneSecurityPolicyOfASession) {
+    const json local{{{"dnn", "ims"}, {"integrity", "REQUIRED"}, {"confidentiality", "REQUIRED"}},
+                     {{"dnn", "*"}, {"integrity", "PREFERRED"}, {"confidentiality", "REQUIRED"}}};
+    const json of_udm{{"upIntegr", "NOT_NEEDED"}, {"upConfid", "PREFERRED"}};
+    const json subscribed{{{"dnnConfigurations", {{"internet", {{"upSecurity", of_udm}}}}}}};
+    EXPECT_EQ(smf::up_security_of(subscribed, "internet", local), of_udm);
+    EXPECT_EQ(smf::up_security_of(json{{"individualSmSubsData", subscribed}}, "internet", local),
+              of_udm);
+    const json required{{"upIntegr", "REQUIRED"}, {"upConfid", "REQUIRED"}};
+    const json preferred{{"upIntegr", "PREFERRED"}, {"upConfid", "REQUIRED"}};
+    EXPECT_EQ(smf::up_security_of(subscribed, "ims", local), required);
+    EXPECT_EQ(smf::up_security_of(json(), "internet", local), preferred);
+    auto unusable = subscribed;
+    unusable[0]["dnnConfigurations"]["internet"]["upSecurity"] = {{"upIntegr", "SOMETIMES"}};
+    EXPECT_EQ(smf::up_security_of(unusable, "internet", local), preferred);
+    EXPECT_TRUE(smf::up_security_of(json(), "internet", json::array()).is_null());
 }
 
 TEST(SmfN2SetupTransfer, EstablishmentN1N2CarriesN2SmInfoMatchingTheHandoverTransfer) {

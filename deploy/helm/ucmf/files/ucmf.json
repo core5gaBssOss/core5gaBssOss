@@ -7,7 +7,7 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://ucmf:7835",
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
   "state_name": "ucmf",
@@ -19,5 +19,7 @@
   "subscription_max_lifetime_seconds": 86400,
   "oauth2_required": true,
   "redis_user": "ucmf",
-  "redis_password_file": "/build/certs/ucmf/valkey.password"
+  "redis_password_file": "/build/certs/ucmf/valkey.password",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
 }

@@ -87,6 +87,7 @@ protected:
         // Configuration, not code (ADR-0798): only the FQDN map; no default USS.
         ::setenv("NEF_USS_BASE_URLS", json{{kUssFqdn, uss_.base()}}.dump().c_str(), 1);
         ::setenv("NEF_USS_DEFAULT_BASE_URL", "", 1);
+        ::setenv("NEF_USS_CERTIFICATE_NAMES", json{{uss_.base(), "hello-nf"}}.dump().c_str(), 1);
         ::setenv("NEF_USS_RESPONSE_TIMEOUT_MS", "1500", 1);
         nrf_ = std::make_unique<nf_test::SpawnedProcess>(NRF_PATH);
         ASSERT_GT(nrf_->pid(), 0);
@@ -102,6 +103,7 @@ protected:
         nrf_.reset();
         ::unsetenv("NEF_USS_BASE_URLS");
         ::unsetenv("NEF_USS_DEFAULT_BASE_URL");
+        ::unsetenv("NEF_USS_CERTIFICATE_NAMES");
         ::unsetenv("NEF_USS_RESPONSE_TIMEOUT_MS");
     }
 
@@ -204,6 +206,20 @@ TEST_F(NefUasUuaa, TwoRoundTripsToTheUssThenAuthSuccessWithTheNefsNotifyCorrId) 
     }
     EXPECT_EQ(got[0].binary_parts[0].body, "uuaa-request");
     EXPECT_EQ(got[1].binary_parts[0].body, "uuaa-response");
+
+    // TS 33.256 5.2.1.5 step 2: another holder of a certificate of this CA may not, with the
+    // correlation ID or without it.
+    for (const bool with_id : {true, false}) {
+        json stranger{{"gpsi", kGpsi}, {"serviceLevelId", kSlId}, {"notifyType", "REVOKE"}};
+        if (with_id) {
+            stranger["notifyCorrId"] = r2.value("notifyCorrId", "");
+        }
+        EXPECT_EQ(
+            nf_test::UssTestDouble::notify(got[0].root.value("notifyUri", ""), stranger, {}, "smf")
+                .status,
+            404);
+    }
+    EXPECT_TRUE(amf_.bodies().empty());
 
     // TS 29.256 5.2.2.3.1: the USS revokes; the consumer gets AuthNotification REVOKE.
     const auto notify =

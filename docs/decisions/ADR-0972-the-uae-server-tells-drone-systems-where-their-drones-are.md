@@ -50,3 +50,5 @@ a scripted drone system: places and a lost connection are told, only near drones
 subscriptions and places outlast a restart, wrong requests and callers are refused. The first run found a crash
 at shutdown (a worker used the tracker after its end), which is corrected. Not verified: real drones, the whole
 way from a phone or gNB to the notice, Helm and Compose beyond their syntax, the operator screens in a browser.
+
+**Update 2026-12-30:** ADR-0996 brings the five APIs that were missing.

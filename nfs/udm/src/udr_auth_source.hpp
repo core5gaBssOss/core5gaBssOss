@@ -21,6 +21,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "aka_crypto/key_ring.hpp"
 #include "stores.hpp"
 
 namespace udm {
@@ -40,7 +41,8 @@ class UdrAuthSubscriptionSource {
 public:
     UdrAuthSubscriptionSource(sbi_core::http2::Client& client,
                               sbi_core::OAuth2Client& oauth,
-                              std::string udr_base_url);
+                              std::string udr_base_url,
+                              std::optional<aka_crypto::KeyRing> sim_keys);
 
     // Returns the subscriber's data with the SQN to use for the FIRST of `count` vectors, and
     // atomically advances the stored SQN by `count` (vector i uses sqn_add(returned.sqn, i)).
@@ -66,6 +68,7 @@ private:
                                                            const aka_crypto::Sqn& new_sqn);
     std::string resource_url(const std::string& supi) const;
 
+    std::optional<aka_crypto::KeyRing> sim_keys_; // ADR-1018
     sbi_core::http2::Client& client_;
     sbi_core::OAuth2Client& oauth_;
     std::string udr_base_url_;

@@ -94,7 +94,8 @@ RUN --mount=type=cache,id=vcpkg-bincache,target=/root/.cache/vcpkg-bincache,shar
 
 FROM ubuntu:26.04 AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -108,4 +109,8 @@ EXPOSE 7777/tcp 9464/tcp
 # scripts/gen-lab-pki.sh) -- consistent with this being a lab image, not a real deployment with a
 # provisioned PKI. Mount /build/certs as a volume to persist across restarts if that matters for a
 # given lab run; ephemeral-per-container is the default and is fine for most uses.
+# ADR-1021: not root. Group 0 reads the key files (0640).
+RUN install -d -o 10001 -g 0 -m 0770 /build/certs
+USER 10001:0
+
 ENTRYPOINT ["/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"]

@@ -10,6 +10,7 @@
 #include "sc.hpp"
 #include "sms_core/sms.hpp"
 #include "store.hpp"
+#include "text.hpp"
 #include "tpdu.hpp"
 
 #include <gtest/gtest.h>
@@ -242,4 +243,32 @@ TEST(SmscStore, HexRoundTrip) {
     EXPECT_EQ(smsc::from_hex("000AFF91"), b);
     EXPECT_THROW(smsc::from_hex("0"), std::invalid_argument);
     EXPECT_THROW(smsc::from_hex("zz"), std::invalid_argument);
+}
+
+// ADR-1011: TS 23.038 6.1.2.1.1 packing, and UCS2 as phones also send it.
+TEST(SmscText, IsPackedAndReadBack) {
+    const auto hello = smsc::encode_text("hellohello");
+    ASSERT_TRUE(hello.has_value());
+    EXPECT_EQ(hello->septets, 10);
+    EXPECT_EQ(hello->user_data, kUserData);
+    std::string all = "@$_\n";
+    for (char c = ' '; c < 'z'; ++c) {
+        if (std::string("[\\]^`").find(c) == std::string::npos) {
+            all += c;
+        }
+    }
+    const auto packed = smsc::encode_text(all);
+    ASSERT_TRUE(packed.has_value());
+    smsc::Submit submit;
+    submit.user_data_length = packed->septets;
+    submit.user_data = packed->user_data;
+    EXPECT_EQ(smsc::read_text(submit), all);
+    submit.data_coding_scheme = 0x08;
+    submit.user_data = {0x00, '1', 0x20, 0xAC};
+    EXPECT_EQ(smsc::read_text(submit), "1?");
+    submit.user_data_header = true;
+    EXPECT_FALSE(smsc::read_text(submit).has_value());
+    EXPECT_FALSE(smsc::encode_text("").has_value());
+    EXPECT_FALSE(smsc::encode_text("{").has_value());
+    EXPECT_FALSE(smsc::encode_text(std::string(161, 'a')).has_value());
 }

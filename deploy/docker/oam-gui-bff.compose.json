@@ -14,7 +14,7 @@
   "client_cert_path": "/build/certs/oam-gui-bff/cert.pem",
   "client_key_path": "/build/certs/oam-gui-bff/key.pem",
   "service_ca_path": "/build/certs/ca/ca.crt",
-  "iam_database_url": "postgresql://oam_gui_bff@postgres-chf:5432/operator_iam",
+  "iam_database_url": "postgresql://oam_gui_bff@postgres-chf:5432,postgres-chf-2:5432/operator_iam?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/oam-gui-bff/cert.pem&sslkey=/build/certs/oam-gui-bff/key.pem",
   "iam_db_pool_size": 8,
   "audit_chain_key": "oam-gui-bff-1",
   "oidc": {
@@ -42,7 +42,9 @@
     "config_dir": "/build/config",
     "schema_dir": "/build/gui/web/src/schemas/nf-config",
     "editable": [
-      "product-catalog"
+      "*"
     ]
-  }
+  },
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

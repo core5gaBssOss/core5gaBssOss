@@ -40,6 +40,8 @@ TEST(PolicyCounter, AMonthlyCounterRestartsInUtc) {
     counter.monthly = true;
     EXPECT_EQ(chf::counter_period(counter, 1798761599), "2026-12"); // 2026-12-31T23:59:59Z
     EXPECT_EQ(chf::counter_period(counter, 1798761600), "2027-01");
+    EXPECT_EQ(chf::counter_period_end(counter, 1798761599), 1798761600);
+    EXPECT_EQ(chf::counter_period_end(counter, 1798761600), 1798761600 + 31 * 86400);
 }
 
 TEST(PolicyCounter, AnUnusableConfigurationIsRefused) {

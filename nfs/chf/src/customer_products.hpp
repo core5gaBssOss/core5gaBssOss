@@ -25,6 +25,9 @@ struct CustomerProfile {
     std::vector<std::string> offering_ids;
     // ADR-0986: when those that were bought for a time end.
     std::map<std::string, std::time_t> ends;
+    // ADR-1006: the purchases of an offering whose included amounts this customer uses, the one
+    // that ends first before the others.
+    std::map<std::string, std::vector<std::string>> purchases;
 };
 
 struct ProductCharge {

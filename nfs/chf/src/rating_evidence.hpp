@@ -9,6 +9,7 @@
 
 #include "cdr.hpp"
 #include "rating_decision_store.hpp"
+#include "settlement.hpp"
 #include "usage_settlement.hpp"
 
 // ADR-0867: everything the amount of a session was calculated from, kept with its rating decisions,
@@ -16,6 +17,12 @@
 namespace chf {
 
 inline constexpr const char* kSettlementRule = "session-settlement";
+
+// ADR-1006: units held in the balance of an included amount.
+struct IncludedHold {
+    std::string bucket;
+    double units = 0.0;
+};
 
 // The inputs of proportional_debit at the end of a session. `used_*` is what the consumer reported;
 // the pooling rates (ADR-0330) are 0 when the price has none.
@@ -30,6 +37,15 @@ struct SettlementInputs {
     double used_time = 0.0;
     double pool_octets_per_second = 0.0;
     double pool_octets_per_service_unit = 0.0;
+    double charged_part = 1.0; // ADR-1003: of the price, 0 to 1
+    double free_below = 0.0;   // ADR-1003: seconds; a shorter use is free
+    double share = 0.0;        // ADR-1001: the part of the cost that share_to gets, 0 to 1
+    std::string share_to;
+    // ADR-1006: units that the product includes. They are used first and cost nothing; `granted_*`
+    // and `reserved` are only of what came after them. One hold for each balance, first used first.
+    double included = 0.0;
+    std::string included_unit; // octets, seconds or units
+    std::vector<IncludedHold> holds;
 };
 
 // ADR-0890: what a session was granted (ChargingDataStore::get_grants); used_* are 0. `groups` is
@@ -47,6 +63,16 @@ std::vector<SettlementInputs> settlement_parts(const SessionGrants& grants, cons
 // What the session costs.
 double settlement_amount(const SettlementInputs& in);
 double settlement_amount(const std::vector<SettlementInputs>& parts);
+
+// ADR-1006: how many of the included units were used, and the same for each balance they are of.
+double included_used(const SettlementInputs& in);
+std::vector<IncludedHold> included_debits(const std::vector<SettlementInputs>& parts);
+
+// Of an event, which is over when it is charged: all that it holds.
+std::vector<SettlementInputs> all_included_used(const SessionGrants& grants);
+
+// ADR-1001: what each other party gets of the cost of these parts.
+std::vector<Share> shares_of(const std::vector<SettlementInputs>& parts);
 
 // ADR-0949: what a rating group used and cost in a session that ended. The volumes add up to
 // `used.volume` and the costs to settlement_amount(parts).

@@ -80,6 +80,7 @@
 
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/background.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -127,6 +128,7 @@
 #include "dn_performance.hpp"
 #include "feature_store.hpp"
 #include "li_poi.hpp"
+#include "location_facts.hpp"
 #include "ml_consumer.hpp"
 #include "ml_store.hpp"
 #include "model_runtime.hpp"
@@ -1433,6 +1435,9 @@ int main() {
         .key_path = CERTS_DIR "/nwdaf/key.pem",
         .ca_path = CERTS_DIR "/ca/ca.crt",
     };
+    // ADR-1004: the load of the slices, for prices that depend on it.
+    const auto charging_facts =
+        sbi_core::make_charging_facts(config, "nwdaf", instance_id, nrf_base, client_tls);
     sbi_core::http2::Client client(std::move(client_tls));
     sbi_core::OAuth2Client oauth(
         client, nrf_base + "/oauth2/token", instance_id, "nnrf-disc", "NRF");
@@ -2407,6 +2412,14 @@ int main() {
         }
     };
 
+    const auto location_settings =
+        nwdaf::parse_location_facts(nf_config::require<json>(config, "location_facts"));
+    if (!location_settings.has_value()) {
+        nf_config::fatal("nwdaf: location_facts: " + location_settings.error());
+    }
+    nwdaf::LocationFacts location_facts(*location_settings);
+    std::mutex location_facts_mutex;
+
     // ---- inbound: what the Messaging Framework delivers for a collection --------------------
     server.add_route(
         "POST",
@@ -2441,6 +2454,14 @@ int main() {
                             ++n;
                             if (source == kAmfSource) {
                                 collected.append(kAmfSource, r);
+                                if (charging_facts != nullptr) { // ADR-1012
+                                    const std::lock_guard lock(location_facts_mutex);
+                                    for (auto& f : location_facts.after(
+                                             r, std::chrono::system_clock::now())) {
+                                        charging_facts->tell(
+                                            f.supi, f.name, std::move(f.value), f.until);
+                                    }
+                                }
                                 continue;
                             }
                             for (const auto& counts : nwdaf::signalling_counts(r)) { // ADR-0946
@@ -2469,6 +2490,28 @@ int main() {
                         for (const auto& r : dn.at("nsacfEventNotifs")) {
                             collected.append(kNsacfSource, r);
                             ++n;
+                        }
+                        if (charging_facts != nullptr) { // ADR-1004: of the last few periods
+                            const auto now = std::chrono::system_clock::now();
+                            std::vector<json> reports;
+                            for (const auto& e : collected.events(
+                                     kNsacfSource,
+                                     now - std::chrono::seconds(
+                                               3 * analytics.nsacf_report_period_seconds),
+                                     now)) {
+                                reports.push_back(e.event);
+                            }
+                            for (const auto& load :
+                                 nwdaf::slice_loads(reports, analytics.slice_quotas, {})) {
+                                const auto subject = "slice-" + nwdaf::slice_key(load.snssai);
+                                charging_facts->tell(subject, "slice-load", load.level);
+                                if (!load.ues.empty()) {
+                                    charging_facts->tell(
+                                        subject,
+                                        "slice-ues",
+                                        static_cast<std::int64_t>(load.ues.back()));
+                                }
+                            }
                         }
                     } catch (const std::exception& e) {
                         return sbi_core::http2::problem_response(
@@ -2553,6 +2596,30 @@ int main() {
                 collected.append(kSmfQosMonSource, report);
             }
             collected_counter->Add(reports.size());
+            if (charging_facts != nullptr && !reports.empty()) { // ADR-1008: an estimate
+                const auto now = std::chrono::system_clock::now();
+                const auto window = collected.window();
+                std::vector<json> lately;
+                for (const auto& e : collected.events(kSmfQosMonSource, now - window, now)) {
+                    lately.push_back(e.event);
+                }
+                for (const auto& slice :
+                     nwdaf::energy_efficiency(lately,
+                                              std::nullopt,
+                                              energy_model,
+                                              std::chrono::duration<double>(window).count())) {
+                    if (slice.efficiency_bit_per_joule > 0.0) {
+                        constexpr double kBitsPerGb = 8e9;
+                        constexpr double kJoulesPerWh = 3600.0;
+                        charging_facts->tell(
+                            "slice-" + nwdaf::slice_key(slice.snssai.get<sbi_gen::Snssai>()),
+                            "wh-per-gb",
+                            std::round(100.0 * kBitsPerGb / slice.efficiency_bit_per_joule /
+                                       kJoulesPerWh) /
+                                100.0);
+                    }
+                }
+            }
             if (!reports.empty()) {
                 spdlog::info("nwdaf: collected {} QOS_MON report(s) from the SMF", reports.size());
             }
@@ -3669,6 +3736,51 @@ int main() {
                                nwdaf_info,
                                service_names);
     std::thread usage_thread([&] { usage.run(running, pause); });
+    // ADR-1011: whose use looks strange, by ABNORMAL_BEHAVIOUR. The CHF decides what follows.
+    const auto strange_use = nf_config::require<json>(config, "strange_use");
+    const bool tells_strange_use =
+        charging_facts != nullptr && nf_config::require<bool>(strange_use, "enabled");
+    const auto strange_period =
+        std::max<std::int64_t>(1, nf_config::require<std::int64_t>(strange_use, "period_seconds"));
+    const auto strange_level = nf_config::require<std::int64_t>(strange_use, "min_exception_level");
+    std::thread strange_use_thread([&] {
+        while (tells_strange_use && pause(strange_period)) {
+            try {
+                std::optional<sbi_gen::AnalyticsData_Nnwdaf_AnalyticsInfo> found;
+                {
+                    const std::lock_guard lock(client_mutex);
+                    found = compute(sbi_gen::NwdafEvent::ABNORMAL_BEHAVIOUR,
+                                    std::nullopt,
+                                    std::nullopt,
+                                    std::nullopt,
+                                    analytics,
+                                    client,
+                                    oauth,
+                                    nrf_base,
+                                    features,
+                                    features_mutex,
+                                    collected,
+                                    ml,
+                                    &usage);
+                }
+                if (!found.has_value() || !found->abnorBehavrs.has_value()) {
+                    continue;
+                }
+                const auto until =
+                    std::chrono::system_clock::now() + std::chrono::seconds(2 * strange_period);
+                for (const auto& one : *found->abnorBehavrs) {
+                    if (one.supis.has_value() &&
+                        one.excep.excepLevel.value_or(0) >= strange_level) {
+                        for (const auto& supi : *one.supis) {
+                            charging_facts->tell(supi, "use-looks-strange", true, until);
+                        }
+                    }
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("nwdaf: strange use is not looked for this time: {}", e.what());
+            }
+        }
+    });
     // ADR-0369: the AnLF's ML-model subscription holder, and the MTLF's training loop.
     std::thread ml_thread([&] {
         if (ml) {
@@ -3905,6 +4017,7 @@ int main() {
     nwdaf::stop_training();
     notifier.join();
     usage_thread.join();
+    strange_use_thread.join();
     ml_thread.join(); // unsubscribes at the MTLF when this replica holds the subscription
     accuracy_thread.join();
     mtlf_thread.join(); // before the stores go

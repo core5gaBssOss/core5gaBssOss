@@ -56,7 +56,12 @@ CustomerProfile customer_profile_from(const json& subscriber,
             if (!at.has_value()) { // not without an end: it would be free for ever
                 profile.offering_ids.pop_back();
                 spdlog::warn("chf: a product of the customer has an unusable endDate");
-            } else if (auto& known = profile.ends[id]; *at > known) {
+                continue;
+            }
+            if (const auto of = product.value("includedOf", std::string()); is_safe_supi(of)) {
+                profile.purchases[id].push_back(of);
+            }
+            if (auto& known = profile.ends[id]; *at > known) {
                 known = *at; // bought twice
             }
         }

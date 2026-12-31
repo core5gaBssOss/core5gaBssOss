@@ -77,7 +77,8 @@ RUN --mount=type=cache,id=vcpkg-bincache,target=/root/.cache/vcpkg-bincache,shar
 
 FROM ubuntu:26.04 AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -85,5 +86,8 @@ WORKDIR /build
 COPY --from=builder /build/build/bss/subscriber-management/subscriber-management /build/subscriber-management
 
 EXPOSE 7787/tcp 9475/tcp
+
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
 
 ENTRYPOINT ["/build/subscriber-management"]

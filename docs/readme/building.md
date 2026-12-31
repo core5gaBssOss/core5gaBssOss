@@ -74,8 +74,10 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    mmsc (multimedia messages between phones, charged on N100),
                    ees (application servers near the phones, charged on N49),
                    ddnmf (phones find each other nearby with ProSe, charged on N48),
-                   uae (tells drone operators where their drones are and which are near),
-                   vae (tells V2X services which vehicles are near and where a service is offered),
+                   uae (tells drone operators where their drones are and which are near, and sends their
+                   settings, warnings and no-transmit zones to the drones),
+                   vae (tells V2X services which vehicles are near and where a service is offered, and sends their
+                   messages, sessions and radio settings to the vehicles),
                    aiotf (finds, reads and writes tags without a battery, Ambient IoT),
                    adm (the data and the keys of those tags),
                    ucmf (short IDs for the radio capabilities of phones),
@@ -86,7 +88,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    li-admf, li-mdf, li-mdf3. nfs/hello-nf is a Phase 0 throwaway, not a real NF.
 bss/<service>/     Standalone TM Forum ODA-layer services (not 3GPP NFs, no NRF registration):
                    product-catalog (TMF620), balance-management (TMF654), subscriber-management
-                   (TMF632), roaming-interconnect (TMF651), provisioning.
+                   (TMF632), roaming-interconnect (TMF651), provisioning, node-config (the settings of all nodes, ADR-1022).
 libs/bss-sid/      Shared TM Forum SID DTOs/mapping code bss/ services and nfs/chf link against.
 libs/aka-crypto/   5G-AKA/EAP-AKA' crypto (Milenage, KDF) and real SUCI de-concealment (ECIES
                    Profile A/B, TS 33.501 Annex C) -- both independently verified against real,

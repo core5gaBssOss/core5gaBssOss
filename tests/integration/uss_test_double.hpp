@@ -92,8 +92,9 @@ public:
     // TS 29.255 4.2.2.3: POST a ReauthRevokeNotify to the notifyUri the NEF gave.
     static sbi_core::http2::ClientResponse notify(const std::string& notify_uri,
                                                   nlohmann::json reauth_revoke_notify,
-                                                  const std::string& payload = {}) {
-        sbi_core::http2::Client client(tls());
+                                                  const std::string& payload = {},
+                                                  const std::string& as = "hello-nf") {
+        sbi_core::http2::Client client(tls(as));
         sbi_core::http2::ClientRequest req;
         req.method = "POST";
         req.url = notify_uri;
@@ -130,10 +131,10 @@ public:
         return r;
     }
 
-    static sbi_core::http2::TlsConfig tls() {
+    static sbi_core::http2::TlsConfig tls(const std::string& who = "hello-nf") {
         return sbi_core::http2::TlsConfig{
-            .cert_path = CERTS_DIR "/hello-nf/cert.pem",
-            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .cert_path = CERTS_DIR "/" + who + "/cert.pem",
+            .key_path = CERTS_DIR "/" + who + "/key.pem",
             .ca_path = CERTS_DIR "/ca/ca.crt",
         };
     }

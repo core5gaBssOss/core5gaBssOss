@@ -2,6 +2,9 @@
 
 #include "sbi_core/datetime.hpp"
 
+#include <charconv>
+#include <string_view>
+
 namespace nrf {
 
 NfRegistry::NfRegistry(nf_config::StateMap* state) : state_(state) {
@@ -207,20 +210,45 @@ std::vector<SubscriptionRegistry::Subscriber> SubscriptionRegistry::active(std::
     return result;
 }
 
-std::string StoredSearchStore::put(nlohmann::json nf_instances) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const std::string id = "search-" + std::to_string(next_id_++);
-    results_.emplace(id, std::move(nf_instances));
-    return id;
+namespace {
+constexpr std::string_view kSearch = "search-";
 }
 
-std::optional<nlohmann::json> StoredSearchStore::get(const std::string& search_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto it = results_.find(search_id);
-    if (it == results_.end()) {
+std::string StoredSearchStore::put(nlohmann::json nf_instances, Clock::time_point now) {
+    const std::lock_guard lock(mutex_);
+    const auto number = next_id_++;
+    results_.emplace(number, Result{std::move(nf_instances), now + kSearchValidity});
+    forget(now);
+    return std::string(kSearch) + std::to_string(number);
+}
+
+std::optional<nlohmann::json> StoredSearchStore::get(const std::string& search_id,
+                                                     Clock::time_point now) {
+    std::uint64_t number = 0;
+    if (!search_id.starts_with(kSearch)) {
         return std::nullopt;
     }
-    return std::make_optional(it->second);
+    const auto* const end = search_id.data() + search_id.size();
+    const auto read = std::from_chars(search_id.data() + kSearch.size(), end, number);
+    if (read.ec != std::errc() || read.ptr != end) {
+        return std::nullopt;
+    }
+    const std::lock_guard lock(mutex_);
+    forget(now);
+    const auto it = results_.find(number);
+    return it == results_.end() ? std::nullopt : std::optional(it->second.nf_instances);
+}
+
+std::size_t StoredSearchStore::size() {
+    const std::lock_guard lock(mutex_);
+    return results_.size();
+}
+
+void StoredSearchStore::forget(Clock::time_point now) {
+    while (!results_.empty() &&
+           (results_.size() > most_ || results_.begin()->second.until <= now)) {
+        results_.erase(results_.begin());
+    }
 }
 
 } // namespace nrf

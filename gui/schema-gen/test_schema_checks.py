@@ -20,6 +20,8 @@ TMF_SCHEMA = "gui/web/src/schemas/tmf620.derived.json"
 COPY = [
     "bss/provisioning/src/provisioning_store.cpp",
     "bss/provisioning/src/customer_change.cpp",
+    "bss/provisioning/src/included_amounts.cpp",
+    "libs/bss-sid/include/bss_sid/included_amount.hpp",
     "gui/web/src/schemas/provisioning-customer-change.schema.json",
     "bss/provisioning/src/company_limits.cpp",
     "gui/web/src/schemas/provisioning-company-limit.schema.json",

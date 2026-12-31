@@ -100,6 +100,8 @@ add_executable(integration_tests
     test_udr_oam_provisioning.cpp
     test_customer_orders.cpp
     test_company_limits.cpp
+    test_purse.cpp
+    test_included_amount.cpp
     test_udm_ueau_from_udr.cpp
     test_udm_udr_overload.cpp
     test_udm_invalid_params.cpp
@@ -111,9 +113,10 @@ add_executable(integration_tests
     # ADR-0382: the OAM provisioning validator + its store, compiled in (udr is an executable).
     ${CMAKE_SOURCE_DIR}/nfs/udr/src/oam_provisioning.cpp
     ${CMAKE_SOURCE_DIR}/nfs/udr/src/stores.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/udr/src/sim_keys.cpp
     test_smf_handover_n2sminfo.cpp
     test_smf_n2sminfo_dispatch.cpp
-    test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smf/src/session_subscription.cpp test_smf_n2_setup_transfer.cpp ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp
     test_smf_charging_update_queue.cpp
     test_smf_dl_data_paging.cpp
     test_smf_n4_identity.cpp
@@ -150,6 +153,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/usage_settlement.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/reference_numbers.cpp
     test_charging_scope.cpp
+    test_charging_condition.cpp
     test_catalog_candidates.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/catalog_candidates.cpp
     test_smf_pdu_session_charging_info.cpp
@@ -175,6 +179,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_condition.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp
     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src/agent_scope.cpp
@@ -232,6 +237,9 @@ set_source_files_properties(test_smf_n2_setup_transfer.cpp PROPERTIES
 # ADR-0668: the SMF's per-ChargingDataRef charging queue (header-only charging_update_queue.hpp).
 set_source_files_properties(test_smf_charging_update_queue.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
+# ADR-1017: the test phones conceal their identity with the public keys of gen-lab-pki.sh.
+set_source_files_properties(ue_nas_driver.cpp PROPERTIES
+    COMPILE_DEFINITIONS HOME_NETWORK_KEYS="${CMAKE_SOURCE_DIR}/certs/udm")
 # ADR-0643: the AMF's PDU Session Resource Setup codec (nfs/amf/src/pdu_session_resource_setup.*).
 set_source_files_properties(test_smf_handover.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/smf/src)
@@ -275,6 +283,8 @@ target_compile_definitions(integration_tests PRIVATE
     UDR_PATH="$<TARGET_FILE:udr>"
     AUSF_PATH="$<TARGET_FILE:ausf>"
     PCF_PATH="$<TARGET_FILE:pcf>"
+    PCF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/pcf.json"
+    UDM_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/udm.json"
     CHF_PATH="$<TARGET_FILE:chf>"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
@@ -634,13 +644,15 @@ gtest_discover_tests(uae_tests PROPERTIES TIMEOUT 300)
 
 # ADR-0978: the VAE server for vehicles, in the same way (VAE_REDIS_URL).
 add_executable(vae_tests test_vae.cpp)
-target_link_libraries(vae_tests PRIVATE sbi_core redis++::redis++_static GTest::gtest_main)
-add_dependencies(vae_tests nrf nef vae)
+target_link_libraries(vae_tests PRIVATE vae_core GTest::gtest_main)
+add_dependencies(vae_tests nrf nef aanf vae)
 target_compile_definitions(vae_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     VAE_PATH="$<TARGET_FILE:vae>"
+    AANF_PATH="$<TARGET_FILE:aanf>"
+    AANF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/aanf.json"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     VAE_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/vae.json"
 )
@@ -697,11 +709,12 @@ gtest_discover_tests(ddnmf_tests PROPERTIES TIMEOUT 300)
 add_executable(nef_charging_integration_tests test_nef_charging.cpp)
 target_link_libraries(nef_charging_integration_tests PRIVATE
     sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(nef_charging_integration_tests nrf nef chf)
+add_dependencies(nef_charging_integration_tests nrf nef chf capif)
 target_compile_definitions(nef_charging_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CHF_PATH="$<TARGET_FILE:chf>"
+    CAPIF_PATH="$<TARGET_FILE:capif>"
     NEF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/nef.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nef_charging_integration_tests PROPERTIES TIMEOUT 300)
@@ -1112,18 +1125,20 @@ add_executable(chf_calls_integration_tests test_chf_ro_charging.cpp)
 target_link_libraries(chf_calls_integration_tests PRIVATE
     imsgwf_core product_catalog_store diameter_core ss7_core tcap_core cap_core tbcd_core sbi_core
     sbi_generated redis++::redis++_static libpqxx::pqxx GTest::gtest GTest::gtest_main)
-add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management)
+add_dependencies(chf_calls_integration_tests nrf chf product-catalog balance-management
+    subscriber-management)
 target_compile_definitions(chf_calls_integration_tests PRIVATE
     CHF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/chf.json"
     NRF_PATH="$<TARGET_FILE:nrf>"
     CHF_PATH="$<TARGET_FILE:chf>"
     PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
     BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
+    SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(chf_calls_integration_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0954: background work goes on after a store restarted -- real NRF, ADRF.
-add_executable(store_restart_tests test_store_restart.cpp)
+add_executable(store_restart_tests test_store_restart.cpp test_valkey_failover.cpp)
 target_link_libraries(store_restart_tests PRIVATE sbi_core nf_config redis++::redis++_static GTest::gtest GTest::gtest_main)
 add_dependencies(store_restart_tests nrf adrf)
 target_compile_definitions(store_restart_tests PRIVATE
@@ -1282,11 +1297,17 @@ target_compile_definitions(spawn_guard_tests PRIVATE
 gtest_discover_tests(spawn_guard_tests PROPERTIES TIMEOUT 120)
 # ADR-0794: the CAPIF core function, PR 1 (Provider and Invoker Management) -- a real capif process
 # over TLS 1.3 HTTP/2. Needs Valkey (CAPIF_REDIS_URL) and scripts/gen-lab-pki.sh capif.
-add_executable(capif_integration_tests test_capif.cpp)
+add_executable(capif_integration_tests test_capif.cpp test_capif_access.cpp
+    test_capif_nef.cpp test_capif_owner_and_peers.cpp)
 target_link_libraries(capif_integration_tests PRIVATE sbi_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(capif_integration_tests capif)
+add_dependencies(capif_integration_tests capif nef uae vae ees)
 target_compile_definitions(capif_integration_tests PRIVATE
     CAPIF_PATH="$<TARGET_FILE:capif>"
+    NEF_PATH="$<TARGET_FILE:nef>"
+    UAE_PATH="$<TARGET_FILE:uae>"
+    VAE_PATH="$<TARGET_FILE:vae>"
+    EES_PATH="$<TARGET_FILE:ees>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(capif_integration_tests PROPERTIES TIMEOUT 120)
 # ADR-0803: the SMF's usage reporting arithmetic (header-only nfs/smf/src/usage_reporting.hpp).
@@ -1390,6 +1411,20 @@ target_compile_definitions(nwdaf_sm_congestion_e2e_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(nwdaf_sm_congestion_e2e_tests PROPERTIES TIMEOUT 300)
+
+# ADR-1004: from the NSACF's counts through the NWDAF and the CHF to the price.
+add_executable(nwdaf_charging_facts_tests test_nwdaf_charging_facts.cpp)
+target_link_libraries(nwdaf_charging_facts_tests PRIVATE
+    sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(nwdaf_charging_facts_tests nrf nwdaf chf smf)
+target_compile_definitions(nwdaf_charging_facts_tests PRIVATE
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    NWDAF_PATH="$<TARGET_FILE:nwdaf>"
+    SMF_PATH="$<TARGET_FILE:smf>"
+    CHF_PATH="$<TARGET_FILE:chf>"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
+gtest_discover_tests(nwdaf_charging_facts_tests PROPERTIES TIMEOUT 120)
 
 # ADR-0921: the network time over the radio (N89) with scripted peers.
 add_executable(time_distribution_tests test_time_distribution.cpp
@@ -1655,6 +1690,7 @@ add_executable(amf_reallocation_tests test_amf_reallocation.cpp ngap_test_gnb.cp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/udm_registration.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/amf_reallocation.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/ue_context_transfer.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/amf/src/v2x.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/li_location.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/slice_admission.cpp
     ${CMAKE_SOURCE_DIR}/nfs/amf/src/pdu_session_resource_setup.cpp)

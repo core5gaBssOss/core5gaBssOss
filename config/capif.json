@@ -15,8 +15,18 @@
     {"iss": "capif-lab-credential-issuer", "public_key_path": "capif-issuer/public.pem"}
   ],
   "issued_cert_validity_hours": 720,
+  "token_private_key_path": "capif-token/private.pem",
+  "token_validity_seconds": 600,
   "supported_security_methods": ["PKI", "OAUTH"],
   "max_provider_domains": 1000,
   "max_api_invokers": 10000,
-  "max_service_apis": 10000
+  "max_service_apis": 10000,
+  "max_event_subscriptions": 1000,
+  "max_invocation_logs": 100000,
+  "resource_owner_functions": [],
+  "operators": ["oam-gui-bff"],
+  "peers": [],
+  "access_control_policies": [
+    {"apiName": "*", "apiInvokerId": "*", "allowedInvocationsPerSecond": 50}
+  ]
 }

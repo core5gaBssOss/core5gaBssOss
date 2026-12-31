@@ -4,6 +4,8 @@
 
 namespace capif {
 
+using nlohmann::json;
+
 namespace {
 
 const std::string kDomPrefix = "capif:provdom:";
@@ -14,6 +16,58 @@ const std::string kDomSet = "capif:provdoms";
 const std::string kInvokerSet = "capif:invokers";
 const std::string kApiPrefix = "capif:svcapi:";
 const std::string kApiSet = "capif:svcapis";
+const std::string kSecCtxPrefix = "capif:secctx:";
+const std::string kRevokedPrefix = "capif:revoked:";
+const std::string kSharedPrefix = "capif:shared:";
+const std::string kForeignPrefix = "capif:foreign:";
+const std::string kForeignSet = "capif:foreigns";
+const std::string kConsentPrefix = "capif:consent:";
+const std::string kCodePrefix = "capif:code:";
+const std::string kOwnerTokenPrefix = "capif:owner-tokens:";
+const std::string kEventPrefix = "capif:evsub:";
+const std::string kEventReportsPrefix = "capif:evsub-reports:";
+const std::string kEventSet = "capif:evsubs";
+const std::string kLogs = "capif:logs";
+const std::string kPolicyPrefix = "capif:acp:";
+
+std::optional<nlohmann::json> document(sw::redis::Redis& redis, const std::string& key) {
+    const auto v = redis.get(key);
+    if (!v) {
+        return std::nullopt;
+    }
+    auto j = nlohmann::json::parse(*v, nullptr, false);
+    if (j.is_discarded()) {
+        return std::nullopt;
+    }
+    return std::optional<nlohmann::json>(std::move(j));
+}
+
+// Every document whose ID is in `set`.
+std::vector<nlohmann::json>
+documents(sw::redis::Redis& redis, const std::string& set, const std::string& prefix) {
+    std::vector<std::string> ids;
+    redis.smembers(set, std::back_inserter(ids));
+    std::vector<nlohmann::json> out;
+    if (ids.empty()) {
+        return out;
+    }
+    std::vector<std::string> keys;
+    keys.reserve(ids.size());
+    for (const auto& id : ids) {
+        keys.push_back(prefix + id);
+    }
+    std::vector<sw::redis::OptionalString> values;
+    redis.mget(keys.begin(), keys.end(), std::back_inserter(values));
+    for (const auto& v : values) {
+        if (v) {
+            auto j = nlohmann::json::parse(*v, nullptr, false);
+            if (!j.is_discarded()) {
+                out.push_back(std::move(j));
+            }
+        }
+    }
+    return out;
+}
 
 // KEYS[1] the ID set, KEYS[2] the document key. ARGV[1] the limit, ARGV[2] the ID, ARGV[3] the
 // document. The count and the writes run as one script, so concurrent creates cannot both pass a
@@ -190,28 +244,196 @@ bool CapifStore::delete_service_api(const std::string& api_id) {
 }
 
 std::vector<nlohmann::json> CapifStore::service_apis() {
+    return documents(*redis_, kApiSet, kApiPrefix);
+}
+
+std::vector<nlohmann::json> CapifStore::invokers() {
+    return documents(*redis_, kInvokerSet, kInvokerPrefix);
+}
+
+void CapifStore::set_security_context(const std::string& invoker_id, const nlohmann::json& doc) {
+    redis_->set(kSecCtxPrefix + invoker_id, doc.dump());
+}
+
+std::optional<nlohmann::json> CapifStore::security_context(const std::string& invoker_id) {
+    return document(*redis_, kSecCtxPrefix + invoker_id);
+}
+
+bool CapifStore::delete_security_context(const std::string& invoker_id) {
+    return redis_->del(kSecCtxPrefix + invoker_id) == 1;
+}
+
+void CapifStore::add_revoked(const std::string& invoker_id, const std::set<std::string>& api_ids) {
+    if (!api_ids.empty()) {
+        redis_->sadd(kRevokedPrefix + invoker_id, api_ids.begin(), api_ids.end());
+    }
+}
+
+std::set<std::string> CapifStore::revoked(const std::string& invoker_id) {
+    std::set<std::string> out;
+    redis_->smembers(kRevokedPrefix + invoker_id, std::inserter(out, out.end()));
+    return out;
+}
+
+bool CapifStore::restore_revoked(const std::string& invoker_id, const std::string& api_id) {
+    return redis_->srem(kRevokedPrefix + invoker_id, api_id) > 0;
+}
+
+void CapifStore::delete_revoked(const std::string& invoker_id) {
+    redis_->del(kRevokedPrefix + invoker_id);
+}
+
+std::map<std::string, std::string> CapifStore::shared_at(const std::string& ccf_id) {
+    std::map<std::string, std::string> out;
+    redis_->hgetall(kSharedPrefix + ccf_id, std::inserter(out, out.end()));
+    return out;
+}
+
+void CapifStore::set_shared(const std::string& ccf_id,
+                            const std::string& api_id,
+                            const std::string& doc) {
+    redis_->hset(kSharedPrefix + ccf_id, api_id, doc);
+}
+
+void CapifStore::forget_shared(const std::string& ccf_id, const std::string& api_id) {
+    redis_->hdel(kSharedPrefix + ccf_id, api_id);
+}
+
+void CapifStore::set_foreign_invoker(const std::string& invoker_id, const json& doc) {
+    redis_->set(kForeignPrefix + invoker_id, doc.dump());
+    redis_->sadd(kForeignSet, invoker_id);
+}
+
+std::optional<json> CapifStore::foreign_invoker(const std::string& invoker_id) {
+    return document(*redis_, kForeignPrefix + invoker_id);
+}
+
+void CapifStore::delete_foreign_invoker(const std::string& invoker_id) {
+    redis_->del(kForeignPrefix + invoker_id);
+    redis_->srem(kForeignSet, invoker_id);
+}
+
+std::vector<json> CapifStore::foreign_invokers() {
+    return documents(*redis_, kForeignSet, kForeignPrefix);
+}
+
+void CapifStore::set_consent(const std::string& gpsi,
+                             const std::string& invoker_id,
+                             const std::string& doc) {
+    redis_->hset(kConsentPrefix + gpsi, invoker_id, doc);
+}
+
+std::map<std::string, std::string> CapifStore::consents(const std::string& gpsi) {
+    std::map<std::string, std::string> out;
+    redis_->hgetall(kConsentPrefix + gpsi, std::inserter(out, out.end()));
+    return out;
+}
+
+bool CapifStore::delete_consent(const std::string& gpsi, const std::string& invoker_id) {
+    return redis_->hdel(kConsentPrefix + gpsi, invoker_id) > 0;
+}
+
+void CapifStore::set_code(const std::string& code, const json& doc, std::chrono::seconds ttl) {
+    redis_->set(kCodePrefix + code, doc.dump(), ttl);
+}
+
+std::optional<json> CapifStore::take_code(const std::string& code) {
+    const auto text = redis_->command<sw::redis::OptionalString>("GETDEL", kCodePrefix + code);
+    return text ? std::optional<json>(std::in_place, json::parse(*text)) : std::nullopt;
+}
+
+void CapifStore::add_owner_token(const std::string& gpsi,
+                                 const std::string& invoker_id,
+                                 const std::string& token,
+                                 std::chrono::seconds ttl) {
+    const auto key = kOwnerTokenPrefix + gpsi + ":" + invoker_id;
+    redis_->lpush(key, token);
+    redis_->ltrim(key, 0, 999);
+    redis_->expire(key, ttl);
+}
+
+std::vector<std::string> CapifStore::take_owner_tokens(const std::string& gpsi,
+                                                       const std::string& invoker_id) {
+    const auto key = kOwnerTokenPrefix + gpsi + ":" + invoker_id;
+    std::vector<std::string> out;
+    redis_->lrange(key, 0, -1, std::back_inserter(out));
+    redis_->del(key);
+    return out;
+}
+
+bool CapifStore::create_event_subscription(const std::string& id,
+                                           const nlohmann::json& doc,
+                                           std::size_t limit) {
+    const std::vector<std::string> keys{kEventSet, kEventPrefix + id};
+    const std::vector<std::string> args{std::to_string(limit), id, doc.dump()};
+    return redis_->eval<long long>(kCreate, keys.begin(), keys.end(), args.begin(), args.end()) ==
+           1;
+}
+
+std::optional<nlohmann::json> CapifStore::event_subscription(const std::string& id) {
+    return document(*redis_, kEventPrefix + id);
+}
+
+bool CapifStore::replace_event_subscription(const std::string& id, const nlohmann::json& doc) {
+    return redis_->set(
+        kEventPrefix + id, doc.dump(), std::chrono::milliseconds(0), sw::redis::UpdateType::EXIST);
+}
+
+bool CapifStore::delete_event_subscription(const std::string& id) {
+    const bool existed = redis_->del(kEventPrefix + id) == 1;
+    redis_->del(kEventReportsPrefix + id);
+    redis_->srem(kEventSet, id);
+    return existed;
+}
+
+std::vector<nlohmann::json> CapifStore::event_subscriptions() {
     std::vector<std::string> ids;
-    redis_->smembers(kApiSet, std::back_inserter(ids));
+    redis_->smembers(kEventSet, std::back_inserter(ids));
     std::vector<nlohmann::json> out;
-    if (ids.empty()) {
-        return out;
-    }
-    std::vector<std::string> keys;
-    keys.reserve(ids.size());
     for (const auto& id : ids) {
-        keys.push_back(kApiPrefix + id);
-    }
-    std::vector<sw::redis::OptionalString> values;
-    redis_->mget(keys.begin(), keys.end(), std::back_inserter(values));
-    for (const auto& v : values) {
-        if (v) {
-            auto j = nlohmann::json::parse(*v, nullptr, false);
-            if (!j.is_discarded()) {
-                out.push_back(std::move(j));
-            }
+        if (auto doc = event_subscription(id)) {
+            (*doc)["id"] = id;
+            out.push_back(std::move(*doc));
         }
     }
     return out;
+}
+
+long long CapifStore::count_event_report(const std::string& id) {
+    return redis_->incr(kEventReportsPrefix + id);
+}
+
+void CapifStore::add_log(const nlohmann::json& doc, std::size_t limit) {
+    redis_->lpush(kLogs, doc.dump());
+    redis_->ltrim(kLogs, 0, static_cast<long long>(limit) - 1);
+}
+
+std::vector<nlohmann::json> CapifStore::logs(long long from, long long count) {
+    std::vector<std::string> raw;
+    redis_->lrange(kLogs, from, from + count - 1, std::back_inserter(raw));
+    std::vector<nlohmann::json> out;
+    out.reserve(raw.size());
+    for (const auto& r : raw) {
+        // An entry that does not parse keeps its place, so that a page never looks like the end.
+        out.push_back(nlohmann::json::parse(r, nullptr, false));
+    }
+    return out;
+}
+
+void CapifStore::set_told_policy(const std::string& api_id, const std::string& policy) {
+    redis_->set(kPolicyPrefix + api_id, policy);
+}
+
+std::optional<std::string> CapifStore::told_policy(const std::string& api_id) {
+    const auto v = redis_->get(kPolicyPrefix + api_id);
+    if (!v) {
+        return std::nullopt;
+    }
+    return *v;
+}
+
+void CapifStore::delete_told_policy(const std::string& api_id) {
+    redis_->del(kPolicyPrefix + api_id);
 }
 
 } // namespace capif

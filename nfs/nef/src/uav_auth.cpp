@@ -1,6 +1,7 @@
 #include "uav_auth.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace nef::uav {
 
@@ -71,6 +72,31 @@ std::optional<std::string> resolve_uss(const UssRouting& routing,
         return routing.default_base_url;
     }
     return std::nullopt;
+}
+
+bool is_uss(const UssRouting& routing,
+            const std::string& uss_base_url,
+            const std::vector<std::string>& certificate_names) {
+    std::string name;
+    if (const auto it = routing.certificate_name_by_base_url.find(uss_base_url);
+        it != routing.certificate_name_by_base_url.end()) {
+        name = it->second;
+    } else {
+        const auto scheme = uss_base_url.find("://");
+        const auto begin = scheme == std::string::npos ? 0 : scheme + 3;
+        name = uss_base_url.substr(begin, uss_base_url.find_first_of(":/", begin) - begin);
+    }
+    const auto lower = [](std::string text) {
+        std::ranges::transform(
+            text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    };
+    name = lower(name);
+    if (name.empty() || name == "localhost") {
+        return false;
+    }
+    return std::ranges::any_of(certificate_names,
+                               [&](const auto& one) { return lower(one) == name; });
 }
 
 namespace {

@@ -18,6 +18,7 @@
 #include "peer_endpoints.hpp"
 #include "uas_core/uav_authentication.hpp"
 #include "ue_context_store.hpp"
+#include "ue_policy_reports.hpp"
 #include "ue_security_context_store.hpp"
 #include "v2x.hpp"
 
@@ -79,6 +80,8 @@ public:
 
     // ADR-0960: hears of each UE that gets a connection or has none any more. Set before use.
     void watch_idle(std::shared_ptr<IdlePhones> idle) { idle_ = std::move(idle); }
+    // ADR-0998: the same for the PCFs that want to know. Set before use.
+    void watch_idle(std::shared_ptr<UePolicyReports> reports) { reports_ = std::move(reports); }
 
     // A UE that is still known on another connection has come back on this one: the old one is
     // released (ADR-0884, TS 23.501 5.3.3.3.2). A handover keeps the AMF-UE-NGAP-ID and releases
@@ -203,6 +206,7 @@ private:
 
     Reserve reserve_;
     std::shared_ptr<IdlePhones> idle_;
+    std::shared_ptr<UePolicyReports> reports_;
     std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
     std::unordered_map<std::string, std::uint32_t> new_registrations_; // by SUPI

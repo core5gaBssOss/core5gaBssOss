@@ -92,7 +92,8 @@ FROM ubuntu:26.04 AS runtime
 
 # libsctp1: `ldd` shows this binary dynamically links the system libsctp.so.1,
 # same as the CHF image's ADR-0062 fix -- found missing here during the 26.04 migration (2026-10-11).
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates libxml2-16 libsctp1 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -108,5 +109,8 @@ COPY --from=builder /build/specs/3gpp/33128-attachments/urn_3GPP_ns_li_3GPPX1Ext
      /build/specs/3gpp/33128-attachments/
 
 EXPOSE 7780/tcp 9467/tcp
+
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
 
 ENTRYPOINT ["/build/udm"]

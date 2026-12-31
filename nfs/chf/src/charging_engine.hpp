@@ -29,11 +29,14 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "ai_inference.hpp"
 #include "bss_sid/balance.hpp"
+#include "bss_sid/included_amount.hpp"
 #include "bss_sid/product.hpp"
 #include "catalog_snapshot.hpp"
 #include "cdr.hpp"
+#include "charging_condition.hpp"
 #include "customer_products.hpp"
 #include "rating_decision_store.hpp"
+#include "rating_evidence.hpp"
 #include "settlement.hpp"
 #include "stores.hpp"
 #include "unit_pooling.hpp"
@@ -92,6 +95,18 @@ struct RatingResult {
     // ADR-0989: a price for a time (a minute of a call) can be granted several times at once, by
     // its `unitsPerGrant` characteristic, so that a call does not come back every minute.
     int unitsPerGrant = 1;
+    // ADR-1001: the part of the price, 0 to 1, that the person whom the request is about gets.
+    double share = 0.0;
+    // ADR-1003: a use that is shorter costs nothing (`freeBelowSeconds`), and whether the cheapest
+    // of all that the customer has is taken in place of the first (`cheapest`).
+    double free_below = 0.0;
+    bool cheapest = false;
+    std::string share_to; // the balance the price names; empty: that person
+    // ADR-1003: the price is charged only while, or if, this is so.
+    std::optional<ChargingCondition> condition;
+    std::optional<ChargingCondition> refuse; // `refuseIf`: nothing is served, now and later
+    // ADR-1006: so much of it is in the product; the price is for what goes beyond.
+    std::optional<bss_sid::IncludedAmount> included;
     std::optional<std::int64_t> validityTimeSec;
     std::optional<std::int64_t> quotaHoldingTimeSec;
     std::optional<std::int64_t> volumeQuotaThreshold;
@@ -165,6 +180,11 @@ struct RatingResult {
 nlohmann::json
 collect_charging_attributes(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request,
                             const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage);
+
+// The value of a price's characteristic, by its name.
+std::optional<nlohmann::json> find_characteristic_value(
+    const std::vector<bss_sid::ProductSpecificationCharacteristicValueUse>& characteristics,
+    const std::string& name);
 
 // ADR-0303: does `attributes` satisfy an offering price's own `chargingScope` characteristic?
 //
@@ -278,7 +298,17 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
-                                 double counted);
+                                 double counted,
+                                 // ADR-1001: from `amount_to_debit`, for another person.
+                                 const std::vector<Share>& shares = {});
+// ADR-1006: the same for the included amounts that the session holds: what was used of them is
+// gone, the rest goes back. `parts` as settlement_parts gives them, empty when nothing was used.
+void settle_included(sbi_core::http2::Client& balance_client,
+                     const SessionGrants& grants,
+                     const std::string& supi,
+                     const std::string& charging_data_ref,
+                     const std::string& description,
+                     const std::vector<SettlementInputs>& parts);
 // ADR-0862: with an outbox, finalize_subscriber_balance throws when Valkey does not take the
 // settlement, and what the balance does not answer is repeated. Set before the NF starts serving.
 void set_settlement_outbox(SettlementOutbox* outbox);
@@ -458,6 +488,11 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
 // threads, so it must be quick and must not throw.
 using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
 void set_spending_observer(SpendingObserver observer);
+
+// ADR-1011: a charge was refused by `refuseIf` with a `message` for the customer. As above.
+using RefusalObserver = std::function<void(
+    const std::string& supi, const std::string& fact, const std::string& message)>;
+void set_refusal_observer(RefusalObserver observer);
 
 // A comma-separated list of base URLs.
 std::vector<std::string> parse_peer_bases(const std::string& value);

@@ -47,6 +47,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -62,10 +63,12 @@ FACTOR = {CONSUMER: 1.0, ENTERPRISE: 0.5}
 UPF_A, UPF_B, UPF_C = ("00000000-0000-4000-8000-00000000%s" % n for n in ("a0a0", "b0b0", "c0c0"))
 DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the operator's own rating groups
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
-# APIs of the NEF with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981).
-TAGS, DRONES, VEHICLES, ANALYTICS = 14, 15, 16, 17
+# APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
+# config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED = 14, 15, 16, 17, 18, 19, 22
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
-             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure"}
+             VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
+             PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery"}
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -79,7 +82,8 @@ PARTNER, OTHER = rs.VISITED, {"mcc": "001", "mnc": "02"}
 
 CHANGES = sb.ORDERS.replace("customerOrder", "customerChange")
 # Bought for a time next to the customer's own product, for one price: {offering: (days, EUR)} (ADR-0986).
-PASSES = {"day pass, one price": (1, 3.0)}
+PASSES = {"day pass, one price": (1, 3.0), "7-day pass, one price": (7, 10.0), "30-day pass, one price": (30, 30.0),
+          "drone day pass, one price": (1, 8.0), "event pass, one price": (1, 6.0), "travel pass, one price": (7, 15.0)}
 OWN_PRODUCT = "Data 10 GB"
 
 
@@ -98,9 +102,10 @@ PROFILES = {SPEED: "rfs-5g-data-speed-limit"}
 PCF = os.environ.get("PCF_URL", "https://127.0.0.1:7783") + "/npcf-smpolicycontrol/v1/sm-policies"
 
 
-def p(name, rating_group, amount, unit, eur, scope=None, pooling=None, at_once=1):
-    """at_once: how many of these units the CHF grants together (`unitsPerGrant`, ADR-0989)."""
-    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling, "at_once": at_once,
+def p(name, rating_group, amount, unit, eur, scope=None, pooling=None, at_once=1, share=None):
+    """at_once: how many of these units the CHF grants together (`unitsPerGrant`, ADR-0989). share: percent for the person whom
+    a request is about (`personSharePercent`, ADR-1001)."""
+    return {"name": name, "rating_group": rating_group, "per": [amount, unit], "eur": eur, "pooling": pooling, "at_once": at_once, "share": share,
             **({"scope": scope} if scope else {})}
 
 
@@ -110,7 +115,10 @@ def gb(name, eur, scope=None):
 
 # Consumer prices. A scoped price stands before the general one of the same offering: the first that fits is taken.
 OFFERINGS = {
-    LIMITED: [gb("1 GB", 1.0)],
+    LIMITED: [gb("1 GB", 1.0), p("drone request", DRONE_TRAFFIC, 100, "unit", 10.0),
+              p("vehicle message", CONNECTED, 100, "unit", 5.0), p("tag request", TAGS, 100, "unit", 2.0),
+              p("SMS", SMS, 100, "unit", 5.0), p("MMS", MMS, 100, "unit", 10.0), p("edge request", EDGE, 100, "unit", 2.0),
+              p("nearby match", NEARBY, 100, "unit", 4.0), p("API call", API, 100, "unit", 1.0)],
     SPEED: [gb("1 GB", 10.0)],
     "24-hour pass": [p("24 hours", DATA, 1, "DAY", 2.4)],
     "1-hour pass": [p("1 hour", DATA, 1, "HOUR", 0.6)],
@@ -151,7 +159,40 @@ OFFERINGS = {
     "vehicle services": [p("request", VEHICLES, 100, "unit", 8.0), gb("data of a vehicle", 3.0, {"sNSSAI": V2X}),
                          gb("other data", 2.0)],
     "analytics": [p("request", ANALYTICS, 1000, "unit", 50.0)],
+    "partner applications": [p("call", PARTNERS, 500, "unit", 15.0)],
+    "drone traffic management": [p("request", DRONE_TRAFFIC, 200, "unit", 24.0)],
+    "connected vehicle services": [p("request", CONNECTED, 500, "unit", 20.0)],
     "day pass, one price": [gb("data", 0.0)],
+    "7-day pass, one price": [gb("data", 0.0)],
+    "30-day pass, one price": [gb("data", 0.0)],
+    # Only the drone's slice and its requests are in the pass; other data has the price of the customer's own product.
+    "drone day pass, one price": [p("request", DRONE_TRAFFIC, 100, "unit", 0.0), gb("control link", 0.0, {"sNSSAI": URLLC})],
+    "event pass, one price": [gb("premium slice", 0.0, {"sNSSAI": S2}), p("nearby match", NEARBY, 100, "unit", 0.0),
+                              p("edge request", EDGE, 100, "unit", 0.0)],
+    "travel pass, one price": [gb("data abroad", 0.0, {"roaming": True})],
+    # One balance for the people and the things of a company.
+    "smart company": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("data", 0.8), p("calls", VONR, 100, "MIN", 2.0),
+                      p("drone request", DRONE_TRAFFIC, 100, "unit", 9.0), p("vehicle message", CONNECTED, 1000, "unit", 25.0),
+                      p("tag request", TAGS, 1000, "unit", 20.0), p("API call", API, 100, "unit", 1.0)],
+    "drone delivery": [p("control link by the hour", DATA, 1, "HOUR", 6.0, {"sNSSAI": URLLC}),
+                       p("flight path request", DRONE_TRAFFIC, 100, "unit", 15.0), p("parcel tag", TAGS, 100, "unit", 2.0)],
+    "remote driving": [p("driving by the minute", DATA, 60, "MIN", 12.0, {"sNSSAI": V2X}),
+                       p("session request", CONNECTED, 100, "unit", 20.0), p("quality request", API, 100, "unit", 10.0)],
+    "rescue team": [gb("satellite", 8.0, {"ratType": ["NR_LEO", "NR_GEO"]}), gb("low latency", 5.0, {"sNSSAI": URLLC}),
+                    p("drone request", DRONE_TRAFFIC, 100, "unit", 5.0), p("vehicle message", CONNECTED, 1000, "unit", 10.0)],
+    "drone operator package": [p("flight information", DRONES, 100, "unit", 8.0), p("traffic management", DRONE_TRAFFIC, 100, "unit", 10.0),
+                               p("network forecast", ANALYTICS, 100, "unit", 4.0), gb("control link", 6.0, {"sNSSAI": URLLC}),
+                               gb("video", 1.5)],
+    "vehicle fleet package": [p("setting", VEHICLES, 100, "unit", 5.0), p("message", CONNECTED, 1000, "unit", 30.0),
+                              gb("vehicle data abroad", 10.0, {"sNSSAI": V2X, "roaming": True}),
+                              gb("vehicle data", 4.0, {"sNSSAI": V2X}), gb("internet for passengers", 1.0),
+                              p("calls from the car", VONR, 100, "MIN", 5.0)],
+    "warehouse package": [p("tag request", TAGS, 1000, "unit", 30.0), gb("scanners", 1.0, {"ratType": "NR_REDCAP"}),
+                          gb("Wi-Fi", 0.3, {"ratType": WIFI}), gb("factory network", 0.5, {"dnnId": "factory"}),
+                          gb("other data", 2.0)],
+    "partner package, a price for each API": [
+        p("quality", API, 100, "unit", 3.0), p("location", PARTNERS, 100, "unit", 5.0), p("analytics", ANALYTICS, 100, "unit", 2.0),
+        p("tags", TAGS, 100, "unit", 4.0), p("vehicle settings", VEHICLES, 100, "unit", 6.0)],
     "all services": [gb("Wi-Fi data", 0.2, {"ratType": WIFI}), gb("4G data", 0.6, {"protocol": "Gy"}), gb("Data", 0.8),
                      p("VoNR", VONR, 100, "MIN", 2.0), p("VoLTE", VOLTE, 100, "MIN", 1.0), p("SMS", SMS, 100, "unit", 3.0),
                      p("MMS", MMS, 100, "unit", 8.0), p("Edge services", EDGE, 100, "unit", 2.0),
@@ -192,6 +233,24 @@ def refused(rating_group=DATA):
     """A PDU session that gets no data, because a limit is reached. charge() ends the run if it is granted some."""
     kind, group, body, last = n40(rating_group, totalVolume=0)
     return (kind, group, body, last, "refused")
+
+
+def before_served(act):
+    """The same event, asked before it is served (IEC): without credit it is refused."""
+    kind, group, paid = act
+
+    def body(supi, visit):
+        asked = paid(supi, visit)
+        units = asked["multipleUnitUsage"][0]["usedUnitContainer"][0]["serviceSpecificUnits"]
+        asked["oneTimeEventType"] = "IEC"
+        asked["multipleUnitUsage"] = [{"ratingGroup": group, "requestedUnit": {"serviceSpecificUnits": units}}]
+        return asked
+    return (kind, group, body)
+
+
+def refused_event(act):
+    """An event that a limit does not cover: it gets 403 and costs nothing."""
+    return (*before_served(act), "refused")
 
 
 def event(node, rating_group, units, information):
@@ -367,7 +426,7 @@ EVERY_SERVICE = [
 ]
 CASES += [(case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
 # These pay from the balance of a family or a department.
-SHARED_CASES = range(len(CASES), len(CASES) + len(EVERY_SERVICE))
+SHARED_CASES = {n: "" for n in range(len(CASES), len(CASES) + len(EVERY_SERVICE))}  # {case: which kind of group}
 CASES += [("shared: " + case, "all services", act, eur) for case, act, eur in EVERY_SERVICE]
 # New in v0.5.0. New cases go to the end, so a case keeps its number.
 CASES += [
@@ -400,6 +459,100 @@ for level in LEVELS:
 
 # The enterprise customer pays half, so each step is reached by one of the two.
 CASES += [("%d GB" % n, SPEED, volume(1000 * n), 10.0 * n) for n in (1, 2, 4, 6)]
+CASES += [(name, "partner applications", api_call(n, PARTNERS), 0.03 * n)
+          for name, n in (("1 call", 1), ("50 calls", 50), ("all 500 calls", 500))]
+CASES += [(name, "drone traffic management", api_call(n, DRONE_TRAFFIC), 0.12 * n)
+          for name, n in (("1 request", 1), ("20 requests", 20), ("all 200 requests", 200))]
+CASES += [(name, "connected vehicle services", api_call(n, CONNECTED), 0.04 * n)
+          for name, n in (("1 request", 1), ("50 requests", 50), ("all 500 requests", 500))]
+# Packages of several services for one line of business. Each service is charged alone, then for a group with one balance.
+PACKAGES = {
+    "drone operator package": [
+        ("10 flight information requests", api_call(10, DRONES), 0.8), ("10 traffic requests", api_call(10, DRONE_TRAFFIC), 1.0),
+        ("5 network forecasts", api_call(5, ANALYTICS), 0.2), ("control link, 100 MB", volume(100, slice_=URLLC), 0.6),
+        ("video, 2 GB", volume(2000), 3.0)],
+    "vehicle fleet package": [
+        ("10 settings", api_call(10, VEHICLES), 0.5), ("100 messages", api_call(100, CONNECTED), 3.0),
+        ("vehicle data, 500 MB", volume(500, slice_=V2X), 2.0),
+        ("vehicle data abroad, 50 MB", volume(50, slice_=V2X, serving=OTHER), 0.5),
+        ("internet for passengers, 2 GB", volume(2000), 2.0), ("call from the car, 10 minutes", call(VONR, 600), 0.5)],
+    "warehouse package": [
+        ("100 tag requests", api_call(100, TAGS), 3.0), ("scanner, 100 MB", volume(100, rat="NR_REDCAP"), 0.1),
+        ("Wi-Fi, 1 GB", volume(1000, rat="WLAN"), 0.3), ("factory network, 500 MB", volume(500, dnn="factory"), 0.25),
+        ("other data, 100 MB", volume(100), 0.2)],
+}
+MORE_PACKAGES = {
+    "smart company": [
+        ("employee, data, 500 MB", volume(500), 0.4), ("employee, Wi-Fi, 1 GB", volume(1000, rat="WLAN"), 0.2),
+        ("employee, call, 10 minutes", call(VONR, 600), 0.2), ("drone, 10 requests", api_call(10, DRONE_TRAFFIC), 0.9),
+        ("vehicle, 20 messages", api_call(20, CONNECTED), 0.5), ("tags, 50 requests", api_call(50, TAGS), 1.0),
+        ("application, 20 calls", api_call(20), 0.2)],
+    "drone delivery": [
+        ("control link, 30 minutes", n40(slice_=URLLC, time=30 * MINUTE), 3.0),
+        ("4 flight path requests", api_call(4, DRONE_TRAFFIC), 0.6), ("10 parcel tags", api_call(10, TAGS), 0.2)],
+    "remote driving": [
+        ("driving, 10 minutes", n40(slice_=V2X, time=10 * MINUTE), 2.0), ("2 session requests", api_call(2, CONNECTED), 0.4),
+        ("1 quality request", api_call(1), 0.1)],
+    "rescue team": [
+        ("satellite, 100 MB", volume(100, rat="NR_LEO"), 0.8), ("drone video, low latency, 200 MB", volume(200, slice_=URLLC), 1.0),
+        ("10 drone requests", api_call(10, DRONE_TRAFFIC), 0.5), ("50 vehicle messages", api_call(50, CONNECTED), 0.5)],
+}
+
+
+def add_packages(packages):
+    for name, uses in packages.items():
+        CASES.extend((case, name, act, eur) for case, act, eur in uses)
+        SHARED_CASES.update({n: name.replace(" ", "-") for n in range(len(CASES), len(CASES) + len(uses))})
+        CASES.extend(("shared: " + case, name, act, eur) for case, act, eur in uses)
+
+
+add_packages(PACKAGES)
+CASES += [("10 calls, " + name, "partner package, a price for each API", api_call(10, group), eur) for name, group, eur in (
+    ("quality", API, 0.3), ("location", PARTNERS, 0.5), ("analytics", ANALYTICS, 0.2), ("tags", TAGS, 0.4),
+    ("vehicle settings", VEHICLES, 0.6))]
+CASES += [
+    ("1 MB", "7-day pass, one price", volume(1), 0.0),
+    ("5 GB", "7-day pass, one price", volume(5000), 0.0),
+    ("1 MB", "30-day pass, one price", volume(1), 0.0),
+    ("5 GB", "30-day pass, one price", volume(5000), 0.0),
+    ("20 requests", "drone day pass, one price", api_call(20, DRONE_TRAFFIC), 0.0),
+    ("control link, 1 GB", "drone day pass, one price", volume(1000, slice_=URLLC), 0.0),
+    ("not in the pass: other data, 500 MB", "drone day pass, one price", volume(500), 0.5),  # EUR 1 for 1 GB of "Data 10 GB"
+    ("10 requests", "drone services", api_call(10, DRONES), 1.0),
+    ("10 requests", "vehicle services", api_call(10, VEHICLES), 0.8),
+    ("100 requests", "analytics", api_call(100, ANALYTICS), 5.0),
+    ("10 calls", "partner applications", api_call(10, PARTNERS), 0.3),
+    ("2G, 10 seconds", "2G and 3G calls", old_call(CALL_2G, 10), 0.08 / 6),
+    ("3G, 1 hour", "2G and 3G calls", old_call(CALL_3G, 3600), 3.0),
+]
+
+def limited(level, few, act, many, refused_act, eur):
+    """Two cases: within the limit of the level, and over it. The other levels have enough."""
+    for case, what, cost, limit in (("%s within the limit of the %s" % (few, level), act, eur, FITS),
+                                    ("%s over the limit of the %s" % (many, level), refused_act, 0.0, TOO_LITTLE)):
+        LIMIT_CASES[len(CASES)] = {**dict.fromkeys(LEVELS, 5 * FITS), level: limit}
+        CASES.append((case, LIMITED, what, cost))
+
+
+# The limits hold for the new services too: a request within the limit, and one that gets nothing.
+for level, name, group, few, many, eur in (("company", "drone requests", DRONE_TRAFFIC, 5, 20, 0.5),
+                                           ("department", "vehicle messages", CONNECTED, 10, 40, 0.5),
+                                           ("employee", "tag requests", TAGS, 25, 100, 0.5)):
+    limited(level, "%d %s" % (few, name), api_call(few, group), "%d %s" % (many, name), refused_event(api_call(many, group)), eur)
+
+add_packages(MORE_PACKAGES)
+CASES += [
+    ("premium slice, 5 GB", "event pass, one price", volume(5000, slice_=S2), 0.0),
+    ("10 nearby matches", "event pass, one price", nearby(10), 0.0),
+    ("20 edge requests", "event pass, one price", edge(20), 0.0),
+    ("abroad, 2 GB", "travel pass, one price", volume(2000, serving=PARTNER), 0.0),
+    ("another network abroad, 500 MB", "travel pass, one price", volume(500, serving=OTHER), 0.0),
+    ("not in the pass: at home, 500 MB", "travel pass, one price", volume(500), 0.5),
+]
+# Pocket money: a parent limits a child (a company its employee) for messages and apps too.
+for name, few, many, use in (("SMS", 10, 50, sms), ("MMS", 5, 20, mms), ("edge requests", 25, 100, edge),
+                             ("nearby matches", 10, 50, nearby), ("API calls", 50, 200, api_call)):
+    limited("employee", "%d %s" % (few, name), use(few), "%d %s" % (many, name), refused_event(use(many)), 0.5 if name != "nearby matches" else 0.4)
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
 # command that test it. test_product_round.py fails in CI when a row has none.
@@ -413,7 +566,8 @@ README_PRODUCTS = {
     "Voice + data bundle": ["bundle:combo", "bundle:business-combo", "round:data, minutes and SMS as one", "round:calls"],
     "Roaming bundle": ["bundle:business-roaming", "round:roaming"],
     "Time-based bundle": ["bundle:minutes-100", "round:24-hour pass", "round:1-hour pass", "round:7-day pass",
-                          "round:day pass, one price"],
+                          "round:day pass, one price", "round:7-day pass, one price", "round:30-day pass, one price",
+                          "round:drone day pass, one price", "round:event pass, one price", "round:travel pass, one price"],
     "Shared / family / group bundle": ["bundle:family", "round:all services", "round:company limits", "command:shared-bills"],
     "Postpaid billing / invoicing": ["bundle:business-combo", "command:bills"],
     "Slice prices (S-NSSAI)": ["bundle:business-slice", "round:price per slice", "round:two slices, one price",
@@ -427,9 +581,24 @@ README_PRODUCTS = {
     "API calls": ["round:API calls"],
     "Tracking of goods": ["round:tracking of goods"],
     "Drone services": ["round:drone services"],
+    "Drone traffic management": ["round:drone traffic management"],
+    "Connected vehicle services": ["round:connected vehicle services"],
     "Vehicle services": ["round:vehicle services"],
     "Analytics": ["round:analytics"],
+    "Partner applications (CAPIF)": ["round:partner applications"],
     "2G and 3G calls": ["round:2G and 3G calls"],
+    "Drone operator package": ["round:drone operator package", "round:drone day pass, one price", "round:company limits",
+                               "command:shared-bills"],
+    "Vehicle fleet package": ["round:vehicle fleet package", "round:company limits", "command:shared-bills"],
+    "Warehouse package": ["round:warehouse package", "round:company limits", "command:shared-bills"],
+    "Partner package": ["round:partner package, a price for each API"],
+    "Smart company": ["round:smart company", "round:company limits", "command:shared-bills"],
+    "Drone delivery": ["round:drone delivery", "command:shared-bills"],
+    "Remote driving": ["round:remote driving", "command:shared-bills"],
+    "Rescue team": ["round:rescue team", "command:shared-bills"],
+    "Event pass": ["round:event pass, one price", "command:shared-bills"],
+    "Travel pass": ["round:travel pass, one price", "command:shared-bills"],
+    "Pocket money": ["round:company limits"],
 }
 
 
@@ -447,9 +616,18 @@ def token(scope, producer="CHF"):
                               % (rs.AF, producer, scope), rs.NRF + "/oauth2/token"))["access_token"]
 
 
-def post_many(requests, want, tls, scope=None, keep_body=False):
-    """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status."""
+def post_many(requests, want, tls, scope=None, keep_body=False, failed=None):
+    """{key: (url, body)} -> {key: Location, or the answer with keep_body, or "both"}. A new token for each batch. Ends at a wrong status.
+    With `failed`, a list: a key without an answer, or with a 5xx, is added there and is not in the result."""
     done, items = {}, list(requests.items())
+    kept = tempfile.TemporaryDirectory()  # the answers, to show the one that is wrong
+
+    def answer_of(n):
+        try:
+            with open("%s/%d" % (kept.name, n), errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
     for start in range(0, len(items), BATCH):
         part = items[start:start + BATCH]
         bearer, blocks = token(scope, "PCF" if scope and scope.startswith("npcf") else "CHF") if scope else None, []
@@ -457,7 +635,7 @@ def post_many(requests, want, tls, scope=None, keep_body=False):
             lines = ["url = " + sb.quoted(url), 'header = "content-type: application/json"',
                      "data-binary = " + sb.quoted(json.dumps(body)),
                      'write-out = "\\n%d %%{http_code} %%header{location}\\n"' % n]
-            lines += [] if keep_body else ['output = "/dev/null"']
+            lines += [] if keep_body else ["output = " + sb.quoted("%s/%d" % (kept.name, n))]
             lines += ["header = " + sb.quoted("authorization: Bearer " + bearer)] if bearer else []
             blocks.append("\n".join(lines + ["%s = %s" % (tls[k][2:], sb.quoted(tls[k + 1])) for k in (0, 2, 4)]))
         parallel = [] if keep_body else ["--parallel", "--parallel-max", "16"]
@@ -474,8 +652,11 @@ def post_many(requests, want, tls, scope=None, keep_body=False):
                 body += line
         for n, (key, (url, _)) in enumerate(part):
             status, value = answers.get(n, ("none", ""))
+            if failed is not None and (status in ("none", "000") or status[0] == "5"):
+                failed.append(key)
+                continue
             if status != want:
-                raise SystemExit("%s: HTTP %s from %s, expected %s %s" % (key, status, url, want, out.stderr[:200]))
+                raise SystemExit("%s: HTTP %s from %s, expected %s %s" % (key, status, url, want, (out.stderr or answer_of(n))[:600]))
             done[key] = value
     return done
 
@@ -687,7 +868,8 @@ def customers_of(first_imsi, each):
                 limited = LIMIT_CASES.get(number)
                 out.append({"supi": supi, "case": number, "segment": segment, "rg": act[1], "eur": eur * FACTOR[segment],
                             "bucket": ("limited-" + supi if limited else
-                                       "round-%s-%015d-%d" % (name, first_imsi, k) if shared else supi), "shared": shared,
+                                       "round-%s-%015d-%d" % (name + SHARED_CASES[number], first_imsi, k) if shared else supi),
+                            "shared": shared,
                             **({"holds": limits_of(number, segment)["company"]} if limited else {}),
                             "once": PASSES.get(offering, (0, 0.0))[1] * FACTOR[segment],  # the price of a pass
                             "prepaid": shared or bool(limited) or segment == CONSUMER})
@@ -718,14 +900,15 @@ def cmd_shared(args):
     return 0
 
 
-def make_offerings():
+def make_offerings(offerings=None):
     ids = {}
-    for name, prices in OFFERINGS.items():
+    for name, prices in (offerings or OFFERINGS).items():
         for segment in SEGMENTS:
             made = []
             for item in prices:
                 body = sb.price_body("LAB product round", {**item, "eur": item["eur"] * FACTOR[segment]})
-                for what, value in (("unitPooling", item["pooling"]), ("unitsPerGrant", item["at_once"])):
+                for what, value in (("unitPooling", item["pooling"]), ("unitsPerGrant", item["at_once"]),
+                                    ("personSharePercent", item["share"])):
                     if value not in (None, 1):
                         body["prodSpecCharValueUse"].append({"id": what, "name": what,
                                                              "productSpecCharacteristicValue": [{"value": value}]})
@@ -768,28 +951,33 @@ def order(customers, ids, first_msisdn):
         "sim": {"k": "0" * 32, "opc": "1" * 32}}) for i, c in enumerate(customers)}, "201", sb.curl_tls())
 
 
-def charge(uses, visit, say=print):
-    """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR."""
+def charge(uses, visit, say=print, failed=None):
+    """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR.
+    With `failed`, a list: who gets no answer over HTTP is added there, and sends nothing more in this visit."""
     of = collections.defaultdict(list)
     for supi, act, more in uses:
         of[act[0]].append((supi, act, more))
-    answers = post_many({supi: (rs.SESSIONS, act[2](supi, 1)) for supi, act, _ in of["event"]}, "201", rs.tls(),
-                        "nchf-convergedcharging")
-    done = len(answers)
-    say("%6d event create" % done)
+    done = 0
+    for want, text, events in (("201", "event create", [e for e in of["event"] if e[1][-1] != "refused"]),
+                               ("403", "event refused, a limit is reached", [e for e in of["event"] if e[1][-1] == "refused"])):
+        if events:
+            post_many({supi: (rs.SESSIONS, act[2](supi, 1)) for supi, act, _ in events}, want, rs.tls(), "nchf-convergedcharging",
+                      failed=failed)
+            done += len(events)
+            say("%6d %s" % (len(events), text))
     refs, sessions = {}, [(supi, act[2], act[3] + more, more) for supi, act, more in of["session"]]
     nothing = {supi for supi, act, _ in of["session"] if act[-1] == "refused"}
     for sequence in range(1, max((last for _, _, last, _ in sessions), default=0) + 1):
         for action, want in (("create", "201"), ("update", "200"), ("release", "204")):
             requests = {}
             for supi, body, last, more in sessions:
-                if action == step(sequence, last):
+                if action == step(sequence, last) and supi not in (failed or ()):
                     url = refs.get(supi, rs.SESSIONS)
                     requests[supi] = ((url if url.startswith("http") else rs.CHF + url)
                                       + ("" if action == "create" else "/" + action), body(supi, sequence, more))
             if nothing and sequence == 1 and action == "create":
                 without = {supi: requests.pop(supi) for supi in nothing}
-                for supi, (location, text) in post_many(without, want, rs.tls(), "nchf-convergedcharging", "both").items():
+                for supi, (location, text) in post_many(without, want, rs.tls(), "nchf-convergedcharging", "both", failed).items():
                     information = json.loads(text)["multipleUnitInformation"][0]
                     if "grantedUnit" in information or information.get("resultCode") != "QUOTA_LIMIT_REACHED":
                         raise SystemExit("%s: its limit is reached, but the CHF answered %s" % (supi, information))
@@ -797,9 +985,9 @@ def charge(uses, visit, say=print):
                 done += len(without)
                 say("%6d session create refused, a limit is reached" % len(without))
             if requests:
-                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging")
+                answers = post_many(requests, want, rs.tls(), "nchf-convergedcharging", failed=failed)
                 refs.update(answers if action == "create" else {})
-                done += len(answers)
+                done += len(requests)
                 say("%6d session %s, request %d" % (len(answers), action, sequence))
     for kind, protocol in (("diameter", diameter), ("cap", cap)):
         if of[kind]:
@@ -919,16 +1107,23 @@ def cmd_shared_bills(args):
     groups = collections.defaultdict(list)
     for c in read_expected(args.expected):
         if c["shared"]:
-            groups[c["segment"], c["bucket"]].append(c)
+            groups[c["segment"], SHARED_CASES[c["case"]], c["bucket"]].append(c)
     accounts, want, company = {}, {}, []
     for segment in SEGMENTS:
-        for bucket in [b for s, b in groups if s == segment][:args.bills]:
-            members = groups[segment, bucket]
+        kinds = collections.defaultdict(list)
+        for s, kind, bucket in groups:
+            kinds[kind].extend([bucket] if s == segment else [])
+        for kind, bucket in [(kind, b) for kind, buckets in kinds.items() for b in buckets[:args.bills]]:
+            members = groups[segment, kind, bucket]
             accounts[bucket], want[bucket] = {}, (sum(c["eur"] for c in members), len(members))
             company += members if segment == ENTERPRISE else []
-    for c in [c for c in read_expected(args.expected) if c.get("once") and c["segment"] == ENTERPRISE][:args.bills]:
-        account = "acc-" + c["supi"]  # a pass is one line, its data costs nothing more
-        accounts[account], want[account] = {"subscriberIdentifier": c["supi"]}, (c["once"], 1)
+    passes = collections.defaultdict(list)
+    for c in read_expected(args.expected):
+        if c.get("once") and c["segment"] == ENTERPRISE:
+            passes[c["case"]].append(c)
+    for c in [c for people in passes.values() for c in people[:args.bills]]:
+        account = "acc-" + c["supi"]  # a pass is one line, what it covers costs nothing more
+        accounts[account], want[account] = {"subscriberIdentifier": c["supi"]}, (c["once"] + c["eur"], 2 if c["eur"] else 1)
     accounts["company"] = {"subscriberIdentifiers": [c["supi"] for c in company]}
     want["company"] = (sum(c["eur"] for c in company), len(company))
     return 1 if compare_bills(billing_api(args, accounts), want) or not company else 0

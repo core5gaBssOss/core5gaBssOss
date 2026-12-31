@@ -39,3 +39,5 @@ simulated with our own codec.
 **Rejected alternatives.** *All in the NEF:* the keys and the radio would be one step from the outside. *Trusting what
 the gNB reports:* anybody can copy an identifier. *Failing an operation when one of several AIOTFs refuses:* the AF would
 lose what the others found.
+
+**Update 2026-12-30:** with ADR-0999, running operations go on after a restart.

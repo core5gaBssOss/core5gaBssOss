@@ -30,3 +30,5 @@ COMPONENT_STATUS already lists SEAL, SEALDD, ADAES and CAPIF (rows 43-46).
 - *Building all of it in one change.* Rejected: one NF or subsystem per turn, procedure list approved first (guardrail 2).
 
 Update 2026-12-14: CAPIF PR 1 of 3 (API Provider Management, API Invoker Management) is ADR-0794; Publish/Discover and Security/Events follow as PR 2 and PR 3.
+
+**Update 2026-12-30:** CAPIF is built whole: ADR-0993, ADR-0994 and ADR-0995. The other enablers of this ADR are not.

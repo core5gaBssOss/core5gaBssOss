@@ -32,13 +32,21 @@
     "workers": 2,
     "max_queued": 1000
   },
+  "charging_facts": {
+    "enabled": false,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "max_queued": 10000
+  },
   "mo_sms": {
     "no_iwmsc_rp_cause": 38,
     "no_iwmsc_tp_failure_cause": 194
   },
   "mt_sms": {
     "tr1n_seconds": 40,
-    "max_concurrent": 4
+    "max_concurrent": 4,
+    "late_after_seconds": 60
   },
   "li_poi": {
     "enabled": false,

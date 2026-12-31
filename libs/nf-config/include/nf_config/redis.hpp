@@ -5,12 +5,18 @@
 // in-memory store.
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <sw/redis++/redis++.h>
+#include <utility>
+#include <vector>
 
 #include "nf_config/nf_config.hpp"
 
@@ -86,13 +92,92 @@ inline void initialise_reply_parsing() {
 
 } // namespace detail
 
+// ADR-1023: `tcp://a:26379,b:26379,c:26379/1?sentinel=core&pool_size=8` names the watchers
+// (Sentinel) of a primary and its replicas. They tell which server is the primary called "core",
+// again at each new connection, so after a failure the client goes to the one that took over.
+struct SentinelUrl {
+    std::string primary;                            // its name at the watchers
+    std::vector<std::pair<std::string, int>> nodes; // the watchers
+    std::string rest;                               // the same URL with the first watcher only
+};
+
+inline std::optional<SentinelUrl> sentinel_url(const std::string& url) {
+    const auto query = url.find('?');
+    const auto scheme = url.find("://");
+    const auto option =
+        query == std::string::npos ? std::string::npos : url.find("sentinel=", query);
+    if (option == std::string::npos || scheme == std::string::npos) {
+        return std::nullopt;
+    }
+    SentinelUrl out;
+    const auto end = url.find('&', option);
+    const auto value = option + std::string_view("sentinel=").size();
+    out.primary = url.substr(value, end == std::string::npos ? end : end - value);
+    auto start = scheme + 3;
+    if (const auto at = url.find('@', start); at < query) {
+        start = at + 1;
+    }
+    const auto stop = std::min(url.find('/', start), query);
+    std::istringstream list(url.substr(start, stop - start));
+    std::string first;
+    for (std::string node; std::getline(list, node, ',');) {
+        const auto colon = node.rfind(':');
+        first = first.empty() ? node : first;
+        out.nodes.emplace_back(node.substr(0, colon),
+                               colon == std::string::npos ? 26379
+                                                          : std::stoi(node.substr(colon + 1)));
+    }
+    if (out.primary.empty() || out.nodes.empty()) {
+        throw std::invalid_argument("sentinel: a name and at least one address are needed");
+    }
+    // redis++ knows neither the list nor the option: "?a&sentinel=x&b" becomes "?a&b".
+    auto options = url.substr(query + 1, option - query - 1) +
+                   (end == std::string::npos ? "" : url.substr(end + 1));
+    if (options.ends_with('&')) {
+        options.pop_back();
+    }
+    out.rest = url.substr(0, start) + first + url.substr(stop, query - stop) +
+               (options.empty() ? "" : "?" + options);
+    return out;
+}
+
+namespace detail {
+// The watchers know the logins of the NFs too, with the right to ask for the primary only.
+inline std::shared_ptr<sw::redis::Redis> connect_sentinel(const SentinelUrl& url,
+                                                          const RedisAuth& auth) {
+    auto opts = redis_options(url.rest, auth);
+    if (opts.connection.connect_timeout.count() == 0) {
+        opts.connection.connect_timeout = std::chrono::seconds(1);
+    }
+    if (opts.connection.socket_timeout.count() == 0) {
+        opts.connection.socket_timeout = std::chrono::seconds(1);
+    }
+    sw::redis::SentinelOptions watchers;
+    watchers.nodes = url.nodes;
+    watchers.user = opts.connection.user;
+    watchers.password = opts.connection.password;
+    watchers.connect_timeout = std::chrono::milliseconds(500);
+    watchers.socket_timeout = std::chrono::milliseconds(500);
+    return std::make_shared<sw::redis::Redis>(std::make_shared<sw::redis::Sentinel>(watchers),
+                                              url.primary,
+                                              sw::redis::Role::MASTER,
+                                              opts.connection,
+                                              opts.pool);
+}
+} // namespace detail
+
 // Construct a Redis client and prove connectivity now (PING). On any failure, log and exit --
 // never return a client that is not known to be connected.
 inline std::shared_ptr<sw::redis::Redis>
 connect_redis_or_die(const std::string& url, std::string_view nf, const RedisAuth& auth = {}) {
     try {
-        const auto opts = detail::redis_options(url, auth);
-        auto redis = std::make_shared<sw::redis::Redis>(opts.connection, opts.pool);
+        std::shared_ptr<sw::redis::Redis> redis;
+        if (const auto watched = sentinel_url(url)) {
+            redis = detail::connect_sentinel(*watched, auth);
+        } else {
+            const auto opts = detail::redis_options(url, auth);
+            redis = std::make_shared<sw::redis::Redis>(opts.connection, opts.pool);
+        }
         redis->ping();
         detail::initialise_reply_parsing();
         spdlog::info("{}: connected to Redis/Valkey", nf);

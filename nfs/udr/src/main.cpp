@@ -664,6 +664,7 @@
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -706,6 +707,7 @@
 #include "influence.hpp"
 #include "oam_provisioning.hpp"
 #include "provisioned_guard.hpp"
+#include "service_param.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -916,17 +918,21 @@ void notify_provisioning_change(udr::SubsToNotifyStore& subs_to_notify,
 // ADR-0883, TS 29.519 6.3.3: the Influence Data Update Notifications of one change, off the
 // request's thread and in the order of the changes. A consumer that does not answer after three
 // tries misses the change; it gets the whole state again when it renews its subscription (immRep).
-void post_influence_notifications(sbi_core::BoundedWorker& worker,
-                                  sbi_core::http2::Client& client,
-                                  std::vector<udr::influence::Notification> notifications) {
+// ADR-0998: also those of service parameter data, without a name in `callback`.
+void post_influence_notifications(
+    sbi_core::BoundedWorker& worker,
+    sbi_core::http2::Client& client,
+    std::vector<udr::influence::Notification> notifications,
+    const std::string& callback = "Nudr_DataRepository_trafficInfluenceDataChangeNotification") {
     for (auto& n : notifications) {
         const auto uri = n.uri;
-        const bool queued = worker.try_post([&client, n = std::move(n)] {
+        const bool queued = worker.try_post([&client, callback, n = std::move(n)] {
             sbi_core::http2::ClientRequest req;
             req.method = "POST";
             req.url = n.uri;
-            req.headers.emplace(sbi_core::headers::kCallback,
-                                "Nudr_DataRepository_trafficInfluenceDataChangeNotification");
+            if (!callback.empty()) {
+                req.headers.emplace(sbi_core::headers::kCallback, callback);
+            }
             req.headers.emplace("content-type", "application/json");
             req.body = n.body.dump();
             constexpr int kAttempts = 3;
@@ -935,7 +941,7 @@ void post_influence_notifications(sbi_core::BoundedWorker& worker,
                 if (resp.has_value() && resp->status / 100 == 2) {
                     return;
                 }
-                spdlog::warn("udr: change of influence data not delivered to {} (attempt {} of "
+                spdlog::warn("udr: change of application data not delivered to {} (attempt {} of "
                              "{}): {}",
                              n.uri,
                              attempt,
@@ -947,7 +953,7 @@ void post_influence_notifications(sbi_core::BoundedWorker& worker,
             }
         });
         if (!queued) {
-            spdlog::error("udr: too many influence data notifications waiting; {} not told", uri);
+            spdlog::error("udr: too many application data notifications waiting; {} not told", uri);
         }
     }
 }
@@ -1239,9 +1245,23 @@ int main() {
     udr::AmfNon3GppContextStore amf_non3gpp_contexts(db_pool);
     udr::SmfRegistrationStore smf_registrations(db_pool);
     udr::ProvisionedDataStore provisioned_data(db_pool);
-    udr::SubscriberProvisioningStore subscriber_provisioning(db_pool);
+    // ADR-1018: K and OPc of the SIMs are encrypted at rest with the keys of this file.
+    const auto sim_key_file = config.value("sim_key_file", std::string{});
+    const udr::SimKeys sim_keys(
+        sim_key_file.empty() ? std::nullopt
+                             : std::optional(aka_crypto::KeyRing::from_file(
+                                   (std::filesystem::path(CERTS_DIR) / sim_key_file).string())));
+    if (sim_key_file.empty()) {
+        spdlog::warn("udr: no sim_key_file, the keys of the SIMs are stored in the clear");
+    }
+    udr::SubscriberProvisioningStore subscriber_provisioning(db_pool, sim_keys);
     udr::SmPolicyDataStore sm_policy_data(db_pool);
-    udr::AuthenticationSubscriptionDataStore auth_subscription_data(db_pool);
+    udr::AuthenticationSubscriptionDataStore auth_subscription_data(db_pool, sim_keys);
+    if (const auto sealed = auth_subscription_data.reseal(); sealed > 0) {
+        spdlog::info("udr: encrypted the SIM keys of {} subscribers with key {}",
+                     sealed,
+                     sim_keys.current());
+    }
     udr::AuthenticationStatusStore auth_status(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0212).
     udr::IndividualAuthenticationStatusStore individual_auth_status(db_pool);
@@ -9505,6 +9525,25 @@ int main() {
     const std::string service_param_data_item_path =
         std::string(kApiRoot) + "/application-data/serviceParamData/{serviceParamId}";
 
+    // ADR-0998: the PCF of a UE sends it its changed policy (TS 23.502 4.15.6.7.3).
+    const auto service_param_changed =
+        [&influence_worker,
+         &influence_client,
+         &application_data_subs,
+         service_param_data_item_path](const std::string& id,
+                                       const std::optional<json>& before,
+                                       const std::optional<json>& after) {
+            post_influence_notifications(
+                influence_worker,
+                influence_client,
+                udr::service_param::notifications(
+                    application_data_subs.list(),
+                    resolved_location(service_param_data_item_path, {{"serviceParamId", id}}),
+                    before,
+                    after),
+                "");
+        };
+
     routes.add_route("GET",
                      service_param_data_coll_path,
                      [&service_param_data](const sbi_core::http2::Request& req) {
@@ -9518,7 +9557,10 @@ int main() {
     routes.add_route(
         "PUT",
         service_param_data_item_path,
-        [&service_param_data, service_param_data_item_path](const sbi_core::http2::Request& req) {
+        [&service_param_data,
+         service_param_data_item_path,
+         service_param_changed,
+         &influence_order](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::ServiceParameterData_Application_Data>(
@@ -9528,7 +9570,10 @@ int main() {
             }
             const auto id = req.path_params.at("serviceParamId");
             nlohmann::json j = *body;
+            const std::lock_guard order(influence_order);
+            const auto before = service_param_data.get(id);
             const bool is_new = service_param_data.put(id, j);
+            service_param_changed(id, before, j);
             sbi_core::http2::Response resp;
             resp.status = is_new ? 201 : 200;
             resp.headers.emplace("content-type", "application/json");
@@ -9542,12 +9587,16 @@ int main() {
 
     routes.add_route("DELETE",
                      service_param_data_item_path,
-                     [&service_param_data](const sbi_core::http2::Request& req) {
+                     [&service_param_data, service_param_changed, &influence_order](
+                         const sbi_core::http2::Request& req) {
                          const auto id = req.path_params.at("serviceParamId");
+                         const std::lock_guard order(influence_order);
+                         const auto before = service_param_data.get(id);
                          if (!service_param_data.remove(id)) {
                              return sbi_core::http2::problem_response(
                                  404, "Not Found", "No such resource: " + id, "DATA_NOT_FOUND");
                          }
+                         service_param_changed(id, before, std::nullopt);
                          sbi_core::http2::Response resp;
                          resp.status = 204;
                          return resp;
@@ -9556,7 +9605,8 @@ int main() {
     // Real RFC 7396 merge patch (application/merge-patch+json per the YAML for this resource).
     routes.add_route("PATCH",
                      service_param_data_item_path,
-                     [&service_param_data](const sbi_core::http2::Request& req) {
+                     [&service_param_data, service_param_changed, &influence_order](
+                         const sbi_core::http2::Request& req) {
                          nlohmann::json patch;
                          try {
                              patch = nlohmann::json::parse(req.body);
@@ -9565,11 +9615,14 @@ int main() {
                                  400, "Bad Request", e.what(), "UNSPECIFIED_MSG_FAILURE");
                          }
                          const auto id = req.path_params.at("serviceParamId");
+                         const std::lock_guard order(influence_order);
+                         const auto before = service_param_data.get(id);
                          auto updated = service_param_data.merge_patch(id, patch);
                          if (!updated.has_value()) {
                              return sbi_core::http2::problem_response(
                                  404, "Not Found", "No such resource: " + id, "DATA_NOT_FOUND");
                          }
+                         service_param_changed(id, before, updated);
                          sbi_core::http2::Response resp;
                          resp.status = 200;
                          resp.headers.emplace("content-type", "application/json");

@@ -9,6 +9,7 @@
   "self_base_url": "https://127.0.0.1:7790",
   "udr_base_url": "https://127.0.0.1:7781",
   "pcf_base_url": "https://127.0.0.1:7783",
+  "background_data_at_pcf": false,
   "bsf_base_url": "https://127.0.0.1:7789",
   "udm_base_url": "https://127.0.0.1:7780",
   "aanf_base_url": "https://127.0.0.1:7824",
@@ -23,6 +24,11 @@
   "af_services": {},
   "amf_base_urls": ["https://127.0.0.1:7778"],
   "application_functions": {},
+  "signed_location_reports": {
+    "enabled": false,
+    "issuer": "nef.operator.test",
+    "private_key_file": "nef/key.pem"
+  },
   "exposure_charging": {
     "enabled": false,
     "chf_base_url": "https://127.0.0.1:7784",
@@ -32,6 +38,7 @@
     "rating_groups": {},
     "apis": [],
     "charge": ["INVOCATION", "NOTIFICATION"],
+    "only_results": [],
     "timeout_ms": 3000,
     "retry_interval_ms": 2000,
     "workers": 2,
@@ -76,5 +83,26 @@
   "store_sweep_interval_seconds": 60,
   "uss_base_urls": {},
   "uss_default_base_url": "",
-  "uss_response_timeout_ms": 5000
+  "uss_certificate_names": {},
+  "uss_response_timeout_ms": 5000,
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://127.0.0.1:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/nef",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://127.0.0.1:7790",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
+  }
 }

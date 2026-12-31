@@ -67,6 +67,7 @@ private:
     struct Visitor {
         std::string supi;
         std::string amf_uri;
+        std::string serving_amf; // its NF instance ID
         const sbi_core::roaming::Partner* home = nullptr;
         std::string at_home;                       // path of the association there
         std::map<std::uint8_t, std::uint8_t> ptis; // ours to the home network's

@@ -97,6 +97,16 @@ json load(const std::string& nf) {
     return json::parse(in);
 }
 
+namespace {
+
+// The shipped file of a component: these tests have no node-config service.
+std::optional<nlohmann::json> file_of(const NfConfigManager& mgr, const std::string& nf) {
+    auto now = mgr.current(nf);
+    return now ? std::optional{std::move(now->content)} : std::nullopt;
+}
+
+} // namespace
+
 TEST(NfConfig, ValidatorAcceptsTheRealFileAndRejectsDrift) {
     const auto schema = load("product-catalog");
     const json good = {{"port", 7785},
@@ -134,8 +144,8 @@ TEST(NfConfig, N28ThrottlingLevelsAreCheckedOnBothNodes) {
     const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {"chf", "pcf"});
     const auto chf_schema = mgr.schema("chf");
     const auto pcf_schema = mgr.schema("pcf");
-    auto chf = mgr.current("chf");
-    auto pcf = mgr.current("pcf");
+    auto chf = file_of(mgr, "chf");
+    auto pcf = file_of(mgr, "pcf");
     ASSERT_TRUE(chf_schema && pcf_schema && chf && pcf);
     EXPECT_TRUE(NfConfigManager::validate(*chf_schema, *chf).empty());
     EXPECT_TRUE(NfConfigManager::validate(*pcf_schema, *pcf).empty());
@@ -184,18 +194,16 @@ TEST(NfConfig, N28ThrottlingLevelsAreCheckedOnBothNodes) {
     EXPECT_EQ(NfConfigManager::validate(*pcf_schema, with_speed("10 MB")).size(), 2u);
 }
 
-// Every component the console can change: its real file fits its schema, so an operator's first
-// change is not refused for something else in the file.
+// Every component, and the console can change them all (ADR-1022): its real file fits its schema,
+// so an operator's first change is not refused for something else in the file.
 TEST(NfConfig, EveryEditableComponentsFileFitsItsSchema) {
     const std::string schemas = NF_CONFIG_SCHEMA_DIR;
     const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {});
-    const auto gui = mgr.current("oam-gui-bff");
-    ASSERT_TRUE(gui.has_value());
-    const auto editable = gui->at("nf_config").at("editable").get<std::vector<std::string>>();
-    EXPECT_GE(editable.size(), 20u);
-    for (const auto& nf : editable) {
+    const auto components = mgr.components();
+    EXPECT_GE(components.size(), 65u);
+    for (const auto& nf : components) {
         const auto schema = mgr.schema(nf);
-        const auto file = mgr.current(nf);
+        const auto file = file_of(mgr, nf);
         ASSERT_TRUE(schema && file) << nf;
         const auto errs = NfConfigManager::validate(*schema, *file);
         EXPECT_TRUE(errs.empty()) << nf << ": " << (errs.empty() ? "" : errs.front());
@@ -207,7 +215,7 @@ TEST(NfConfig, KeysInsideListsAreMaskedAndLiSettingsAreLocked) {
     const NfConfigManager mgr(schemas + "/../../../../../config", schemas, {});
     // The SIM keys of the HSS's subscriber list.
     const auto hss_schema = mgr.schema("hss");
-    const auto hss = mgr.current("hss");
+    const auto hss = file_of(mgr, "hss");
     ASSERT_TRUE(hss_schema && hss);
     ASSERT_FALSE(hss->at("subscribers").empty());
     const auto masked = NfConfigManager::mask(*hss_schema, *hss);
@@ -216,7 +224,7 @@ TEST(NfConfig, KeysInsideListsAreMaskedAndLiSettingsAreLocked) {
         EXPECT_EQ(subscriber.at("op").get<std::string>(), oam_gui_bff::kCredentialMask);
     }
     const auto smf_schema = mgr.schema("smf");
-    const auto smf = mgr.current("smf");
+    const auto smf = file_of(mgr, "smf");
     ASSERT_TRUE(smf_schema && smf);
     auto changed = *smf;
     changed["no_quota_retry_seconds"] = 7;
@@ -235,9 +243,9 @@ TEST(NfConfig, AMaskedSimKeyIsKeptForItsOwnSubscriberOnly) {
     const auto subscriber = [](const char* imsi, const std::string& k) {
         return json{{"imsi", imsi}, {"k", k}, {"op", k}, {"amf", "b9b9"}, {"sqn", "000000000000"}};
     };
-    const json current = {{"subscribers",
-                           json::array({subscriber("999700000000101", k1),
-                                        subscriber("999700000000102", k2)})}};
+    const json current = {
+        {"subscribers",
+         json::array({subscriber("999700000000101", k1), subscriber("999700000000102", k2)})}};
     auto proposed = NfConfigManager::mask(schema, current);
     std::swap(proposed["subscribers"][0], proposed["subscribers"][1]);
     proposed["subscribers"].push_back(subscriber("999700000000103", kCredentialMask));

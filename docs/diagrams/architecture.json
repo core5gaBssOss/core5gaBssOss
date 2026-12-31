@@ -1,5 +1,5 @@
 {
- "release": "v0.4.0",
+ "release": "v0.5.0",
  "_comment": "Source of truth for docs/diagrams/architecture{,-dark}.svg (rendered by tools/diagrams/render_architecture.py, checked in CI). Every tile is a directory under nfs/ or bss/, a service under deploy/docker/docker-compose.yml, or a documented planned item; every edge is a call that exists in code, named by its TS 23.501 clause 4.2.7 reference point. Services and TS numbers per tile come from the API roots each NF serves (servers[0].url of the YAML it was generated from). Change this file, re-render, commit all three -- ADR-0361.",
  "canvas": [
   1700,
@@ -143,7 +143,7 @@
   },
   {
    "id": "r19-v2x",
-   "title": "V2X · A2X — ADR-0540 · 0542 · 0551",
+   "title": "V2X · A2X — VAE server (ADR-0551 · 0976 · 0997)",
    "x": 20,
    "y": 1260,
    "w": 724,
@@ -158,7 +158,7 @@
   },
   {
    "id": "r19-uas",
-   "title": "UAS — drones · UAE (ADR-0541)",
+   "title": "UAS — drones · UAE server (ADR-0971 · 0996)",
    "x": 768,
    "y": 1260,
    "w": 444,
@@ -173,7 +173,7 @@
   },
   {
    "id": "r19-aiot",
-   "title": "Ambient IoT (ADR-0543)",
+   "title": "Ambient IoT (ADR-0979 · 0981)",
    "x": 1236,
    "y": 1260,
    "w": 444,
@@ -1373,11 +1373,12 @@
     "TS 29.518"
    ],
    "svc": [
-    "Namf (V2X/A2X parts)"
+    "PC5 authorization at the gNB",
+    "UE policy containers"
    ],
    "glyph": "antenna",
    "color": "#1d4ed8",
-   "planned": true
+   "source": "nfs/amf/src/v2x.cpp"
   },
   {
    "id": "v2x-nrf",
@@ -1392,11 +1393,12 @@
     "TS 29.510"
    ],
    "svc": [
-    "Nnrf (V2X/A2X fields)"
+    "finds PCFs by V2X, A2X",
+    "and ProSe support"
    ],
    "glyph": "registry",
    "color": "#1d4ed8",
-   "planned": true
+   "source": "nfs/nrf/src/profile_filter.hpp"
   },
   {
    "id": "v2x-chf",
@@ -1427,14 +1429,16 @@
     "V2X App Enabler"
    ],
    "ts": [
-    "TS 29.486"
+    "TS 29.486 · 24.486"
    ],
    "svc": [
-    "VAE_* (12 APIs)"
+    "VAE_* · messages, groups",
+    "remote driving, QoS"
    ],
    "glyph": "route",
    "color": "#1d4ed8",
-   "planned": true
+   "chip": "10 of 12",
+   "source": "nfs/vae"
   },
   {
    "id": "uss",
@@ -1465,14 +1469,16 @@
     "UAS App Enabler"
    ],
    "ts": [
-    "TS 29.257"
+    "TS 29.257 · 24.257"
    ],
    "svc": [
-    "UAE_* (8 APIs)"
+    "routes, warnings, zones",
+    "control modes"
    ],
    "glyph": "globe",
    "color": "#0369a1",
-   "planned": true
+   "chip": "8 svc",
+   "source": "nfs/uae"
   },
   {
    "id": "uav-core",
@@ -1481,17 +1487,18 @@
    "row": 0,
    "acronym": "UAV",
    "name": [
-    "UAV in AMF / UDM"
+    "UAV in AMF / SMF / NEF"
    ],
    "ts": [
-    "TS 29.518 · 29.503"
+    "TS 23.256 · TS 29.256"
    ],
    "svc": [
-    "events · subscription"
+    "drone login at its USS",
+    "N51 · N29 · Nnef"
    ],
    "glyph": "pin",
    "color": "#0369a1",
-   "planned": true
+   "source": "nfs/amf/src/uuaa.cpp"
   },
   {
    "id": "aiotf",
@@ -1506,11 +1513,13 @@
     "TS 29.569"
    ],
    "svc": [
-    "Naiotf_AIoT"
+    "Naiotf_AIoT",
+    "find, check, read tags"
    ],
    "glyph": "chip",
    "color": "#65a30d",
-   "planned": true
+   "chip": "1 svc",
+   "source": "nfs/aiotf"
   },
   {
    "id": "adm-sec",
@@ -1525,11 +1534,13 @@
     "TS 29.369"
    ],
    "svc": [
-    "Nadm_Sec"
+    "Nadm_DM · Nadm_Sec",
+    "profiles and keys"
    ],
    "glyph": "lock",
    "color": "#65a30d",
-   "planned": true
+   "chip": "2 svc",
+   "source": "nfs/adm"
   },
   {
    "id": "aiot-core",
@@ -1538,17 +1549,18 @@
    "row": 0,
    "acronym": "AIoT",
    "name": [
-    "AIoT in NRF/NSSF/CHF"
+    "AIoT in AMF/NRF/NEF"
    ],
    "ts": [
-    "TS 29.510 · 29.531"
+    "TS 23.369 · 29.510"
    ],
    "svc": [
-    "TS 32.291 fields"
+    "N2 relay, discovery",
+    "exposure to an AF"
    ],
    "glyph": "bolt",
    "color": "#65a30d",
-   "planned": true
+   "source": "nfs/nrf/src/aiot_discovery.cpp"
   },
   {
    "id": "ees-ecs",
@@ -1796,11 +1808,12 @@
     "TS 29.222"
    ],
    "svc": [
-    "CAPIF_* · AEF_Security"
+    "CAPIF_* · AEF_Security",
+    "partner applications"
    ],
    "glyph": "api",
    "color": "#7c3aed",
-   "chip": "4 APIs",
+   "chip": "all APIs",
    "source": "nfs/capif"
   },
   {
@@ -3076,6 +3089,15 @@
    "route": "s",
    "label": [
     "the customer’s slice order"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "aiotf",
+   "to": "adm-sec",
+   "route": "s",
+   "label": [
+    "Nadm"
    ],
    "label_at": 0.5
   }

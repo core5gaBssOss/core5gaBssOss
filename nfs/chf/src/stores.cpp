@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/fmt/fmt.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <ctime>
@@ -202,6 +203,27 @@ std::optional<std::string> ChargingDataStore::visited_network(const std::string&
 ChargingDataStore::Added ChargingDataStore::add_grant(const std::string& ref,
                                                       const std::string& reservation_key,
                                                       const Grant& grant) {
+    if (!grant.share_to.empty()) {
+        const auto key = charging_data_content_key(redis_, ref);
+        const auto group = "rg:" + std::to_string(grant.rating_group) + ":";
+        redis_.with([&](auto& r) {
+            r.hset(key, group + "share", fmt::format("{}", grant.share));
+            r.hset(key, group + "share_to", grant.share_to);
+        });
+    }
+    if (grant.free_below > 0.0) {
+        const auto key = charging_data_content_key(redis_, ref);
+        const auto field = "rg:" + std::to_string(grant.rating_group) + ":free_below";
+        redis_.with([&](auto& r) { r.hset(key, field, fmt::format("{}", grant.free_below)); });
+    }
+    if (!grant.condition.empty()) {
+        const auto key = charging_data_content_key(redis_, ref);
+        const auto group = "rg:" + std::to_string(grant.rating_group) + ":";
+        redis_.with([&](auto& r) {
+            r.hsetnx(key, group + "condition", grant.condition);
+            r.hsetnx(key, group + "since", std::to_string(unix_ms()));
+        });
+    }
     // One script: the mark and the figures belong together. One key, so it runs on a cluster too.
     static const std::string kScript = R"(
 if redis.call('HSETNX', KEYS[1], 'added:' .. ARGV[1], '1') == 0 then
@@ -237,6 +259,9 @@ for _, of in ipairs({'', 'rg:' .. ARGV[7] .. ':'}) do
   if ARGV[8] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_second', ARGV[8]) end
   if ARGV[9] ~= '0' then redis.call('HSET', KEYS[1], of .. 'pool_octets_per_service_unit', ARGV[9]) end
 end
+if ARGV[13] ~= '' then
+  redis.call('HSET', KEYS[1], 'hold:' .. redis.call('HINCRBY', KEYS[1], 'holds', 1), ARGV[13])
+end
 return spent)";
     const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
     const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
@@ -251,7 +276,14 @@ return spent)";
                                         number(grant.pool_octets_per_service_unit),
                                         grant.used ? number(*grant.used) : "",
                                         grant.used_is_interval ? "1" : "0",
-                                        grant.upf};
+                                        grant.upf,
+                                        grant.included > 0.0
+                                            ? json{{"group", grant.rating_group},
+                                                   {"units", grant.included},
+                                                   {"unit", grant.included_unit},
+                                                   {"bucket", grant.included_bucket}}
+                                                  .dump()
+                                            : ""};
     const auto spent = redis_.with([&](auto& r) {
         return r.template eval<sw::redis::OptionalString>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
@@ -339,10 +371,74 @@ SessionGrants ChargingDataStore::get_grants(const std::string& ref) {
         group.rating_group = rating_group;
         set(group, field.substr(colon + 1), value);
     }
+    for (int n = 1; fields.contains("hold:" + std::to_string(n)); ++n) { // ADR-1006
+        const auto hold = json::parse(fields.at("hold:" + std::to_string(n)));
+        auto& group = groups[hold.at("group").get<std::int64_t>()];
+        const auto units = hold.at("units").get<double>();
+        const auto bucket = hold.at("bucket").get<std::string>();
+        group.rating_group = hold.at("group").get<std::int64_t>();
+        group.included += units;
+        group.included_unit = hold.at("unit").get<std::string>();
+        const auto same = std::find_if(group.holds.begin(),
+                                       group.holds.end(),
+                                       [&](const auto& other) { return other.bucket == bucket; });
+        if (same != group.holds.end()) {
+            same->units += units;
+        } else {
+            group.holds.push_back({bucket, units});
+        }
+    }
     for (auto& [rating_group, group] : groups) {
+        const auto of = "rg:" + std::to_string(rating_group) + ":";
+        if (const auto to = fields.find(of + "share_to"); to != fields.end()) {
+            group.share_to = to->second;
+            group.share = std::stod(fields.at(of + "share"));
+        }
+        if (const auto below = fields.find(of + "free_below"); below != fields.end()) {
+            group.free_below = std::stod(below->second);
+        }
+        if (const auto stored = fields.find(of + "condition"); stored != fields.end()) {
+            const auto condition = condition_from_json(json::parse(stored->second, nullptr, false));
+            const auto since = fields.find(of + "since");
+            auto part = condition.has_value() && since != fields.end()
+                            ? charged_part(*condition,
+                                           facts_.history(condition->subjects, condition->fact),
+                                           std::stoll(since->second),
+                                           unix_ms())
+                            : 1.0;
+            redis_.with([&](auto& r) {
+                r.hsetnx(key, of + "part", fmt::format("{}", part));
+                if (const auto kept = r.hget(key, of + "part")) {
+                    part = std::stod(*kept);
+                }
+            });
+            group.charged_part = part;
+        }
         out.groups.push_back(group);
     }
+    if (out.groups.size() == 1) {
+        out.total.charged_part = out.groups.front().charged_part;
+        out.total.free_below = out.groups.front().free_below;
+        out.total.share = out.groups.front().share;
+        out.total.share_to = out.groups.front().share_to;
+        out.total.included = out.groups.front().included;
+        out.total.included_unit = out.groups.front().included_unit;
+        out.total.holds = out.groups.front().holds;
+    }
     return out;
+}
+
+json ChargingDataStore::pin_facts(const std::string& ref,
+                                  const std::vector<std::string>& subjects) {
+    const auto key = charging_data_content_key(redis_, ref);
+    const auto read = [&] { return redis_.with([&](auto& r) { return r.hget(key, "facts"); }); };
+    auto kept = read();
+    if (!kept) {
+        const auto now = facts_.now(subjects).dump();
+        redis_.with([&](auto& r) { r.hsetnx(key, "facts", now); });
+        kept = read();
+    }
+    return kept ? json::parse(*kept) : json::object();
 }
 
 bool ChargingDataStore::pin_postpaid(const std::string& ref, bool postpaid) {

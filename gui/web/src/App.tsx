@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 
 import { call, type Me } from './api';
+import { NodesScreen } from './nodes';
 import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConfigScreen, OnboardingScreen } from './screens';
 
-type Tab = 'onboarding' | 'catalog' | 'approvals' | 'config';
+type Tab = 'nodes' | 'onboarding' | 'company' | 'catalog' | 'approvals' | 'config';
 
 export function App() {
   const [me, setMe] = useState<Me | null | 'anonymous'>(null);
@@ -27,15 +28,16 @@ export function App() {
   }
   const has = (p: string) => me.permissions.includes(p);
   const tabs: [Tab, string, boolean][] = [
+    ['nodes', 'Nodes', has('node_status:read')],
     ['onboarding', 'Onboarding', has('customer_order:create') || has('customer_order:read')],
     ['company', 'Company limits', has('company_limit:manage')],
     ['catalog', 'Catalog', has('product_offering:read')],
     [
       'approvals',
       'Approvals',
-      me.permissions.some((p) => p.endsWith('_approval:decide') || p.endsWith(':change') || p === 'product_offering:create'),
+      me.permissions.some((p) => p.endsWith('_approval:decide') || p.endsWith(':change') || p.endsWith('_restart:request') || p === 'product_offering:create'),
     ],
-    ['config', 'NF configuration', has('nf_config:read')],
+    ['config', 'NF configuration', has('nf_config:read') || has('li_config:read')],
   ];
   const visible = tabs.filter(([, , ok]) => ok);
   const current = tab ?? visible[0]?.[0] ?? null;
@@ -60,13 +62,14 @@ export function App() {
           </button>
         ))}
       </nav>
+      {current === 'nodes' && <NodesScreen can={has} />}
       {current === 'onboarding' && <OnboardingScreen />}
       {current === 'company' && <CompanyLimitsScreen />}
       {current === 'catalog' && (
         <CatalogScreen canPropose={has('product_offering:create') || has('product_offering_price:create')} />
       )}
       {current === 'approvals' && <ApprovalsScreen />}
-      {current === 'config' && <ConfigScreen canChange={has('nf_config:change')} />}
+      {current === 'config' && <ConfigScreen can={has} />}
       {visible.length === 0 && <p>Your account has no GUI permissions. Contact your security administrator.</p>}
     </main>
   );

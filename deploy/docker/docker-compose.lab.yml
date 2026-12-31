@@ -168,12 +168,24 @@ services:
         ipv4_address: 172.30.0.30
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
+  etcd-1:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.31
+  etcd-2:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.32
+  etcd-3:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.33
   gba-bsf:
     environment:
       GBA-BSF_CONFIG_FILE: /build/deploy/docker/lab/config/gba-bsf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.31
+        ipv4_address: 172.30.0.34
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   gmlc:
@@ -181,7 +193,7 @@ services:
       GMLC_CONFIG_FILE: /build/deploy/docker/lab/config/gmlc.json
     networks:
       lab:
-        ipv4_address: 172.30.0.32
+        ipv4_address: 172.30.0.35
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   hss:
@@ -189,7 +201,7 @@ services:
       HSS_CONFIG_FILE: /build/deploy/docker/lab/config/hss.json
     networks:
       lab:
-        ipv4_address: 172.30.0.33
+        ipv4_address: 172.30.0.36
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   icscf:
@@ -197,7 +209,7 @@ services:
       ICSCF_CONFIG_FILE: /build/deploy/docker/lab/config/icscf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.34
+        ipv4_address: 172.30.0.37
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   imsas:
@@ -205,7 +217,7 @@ services:
       IMSAS_CONFIG_FILE: /build/deploy/docker/lab/config/imsas.json
     networks:
       lab:
-        ipv4_address: 172.30.0.35
+        ipv4_address: 172.30.0.38
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   imsgwf:
@@ -213,43 +225,43 @@ services:
       IMSGWF_CONFIG_FILE: /build/deploy/docker/lab/config/imsgwf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.36
+        ipv4_address: 172.30.0.39
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   kafka-1:
     networks:
       lab:
-        ipv4_address: 172.30.0.37
+        ipv4_address: 172.30.0.40
   kafka-2:
     networks:
       lab:
-        ipv4_address: 172.30.0.38
+        ipv4_address: 172.30.0.41
   kafka-3:
     networks:
       lab:
-        ipv4_address: 172.30.0.39
+        ipv4_address: 172.30.0.42
   kafka-topics-init:
     networks:
       lab:
-        ipv4_address: 172.30.0.40
+        ipv4_address: 172.30.0.43
   kafka-ui:
     networks:
       lab:
-        ipv4_address: 172.30.0.41
+        ipv4_address: 172.30.0.44
   keycloak:
     networks:
       lab:
-        ipv4_address: 172.30.0.42
+        ipv4_address: 172.30.0.45
   li-admf:
     networks:
       lab:
-        ipv4_address: 172.30.0.43
+        ipv4_address: 172.30.0.46
   li-mdf:
     environment:
       LI-MDF_CONFIG_FILE: /build/deploy/docker/lab/config/li-mdf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.44
+        ipv4_address: 172.30.0.47
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   li-mdf3:
@@ -257,7 +269,7 @@ services:
       LI-MDF3_CONFIG_FILE: /build/deploy/docker/lab/config/li-mdf3.json
     networks:
       lab:
-        ipv4_address: 172.30.0.45
+        ipv4_address: 172.30.0.48
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   lmf:
@@ -265,7 +277,7 @@ services:
       LMF_CONFIG_FILE: /build/deploy/docker/lab/config/lmf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.46
+        ipv4_address: 172.30.0.49
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   mfaf:
@@ -273,7 +285,7 @@ services:
       MFAF_CONFIG_FILE: /build/deploy/docker/lab/config/mfaf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.47
+        ipv4_address: 172.30.0.50
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   mmsc:
@@ -281,7 +293,7 @@ services:
       MMSC_CONFIG_FILE: /build/deploy/docker/lab/config/mmsc.json
     networks:
       lab:
-        ipv4_address: 172.30.0.48
+        ipv4_address: 172.30.0.51
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   n3iwf:
@@ -289,7 +301,7 @@ services:
       N3IWF_CONFIG_FILE: /build/deploy/docker/lab/config/n3iwf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.49
+        ipv4_address: 172.30.0.52
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nef:
@@ -297,7 +309,23 @@ services:
       NEF_CONFIG_FILE: /build/deploy/docker/lab/config/nef.json
     networks:
       lab:
-        ipv4_address: 172.30.0.50
+        ipv4_address: 172.30.0.53
+    volumes:
+    - ./lab/config:/build/deploy/docker/lab/config:ro
+  node-config-1:
+    environment:
+      NODE-CONFIG_CONFIG_FILE: /build/deploy/docker/lab/config/node-config-1.json
+    networks:
+      lab:
+        ipv4_address: 172.30.0.54
+    volumes:
+    - ./lab/config:/build/deploy/docker/lab/config:ro
+  node-config-2:
+    environment:
+      NODE-CONFIG_CONFIG_FILE: /build/deploy/docker/lab/config/node-config-2.json
+    networks:
+      lab:
+        ipv4_address: 172.30.0.55
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nrf:
@@ -305,7 +333,7 @@ services:
       NRF_CONFIG_FILE: /build/deploy/docker/lab/config/nrf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.51
+        ipv4_address: 172.30.0.56
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nsacf:
@@ -313,7 +341,7 @@ services:
       NSACF_CONFIG_FILE: /build/deploy/docker/lab/config/nsacf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.52
+        ipv4_address: 172.30.0.57
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nsms:
@@ -321,7 +349,7 @@ services:
       NSMS_CONFIG_FILE: /build/deploy/docker/lab/config/nsms.json
     networks:
       lab:
-        ipv4_address: 172.30.0.53
+        ipv4_address: 172.30.0.58
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nssaaf:
@@ -329,7 +357,7 @@ services:
       NSSAAF_CONFIG_FILE: /build/deploy/docker/lab/config/nssaaf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.54
+        ipv4_address: 172.30.0.59
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nssf:
@@ -337,7 +365,7 @@ services:
       NSSF_CONFIG_FILE: /build/deploy/docker/lab/config/nssf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.55
+        ipv4_address: 172.30.0.60
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nssms:
@@ -345,7 +373,7 @@ services:
       NSSMS_CONFIG_FILE: /build/deploy/docker/lab/config/nssms.json
     networks:
       lab:
-        ipv4_address: 172.30.0.56
+        ipv4_address: 172.30.0.61
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nswof:
@@ -353,7 +381,7 @@ services:
       NSWOF_CONFIG_FILE: /build/deploy/docker/lab/config/nswof.json
     networks:
       lab:
-        ipv4_address: 172.30.0.57
+        ipv4_address: 172.30.0.62
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nwdaf:
@@ -361,7 +389,7 @@ services:
       NWDAF_CONFIG_FILE: /build/deploy/docker/lab/config/nwdaf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.58
+        ipv4_address: 172.30.0.63
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   nwdaf-mtlf:
@@ -369,27 +397,39 @@ services:
       NWDAF_CONFIG_FILE: /build/deploy/docker/lab/config/nwdaf-mtlf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.59
+        ipv4_address: 172.30.0.64
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   oam-gui-bff:
     networks:
       lab:
-        ipv4_address: 172.30.0.60
+        ipv4_address: 172.30.0.65
   oam-pm:
     environment:
       OAM-PM_CONFIG_FILE: /build/deploy/docker/lab/config/oam-pm.json
     networks:
       lab:
-        ipv4_address: 172.30.0.61
+        ipv4_address: 172.30.0.66
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
+  openbao-1:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.67
+  openbao-2:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.68
+  openbao-3:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.69
   pcf:
     environment:
       PCF_CONFIG_FILE: /build/deploy/docker/lab/config/pcf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.62
+        ipv4_address: 172.30.0.70
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   pcscf:
@@ -397,43 +437,31 @@ services:
       PCSCF_CONFIG_FILE: /build/deploy/docker/lab/config/pcscf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.63
+        ipv4_address: 172.30.0.71
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   pki-init:
     networks:
       lab:
-        ipv4_address: 172.30.0.64
-  postgres-adrf:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.65
+        ipv4_address: 172.30.0.72
   postgres-chf:
     networks:
       lab:
-        ipv4_address: 172.30.0.66
+        ipv4_address: 172.30.0.73
+  postgres-chf-2:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.74
   postgres-li:
     networks:
       lab:
-        ipv4_address: 172.30.0.67
-  postgres-mmsc:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.68
-  postgres-smsc:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.69
-  postgres-udr:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.70
+        ipv4_address: 172.30.0.75
   product-catalog:
     environment:
       PRODUCT-CATALOG_CONFIG_FILE: /build/deploy/docker/lab/config/product-catalog.json
     networks:
       lab:
-        ipv4_address: 172.30.0.71
+        ipv4_address: 172.30.0.76
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   provisioning:
@@ -441,19 +469,19 @@ services:
       PROVISIONING_CONFIG_FILE: /build/deploy/docker/lab/config/provisioning.json
     networks:
       lab:
-        ipv4_address: 172.30.0.72
+        ipv4_address: 172.30.0.77
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   redisinsight:
     networks:
       lab:
-        ipv4_address: 172.30.0.73
+        ipv4_address: 172.30.0.78
   roaming-interconnect:
     environment:
       ROAMING-INTERCONNECT_CONFIG_FILE: /build/deploy/docker/lab/config/roaming-interconnect.json
     networks:
       lab:
-        ipv4_address: 172.30.0.74
+        ipv4_address: 172.30.0.79
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   scp:
@@ -461,7 +489,7 @@ services:
       SCP_CONFIG_FILE: /build/deploy/docker/lab/config/scp.json
     networks:
       lab:
-        ipv4_address: 172.30.0.75
+        ipv4_address: 172.30.0.80
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   scscf:
@@ -469,15 +497,19 @@ services:
       SCSCF_CONFIG_FILE: /build/deploy/docker/lab/config/scscf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.76
+        ipv4_address: 172.30.0.81
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
+  secrets:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.82
   sepp:
     environment:
       SEPP_CONFIG_FILE: /build/deploy/docker/lab/config/sepp.json
     networks:
       lab:
-        ipv4_address: 172.30.0.77
+        ipv4_address: 172.30.0.83
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smf:
@@ -485,7 +517,7 @@ services:
       SMF_CONFIG_FILE: /build/deploy/docker/lab/config/smf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.78
+        ipv4_address: 172.30.0.84
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smsc:
@@ -493,7 +525,7 @@ services:
       SMSC_CONFIG_FILE: /build/deploy/docker/lab/config/smsc.json
     networks:
       lab:
-        ipv4_address: 172.30.0.79
+        ipv4_address: 172.30.0.85
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smsf:
@@ -501,7 +533,7 @@ services:
       SMSF_CONFIG_FILE: /build/deploy/docker/lab/config/smsf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.80
+        ipv4_address: 172.30.0.86
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   subscriber-management:
@@ -509,7 +541,7 @@ services:
       SUBSCRIBER-MANAGEMENT_CONFIG_FILE: /build/deploy/docker/lab/config/subscriber-management.json
     networks:
       lab:
-        ipv4_address: 172.30.0.81
+        ipv4_address: 172.30.0.87
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   tngf:
@@ -517,7 +549,7 @@ services:
       TNGF_CONFIG_FILE: /build/deploy/docker/lab/config/tngf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.82
+        ipv4_address: 172.30.0.88
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   tsctsf:
@@ -525,7 +557,7 @@ services:
       TSCTSF_CONFIG_FILE: /build/deploy/docker/lab/config/tsctsf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.83
+        ipv4_address: 172.30.0.89
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   uae:
@@ -533,7 +565,7 @@ services:
       UAE_CONFIG_FILE: /build/deploy/docker/lab/config/uae.json
     networks:
       lab:
-        ipv4_address: 172.30.0.84
+        ipv4_address: 172.30.0.90
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   ucmf:
@@ -541,7 +573,7 @@ services:
       UCMF_CONFIG_FILE: /build/deploy/docker/lab/config/ucmf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.85
+        ipv4_address: 172.30.0.91
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udm:
@@ -549,7 +581,7 @@ services:
       UDM_CONFIG_FILE: /build/deploy/docker/lab/config/udm.json
     networks:
       lab:
-        ipv4_address: 172.30.0.86
+        ipv4_address: 172.30.0.92
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udr:
@@ -557,7 +589,7 @@ services:
       UDR_CONFIG_FILE: /build/deploy/docker/lab/config/udr.json
     networks:
       lab:
-        ipv4_address: 172.30.0.87
+        ipv4_address: 172.30.0.93
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udsf:
@@ -565,7 +597,7 @@ services:
       UDSF_CONFIG_FILE: /build/deploy/docker/lab/config/udsf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.88
+        ipv4_address: 172.30.0.94
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   upf:
@@ -573,7 +605,7 @@ services:
       UPF_CONFIG_FILE: /build/deploy/docker/lab/config/upf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.89
+        ipv4_address: 172.30.0.95
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   vae:
@@ -581,38 +613,54 @@ services:
       VAE_CONFIG_FILE: /build/deploy/docker/lab/config/vae.json
     networks:
       lab:
-        ipv4_address: 172.30.0.90
+        ipv4_address: 172.30.0.96
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   valkey:
     networks:
       lab:
-        ipv4_address: 172.30.0.91
-  valkey-cluster-1:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.92
-  valkey-cluster-2:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.93
-  valkey-cluster-3:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.94
-  valkey-cluster-4:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.95
-  valkey-cluster-5:
-    networks:
-      lab:
-        ipv4_address: 172.30.0.96
-  valkey-cluster-6:
-    networks:
-      lab:
         ipv4_address: 172.30.0.97
-  valkey-cluster-init:
+  valkey-2:
     networks:
       lab:
         ipv4_address: 172.30.0.98
+  valkey-cluster-1:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.99
+  valkey-cluster-2:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.100
+  valkey-cluster-3:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.101
+  valkey-cluster-4:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.102
+  valkey-cluster-5:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.103
+  valkey-cluster-6:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.104
+  valkey-cluster-init:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.105
+  valkey-watch-1:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.106
+  valkey-watch-2:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.107
+  valkey-watch-3:
+    networks:
+      lab:
+        ipv4_address: 172.30.0.108

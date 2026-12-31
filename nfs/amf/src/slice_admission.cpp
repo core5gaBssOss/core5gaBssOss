@@ -323,6 +323,26 @@ SliceSubscriptions::gpsi(const std::string& supi) {
     return std::nullopt;
 }
 
+tl::expected<std::optional<std::string>, std::string>
+SliceSubscriptions::known_gpsi(const std::string& supi) {
+    constexpr std::size_t kMost = 100000;
+    const auto now = std::chrono::steady_clock::now();
+    {
+        const std::lock_guard lock(mutex_);
+        if (const auto it = gpsis_.find(supi); it != gpsis_.end() && it->second.until > now) {
+            return it->second.gpsi;
+        }
+    }
+    auto found = gpsi(supi);
+    const std::lock_guard lock(mutex_);
+    if (gpsis_.size() >= kMost) {
+        gpsis_.clear();
+    }
+    gpsis_.insert_or_assign(supi,
+                            Known{found, now + std::chrono::minutes(found.has_value() ? 10 : 1)});
+    return found;
+}
+
 tl::expected<nlohmann::json, std::string> SliceSubscriptions::v2x(const std::string& supi) {
     const auto body = ask(peer_uris::udm_v2x_data(udm_base_, supi));
     if (!body.has_value()) {

@@ -175,11 +175,24 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29591_Nnef_ECSAddress.yaml
     TS29558_Eees_EASRegistration.yaml
     TS24558_Eees_EASDiscovery.yaml
+    TS29257_UAE_C2OperationModeManagement.yaml
+    TS29257_UAE_ChangeUSSManagement.yaml
+    TS29257_UAE_DAASupport.yaml
+    TS29257_UAE_FlightPathMonitoring.yaml
+    TS29257_UAE_NTZManagement.yaml
     TS29257_UAE_FlightRouteSupport.yaml
     TS29257_UAE_RealtimeUAVStatus.yaml
     TS29257_UAE_UAVDynamicInfo.yaml
     TS29486_VAE_HDMapDynamicInfo.yaml
     TS29486_VAE_ServiceContinuity.yaml
+    TS29486_VAE_ApplicationRequirement.yaml
+    TS29486_VAE_DynamicGroup.yaml
+    TS29486_VAE_MessageDelivery.yaml
+    TS29486_VAE_PC5ProvisioningRequirement.yaml
+    TS29486_VAE_ServiceAndQoSControlInfo.yaml
+    TS29486_VAE_SessionOrientedService.yaml
+    TS29486_VAE_V2PApplicationRequirement.yaml
+    TS29486_VAE_V2VConfigRequirement.yaml
     TS29522_ECSAddress.yaml
     TS29591_Nnef_EventExposure.yaml
     TS29517_Naf_EventExposure.yaml
@@ -225,6 +238,13 @@ set(SBI_CODEGEN_PILOT_FILES
     # ADR-0794 PR 3: Events and Security.
     TS29222_CAPIF_Events_API.yaml
     TS29222_CAPIF_Security_API.yaml
+    # ADR-0993: the other CAPIF APIs and the AEF's own.
+    TS29222_AEF_Security_API.yaml
+    TS29222_CAPIF_Access_Control_Policy_API.yaml
+    TS29222_CAPIF_Auditing_API.yaml
+    TS29222_CAPIF_Logging_API_Invocation_API.yaml
+    TS29222_CAPIF_Open_Discover_Service_API.yaml
+    TS29222_CAPIF_Routing_Info_API.yaml
     # ADR-0366: DCCF (TS 29.574) -- both of its R19 service files (DataManagement, ContextManagement).
     # DataSubscription and the notification DTOs had been generated transitively from TS 29.575;
     # the subscription resources themselves had not.
@@ -392,11 +412,24 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_EASRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASDiscovery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_C2OperationModeManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_ChangeUSSManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_DAASupport.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_FlightPathMonitoring.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_NTZManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_FlightRouteSupport.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_RealtimeUAVStatus.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_UAVDynamicInfo.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_HDMapDynamicInfo.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ServiceContinuity.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ApplicationRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_DynamicGroup.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_MessageDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_PC5ProvisioningRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_ServiceAndQoSControlInfo.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_SessionOrientedService.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_V2PApplicationRequirement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29486_VAE_V2VConfigRequirement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29522_ECSAddress.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29591_Nnef_EventExposure.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29517_Naf_EventExposure.yaml
@@ -432,6 +465,12 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Discover_Service_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Events_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Security_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_AEF_Security_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Access_Control_Policy_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Auditing_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Logging_API_Invocation_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Open_Discover_Service_API.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29222_CAPIF_Routing_Info_API.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_DataManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29574_Ndccf_ContextManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29575_Nadrf_DataManagement.yaml

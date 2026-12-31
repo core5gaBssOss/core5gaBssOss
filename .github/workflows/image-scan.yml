@@ -1,0 +1,29 @@
+# ADR-1021: no image runs as root, and the packages in the images have no known fault that has a fix.
+name: image-scan
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["deploy/docker/*.Dockerfile", "scripts/ci/image_packages.py", ".github/workflows/image-scan.yml"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/ci/image_packages.py > "$RUNNER_TEMP/packages.Dockerfile"
+      - run: docker build -t nf-packages:scan - < "$RUNNER_TEMP/packages.Dockerfile"
+      - name: Trivy 0.77.0
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro
+          aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 nf-packages:scan

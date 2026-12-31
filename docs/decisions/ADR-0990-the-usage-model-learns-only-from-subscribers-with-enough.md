@@ -19,4 +19,4 @@ In a database with many short-lived test customers the places were used up by th
 
 - A subscriber with a long idle time between two short uses still takes a place: the idle time splits the series, and each part can be too short.
 
-**Verified.** The conformance tests of the usage model (9 passed), among them one for the distance. Not tried yet: a training run on a database with many short series.
+**Verified.** The conformance tests of the usage model (9 passed), among them one for the distance. 2026-12-30: `scripts/test/analytics-in-containers.sh` on a database with the records of 34,090 earlier test customers, most of them short series: the model trained on 3,968 examples, only the phone with the burst was reported, and its session was held to 3,845 kbit/s of 4,000 until the limit ended. One run.

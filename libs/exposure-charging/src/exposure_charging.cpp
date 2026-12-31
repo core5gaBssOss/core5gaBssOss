@@ -1,4 +1,4 @@
-#include "exposure_charging.hpp"
+#include "exposure_charging/exposure_charging.hpp"
 
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/json_body.hpp"
@@ -14,13 +14,12 @@
 
 #include "TS26510_CommonData_grp.hpp" // ChargingDataRequest (TS32291_Nchf_ConvergedCharging.yaml)
 
-namespace nef {
+namespace exposure_charging {
 
 using nlohmann::json;
 
 namespace {
 
-constexpr std::string_view kNorthbound = "/3gpp-";
 constexpr std::string_view kAmbientIot = "/3gpp-aiot/";
 
 std::string prefixed(const std::string& value, std::string_view prefix) {
@@ -95,7 +94,7 @@ bool may_act_as(const ApplicationFunctions& functions,
                 const sbi_core::http2::Request& req,
                 const std::string& route) {
     const auto af = af_of(req, route);
-    if (functions.empty() || af.empty() || !route.starts_with(kNorthbound)) {
+    if (functions.empty() || af.empty() || !route.starts_with(kNefApis)) {
         return true;
     }
     const auto caller = functions.find(lower(req.token_sub));
@@ -115,6 +114,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
                                               "rating_groups",
                                               "apis",
                                               "charge",
+                                              "only_results",
                                               "timeout_ms",
                                               "retry_interval_ms",
                                               "workers",
@@ -147,6 +147,7 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
         out.rating_group = setting.value("rating_group", out.rating_group);
         out.rating_groups = setting.value("rating_groups", out.rating_groups);
         out.apis = setting.value("apis", out.apis);
+        out.only_results = setting.value("only_results", out.only_results);
         const auto directions = std::exchange(out.charge, setting.value("charge", out.charge));
         for (const auto& direction : out.charge) {
             if (!directions.contains(direction)) {
@@ -181,8 +182,9 @@ tl::expected<ExposureChargingSettings, std::string> parse_exposure_charging(cons
 }
 
 std::optional<ApiEvent> invocation_of(const sbi_core::http2::Request& req,
-                                      const std::string& route) {
-    if (!route.starts_with(kNorthbound)) {
+                                      const std::string& route,
+                                      const std::string& apis) {
+    if (!route.starts_with(apis)) {
         return std::nullopt;
     }
     ApiEvent out;
@@ -199,7 +201,7 @@ std::optional<ApiEvent> invocation_of(const sbi_core::http2::Request& req,
 }
 
 json charging_request(const ApiEvent& event,
-                      const std::string& nef_instance_id,
+                      const std::string& nf_instance_id,
                       std::int64_t rating_group,
                       std::optional<int> result) {
     json info = event.user.is_object() ? event.user : json::object();
@@ -211,7 +213,7 @@ json charging_request(const ApiEvent& event,
     }
     json body{
         {"subscriberIdentifier", event.af_id},
-        {"nfConsumerIdentification", {{"nodeFunctionality", "NEF"}, {"nFName", nef_instance_id}}},
+        {"nfConsumerIdentification", {{"nodeFunctionality", "NEF"}, {"nFName", nf_instance_id}}},
         {"invocationTimeStamp", sbi_core::format_rfc3339(event.at)},
         {"invocationSequenceNumber", 1},
         {"oneTimeEvent", true},
@@ -233,14 +235,20 @@ json charging_request(const ApiEvent& event,
 }
 
 ExposureCharging::ExposureCharging(ExposureChargingSettings settings,
-                                   std::string nef_instance_id,
+                                   std::string nf,
+                                   std::string nf_instance_id,
                                    const std::string& nrf_base,
-                                   sbi_core::http2::TlsConfig tls)
-    : settings_(std::move(settings)), nef_instance_id_(std::move(nef_instance_id)),
-      events_(settings_.sending, "nef", nef_instance_id_, nrf_base, std::move(tls)) {}
+                                   sbi_core::http2::TlsConfig tls,
+                                   std::string apis)
+    : settings_(std::move(settings)), nf_(std::move(nf)),
+      nf_instance_id_(std::move(nf_instance_id)), apis_(std::move(apis)),
+      events_(settings_.sending, nf_, nf_instance_id_, nrf_base, std::move(tls)) {}
 
 bool ExposureCharging::is_charged(const ApiEvent& event) const {
-    return !event.af_id.empty() && settings_.charge.contains(event.direction) &&
+    const bool counts = settings_.only_results.contains(event.api)
+                            ? event.direction == "NOTIFICATION" && event.has_result
+                            : settings_.charge.contains(event.direction);
+    return !event.af_id.empty() && counts &&
            (settings_.apis.empty() || settings_.apis.contains(event.api));
 }
 
@@ -252,7 +260,7 @@ std::int64_t ExposureCharging::rating_group_of(const ApiEvent& event) const {
 void ExposureCharging::report(const ApiEvent& event, const std::string& key, int result) {
     events_.report(
         {.chf_base_url = settings_.chf_base_url,
-         .body = charging_request(event, nef_instance_id_, rating_group_of(event), result).dump(),
+         .body = charging_request(event, nf_instance_id_, rating_group_of(event), result).dump(),
          .idempotency_key = key,
          .what = event.api + " of " + event.af_id});
 }
@@ -262,7 +270,7 @@ std::optional<sbi_core::http2::Response> ExposureCharging::refused(const ApiEven
     const auto answer = events_.ask(
         {.chf_base_url = settings_.chf_base_url,
          .body =
-             charging_request(event, nef_instance_id_, rating_group_of(event), std::nullopt).dump(),
+             charging_request(event, nf_instance_id_, rating_group_of(event), std::nullopt).dump(),
          .idempotency_key = key,
          .what = {}});
     if (answer.has_value() && answer->status == 201) {
@@ -270,13 +278,15 @@ std::optional<sbi_core::http2::Response> ExposureCharging::refused(const ApiEven
     }
     // Any other answer than a refusal is a CHF that does not work (TS 32.291 table 6.1.7.3-1).
     if (answer.has_value() && answer->status == 403) {
-        spdlog::warn("nef: the CHF refuses {} of AF {}: {}", event.api, event.af_id, answer->body);
+        spdlog::warn(
+            "{}: the CHF refuses {} of AF {}: {}", nf_, event.api, event.af_id, answer->body);
         return sbi_core::http2::problem_response(403,
                                                  "Forbidden",
                                                  "the account of the AF does not cover the request",
                                                  "QUOTA_EXCEEDED"); // TS 29.122
     }
-    spdlog::error("nef: no charging of {} of AF {}: {}",
+    spdlog::error("{}: no charging of {} of AF {}: {}",
+                  nf_,
                   event.api,
                   event.af_id,
                   answer ? std::to_string(answer->status) + " " + answer->body : answer.error());
@@ -287,7 +297,7 @@ std::optional<sbi_core::http2::Response> ExposureCharging::refused(const ApiEven
 sbi_core::http2::Response ExposureCharging::on_request(const sbi_core::http2::Request& req,
                                                        const std::string& route,
                                                        const sbi_core::http2::Handler& handler) {
-    const auto event = invocation_of(req, route);
+    const auto event = invocation_of(req, route, apis_);
     if (!event.has_value() || !is_charged(*event)) {
         return handler(req);
     }
@@ -328,4 +338,4 @@ bool ExposureCharging::on_notification(const ApiEvent& event, const std::functio
     return true;
 }
 
-} // namespace nef
+} // namespace exposure_charging

@@ -174,8 +174,10 @@
 #include "TS26510_CommonData_grp.hpp"
 #include "ambient_iot.hpp"
 #include "area_count.hpp"
+#include "background_data.hpp"
+#include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
-#include "exposure_charging.hpp"
+#include "exposure_charging/exposure_charging.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
 #include "racs.hpp"
@@ -757,6 +759,10 @@ int main() {
     uss_routing.default_base_url =
         nf_config::optional<std::string>(config, "uss_default_base_url", "NEF_USS_DEFAULT_BASE_URL")
             .value_or(std::string{});
+    uss_routing.certificate_name_by_base_url =
+        nf_config::optional<std::map<std::string, std::string>>(
+            config, "uss_certificate_names", "NEF_USS_CERTIFICATE_NAMES")
+            .value_or(std::map<std::string, std::string>{});
     // TS 29.256 5.2.2.2.1: no response from the USS within this time is 504 PEER_NOT_RESPONDING.
     const auto uss_response_timeout = std::chrono::milliseconds(
         nf_config::optional<std::int64_t>(
@@ -973,45 +979,70 @@ int main() {
     sbi_core::http2::Client af_client(std::move(af_client_tls));
 
     // ADR-0897: TS 32.254 5.4, N44.
-    const auto exposure_charging =
-        nef::parse_exposure_charging(config.value("exposure_charging", json::object()));
-    if (!exposure_charging.has_value()) {
-        nf_config::fatal("nef: exposure_charging: " + exposure_charging.error());
+    const auto charging_settings = exposure_charging::parse_exposure_charging(
+        config.value("exposure_charging", json::object()));
+    if (!charging_settings.has_value()) {
+        nf_config::fatal("nef: exposure_charging: " + charging_settings.error());
     }
     // Whom an AF identifier belongs to.
-    const auto application_functions =
-        nef::parse_application_functions(config.value("application_functions", json::object()));
+    const auto application_functions = exposure_charging::parse_application_functions(
+        config.value("application_functions", json::object()));
     if (!application_functions.has_value()) {
         nf_config::fatal("nef: application_functions: " + application_functions.error());
     }
-    if (exposure_charging->enabled && application_functions->empty()) {
+    if (charging_settings->enabled && application_functions->empty()) {
         spdlog::warn("nef: application_functions is empty: any caller can name any AF, and that AF "
                      "pays for the call");
     }
-    std::unique_ptr<nef::ExposureCharging> charging;
-    if (exposure_charging->enabled) {
-        charging =
-            std::make_unique<nef::ExposureCharging>(*exposure_charging,
-                                                    nef_instance_id,
-                                                    nrf_base,
-                                                    sbi_core::http2::TlsConfig{
-                                                        .cert_path = CERTS_DIR "/nef/cert.pem",
-                                                        .key_path = CERTS_DIR "/nef/key.pem",
-                                                        .ca_path = CERTS_DIR "/ca/ca.crt",
-                                                    });
+    std::unique_ptr<exposure_charging::ExposureCharging> charging;
+    if (charging_settings->enabled) {
+        charging = std::make_unique<exposure_charging::ExposureCharging>(
+            *charging_settings,
+            "nef",
+            nef_instance_id,
+            nrf_base,
+            sbi_core::http2::TlsConfig{
+                .cert_path = CERTS_DIR "/nef/cert.pem",
+                .key_path = CERTS_DIR "/nef/key.pem",
+                .ca_path = CERTS_DIR "/ca/ca.crt",
+            });
+    }
+    // ADR-1005: a report that says where somebody is goes out with a record that the AF can show to
+    // others: a JWS (RFC 7515) of the whole notification, for the AF, in a header of our own. The
+    // notification itself is that of TS 29.122.
+    std::unique_ptr<sbi_core::jwt::Issuer> proofs;
+    if (const auto wanted = config.value("signed_location_reports", json::object());
+        wanted.value("enabled", false)) {
+        proofs = std::make_unique<sbi_core::jwt::Issuer>(
+            std::string(CERTS_DIR) + "/" + wanted.at("private_key_file").get<std::string>(),
+            wanted.at("issuer").get<std::string>());
     }
     // Sends `body` to the AF, charged when that is switched on.
-    const auto notify_af = [&af_client, &charging](const std::string& af_id,
-                                                   std::string_view api_root,
-                                                   const std::string& destination,
-                                                   const std::string& body,
-                                                   const std::string& what) {
+    const auto notify_af = [&af_client, &charging, &proofs](const std::string& af_id,
+                                                            std::string_view api_root,
+                                                            const std::string& destination,
+                                                            const std::string& body,
+                                                            const std::string& what,
+                                                            bool has_result = true) {
         const auto deliver = [&] {
             sbi_core::http2::ClientRequest out;
             out.method = "POST";
             out.url = destination;
             out.headers.emplace("content-type", "application/json");
             out.body = body;
+            if (proofs != nullptr && api_root == kAfMonitoringEventApiRoot) {
+                const auto told = json::parse(body);
+                const auto reports = told.value("monitoringEventReports", json::array());
+                if (std::ranges::any_of(
+                        reports, [](const json& one) { return one.contains("locationInfo"); })) {
+                    constexpr auto kKept = std::chrono::hours(24 * 365 * 10);
+                    out.headers.emplace(
+                        "location-proof",
+                        proofs
+                            ->issue(af_id, af_id, "location-proof", kKept, {{"notification", told}})
+                            .token);
+                }
+            }
             const auto resp = af_client.send(out);
             const int status = resp.has_value() ? resp->status : 0;
             if (status < 200 || status >= 300) {
@@ -1029,12 +1060,13 @@ int main() {
             deliver();
             return;
         }
-        nef::ApiEvent event;
+        exposure_charging::ApiEvent event;
         event.af_id = af_id;
         event.api = api_root.substr(1, api_root.find('/', 1) - 1);
         event.direction = "NOTIFICATION";
         event.operation = "POST";
         event.resource = what;
+        event.has_result = has_result;
         if (!charging->on_notification(event, deliver)) {
             spdlog::warn("nef: {} for AF {} not delivered: not granted by the CHF", what, af_id);
         }
@@ -1130,6 +1162,31 @@ int main() {
                              af_id);
             }
         });
+    // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
+    std::optional<nef::BackgroundData> background_data;
+    if (nf_config::require<bool>(config, "background_data_at_pcf")) {
+        background_data.emplace(
+            nef::BackgroundData::Bases{
+                .pcf = pcf_base_url, .udm = udm_base_url, .udr = udr_base_url},
+            af_bdt,
+            af_apply_bdt,
+            [&udr_client, &pcf_client, pcf_base_url](
+                const std::string& method,
+                const std::string& url,
+                const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+                sbi_core::http2::ClientRequest out;
+                out.method = method;
+                out.url = url;
+                if (!body.is_null()) {
+                    out.headers.emplace("content-type",
+                                        method == "PATCH" ? "application/merge-patch+json"
+                                                          : "application/json");
+                    out.body = body.dump();
+                }
+                auto resp = (url.starts_with(pcf_base_url) ? pcf_client : udr_client).send(out);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            });
+    }
     // ADR-0981: Ambient IoT, by the AIOTFs.
     const auto ambient_iot_settings =
         nef::parse_ambient_iot(config.value("ambient_iot", json::object()));
@@ -1151,8 +1208,15 @@ int main() {
             return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
         },
         [&notify_af](const std::string& af_id, const std::string& url, const json& notification) {
-            notify_af(
-                af_id, kAfAiotApiRoot, url, notification.dump(), "AIoT operations notification");
+            const auto devices = notification.value("devicesRepData", json::array());
+            const bool answered = std::ranges::any_of(
+                devices, [](const json& one) { return !one.contains("failCause"); });
+            notify_af(af_id,
+                      kAfAiotApiRoot,
+                      url,
+                      notification.dump(),
+                      "AIoT operations notification",
+                      answered);
         });
     // ADR-0798: towards the USS (Naf_Authentication) and back to the consumer's
     // authNotificationURI. Its own client with the USS response timeout. The USS is not an NF of
@@ -1299,11 +1363,19 @@ int main() {
 
     boost::asio::io_context ioc;
     // 0.0.0.0: same Docker-reachability reasoning as NRF's bind -- see docs/DECISIONS.md ADR-0014.
+    // ADR-0994: the API invokers of CAPIF beside the AFs with a token of the NRF.
+    std::unique_ptr<capif::Exposer> capif_exposer;
+    try {
+        capif_exposer = capif::make_exposer(config, CERTS_DIR, "nef", {"/3gpp-"}, server_tls);
+    } catch (const std::exception& e) {
+        nf_config::fatal(e.what());
+    }
     sbi_core::http2::Server server(ioc, sbi_bind_address, port, server_tls);
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) unless
     // `oauth2_required` is false -- the nnef-* SBI APIs also need their scope; the northbound
     // 3gpp-* APIs declare none in their YAMLs (`scopes: {}`), so only the token is checked there
-    // (NRF-issued in this lab, not CAPIF's TS 33.122 token: decided by the user, 2026-10-17). The
+    // (NRF-issued in this lab, not CAPIF's TS 33.122 token: decided by the user, 2026-10-17; both
+    // since ADR-0994, when the setting `capif` is on). The
     // two /nnef-callback notification routes are exempt (below).
     server.set_authorizer(std::make_shared<const sbi_core::http2::Authorizer>(
         sbi_core::http2::AuthorizerConfig{
@@ -1311,6 +1383,10 @@ int main() {
                             .value_or(true),
             .nf_type = kNfType,
             .nf_instance_id = nef_instance_id,
+            .first = [&capif_exposer](const sbi_core::http2::Request& req)
+                -> std::optional<sbi_core::http2::Authorization> {
+                return capif_exposer ? capif_exposer->authorize(req) : std::nullopt;
+            },
         },
         std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
                                                   kNrfInstanceId)));
@@ -2041,7 +2117,8 @@ int main() {
     server.add_route(
         "POST",
         "/nnef-callback/v1/uav-auth-notify",
-        [&uss_client, &uuaa_contexts, header_of](const sbi_core::http2::Request& req) {
+        [&uss_client, &uuaa_contexts, &uss_routing, header_of](
+            const sbi_core::http2::Request& req) {
             const auto content_type = header_of(req.headers, "content-type");
             auto in_msg = nef::uav::decode(content_type, req.body);
             if (!in_msg.has_value()) {
@@ -2059,6 +2136,15 @@ int main() {
                            ? uuaa_contexts.find_by_corr(*notify.notifyCorrId)
                            : uuaa_contexts.find_any(notify.gpsi, notify.serviceLevelId);
             if (!ctx.has_value() || !ctx->authorized) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
+            }
+            // ADR-1028: the same answer, so that a stranger does not learn which UAVs there are.
+            if (!nef::uav::is_uss(uss_routing, ctx->uss_base_url, req.peer_cert_dns_names)) {
+                spdlog::warn("nef: {} is not the USS {} and may not send {} for a UAV",
+                             req.peer_cert_cn,
+                             ctx->uss_base_url,
+                             notify.notifyType.value);
                 return sbi_core::http2::problem_response(
                     404, "Not Found", "no UUAA context for " + notify.gpsi, "CONTEXT_NOT_FOUND");
             }
@@ -2645,7 +2731,7 @@ int main() {
 
     server.add_route("POST",
                      std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions",
-                     [&af_bdt](const sbi_core::http2::Request& req) {
+                     [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
                          auto body = sbi_core::http2::parse_json_body<sbi_gen::Bdt>(req, err);
                          if (!body.has_value()) {
@@ -2658,6 +2744,9 @@ int main() {
                              return nef_store_refused(req, id_created.error());
                          }
                          const auto& id = *id_created;
+                         if (background_data) {
+                             return background_data->negotiate(af_id, id, j);
+                         }
                          sbi_core::http2::Response resp;
                          resp.status = 201;
                          resp.headers.emplace("content-type", "application/json");
@@ -2684,13 +2773,17 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_bdt](const sbi_core::http2::Request& req) {
+        [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::Bdt>(req, err);
             if (!body.has_value()) {
                 return err;
             }
             json j = *body;
+            if (background_data) {
+                return background_data->replace(
+                    req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j);
+            }
             if (!af_bdt.put(
                     req.path_params.at("scsAsId"), req.path_params.at("subscriptionId"), j)) {
                 return sbi_core::http2::problem_response(
@@ -2702,10 +2795,15 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-        [&af_bdt](const sbi_core::http2::Request& req) {
+        [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             if (!sbi_core::http2::parse_json_body<sbi_gen::BdtPatch>(req, err).has_value()) {
                 return err;
+            }
+            if (background_data) {
+                return background_data->change(req.path_params.at("scsAsId"),
+                                               req.path_params.at("subscriptionId"),
+                                               json::parse(req.body));
             }
             auto patched = af_bdt.merge_patch(req.path_params.at("scsAsId"),
                                               req.path_params.at("subscriptionId"),
@@ -2719,7 +2817,11 @@ int main() {
 
     server.add_route("DELETE",
                      std::string(kAfBdtApiRoot) + "/{scsAsId}/subscriptions/{subscriptionId}",
-                     [&af_bdt](const sbi_core::http2::Request& req) {
+                     [&af_bdt, &background_data](const sbi_core::http2::Request& req) {
+                         if (background_data) {
+                             return background_data->end(req.path_params.at("scsAsId"),
+                                                         req.path_params.at("subscriptionId"));
+                         }
                          if (!af_bdt.remove(req.path_params.at("scsAsId"),
                                             req.path_params.at("subscriptionId"))) {
                              return sbi_core::http2::problem_response(404,
@@ -5112,7 +5214,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions",
-        [&af_apply_bdt](const sbi_core::http2::Request& req) {
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::AppliedBdtPolicy>(req, err);
             if (!body.has_value()) {
@@ -5125,6 +5227,9 @@ int main() {
                 return nef_store_refused(req, id_created.error());
             }
             const auto& id = *id_created;
+            if (background_data) {
+                return background_data->apply(req.path_params.at("afId"), id, j);
+            }
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -5150,11 +5255,16 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_apply_bdt](const sbi_core::http2::Request& req) {
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             if (!sbi_core::http2::parse_json_body<sbi_gen::AppliedBdtPolicyPatch>(req, err)
                      .has_value()) {
                 return err;
+            }
+            if (background_data) {
+                return background_data->apply_other(req.path_params.at("afId"),
+                                                    req.path_params.at("subscriptionId"),
+                                                    json::parse(req.body));
             }
             auto patched = af_apply_bdt.merge_patch(req.path_params.at("afId"),
                                                     req.path_params.at("subscriptionId"),
@@ -5165,20 +5275,23 @@ int main() {
             }
             return sbi_core::http2::Response::json(200, patched->dump());
         });
-    server.add_route("DELETE",
-                     std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-                     [&af_apply_bdt](const sbi_core::http2::Request& req) {
-                         if (!af_apply_bdt.remove(req.path_params.at("afId"),
-                                                  req.path_params.at("subscriptionId"))) {
-                             return sbi_core::http2::problem_response(404,
-                                                                      "Not Found",
-                                                                      "No such applied BDT policy",
-                                                                      "SUBSCRIPTION_NOT_FOUND");
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    server.add_route(
+        "DELETE",
+        std::string(kAfApplyBdtApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
+        [&af_apply_bdt, &background_data](const sbi_core::http2::Request& req) {
+            if (background_data) {
+                return background_data->end_applied(req.path_params.at("afId"),
+                                                    req.path_params.at("subscriptionId"));
+            }
+            if (!af_apply_bdt.remove(req.path_params.at("afId"),
+                                     req.path_params.at("subscriptionId"))) {
+                return sbi_core::http2::problem_response(
+                    404, "Not Found", "No such applied BDT policy", "SUBSCRIPTION_NOT_FOUND");
+            }
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
     // TS29522_DNAIMapping -- /3gpp-dnai-mapping/v1, root and method set read from the YAML
     // (ADR-0326).
     server.add_route("GET",
@@ -8374,6 +8487,7 @@ int main() {
         "POST",
         std::string(kAfAsSessionWithQosApiRoot) + "/{scsAsId}/subscriptions",
         [&af_qos_subs,
+         &notify_af,
          &pcf_client,
          pcf_base_url,
          self_base_url,
@@ -8496,6 +8610,24 @@ int main() {
                 *body);
             if (app_session.has_value()) {
                 af_qos_subs.set_app_session(af_id, sub_id, *app_session);
+            } else if (std::ranges::any_of(
+                           body->events.value_or(std::vector<sbi_gen::UserPlaneEvent>{}),
+                           [](const auto& e) {
+                               return e.value ==
+                                      sbi_gen::UserPlaneEvent::FAILED_RESOURCES_ALLOCATION;
+                           })) {
+                // ADR-0997: the PCF has authorised nothing, and the AF wants to hear of that.
+                sbi_gen::UserPlaneEventReport failed{};
+                failed.event.value = sbi_gen::UserPlaneEvent::FAILED_RESOURCES_ALLOCATION;
+                sbi_gen::UserPlaneNotificationData notification{};
+                notification.transaction = self_base_url + std::string(kAfAsSessionWithQosApiRoot) +
+                                           "/" + af_id + "/subscriptions/" + sub_id;
+                notification.eventReports = {failed};
+                notify_af(af_id,
+                          kAfAsSessionWithQosApiRoot,
+                          body->notificationDestination,
+                          json(notification).dump(),
+                          "QoS event");
             }
 
             sbi_core::http2::Response resp;
@@ -9381,7 +9513,7 @@ int main() {
                             &application_functions](const sbi_core::http2::Request& req,
                                                     const std::string& route,
                                                     const sbi_core::http2::Handler& handler) {
-        if (!nef::may_act_as(*application_functions, req, route)) {
+        if (!exposure_charging::may_act_as(*application_functions, req, route)) {
             spdlog::warn("nef: {} may not use the AF identifier in {}", req.token_sub, req.path);
             return sbi_core::http2::problem_response(
                 403,
@@ -9391,6 +9523,9 @@ int main() {
         }
         return charging ? charging->on_request(req, route, handler) : handler(req);
     });
+    if (capif_exposer) {
+        capif_exposer->start(server);
+    }
     server.start();
     spdlog::info("nef: listening on https://{}:{} (TLS 1.3 + mTLS)", sbi_bind_address, port);
     spdlog::info("nef: Prometheus metrics at http://{}/metrics", metrics_bind_address);

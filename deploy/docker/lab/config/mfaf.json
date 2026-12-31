@@ -1,12 +1,12 @@
 {
   "port": 7800,
-  "advertised_ipv4": "172.30.0.47",
+  "advertised_ipv4": "172.30.0.50",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9487",
   "nrf_base_url": "https://nrf:7777",
   "scp_base_url": "",
   "sbi_alternatives": [],
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "nrf_heartbeat_seconds": 30,
   "event_bus_brokers": "kafka-1:9092",
   "event_bus_topic": "mfaf.notifications",
@@ -16,5 +16,7 @@
   "fetch_buffer_ttl_seconds": 300,
   "oauth2_required": true,
   "redis_user": "mfaf",
-  "redis_password_file": "/build/certs/mfaf/valkey.password"
+  "redis_password_file": "/build/certs/mfaf/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

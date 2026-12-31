@@ -104,6 +104,7 @@
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
 #include "sbi_core/bounded_worker.hpp"
+#include "sbi_core/charging_facts.hpp"
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
@@ -1418,6 +1419,9 @@ PDUSessionType_t ngap_pdu_session_type(const json& ctx) {
 // the user plane, built from the SM context the same way the HANDOVER_REQUIRED branch builds it
 // (UPF N3 F-TEID, the stored QoS flow and Session-AMBR). Empty when the context has no IPv4 N3
 // F-TEID.
+// ADR-1019: UpSecurity of the session, and whether the UE keeps up with it ("atFullRate").
+constexpr const char* kUpSecurityKey = "upSecurity";
+
 std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
     const auto ul_ipv4 = ctx.value("ulIpv4", std::vector<std::uint8_t>{});
     if (!ctx.contains("ulTeid") || ul_ipv4.size() != 4) {
@@ -1446,6 +1450,18 @@ std::vector<std::uint8_t> setup_request_transfer_from(const json& ctx) {
     if (const auto it = ctx.find(kPassedFlowsKey); it != ctx.end()) { // ADR-0922
         const auto flows = smf::n16::flows_from_context(*it);
         n2_in.extra_flows.insert(n2_in.extra_flows.end(), flows.begin(), flows.end());
+    }
+    if (const auto it = ctx.find(kUpSecurityKey); it != ctx.end() && it->is_object()) { // ADR-1019
+        using Security = smf::n2::SetupRequestTransferInput::Security;
+        const auto need = [&](const char* name) {
+            const auto value = it->value(name, std::string{});
+            return value == "REQUIRED"    ? Security::Need::Required
+                   : value == "PREFERRED" ? Security::Need::Preferred
+                                          : Security::Need::NotNeeded;
+        };
+        n2_in.security = Security{.integrity = need("upIntegr"),
+                                  .confidentiality = need("upConfid"),
+                                  .integrity_at_full_rate = it->value("atFullRate", false)};
     }
     return smf::n2::encode_setup_request_transfer(n2_in);
 }
@@ -6479,6 +6495,17 @@ int main() {
         nsacf_client, nrf_base_url + "/oauth2/token", smf_instance_id, "nnsacf-nsac", "NSACF");
 
     // ADR-0876: what the subscriber may have, from the UDM (N10), and changes to it.
+    // ADR-1019: for the DNNs whose subscription has no user plane security policy.
+    const auto up_security = config.value("up_security", json::array());
+    for (const auto& one : up_security) {
+        for (const char* name : {"integrity", "confidentiality"}) {
+            const auto need = one.value(name, std::string{});
+            if (need != "REQUIRED" && need != "PREFERRED" && need != "NOT_NEEDED") {
+                nf_config::fatal(std::string("smf: up_security: ") + name +
+                                 " must be REQUIRED, PREFERRED or NOT_NEEDED");
+            }
+        }
+    }
     const auto session_admission =
         nf_config::optional<std::string>(config, "session_admission", "SMF_SESSION_ADMISSION")
             .value_or("all");
@@ -7567,6 +7594,15 @@ int main() {
         nf_config::fatal("smf: " + congestion_limits.error());
     }
     smf::congestion::Control congestion(std::move(*congestion_limits));
+    const auto charging_facts = sbi_core::make_charging_facts( // ADR-1008
+        config,
+        "smf",
+        smf_instance_id,
+        nrf_base_url,
+        sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/smf/cert.pem",
+                                   .key_path = CERTS_DIR "/smf/key.pem",
+                                   .ca_path = CERTS_DIR "/ca/ca.crt",
+                                   .verify = {}});
     smf::vn::Groups vn_groups(std::move(*vn_settings), vn_n4(pfcp_peer), state.map("vn-groups"));
     const bool require_upf =
         nf_config::optional<bool>(config, "require_upf", "SMF_REQUIRE_UPF").value_or(true);
@@ -7738,10 +7774,12 @@ int main() {
          &upf_pool,
          &vn_groups,
          &congestion,
+         &charging_facts,
          &ee_deps,
          &release_deps_of_create,
          require_upf,
          &subscriptions,
+         &up_security,
          &n1n2_transfer_counter,
          &chf_client,
          &chf_oauth,
@@ -7828,7 +7866,8 @@ int main() {
                                  {"mnc", body->servingNetwork.mnc}},
                 .snssai = snssai,
                 .dnn = *body->dnn};
-            switch (subscriptions.check(subscribed)) {
+            json sm_data; // ADR-1019
+            switch (subscriptions.check(subscribed, &sm_data)) {
                 case smf::SessionAccess::Barred:
                     return refuse(8, "Operator determined barring", "The subscriber is barred");
                 case smf::SessionAccess::NotSubscribed:
@@ -7917,6 +7956,13 @@ int main() {
                 asked.snssai = snssai;
                 on_session_asked_for(ee_deps, std::move(asked), refusal);
                 if (refusal) {
+                    if (charging_facts != nullptr) { // ADR-1008
+                        charging_facts->tell(*body->supi,
+                                             "told-to-wait",
+                                             true,
+                                             std::chrono::system_clock::now() +
+                                                 refusal->back_off.time);
+                    }
                     return refuse_session(*body->supi,
                                           static_cast<std::uint8_t>(*body->pduSessionId),
                                           extract_request_pti(req).value_or(0),
@@ -8188,6 +8234,9 @@ int main() {
             if (body->ratType.has_value()) {
                 charging_context["ratType"] = json(*body->ratType);
             }
+            if (body->gpsi.has_value()) {
+                charging_context["gpsi"] = *body->gpsi; // ADR-1004
+            }
             const auto* visitor_of = home_chfs.home_of(*body->supi); // ADR-0919
             if (visitor_of != nullptr) {
                 charging_context["hPlmnId"] = visitor_of->plmn_id;
@@ -8210,6 +8259,12 @@ int main() {
                                     {"ueIpv6Prefix", ue_ipv6_prefix_text},
                                     {"smContextStatusUri", body->smContextStatusUri}};
             new_context.update(charging_context);
+            if (auto security = smf::up_security_of(sm_data, *body->dnn, up_security);
+                security.is_object()) { // ADR-1019
+                const auto asked = extract_establishment_request(req);
+                security["atFullRate"] = asked.has_value() && asked->integrity_at_full_rate;
+                new_context[kUpSecurityKey] = std::move(security);
+            }
             if (anchored != nullptr) {
                 new_context[kPeerSmfKey] = anchored->peer;
             }

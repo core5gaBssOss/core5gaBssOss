@@ -6,7 +6,7 @@
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://ees:7845",
   "oauth2_required": true,
-  "redis_url": "tcp://valkey:6379",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
   "state_name": "ees",
@@ -25,6 +25,28 @@
     "workers": 2,
     "max_queued": 10000
   },
+  "capif": {
+    "enabled": false,
+    "ccf_base_url": "https://capif:7826",
+    "credential_file": "capif-provider/credential.jwt",
+    "state_dir": "capif-provider/ees",
+    "ccf_ca_cert_file": "capif-provider/ccf-ca.crt",
+    "trust_bundle": "capif-provider/trust-bundle.pem",
+    "token_public_key": "capif-provider/token-public.pem",
+    "callback_base_url": "https://ees:7845",
+    "api_host": "",
+    "api_port": 0,
+    "apis": [],
+    "resource_owner_apis": [],
+    "categories": {},
+    "shareable": false,
+    "share_with": [],
+    "refresh_seconds": 60,
+    "log_interval_ms": 5000,
+    "max_logs": 100000
+  },
   "redis_user": "ees",
-  "redis_password_file": "/build/certs/ees/valkey.password"
+  "redis_password_file": "/build/certs/ees/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

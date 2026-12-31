@@ -228,3 +228,22 @@ TEST(NrfDeregister, RemovingAnUnknownInstanceReportsIt) {
     registry.put(kId, profile());
     EXPECT_TRUE(registry.remove(kId));
 }
+
+// Each discovery stored its result for ever: the NRF grew by some MB an hour.
+TEST(NrfStoredSearches, AResultIsKeptAsLongAsItIsValid) {
+    nrf::StoredSearchStore searches(/*most=*/3);
+    const auto start = nrf::StoredSearchStore::Clock::now();
+    const auto first = searches.put(json::array({profile()}), start);
+    EXPECT_EQ(searches.get(first, start), json::array({profile()}));
+    const auto second = searches.put(json::array(), start + nrf::kSearchValidity);
+    EXPECT_FALSE(searches.get(first, start + nrf::kSearchValidity));
+    EXPECT_EQ(searches.size(), 1U);
+    for (int i = 0; i < 3; ++i) {
+        searches.put(json::array(), start + nrf::kSearchValidity);
+    }
+    EXPECT_EQ(searches.size(), 3U);
+    EXPECT_FALSE(searches.get(second, start + nrf::kSearchValidity)) << "the oldest goes first";
+    for (const char* wrong : {"", "search-", "search-x", "search-3x", "3"}) {
+        EXPECT_FALSE(searches.get(wrong, start + nrf::kSearchValidity)) << wrong;
+    }
+}

@@ -20,9 +20,14 @@
 FROM postgres:16
 
 ARG PG_PARTMAN_VERSION=5.5.0-1.pgdg13+1
+# ADR-1023: Patroni (MIT) makes the standby the primary when the primary fails.
+ARG PATRONI_VERSION=4.1.6-2.pgdg13+1
 
 # python3-minimal: compose runs scripts/db/migrate.py in this image (db-migrate, ADR-0874).
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        "postgresql-16-partman=${PG_PARTMAN_VERSION}" python3-minimal \
+        "postgresql-16-partman=${PG_PARTMAN_VERSION}" "patroni=${PATRONI_VERSION}" python3 \
     && rm -rf /var/lib/apt/lists/*
+
+COPY deploy/docker/postgres-chf/patroni.yml /etc/patroni.yml
+COPY deploy/docker/postgres-chf/new-database.sh /usr/local/bin/new-database.sh

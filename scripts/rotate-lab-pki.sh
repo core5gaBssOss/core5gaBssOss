@@ -22,7 +22,9 @@ work="$(mktemp -d "$certs/.rotate.XXXXXX")" # on the same file system, for the r
 trap 'rm -rf "$work"' EXIT
 fail() { echo "rotate: $1" >&2; exit 1; }
 put() { # <new file> <place>: with the owner and the rights of the old one
-    if [ -e "$2" ]; then chmod --reference="$2" "$1"; chown --reference="$2" "$1" 2>/dev/null || true; fi
+    # In place of a link to OpenBao (ADR-1025) a file: its NF reads it at once.
+    if [ -L "$2" ]; then chmod 640 "$1"; chown --reference="$(dirname "$2")" "$1" 2>/dev/null || true
+    elif [ -e "$2" ]; then chmod --reference="$2" "$1"; chown --reference="$2" "$1" 2>/dev/null || true; fi
     mv -f "$1" "$2"
 }
 all_nfs() { (cd "$certs" && for d in */cert.pem; do dirname "$d"; done); }
@@ -43,6 +45,9 @@ trust() { # <pem ...>: what everybody trusts. The first is the CA that signs (ge
     cat "$@" > "$work/ca.crt"
     if [ -f "$certs/capif-ca/ca.crt" ]; then
         cat "$@" "$certs/capif-ca/ca.crt" > "$work/bundle"; put "$work/bundle" "$certs/capif/trust-bundle.pem"
+        if [ -f "$certs/capif-provider/trust-bundle.pem" ]; then # ADR-0994
+            cat "$@" "$certs/capif-ca/ca.crt" > "$work/bundle"; put "$work/bundle" "$certs/capif-provider/trust-bundle.pem"
+        fi
     fi
     put "$work/ca.crt" "$certs/ca/ca.crt"
 }
@@ -83,7 +88,7 @@ ca)
 token)
     dir="$certs/nrf-jwt"
     new_key "$work/private.pem"; openssl ec -in "$work/private.pem" -pubout -out "$work/new.pub" 2>/dev/null
-    openssl pkey -pubout -in "$dir/private.pem" -out "$work/old.pub"
+    openssl pkey -pubin -in "$dir/public.pem" -pubout -out "$work/old.pub" # its first key
     cat "$work/old.pub" "$work/new.pub" > "$work/both"
     put "$work/both" "$dir/public.pem"; echo "tokens of both keys are accepted"; sleep "$seen"
     put "$work/private.pem" "$dir/private.pem"; echo "the NRF signs with the new key"

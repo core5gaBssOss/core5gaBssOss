@@ -329,7 +329,7 @@ Actions compile_actions(const json& list) {
     }
     Actions out;
     for (const auto& [key, value] : list.items()) {
-        const auto one = value.get<sbi_gen::Action>();
+        const auto one = value.get<sbi_gen::Action_Neasdf_DNSContext>();
         using Apply = sbi_gen::ApplyAction;
         const auto& what = one.applyAction.value;
         out.buffer |= what == Apply::BUFFER;

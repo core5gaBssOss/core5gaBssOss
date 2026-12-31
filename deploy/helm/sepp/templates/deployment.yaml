@@ -25,10 +25,22 @@ spec:
       # as nf_config's <SERVICE>_<KEY> overrides, so e.g. AANF_PORT=tcp://10.96.0.12:7824 would
       # replace the NF's own port setting.
       enableServiceLinks: false
+      # ADR-1021: not root. fsGroup reads the certificates (0440) and writes the volumes.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: sepp
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: sbi
               containerPort: 7820
@@ -67,5 +79,8 @@ spec:
                 path: sepp/cert.pem
               - key: key.pem
                 path: sepp/key.pem
+              # ADR-1026: all SEPPs of the PLMN have the same one.
+              - key: topology.key
+                path: sepp/topology.key
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

@@ -3,6 +3,7 @@
 
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/uri.hpp"
+#include "sbi_core/uuid.hpp"
 
 #include <openssl/evp.h>
 #include <spdlog/spdlog.h>
@@ -330,6 +331,13 @@ bool DeliveryStore::claim_requested_pti(const std::string& pol_asso_id, std::uin
     return true;
 }
 
+void DeliveryStore::set_notif_id(const std::string& pol_asso_id, const std::string& notif_id) {
+    const std::lock_guard lock(mutex_);
+    if (const auto it = by_id_.find(pol_asso_id); it != by_id_.end()) {
+        it->second.notif_id = notif_id;
+    }
+}
+
 void DeliveryStore::set_subscriptions(const std::string& pol_asso_id,
                                       std::optional<std::string> udr,
                                       std::optional<std::string> amf) {
@@ -411,8 +419,11 @@ void subscribe(DeliveryDeps& deps, DeliveryStore& store, const std::string& pol_
         if (auto token = deps.udr_oauth.get_bearer_token(); !token.has_value()) {
             spdlog::warn("pcf: no UDR token for subs-to-notify: {}", token.error());
         } else {
+            const auto notif_id = sbi_core::generate_uuid_v4();
+            store.set_notif_id(pol_asso_id, notif_id);
             nlohmann::json req = {
                 {"notificationUri", deps.self_base_url + udr_notify_path()},
+                {"notifId", notif_id},
                 {"dataFilters",
                  nlohmann::json::array(
                      {{{"dataInd", "SVC_PARAM"}, {"supis", nlohmann::json::array({a->supi})}}})}};
@@ -445,7 +456,7 @@ void subscribe(DeliveryDeps& deps, DeliveryStore& store, const std::string& pol_
                 {"nfId", deps.nf_instance_id}};
             sbi_core::http2::ClientRequest r;
             r.method = "POST";
-            r.url = deps.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+            r.url = deps.amf_at(a->serving_amf) + "/namf-comm/v1/ue-contexts/" +
                     sbi_core::uri::encode_path_segment(a->supi) + "/n1-n2-messages/subscriptions";
             r.headers.emplace("content-type", "application/json");
             r.headers.emplace("authorization", "Bearer " + *token);
@@ -492,7 +503,7 @@ void unsubscribe(DeliveryDeps& deps, const Association& a) {
         if (auto token = deps.amf_oauth.get_bearer_token(); token.has_value()) {
             sbi_core::http2::ClientRequest r;
             r.method = "DELETE";
-            r.url = deps.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+            r.url = deps.amf_at(a.serving_amf) + "/namf-comm/v1/ue-contexts/" +
                     sbi_core::uri::encode_path_segment(a.supi) + "/n1-n2-messages/subscriptions/" +
                     sbi_core::uri::encode_path_segment(a.amf_subscription);
             r.headers.emplace("authorization", "Bearer " + *token);
@@ -512,6 +523,7 @@ void unsubscribe(DeliveryDeps& deps, const Association& a) {
 // later delivery failure (P7). Failures are logged.
 N1Send send_to_ue(DeliveryDeps& deps,
                   const std::string& supi,
+                  const std::string& serving_amf,
                   const std::string& pol_asso_id,
                   const Bytes& nas) {
     auto token = deps.amf_oauth.get_bearer_token();
@@ -536,7 +548,7 @@ N1Send send_to_ue(DeliveryDeps& deps,
 
     sbi_core::http2::ClientRequest r;
     r.method = "POST";
-    r.url = deps.amf_base_url + "/namf-comm/v1/ue-contexts/" +
+    r.url = deps.amf_at(serving_amf) + "/namf-comm/v1/ue-contexts/" +
             sbi_core::uri::encode_path_segment(supi) + "/n1-n2-messages";
     r.headers.emplace("content-type", encoded.content_type_header);
     r.headers.emplace("authorization", "Bearer " + *token);
@@ -562,7 +574,7 @@ N1Send send_n1(DeliveryDeps& deps,
                const std::string& pol_asso_id,
                const Bytes& nas) {
     if (a.visited_uri.empty())
-        return send_to_ue(deps, a.supi, pol_asso_id, nas);
+        return send_to_ue(deps, a.supi, a.serving_amf, pol_asso_id, nas);
     // A lost message counts as not delivered: the UE's answer would never come.
     return deps.tell_visited(a.visited_uri + "/update",
                              {{"resourceUri", a.resource_uri}, {"uePolicy", base64_encode(nas)}})

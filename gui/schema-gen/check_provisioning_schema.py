@@ -82,6 +82,14 @@ def check_change(repo: Path) -> int:
     schema = json.loads((repo / CHANGE_SCHEMA).read_text())
     props = schema["properties"]
     keys = set(re.findall(r'text\(request, "(\w+)"\)', src))
+    sharing = (repo / "bss/provisioning/src/included_amounts.cpp").read_text()  # ADR-1006
+    keys |= set(re.findall(r'request\.find\("(\w+)"\)', sharing))
+    member = re.search(r'kImsiSupi\("([^"]+)"\)', sharing)
+    if member is None or props["members"]["items"].get("pattern") != member.group(1):
+        fail("customerChange.members: pattern differs from the service")
+    units = {"unit"} | set(re.findall(r'unit == "(\w+)"', (repo / "libs/bss-sid/include/bss_sid/included_amount.hpp").read_text()))
+    if sorted(props["memberLimits"]["additionalProperties"]["properties"]["unit"]["enum"]) != sorted(units):
+        fail(f"customerChange.memberLimits: units differ from the service {sorted(units)}")
     if set(props) != keys:
         fail(f"customerChange: schema {sorted(props)} != service reads {sorted(keys)}")
     literals = dict(re.findall(r'std::regex\s+(\w+)\("([^"]+)"\)', src))
@@ -161,9 +169,9 @@ def main(argv: list[str]) -> int:
     check_enum(schema["properties"]["chargingMode"], sql, "charging_mode")
 
     # 5. secrets are marked writeOnly (drives the GUI's masked, never-echoed input).
-    for secret in ("k", "opc"):
-        if schema["properties"]["sim"]["properties"][secret].get("writeOnly") is not True:
-            fail(f"sim.{secret} must be writeOnly")
+    for field in ("k", "opc"):
+        if schema["properties"]["sim"]["properties"][field].get("writeOnly") is not True:
+            fail(f"sim.{field} must be writeOnly")
 
     print(f"{LIMIT_SCHEMA}: consistent with its service ({check_company_limit(repo)} keys)")
     print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")

@@ -3,5 +3,5 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9476",
   "self_base_url": "https://127.0.0.1:7788",
-  "database_url": "postgresql://postgres@127.0.0.1:5434/charging"
+  "database_url": "postgresql://roaming_interconnect@127.0.0.1:5434/charging"
 }

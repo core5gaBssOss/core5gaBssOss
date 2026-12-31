@@ -13,14 +13,22 @@ namespace fs = std::filesystem;
 
 std::string content_type_for(const std::string& file) {
     const auto ext = fs::path(file).extension().string();
-    if (ext == ".html") return "text/html; charset=utf-8";
-    if (ext == ".js") return "text/javascript; charset=utf-8";
-    if (ext == ".css") return "text/css; charset=utf-8";
-    if (ext == ".svg") return "image/svg+xml";
-    if (ext == ".json") return "application/json";
-    if (ext == ".png") return "image/png";
-    if (ext == ".ico") return "image/x-icon";
-    if (ext == ".woff2") return "font/woff2";
+    if (ext == ".html")
+        return "text/html; charset=utf-8";
+    if (ext == ".js")
+        return "text/javascript; charset=utf-8";
+    if (ext == ".css")
+        return "text/css; charset=utf-8";
+    if (ext == ".svg")
+        return "image/svg+xml";
+    if (ext == ".json")
+        return "application/json";
+    if (ext == ".png")
+        return "image/png";
+    if (ext == ".ico")
+        return "image/x-icon";
+    if (ext == ".woff2")
+        return "font/woff2";
     return "application/octet-stream";
 }
 
@@ -41,8 +49,8 @@ bool is_safe_id(const std::string& id) {
         return false;
     }
     for (const char c : id) {
-        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                        c == '-' || c == '.' || c == '_' || c == '~';
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~';
         if (!ok) {
             return false;
         }
@@ -64,7 +72,8 @@ StaticFiles load_static_files(const std::string& dir) {
         for (const auto& entry : fs::directory_iterator(assets)) {
             if (entry.is_regular_file()) {
                 const auto name = entry.path().filename().string();
-                files["assets/" + name] = StaticFile{content_type_for(name), read_file(entry.path())};
+                files["assets/" + name] =
+                    StaticFile{content_type_for(name), read_file(entry.path())};
             }
         }
     }

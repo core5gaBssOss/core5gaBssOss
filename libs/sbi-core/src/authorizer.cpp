@@ -111,7 +111,29 @@ std::optional<Response> Authorizer::check(const Request& req) const {
     return authorize(req).rejection;
 }
 
+std::optional<std::string> bearer_token(const Request& req) {
+    const auto header = req.headers.find("authorization");
+    constexpr std::string_view kScheme = "bearer "; // case-insensitive, RFC 9110 11.1
+    if (header == req.headers.end() || header->second.size() <= kScheme.size() ||
+        !std::equal(kScheme.begin(), kScheme.end(), header->second.begin(), [](char a, char b) {
+            return a == std::tolower(static_cast<unsigned char>(b));
+        })) {
+        return std::nullopt;
+    }
+    return header->second.substr(kScheme.size());
+}
+
+Response
+challenge_response(int status, const Request& req, std::string_view error, std::string detail) {
+    return challenge(status, req, error, "", std::move(detail));
+}
+
 Authorization Authorizer::authorize(const Request& req) const {
+    if (config_.first) {
+        if (auto verdict = config_.first(req)) {
+            return std::move(*verdict);
+        }
+    }
     const auto header = req.headers.find("authorization");
     if (header == req.headers.end()) {
         if (!config_.required) {
@@ -119,19 +141,12 @@ Authorization Authorizer::authorize(const Request& req) const {
         }
         return challenge(401, req, "", "", "the request carries no OAuth2 access token");
     }
-    // RFC 6750 2.1 / RFC 9110 11.1: the auth-scheme is case-insensitive.
-    constexpr std::string_view kScheme = "bearer ";
-    const std::string& value = header->second;
-    const bool bearer =
-        value.size() > kScheme.size() &&
-        std::equal(kScheme.begin(), kScheme.end(), value.begin(), [](char a, char b) {
-            return a == std::tolower(static_cast<unsigned char>(b));
-        });
-    if (!bearer || verifier_ == nullptr) {
+    const auto token = bearer_token(req);
+    if (!token || verifier_ == nullptr) {
         return challenge(
             401, req, "invalid_token", "", "the Authorization header is not a Bearer token");
     }
-    const auto result = verifier_->verify(value.substr(kScheme.size()));
+    const auto result = verifier_->verify(*token);
     if (!result.valid) {
         return challenge(401, req, "invalid_token", "", "the access token failed verification");
     }

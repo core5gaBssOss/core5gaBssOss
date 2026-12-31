@@ -78,7 +78,8 @@ RUN --mount=type=cache,id=vcpkg-bincache,target=/root/.cache/vcpkg-bincache,shar
 
 FROM ubuntu:26.04 AS runtime
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates libxml2-16 libsctp1 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -99,5 +100,8 @@ COPY --from=builder /build/specs/3gpp/33128-attachments/urn_3GPP_ns_li_3GPPX1Ext
 # 2905/sctp: CAP (TS 29.078) gsmSCF, real M3UA/SCTP port (ADR-0061)
 # 9472/tcp: Prometheus /metrics
 EXPOSE 7784/tcp 3868/tcp 2905/sctp 9472/tcp
+
+# ADR-1021: not root. Group 0 reads the key files (0640).
+USER 10001:0
 
 ENTRYPOINT ["/build/chf"]

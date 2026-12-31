@@ -84,6 +84,7 @@ std::optional<json> VisitorPolicies::create(const std::string& id,
         const std::lock_guard lock(mutex_);
         visitors_[id] = {.supi = supi,
                          .amf_uri = request.at("notificationUri").get<std::string>(),
+                         .serving_amf = request.value("servingNfId", ""),
                          .home = &home,
                          .at_home = {},
                          .ptis = {}};
@@ -162,6 +163,7 @@ std::optional<json> VisitorPolicies::update(const std::string& id, json request)
         const std::lock_guard lock(mutex_);
         if (const auto found = visitors_.find(id); found != visitors_.end()) {
             found->second.amf_uri = request.at("notificationUri").get<std::string>();
+            found->second.serving_amf = request.value("servingNfId", "");
         }
     }
     for (const char* key : {"notificationUri",
@@ -265,7 +267,7 @@ void VisitorPolicies::pass_on(const std::string& id, const std::string& ue_polic
         return;
     }
     if ((*message)[1] == kUePolicyProvisioningReject) { // the UE's own PTI, and no answer to it
-        send_to_ue(deps_, visitor->supi, {}, *message);
+        send_to_ue(deps_, visitor->supi, visitor->serving_amf, {}, *message);
         return;
     }
     const auto pti = own_pti(id, (*message)[0]);
@@ -274,7 +276,7 @@ void VisitorPolicies::pass_on(const std::string& id, const std::string& ue_polic
         return;
     }
     (*message)[0] = *pti;
-    if (send_to_ue(deps_, visitor->supi, id, *message) != N1Send::kOk) {
+    if (send_to_ue(deps_, visitor->supi, visitor->serving_amf, id, *message) != N1Send::kOk) {
         not_delivered(id, "UE_NOT_REACHABLE");
         return;
     }

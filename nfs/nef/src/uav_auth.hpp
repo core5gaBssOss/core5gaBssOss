@@ -53,7 +53,16 @@ Encoded encode(const Message& message);
 struct UssRouting {
     std::map<std::string, std::string> base_url_by_fqdn;
     std::string default_base_url; // empty = none
+    // Base URL -> the DNS name in the certificate of that USS. Without one, the host of the URL.
+    std::map<std::string, std::string> certificate_name_by_base_url;
 };
+
+// TS 33.256 5.2.1.4 and 5.2.1.5: only the USS that authenticated the UAV may have it authenticated
+// again or take its authorization back; note 1: known by the identity in its certificate
+// (ADR-1028). "localhost" and an IP address are no identity.
+bool is_uss(const UssRouting& routing,
+            const std::string& uss_base_url,
+            const std::vector<std::string>& certificate_names);
 
 // authServerAddress when present must be configured; absent (intermediate round trips, TS 29.256
 // 5.2.2.2.1), the USS of the ongoing UUAA; otherwise the default. nullopt = no USS.

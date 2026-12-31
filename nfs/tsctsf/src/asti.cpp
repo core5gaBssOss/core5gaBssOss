@@ -855,6 +855,9 @@ void Asti::settle(const std::string& id, const std::string& supi) {
 }
 
 void Asti::tell(const Configuration& config, const std::string& supi, bool active) {
+    if (outside_.clock_exact) {
+        outside_.clock_exact(supi, active);
+    }
     const auto url = text_of("astiNotifUri", config.data);
     if (url.empty()) {
         return;

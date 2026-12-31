@@ -1,0 +1,24 @@
+# ADR-1033: the migrations that a release has brought to installations. They never change; a new file is added
+# instead. scripts/db/test_migrate.py checks them. At a release: docs/RELEASING.md.
+30c3233fa9bc23e1098c35546447a52e717079f7fd345e8aaa03a550a6723620  deploy/db/charging/00-schemas.sql
+2570e9d2ab4a99c877083690dd829c1ec0fcc7f0589ee1dd2b0d9fd0880fa688  deploy/db/charging/10-party.sql
+963645d153802d27c3559dcb918d764a0876e09468b02c2bbddb33ba3e6e97bd  deploy/db/charging/20-subscriber.sql
+1219d9c312f86cbac9ab8e983af13403fdc0f719ab1088aac3cf1923dc7333cd  deploy/db/charging/21-party-subscriber-lossless.sql
+acf39d9dd1306ee06dded2507c6a0c00f0621ad4dd83588168b67b3cdbe46fe4  deploy/db/charging/30-product.sql
+0fd9bb4c49b45b554762533d0053ddb54161e1bd69a5e028786945f9c0c84834  deploy/db/charging/31-product-lossless.sql
+25bbbd7151cabb34021e4f79254b39347c34d03025468fd148054cd13121ab9b  deploy/db/charging/40-balance.sql
+b7a0b856c268bf8267afa241faa327c159aa5659baafc58a7265c1b3dc81a34b  deploy/db/charging/41-balance-lossless.sql
+3ae304a26e88bd1827bc765d49c8218b82d1ae1d25561ef192b599af7d0b9810  deploy/db/charging/42-balance-account-fk.sql
+1f2a1d00b3b045fd2b567c1627315c76511d16581fcd2db4363d7dca283049ba  deploy/db/charging/50-agreement.sql
+eb913be130ac2df2028a632d9fc2dcedba8c4f5897e7e8cf047bc5a099df80b9  deploy/db/charging/51-agreement-roaming-lossless.sql
+36d45b616c6053e877774b7fed2ee90299f2f48db1aa4ad56eec5e0bfce2ae41  deploy/db/charging/60-rating.sql
+345c6904c50a105ef8b31831736972c7f8e28d5f084079fa32f1dd5f30567608  deploy/db/charging/61-rating-lossless.sql
+c1c60c6dbe5688be8e6c487b01108a49df9511a2b09ec90271c40e31b5e206f1  deploy/db/charging/70-partition-management.sql
+b45871123a140cc85793332071241e7a0669d11d2b601e58b3bef420bafbdf0e  deploy/db/charging/71-balance-idempotency.sql
+3aba39522626dcdd787a7d5477e4a051a2ee5981510b39c74e220df8fd7af7d1  deploy/db/operator_iam/00-schema.sql
+0b88301e5ae0eff548f83add797b2b814c014e77ce01bf75fb69e89fb072c53d  deploy/db/operator_iam/10-roles.sql
+50ff48cffe2bfb031901838a2020b7b16effcf36f53da99051e58d9aabcd07d2  deploy/db/orchestration/schema.sql
+bad117f3932196fcfe5264915a4da178ff891cb0b98353ba2f12ad56ce98481c  nfs/adrf/schema.sql
+8b533d414e670005eb47111528023550f17884c4fe405cac851ade67e720b06d  nfs/mmsc/schema.sql
+5dd183220c2665996fd9f7eb6ce0ba5c01fb5bc9f816ef8c4a00adcc3e739f9a  nfs/smsc/schema.sql
+64541b22f7d75bea26e1c6a6590a4e730995c059d7c24a680fb07ceda85a3f61  nfs/udr/schema.postgres.sql

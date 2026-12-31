@@ -36,7 +36,7 @@ struct AuthChallenge {
     std::array<std::uint8_t, 16> autn{};
 };
 
-// Plain (unprotected) RegistrationRequest carrying a null-protection-scheme SUCI for `supi`, plus
+// Plain (unprotected) RegistrationRequest carrying a SUCI for `supi` (ADR-1017), plus
 // a UE Security Capability IE. TS 24.501 §8.2.6.
 // ADR-0486: sms_requested adds the 5GS update type IE (IEI 0x53, TS 24.501 §9.11.3.9A) with the
 // "SMS over NAS supported" bit set.

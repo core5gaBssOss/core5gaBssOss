@@ -15,6 +15,10 @@
   "max_operations": 200,
   "max_named_devices": 100,
   "workers": 4,
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
+  "redis_mode": "single",
+  "redis_pool_size": 8,
+  "state_name": "aiotf",
   "ng_ran_nodes": [
     {
       "ran_node_id": {
@@ -56,5 +60,9 @@
       ]
     }
   ],
-  "oauth2_required": true
+  "oauth2_required": true,
+  "redis_user": "aiotf",
+  "redis_password_file": "/build/certs/aiotf/valkey.password",
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
 }

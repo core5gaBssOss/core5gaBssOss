@@ -97,7 +97,8 @@ FROM ubuntu:26.04 AS runtime
 # itself: see the `upf` service in docker-compose.yml (cap_add) and deploy/helm/upf.
 # libxml2-16 (26.04 package name for libxml2): the UPF links li_core (its LI POI, config/upf.json li_poi), which validates X1 documents
 # with libxml2 at runtime -- same as the AMF image.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && rm -f /usr/bin/pebble \
+    && apt-get install -y --no-install-recommends \
     openssl ca-certificates libbpf1 libelf1t64 libcap2 iproute2 libxml2-16 iptables \
     && rm -rf /var/lib/apt/lists/*
 

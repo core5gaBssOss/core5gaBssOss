@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The component's name: what every peer's config and its certificate (DNS:node-config) use.
+  name: {{ .Values.service.name | default "node-config" }}
+  labels:
+    app.kubernetes.io/name: node-config
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: node-config
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    # The nodes and the console (mTLS).
+    - name: api
+      port: 7857
+      targetPort: api
+      protocol: TCP
+    - name: metrics
+      port: 9563
+      targetPort: metrics
+      protocol: TCP
