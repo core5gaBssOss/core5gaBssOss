@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A simulated phone on the running lab: registers, sends data, and the charging record must show the
-# octets that the phone counted (ADR-0874, gap OPS-01). About half a minute.
+# octets that the phone counted (ADR-0874, gap OPS-01). A public warning must reach the gNB. About half a minute.
 #
 #   make lab-phone                 with the UERANSIM of simulators/ransim/fetch-and-build.sh
 #   make lab-phone RANSIM=<dir>    with another build: the folder of nr-gnb, nr-ue and nr-cli
@@ -28,6 +28,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsctp1 iproute2 iputils-ping curl python3-minimal && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /etc/iproute2 && { cp -n /usr/share/iproute2/rt_tables /etc/iproute2/ || true; }
 EOD
+
+# A public warning of the lab's warning centre (cbe) reaches the gNB, and is cancelled. UERANSIM does not know the
+# message: it says so in its log, sends no answer, and shows nothing at the phone.
+warning() {
+    docker run --rm --network "$net" -v "${project}_certs_data:/c:ro" "$image" sh -ec '
+        ask() { curl -sS --fail-with-body --max-time 10 --cacert /c/ca/ca.crt --cert /c/cbe/cert.pem --key /c/cbe/key.pem "$@"; }
+        for _ in $(seq 70); do # the CBCF looks for new AMFs every 60 seconds
+            ask https://cbcf:7836/cbcf/v1/amfs > /tmp/amfs
+            grep -q "\"subscribed\":true" /tmp/amfs && break
+            sleep 1
+        done
+        cat /tmp/amfs; echo
+        grep -q "\"subscribed\":true" /tmp/amfs
+        ask -D /tmp/head -H "content-type: application/json" \
+            -d "{\"messageIdentifier\":4380,\"text\":\"Test of the lab\",\"language\":\"en\",\"repetitionSeconds\":10}" \
+            https://cbcf:7836/cbcf/v1/warnings
+        echo; sleep 2
+        ask -X DELETE "$(sed -n "s/^location: *//Ip" /tmp/head | tr -d "\r")"' > "$out/warning.log" 2>&1 ||
+        fail "the CBCF did not take the public warning or does not reach the AMF: $(tail -1 "$out/warning.log")"
+    [ "$(grep -c 'Unhandled NGAP initiating-message' "$out/gnb.log")" -ge 1 ] || fail "the public warning did not reach the gNB"
+    echo "a public warning reached the gNB"
+}
 
 prices=$(docker exec "$(container postgres-chf)" psql -U postgres -d charging -Atc \
     'SELECT count(*) FROM product_catalog.product_offering_price')
@@ -84,6 +106,7 @@ for _ in $(seq 20); do
         log=$(docker logs --since "$began" "$c" 2>&1)
         case "$log" in *"SSL peer certificate"*) refused+=" $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")" ;; esac
     done
+    warning
     [ -z "$refused" ] || fail "certificates refused, see the logs of:$refused"
     echo "PASS: the charging record has $charged octets"
     rm -rf "$out"
