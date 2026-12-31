@@ -176,6 +176,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **Broken connections:** a customer was refused when one connection between the CHF and the balance system broke. The
+  CHF now asks once more, and logs the reason ([ADR-1054](docs/decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md)).
 - **Held money:** after a session with thousands of updates its whole reservation could stay held, although the charge
   was right. The balance now gives back exactly what the session holds
   ([ADR-1041](docs/decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md)).
