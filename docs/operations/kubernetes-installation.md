@@ -16,6 +16,20 @@ scripts/helm/install.sh
 
 It makes a namespace `5gc` with lab certificates, the settings store, the databases and 14 nodes, and ends when all are ready. More nodes: name them, for example `scripts/helm/install.sh smsf`. Another namespace: `NAMESPACE=...`.
 
+With charging, analytics and lawful interception ([ADR-1031](../decisions/ADR-1031-the-databases-of-charging-and-analytics-in-kubernetes.md)):
+
+```sh
+VALUES_DIR=my-values scripts/helm/install.sh product-catalog balance-management subscriber-management provisioning chf nwdaf adrf mfaf dccf udsf li-admf li-mdf
+```
+
+Their databases come with them. The pods ask for 16 GB of memory then; the test used 6.5 GB. Each customer pays the price of the own product
+only with this in `my-values/chf.yaml`:
+
+```yaml
+configOverrides:
+  customer_products: {enabled: true, default_offering_ids: [], cache_seconds: 60}
+```
+
 Your images and settings:
 
 ```yaml
@@ -45,6 +59,12 @@ In a test cluster only, it deletes pods. The UDR needs its test data: `configOve
 
 ```sh
 scripts/test/kubernetes.py
+```
+
+With charging installed, this makes two customers and checks holds, charges, records and bills. The CHF needs the setting above:
+
+```sh
+scripts/test/billing_checks.py kubernetes
 ```
 
 ## Remove

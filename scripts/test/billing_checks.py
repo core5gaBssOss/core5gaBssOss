@@ -1,22 +1,38 @@
 #!/usr/bin/env python3
 """ADR-0867: the ledger, the charging records and the bill say the same amount, to the last decimal.
 
-Two customers on one DNN with their own products, prepaid. Called by billing-in-containers.sh.
+Two customers on one DNN with their own products, prepaid. Called by billing-in-containers.sh. In a test
+cluster of scripts/helm/install.sh (ADR-1031): KUBECONFIG=... scripts/test/billing_checks.py kubernetes [namespace]
 """
+import atexit
 import datetime
 import json
+import pathlib
+import re
 import subprocess
 import sys
 import time
 import uuid
 from decimal import Decimal
 
-CORE, PG, DORIS, CERTS = sys.argv[1:5]
+KUBERNETES = sys.argv[1] == "kubernetes"
+if KUBERNETES:
+    NAMESPACE = sys.argv[2] if len(sys.argv) > 2 else "5gc"
+    CERTS = pathlib.Path(__file__).resolve().parents[2] / "certs"
+    # The first PostgreSQL server that is not a standby.
+    PG = next(p for p in ("postgres-chf-0", "postgres-chf-2-0") if subprocess.run(
+        ["kubectl", "-n", NAMESPACE, "exec", p, "--", "psql", "-U", "postgres", "-Atc", "SELECT pg_is_in_recovery()"],
+        capture_output=True, text=True).stdout.strip() == "f")
+    DORIS = "doris-0"
+else:
+    CORE, PG, DORIS, CERTS = sys.argv[1:5]
 CHF = "https://127.0.0.1:7784"
 CHARGING = CHF + "/nchf-convergedcharging/v3/chargingdata"
 CATALOG = "https://127.0.0.1:7785/tmf-api/productCatalogManagement/v4"
 RUN = str(int(time.time()))[-9:]
 failures = []
+# How long until the CHF has read a changed catalogue: every second in the test with containers, every 30 by its own settings.
+CATALOGUE = 35 if KUBERNETES else 2.5
 
 
 def check(what, got, want):
@@ -26,8 +42,29 @@ def check(what, got, want):
         failures.append(what)
 
 
+def exec_in(where):
+    return ["kubectl", "-n", NAMESPACE, "exec", where, "--"] if KUBERNETES else ["docker", "exec", where]
+
+
+ways = {}
+
+
+def way_to(url):
+    """The address of a node in the cluster, through a port of this machine."""
+    port = int(url.split(":")[2].split("/")[0])
+    if port not in ways:
+        node = {7777: "nrf", 7784: "chf", 7785: "product-catalog", 7802: "provisioning"}[port]
+        way = subprocess.Popen(["kubectl", "-n", NAMESPACE, "port-forward", f"service/{node}", f":{port}"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        atexit.register(way.kill)
+        ways[port] = re.search(r":(\d+) ->", way.stdout.readline())[1]
+    return url.replace(f":{port}", f":{ways[port]}", 1)
+
+
 def http(method, url, body=None, token=None, headers=(), form=None):
-    cmd = ["docker", "exec", CORE, "curl", "-sS", "--http2", "-i", "-X", method, "--cacert", f"{CERTS}/ca/ca.crt",
+    if KUBERNETES:
+        url = way_to(url)
+    cmd = [*([] if KUBERNETES else exec_in(CORE)), "curl", "-sS", "--http2", "-i", "-X", method, "--cacert", f"{CERTS}/ca/ca.crt",
            "--cert", f"{CERTS}/smf/cert.pem", "--key", f"{CERTS}/smf/key.pem"]
     if token:
         cmd += ["-H", f"authorization: Bearer {token}"]
@@ -54,13 +91,13 @@ def run(cmd):
 
 
 def sql(query):
-    out = run(["docker", "exec", PG, "psql", "-U", "postgres", "-h", "127.0.0.1", "-p", "5434", "-d",
-                          "charging", "-At", "-F", "|", "-c", query])
+    out = run(exec_in(PG) + ["psql", "-U", "postgres", *([] if KUBERNETES else ["-h", "127.0.0.1", "-p", "5434"]), "-d",
+                            "charging", "-At", "-F", "|", "-c", query])
     return [line.split("|") for line in out.splitlines()]
 
 
 def cdrs(query):
-    out = run(["docker", "exec", DORIS, "mysql", "-h", "127.0.0.1", "-P", "9030", "-u", "root", "-N", "-B",
+    out = run(exec_in(DORIS) + ["mysql", "-h", "127.0.0.1", "-P", "9030", "-u", "root", "-N", "-B",
                           "-e", query])
     return [line.split("\t") for line in out.splitlines()]
 
@@ -166,7 +203,7 @@ def bill(name, supi, cost):
 
 consumer_offer, consumer_price = offering(f"consumer-{RUN}", 5, 5)
 enterprise_offer, _ = offering(f"enterprise-{RUN}", 2, 10)
-time.sleep(2.5)  # the CHF reads the catalogue every second here
+time.sleep(CATALOGUE)
 alice = customer(1, consumer_offer, "CONSUMER")
 acme = customer(2, enterprise_offer, "ENTERPRISE")
 
@@ -187,7 +224,7 @@ calculated_again("before the price change", first, Decimal("1.234567"))
 sql(f"UPDATE product_catalog.product_offering_price SET price_value = 10 WHERE id = '{consumer_price}'")
 _, _, price = http("GET", f"{CATALOG}/productOfferingPrice/{consumer_price}")
 check("price doubled in the catalogue", price["price"]["value"], 10)
-time.sleep(2.5)
+time.sleep(CATALOGUE)
 session("consumer, new price", alice, 1_234_567, Decimal("2.469134"), Decimal(10))
 calculated_again("after the price change", first, Decimal("1.234567"))
 

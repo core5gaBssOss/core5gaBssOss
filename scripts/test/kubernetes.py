@@ -14,12 +14,16 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CERTS = ROOT / 'certs'
 NAMESPACE = sys.argv[1] if len(sys.argv) > 1 else '5gc'
-TYPES = ['AMF', 'SMF', 'UPF', 'UDM', 'UDR', 'AUSF', 'NSSF', 'BSF', 'PCF', 'NEF']
 results = []
 
 
 def kubectl(*args, timeout=120):
     return subprocess.run(['kubectl', '-n', NAMESPACE, *args], capture_output=True, text=True, timeout=timeout).stdout
+
+
+# The nodes that are installed, of those that every installation can have.
+TYPES = [t for t in ('AMF', 'SMF', 'UPF', 'UDM', 'UDR', 'AUSF', 'NSSF', 'BSF', 'PCF', 'NEF', 'CHF', 'NWDAF', 'UDSF')
+         if kubectl('get', 'deployment', f'{t.lower()}-{t.lower()}', '--ignore-not-found')]
 
 
 def check(what, good):
@@ -33,7 +37,7 @@ def until(what, test, seconds):
     while not good and time.monotonic() - begin < seconds:
         try:
             good = test()
-        except (ValueError, KeyError, IndexError):
+        except (ValueError, KeyError, IndexError, TypeError):
             good = False
         if not good:
             time.sleep(0.5)
@@ -150,13 +154,24 @@ if kubectl('get', 'statefulset', 'doris', '--ignore-not-found'):
         return kubectl('exec', 'doris-0', '--', 'curl', '-s', '-m', '20', '-u', 'root:', '-H', 'Content-Type: application/json',
                        '-d', json.dumps({'stmt': sql}), 'http://127.0.0.1:8030/api/query/internal/chf_cdr')
 
-    def records():
-        return json.loads(doris('SELECT COUNT(*) FROM cdr'))['data']['data'][0][0]
+    def rows():
+        return json.loads(doris('SELECT COUNT(*) FROM kubernetes_test'))['data']['data'][0][0]
 
-    until('Doris answers', lambda: records() is not None, 60)
-    had = records()
+    # A table of the test: an empty table of records would look the same after a loss.
+    until('Doris makes a table', lambda: json.loads(doris(
+        "CREATE TABLE IF NOT EXISTS kubernetes_test (id INT) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '1')"
+    ))['code'] == 0, 60)
+    doris('INSERT INTO kubernetes_test VALUES (1), (2), (3)')
+    until('and has its rows', lambda: rows() == 3, 30)
+    def pod():
+        return kubectl('get', 'pod', 'doris-0', '-o', 'jsonpath={.metadata.uid} {.status.conditions[?(@.type=="Ready")].status}',
+                       '--ignore-not-found').split()
+
+    old = pod()[0]
     kubectl('delete', 'pod', 'doris-0', '--grace-period=0', '--force')
-    until('Doris is killed: the records are the same', lambda: records() == had, 300)
+    # Ready too: until the old container is gone, a command to the pod can still reach that one.
+    until('Doris is killed: the rows are there in the new pod', lambda: pod()[0] != old and pod()[1] == 'True' and rows() == 3, 300)
+    doris('DROP TABLE kubernetes_test')
 if kubectl('get', 'statefulset', 'valkey-cluster-1', '--ignore-not-found'):
     def cluster(*args):
         return kubectl('exec', 'valkey-cluster-2-0', '--', 'valkey-cli', '-c', *args).strip()

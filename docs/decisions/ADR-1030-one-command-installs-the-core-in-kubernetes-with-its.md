@@ -27,7 +27,7 @@
 **Limits.**
 
 - Run in a cluster of one machine (kind) with test images made from the programs of the build, not yet with the release images, nor on several machines.
-- 14 nodes: NRF, UDR, UDM, AUSF, NSSF, BSF, PCF, NEF, SCP, EIR, NSACF, UPF, SMF, AMF. The CHF, NWDAF and ADRF need Doris, the MFAF Kafka, the UDSF its Valkey Cluster, the LI function its own PostgreSQL: no charts yet.
+- 14 nodes: NRF, UDR, UDM, AUSF, NSSF, BSF, PCF, NEF, SCP, EIR, NSACF, UPF, SMF, AMF. The CHF, NWDAF and ADRF need Doris, the MFAF Kafka, the UDSF its Valkey Cluster, the LI function its own PostgreSQL: charts came with ADR-1031.
 - No phone was registered in the cluster. N2, N3 and N4 from outside the cluster are not tried.
 - Passwords and keys are Kubernetes Secrets, not in OpenBao (ADR-1025). The cluster has to encrypt its Secrets.
 - The nodes run once each. When one is lost, its replacement starts; until then its service is not there.
