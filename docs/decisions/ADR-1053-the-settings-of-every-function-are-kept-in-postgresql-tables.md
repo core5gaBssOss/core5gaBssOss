@@ -26,7 +26,7 @@
 
 **Step 2, built:**
 
-- **Tables:** first 79 for AMF, SMF, UPF and CHF, since step 3 829 for all 66 functions, and 4 common ones, in a database `settings` that only `node-config` logs in to (`deploy/db/migrations/settings/`). `settings_tables.py write` makes them and the mapping in `node-config`; CI checks that both fit the console's schemas.
+- **Tables:** first 79 for AMF, SMF, UPF and CHF, since step 3 829 for all 66 functions, and 4 common ones, in a database `settings` that only `node-config` logs in to (`deploy/db/migrations/settings/`). Each function has a migration, so a transaction, of its own: all tables in one need 18,492 locks, more than a PostgreSQL with its default settings has when others use it; the largest function (PCF) needs 3,653. `settings_tables.py write` makes them and the mapping in `node-config`; CI checks that both fit the console's schemas.
 - **A change** is written to the tables, read back and compared in one transaction. Then etcd gets it. A value without a place in the tables is refused (400), and so is a change of an older version (409).
 - **A program's start** needs etcd only. Every 2 seconds `node-config` brings what the start changed to PostgreSQL, and a newer version in PostgreSQL to etcd. When etcd has lost everything, the operators' changes come back from PostgreSQL.
 - **History:** `GET /node-config/v1/nodes/{node}/history`, and on the console's node screen: when, who, which setting, before and after.
@@ -48,7 +48,7 @@ The settings of the running functions do not pass PostgreSQL, so their traffic d
 **Not done:**
 
 - Step 4, but for its first part, the profile at the NRF (ADR-1055). `node-config` itself keeps its own file: it cannot ask itself.
-- The next release needs migrations that change these tables. The tool writes only the first one; after a release that file may not change.
+- The next release needs migrations that change these tables. The tool writes only the first ones; after a release those files may not change.
 - An older version in PostgreSQL than in etcd, for example after a restored backup, takes the one of etcd.
 - Settings changed by an environment variable are in the tables as the program reports them.
 - The history is never shortened.

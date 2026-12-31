@@ -10,6 +10,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **An application moves to another edge site while it is used**: the server is told to hand over, the phone gets
+  the new address and hears when it is done. Moves can have a price
+  ([ADR-1059](docs/decisions/ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md)).
+- **An edge site gets what it needs to know of a phone from the site where it was**
+  ([ADR-1058](docs/decisions/ADR-1058-what-an-edge-site-knows-of-a-phone-goes-with-it-to-the-next.md)).
+- **All phones of a group play on one edge server**: a phone tells the edge server which application
+  server it chose and gets the one of its group
+  ([ADR-1057](docs/decisions/ADR-1057-a-phone-tells-the-edge-server-which-application-server-it.md)).
+- **A phone hears of changes of the edge servers it can use**: when one comes, goes or changes, and
+  when the phone moves into or out of a server's area
+  ([ADR-1056](docs/decisions/ADR-1056-a-phone-hears-of-changes-of-the-edge-servers-it-can-use.md)).
 - **Functions reach each other by name:** each registers its name at the NRF, so the certificates fit in Kubernetes too. Operators set
 - **The settings of all functions are in PostgreSQL tables**, with a history on the console of who changed what;
 - **A restart of a function** no longer lets a read of another one fail: the read is asked again on a new connection
@@ -176,6 +187,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **Open files:** a CHF with many busy Diameter connections used up its 1,024 open files and refused customers. Every
+  program now raises that limit when it starts ([ADR-1060](docs/decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md)).
+- **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the
+  archive was written were deleted without being archived, and four columns were not in the archive. Affects v0.1.0 to
+  v0.4.0 ([ADR-0283](docs/decisions/archive/ADR-0283-cdr-retention-and-archival-p14-archive-first-delete-second.md)).
 - **Broken connections:** a customer was refused when one connection between the CHF and the balance system broke. The
   CHF now asks once more, and logs the reason ([ADR-1054](docs/decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md)).
 - **Held money:** after a session with thousands of updates its whole reservation could stay held, although the charge

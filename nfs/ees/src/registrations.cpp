@@ -137,18 +137,18 @@ std::vector<Registrations::Registration> Registrations::all() const {
     return out;
 }
 
-void Registrations::expire() {
+bool Registrations::expire() {
     const std::lock_guard lock(mutex_);
     const auto now = Clock::now();
-    std::erase_if(registrations_, [&](const auto& entry) {
-        if (!over(entry.second, now)) {
-            return false;
-        }
-        spdlog::info("ees: the registration of {} was not renewed",
-                     entry.second.profile.value("easId", ""));
-        state_.remove(entry.first);
-        return true;
-    });
+    return std::erase_if(registrations_, [&](const auto& entry) {
+               if (!over(entry.second, now)) {
+                   return false;
+               }
+               spdlog::info("ees: the registration of {} was not renewed",
+                            entry.second.profile.value("easId", ""));
+               state_.remove(entry.first);
+               return true;
+           }) > 0;
 }
 
 } // namespace ees

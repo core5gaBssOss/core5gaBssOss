@@ -1,7 +1,5 @@
 #include "subscriptions.hpp"
 
-#include "sbi_core/uri.hpp"
-
 #include <spdlog/spdlog.h>
 
 #include <utility>
@@ -11,8 +9,6 @@ namespace ecs {
 using nlohmann::json;
 
 namespace {
-
-constexpr auto kPatience = std::chrono::seconds(3); // for the NEF, while a phone waits
 
 std::int64_t milliseconds(Clock::time_point time) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count();
@@ -53,12 +49,12 @@ Provisioning::Provisioning(Settings settings,
     : settings_(std::move(settings)), servers_(servers), subscriptions_(subscriptions),
       of_partners_(of_partners),
       partners_(settings_.partners, settings_.nrf_base, settings_.instance_id, tls),
-      nef_client_(tls), asking_(tls), phones_client_(tls),
-      nef_token_(asking_,
-                 settings_.nrf_base + "/oauth2/token",
-                 settings_.instance_id,
-                 "3gpp-monitoring-event",
-                 "NEF"),
+      nef_client_(tls), phones_client_(tls), locator_({.nef_base = settings_.nef_base,
+                                                       .nrf_base = settings_.nrf_base,
+                                                       .own_id = settings_.instance_id,
+                                                       .callback_base = settings_.callback_base,
+                                                       .log_name = "ecs"},
+                                                      tls),
       tracker_(nef_client_,
                settings_.nef_base,
                settings_.nrf_base,
@@ -66,7 +62,6 @@ Provisioning::Provisioning(Settings settings,
                settings_.callback_base,
                phones,
                [this](const std::string&) { changed(); }) {
-    asking_.set_timeouts(kPatience, kPatience);
     phones_client_.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
 }
 
@@ -84,71 +79,12 @@ std::vector<Server> Provisioning::servers() const {
     return out;
 }
 
-// From what is followed already, else one report (TS 29.122 5.3, TS29122_MonitoringEvent.yaml).
+// From what is followed already, else one report.
 json Provisioning::locate(const std::string& gpsi) {
-    auto place = json::object();
-    if (gpsi.empty() || settings_.nef_base.empty()) {
-        return place;
-    }
-    if (const auto followed = tracker_.state_of(gpsi);
-        followed.has_value() && followed->location.contains("userLocation")) {
-        return followed->location.at("userLocation");
-    }
-    json wanted{{"notificationDestination",
-                 settings_.callback_base + "/" + sbi_core::uri::encode_path_segment(gpsi)},
-                {"monitoringType", "LOCATION_REPORTING"},
-                {"locationType", "CURRENT_LOCATION"},
-                {"immediateRep", true},
-                {"maximumNumberOfReports", 1}};
-    if (gpsi.starts_with("msisdn-")) {
-        wanted["msisdn"] = gpsi.substr(7);
-    } else if (gpsi.starts_with("extid-")) {
-        wanted["externalId"] = gpsi.substr(6);
-    } else {
-        return place;
-    }
-    const auto token = nef_token_.get_bearer_token();
-    if (!token.has_value()) {
-        spdlog::warn("ecs: no token for the NEF: {}", token.error());
-        return place;
-    }
-    const auto call = [&](const char* method, const std::string& url, const std::string& body) {
-        sbi_core::http2::ClientRequest req;
-        req.method = method;
-        req.url = url;
-        req.headers.emplace("authorization", "Bearer " + *token);
-        if (!body.empty()) {
-            req.headers.emplace("content-type", "application/json");
-            req.body = body;
-        }
-        return asking_.send(req);
-    };
-    const auto resp =
-        call("POST",
-             settings_.nef_base + "/3gpp-monitoring-event/v1/" +
-                 sbi_core::uri::encode_path_segment(settings_.instance_id) + "/subscriptions",
-             wanted.dump());
-    if (!resp.has_value() || (resp->status != 200 && resp->status != 201)) {
-        spdlog::warn("ecs: the NEF does not say where a phone is: {}",
-                     resp.has_value() ? "HTTP " + std::to_string(resp->status) : resp.error());
-        return place;
-    }
-    const auto answer = json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
-    if (answer.is_object()) {
-        // 200: the report itself. 201: a subscription that has it.
-        const auto report =
-            resp->status == 200 ? answer : answer.value("monitoringEventReport", json::object());
-        place = report.value("/locationInfo/userLocation"_json_pointer, json::object());
-    }
-    const auto location = resp->headers.find("location");
-    if (resp->status == 201 && location != resp->headers.end()) {
-        const auto& at = location->second;
-        const auto ended = call("DELETE", at.starts_with("/") ? settings_.nef_base + at : at, "");
-        if (!ended.has_value() || ended->status / 100 != 2) {
-            spdlog::warn("ecs: a subscription stays at the NEF");
-        }
-    }
-    return place;
+    const auto followed = tracker_.state_of(gpsi);
+    return followed.has_value() && followed->location.contains("userLocation")
+               ? followed->location.at("userLocation")
+               : locator_.locate(gpsi);
 }
 
 json Provisioning::answer(Wanted wanted, const std::string& gpsi) {

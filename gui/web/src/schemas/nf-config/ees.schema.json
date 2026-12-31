@@ -268,6 +268,12 @@
       },
       "x-parsed-by": "libs/sbi-core/src/told_parameters.cpp"
     },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "NEF that tells where the phones are that subscribed (empty: nobody is asked)",
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
     "self_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -311,6 +317,35 @@
       "title": "Most application servers that are registered",
       "x-parsed-by": "nfs/ees/src/main.cpp"
     },
+    "peer_ees": {
+      "type": "array",
+      "title": "Other edge sites that phones come from and go to",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ees_id",
+          "base_url"
+        ],
+        "properties": {
+          "ees_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Its EES ID"
+          },
+          "base_url": {
+            "type": "string",
+            "pattern": "^https://[^/ ]+(/[^ ]*)?$",
+            "title": "Address of its server"
+          },
+          "caller": {
+            "type": "string",
+            "title": "The NF instance ID that its server calls with (empty: it may not ask here)"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/ees/src/contexts.cpp"
+    },
     "registration_max_lifetime_seconds": {
       "type": "integer",
       "minimum": 0,
@@ -321,6 +356,18 @@
       "type": "integer",
       "minimum": 1,
       "title": "Most servers in one answer to a phone",
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
+    "max_subscriptions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most phones that hear of changes of the servers",
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
+    "subscription_max_lifetime_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest time of such a subscription (s)",
       "x-parsed-by": "nfs/ees/src/main.cpp"
     },
     "providers": {
@@ -371,6 +418,24 @@
           "minimum": 0,
           "maximum": 4294967295,
           "title": "Rating group of one discovered server; 0: recorded without a price"
+        },
+        "relocation_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of one move of an application to another edge site; 0: recorded without a price"
+        },
+        "relocation_status_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of the report that a move has ended; 0: recorded without a price"
+        },
+        "relocation_events_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of a subscription of a server to news of moves; 0: recorded without a price"
         },
         "timeout_ms": {
           "type": "integer",
@@ -582,13 +647,17 @@
     "edge_charging",
     "max_discovered",
     "max_registrations",
+    "max_subscriptions",
     "metrics_bind_address",
+    "nef_base_url",
     "nrf_base_url",
     "oauth2_required",
+    "peer_ees",
     "port",
     "registration_max_lifetime_seconds",
     "sbi_bind_address",
-    "self_base_url"
+    "self_base_url",
+    "subscription_max_lifetime_seconds"
   ],
   "x-config-file": "config/ees.json",
   "x-source": [

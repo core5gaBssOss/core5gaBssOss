@@ -6411,6 +6411,37 @@
     "title": "Name of the kept state; must begin with \"ees\""
    }
   },
+  "peer_ees": {
+   "source": "nfs/ees/src/contexts.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Other edge sites that phones come from and go to",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "ees_id",
+      "base_url"
+     ],
+     "properties": {
+      "ees_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Its EES ID"
+      },
+      "base_url": {
+       "type": "string",
+       "pattern": "^https://[^/ ]+(/[^ ]*)?$",
+       "title": "Address of its server"
+      },
+      "caller": {
+       "type": "string",
+       "title": "The NF instance ID that its server calls with (empty: it may not ask here)"
+      }
+     }
+    }
+   }
+  },
   "max_registrations": {
    "source": "nfs/ees/src/main.cpp",
    "schema": {
@@ -6433,6 +6464,30 @@
     "type": "integer",
     "minimum": 1,
     "title": "Most servers in one answer to a phone"
+   }
+  },
+  "nef_base_url": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NEF that tells where the phones are that subscribed (empty: nobody is asked)"
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most phones that hear of changes of the servers"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of such a subscription (s)"
    }
   },
   "providers": {
@@ -6487,6 +6542,24 @@
       "minimum": 0,
       "maximum": 4294967295,
       "title": "Rating group of one discovered server; 0: recorded without a price"
+     },
+     "relocation_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of one move of an application to another edge site; 0: recorded without a price"
+     },
+     "relocation_status_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of the report that a move has ended; 0: recorded without a price"
+     },
+     "relocation_events_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of a subscription of a server to news of moves; 0: recorded without a price"
      },
      "timeout_ms": {
       "type": "integer",

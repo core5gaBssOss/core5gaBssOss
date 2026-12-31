@@ -172,8 +172,10 @@ Served serve(const json& registration, const std::vector<Registrations::Registra
 }
 
 json to_json(const Client& client) {
-    json out{
-        {"owner", client.owner}, {"contextId", client.context_id}, {"content", client.content}};
+    json out{{"owner", client.owner},
+             {"contextId", client.context_id},
+             {"content", client.content},
+             {"used", client.used}};
     if (client.expires.has_value()) {
         out["expires"] = std::chrono::duration_cast<std::chrono::milliseconds>(
                              client.expires->time_since_epoch())
@@ -186,7 +188,8 @@ Client client_of(const json& stored) {
     Client out{.owner = stored.at("owner").get<std::string>(),
                .context_id = stored.at("contextId").get<std::string>(),
                .expires = std::nullopt,
-               .content = stored.at("content")};
+               .content = stored.at("content"),
+               .used = stored.value("used", json::object())};
     if (stored.contains("expires")) {
         out.expires = Registrations::Clock::time_point(
             std::chrono::milliseconds(stored.at("expires").get<std::int64_t>()));

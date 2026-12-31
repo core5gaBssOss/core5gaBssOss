@@ -21,6 +21,9 @@ tl::expected<ChargingSettings, std::string> parse_charging(const json& setting) 
                                               "mode",
                                               "registration_rating_group",
                                               "discovery_rating_group",
+                                              "relocation_rating_group",
+                                              "relocation_status_rating_group",
+                                              "relocation_events_rating_group",
                                               "timeout_ms",
                                               "retry_interval_ms",
                                               "workers",
@@ -58,6 +61,9 @@ tl::expected<ChargingSettings, std::string> parse_charging(const json& setting) 
         out.ask_first = mode == "IEC";
         out.registration_rating_group = rating_group("registration_rating_group");
         out.discovery_rating_group = rating_group("discovery_rating_group");
+        out.relocation_rating_group = rating_group("relocation_rating_group");
+        out.relocation_status_rating_group = rating_group("relocation_status_rating_group");
+        out.relocation_events_rating_group = rating_group("relocation_events_rating_group");
         out.sending.timeout = std::chrono::milliseconds(positive("timeout_ms", 3000));
         out.sending.retry_interval = std::chrono::milliseconds(positive("retry_interval_ms", 2000));
         out.sending.workers = static_cast<std::size_t>(positive("workers", 2));
@@ -72,7 +78,8 @@ tl::expected<ChargingSettings, std::string> parse_charging(const json& setting) 
     // Without units the CHF has nothing to check the account for.
     if (out.enabled && out.ask_first &&
         (out.registration_rating_group == 0 || out.discovery_rating_group == 0)) {
-        return tl::unexpected("mode IEC needs both rating groups");
+        return tl::unexpected(
+            "mode IEC needs registration_rating_group and discovery_rating_group");
     }
     return out;
 }
@@ -96,7 +103,9 @@ json charging_request(const ServiceEvent& event,
         {"oneTimeEvent", true},
         {"oneTimeEventType", result.has_value() ? "PEC" : "IEC"},
         {"easid", event.eas_id},
-        {"directEdgeEnablingServiceChargingInformation", info}};
+        {event.service.exposed ? "exposedEdgeEnablingServiceChargingInformation"
+                               : "directEdgeEnablingServiceChargingInformation",
+         info}};
     if (!event.provider.empty()) {
         body["eASProviderIdentifier"] = event.provider;
     }
@@ -132,8 +141,12 @@ sbi_core::ChargingEvent Charging::to_send(const ServiceEvent& event,
             .what = std::string(event.service.api) + " of " + event.account};
 }
 
+bool Charging::asks_first(const ServiceEvent& event) const {
+    return settings_.ask_first && settings_.*event.service.rating_group != 0;
+}
+
 Charging::Answer Charging::before(const ServiceEvent& event) {
-    if (!settings_.enabled || !settings_.ask_first) {
+    if (!settings_.enabled || !asks_first(event)) {
         return Answer::Granted;
     }
     const auto answer = events_.ask(to_send(event, std::nullopt));
@@ -153,7 +166,7 @@ Charging::Answer Charging::before(const ServiceEvent& event) {
 }
 
 void Charging::after(const ServiceEvent& event, int result) {
-    if (settings_.enabled && !settings_.ask_first) {
+    if (settings_.enabled && !asks_first(event)) {
         events_.report(to_send(event, result));
     }
 }

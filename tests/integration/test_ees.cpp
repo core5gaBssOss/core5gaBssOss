@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <sw/redis++/redis++.h>
@@ -25,11 +26,15 @@
 
 #include "charging.hpp"
 #include "clients.hpp"
+#include "contexts.hpp"
+#include "declarations.hpp"
 #include "discovery.hpp"
+#include "moves.hpp"
 #include "registrations.hpp"
 #include "scripted_bss.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
+#include "watches.hpp"
 
 #include <gtest/gtest.h>
 
@@ -237,6 +242,215 @@ constexpr const char* kBase = "https://127.0.0.1:7845";
 constexpr const char* kRegistrations = "/eees-easregistration/v1/registrations";
 constexpr const char* kClients = "/eees-eecregistration/v1/registrations";
 
+json watching(const char* event = "EAS_AVAILABILITY_CHANGE") {
+    return {{"eecId", "phone-1"},
+            {"ueId", "msisdn-99970000101"},
+            {"easEventType", event},
+            {"notificationDestination", "https://phone.test/news"}};
+}
+json at_tai(const char* tac) {
+    return asking(json::object(), tai(tac)).at("/locInf/userLocation"_json_pointer);
+}
+ees::Registrations::Registration registered(const char* id, json profile) {
+    return {.id = id, .owner = "af", .profile = std::move(profile), .expires = std::nullopt};
+}
+
+TEST(EesWatches, AvailabilityIsWhichServersThereAreForThePhone) {
+    auto harbour = kGame;
+    harbour["svcArea"]["topServAr"]["tais"] = json::array({tai("000001")});
+    auto film = kGame;
+    film["easId"] = "film.example.com";
+    const std::vector servers{registered("1", harbour), registered("2", film)};
+
+    const auto here = ees::watched(watching(), at_tai("000001"), servers);
+    EXPECT_EQ(here.state.size(), 2);
+    const auto away = ees::watched(watching(), at_tai("000002"), servers);
+    ASSERT_EQ(away.state.size(), 1);
+    // "outside the [...] Service Area of an EAS": not told; so is one whose place nobody knows.
+    EXPECT_EQ(ees::watched(watching(), json::object(), servers).state, away.state);
+
+    const auto told = ees::news(watching(), here.state, away, 10);
+    ASSERT_EQ(told.size(), 1);
+    EXPECT_EQ(told[0]["eas"]["easId"], "film.example.com");
+    EXPECT_TRUE(ees::news(watching(), here.state, here, 10).empty());
+
+    // A new feature of a server is no change of its availability; that it is out of service is.
+    harbour["easFeats"] = {"video"};
+    const auto better = ees::watched(watching(), at_tai("000001"), {registered("1", harbour)});
+    harbour["status"] = "DISABLED";
+    EXPECT_EQ(better.state.size(), 1);
+    EXPECT_TRUE(here.state.contains(better.state.begin().key()));
+    EXPECT_TRUE(
+        ees::watched(watching(), at_tai("000001"), {registered("1", harbour)}).state.empty());
+}
+
+TEST(EesWatches, DynamicInformationIsWhatThePhoneAsksFor) {
+    auto wanted = watching("EAS_DYNAMIC_INFO_CHANGE");
+    wanted["easDynInfoFilter"]["dynInfoFilter"] = {
+        {{"eecId", "game.example.com"}, {"easStatus", true}, {"easPt", true}}};
+    auto film = kGame;
+    film["easId"] = "film.example.com";
+    const auto look = [&](const json& subscription, const json& game) {
+        return ees::watched(
+            subscription, json::object(), {registered("1", game), registered("2", film)});
+    };
+    const auto before = look(wanted, kGame);
+    EXPECT_EQ(before.state.size(), 1) << "of the one it named";
+    auto changed = kGame;
+    changed["easFeats"] = {"video"};
+    EXPECT_EQ(look(wanted, changed).state, before.state) << "it did not ask for features";
+    changed["status"] = "DISABLED";
+    const auto told = ees::news(wanted, before.state, look(wanted, changed), 10);
+    ASSERT_EQ(told.size(), 1);
+    EXPECT_EQ(told[0]["eas"], changed);
+
+    // Without a filter: every part, and only the server that changed.
+    wanted.erase("easDynInfoFilter");
+    changed.erase("status");
+    const auto all = ees::news(wanted, look(wanted, kGame).state, look(wanted, changed), 10);
+    ASSERT_EQ(all.size(), 1);
+    EXPECT_EQ(all[0]["eas"]["easId"], "game.example.com");
+    // A new server has nothing that changed.
+    EXPECT_TRUE(ees::news(wanted, json::object(), look(wanted, kGame), 10).empty());
+}
+
+TEST(EesWatches, WhatItCannotDoIsRefused) {
+    EXPECT_FALSE(ees::watch_error(watching()));
+    for (const auto& [name, value] :
+         json{{"easEventType", "SOMETHING"},
+              {"eecTriggerRequest", true},
+              {"notificationDestination", "http://phone.test"},
+              {"easDiscoveryFilter", servers({{"appGrpId", "x"}})},
+              {"easDynInfoFilter", {{"dynInfoFilter", {{{"eecId", "game.example.com"}}}}}}}
+             .items()) {
+        auto wanted = watching();
+        wanted[name] = value;
+        EXPECT_TRUE(ees::watch_error(wanted)) << name;
+    }
+}
+
+TEST(EesContexts, WhatGoesToTheNextServerComesBackTheSame) {
+    ees::Client client{
+        .owner = "af",
+        .context_id = "ctx-1",
+        .expires = std::nullopt,
+        .content = {{"eecId", "phone-1"},
+                    {"ueId", "msisdn-99970000101"},
+                    {"acProfs", {{{"acId", "game-client"}}}},
+                    {"eecSvcContSupp", {"EEC_INITIATED"}}},
+        .used = {{"game-client",
+                  {{"easId", "game.example.com"},
+                   {"endPt", {{"fqdn", "edge1.example.com"}}},
+                   {"ways", {"EEC_INITIATED"}},
+                   {"group", "team-red"}}},
+                 {"film-client",
+                  {{"easId", "film.example.com"}, {"endPt", {{"fqdn", "edge1.example.com"}}}}}}};
+    const auto context = ees::context_of(client, {"sub-1"}, nullptr);
+    EXPECT_EQ(context["cntxId"], "ctx-1");
+    EXPECT_EQ(context["e1Subs"], json::array({"sub-1"}));
+    EXPECT_EQ(context["sessCntxs"]["sessCntxs"].size(), 2);
+    ees::Client there{
+        .owner = "", .context_id = "ctx-1", .expires = std::nullopt, .content = {}, .used = {}};
+    ees::take_context(there, context);
+    EXPECT_EQ(there.content, client.content);
+    EXPECT_EQ(there.used, client.used);
+
+    // Only one of its applications moves.
+    const json one{{"sessCntxs",
+                    {{{"easId", "game.example.com"}, {"endPt", {{"fqdn", "edge1.example.com"}}}}}}};
+    const auto part = ees::context_of(client, json::array(), one);
+    ASSERT_EQ(part["sessCntxs"]["sessCntxs"].size(), 1);
+    EXPECT_EQ(part["sessCntxs"]["sessCntxs"][0]["acId"], "game-client");
+    EXPECT_FALSE(ees::forget_sessions(client, one)) << "the film is here still";
+    EXPECT_FALSE(client.used.contains("game-client"));
+    auto film = one;
+    film["sessCntxs"][0]["easId"] = "film.example.com";
+    EXPECT_TRUE(ees::forget_sessions(client, film));
+}
+
+TEST(EesContexts, OnlyAPeerWithItsOwnTokenIsOne) {
+    const auto peers = ees::parse_peers(
+        {{{"ees_id", "ees-far"}, {"base_url", "https://far.test"}, {"caller", "nf-1"}},
+         {{"ees_id", "ees-mute"}, {"base_url", "https://mute.test"}}});
+    ASSERT_TRUE(peers.has_value());
+    EXPECT_NE(ees::peer_of(*peers, "ees-far", "nf-1"), nullptr);
+    EXPECT_EQ(ees::peer_of(*peers, "ees-far", "nf-2"), nullptr);
+    EXPECT_EQ(ees::peer_of(*peers, "ees-mute", ""), nullptr);
+    EXPECT_FALSE(ees::parse_peers({{{"ees_id", "a"}, {"base_url", "http://a.test"}}}).has_value());
+}
+
+TEST(EesMoves, WhoIsTold) {
+    ees::Listener listener{.owner = "af",
+                           .ue_id = "msisdn-1",
+                           .expires = std::nullopt,
+                           .content = {{"eecId", "phone-1"},
+                                       {"easIds", {"game.example.com"}},
+                                       {"eventIds", "ACR_COMPLETE"},
+                                       {"notificationDestination", "https://phone.test"}}};
+    EXPECT_FALSE(ees::phone_events_error(listener.content));
+    ees::PhoneNews news{.ue_id = "msisdn-1",
+                        .eas_id = "game.example.com",
+                        .ac_id = "game-client",
+                        .event = "ACR_COMPLETE",
+                        .content = {}};
+    EXPECT_TRUE(ees::wants(ees::to_json(listener), news));
+    listener.content["acIds"] = {"film-client"};
+    EXPECT_FALSE(ees::wants(ees::to_json(listener), news)) << "of another application";
+    listener.content.erase("acIds");
+    news.ue_id = "msisdn-2";
+    EXPECT_FALSE(ees::wants(ees::to_json(listener), news)) << "of another phone";
+    listener.content["eventIds"] = "SOMETHING";
+    EXPECT_TRUE(ees::phone_events_error(listener.content));
+
+    const json events{{"eventSubscs", {{{"event", "ACT_START_STOP"}}, {{"event", "UP_PATH_CHG"}}}}};
+    EXPECT_EQ(ees::events_not_told(events),
+              (json::array({{{"event", "UP_PATH_CHG"},
+                             {"failureCode", "3GPP_UP_PATH_CHANGE_MON_NOT_AVAILABLE"}}})));
+}
+
+json declaring(const char* type = nullptr) {
+    json out{{"eecId", "phone-1"}, {"acId", "game-client"}, {"selEasIds", {"game.example.com"}}};
+    if (type != nullptr) {
+        out["reqType"] = type;
+    }
+    return out;
+}
+
+TEST(EesDeclarations, WhatMayBeTogether) {
+    constexpr const char* kAnnounced = "ACR_SCENARIO_SELECTION_ANNOUNCEMENT";
+    constexpr const char* kAsked = "ACR_SCENARIO_SELECTION_REQUEST";
+    const json ways{"EEC_INITIATED"};
+    const json place = json::array({{{"fqdn", "edge1.example.com"}}});
+    const auto with = [](json request, const json& more) {
+        request.update(more);
+        return ees::declaration_error(request).has_value();
+    };
+    EXPECT_FALSE(with(declaring(), json::object()));
+    EXPECT_FALSE(
+        with(declaring(kAnnounced), {{"selAcrScenarios", ways}, {"selEasEndPoints", place}}));
+    EXPECT_TRUE(with(declaring(kAnnounced), {{"selAcrScenarios", ways}})) << "NOTE 1: the address";
+    EXPECT_FALSE(with(declaring(kAsked), {{"eecSvcContSupp", ways}, {"selAcrScenarios", ways}}));
+    EXPECT_TRUE(with(declaring(), {{"eecSvcContSupp", ways}})) << "NOTE 2";
+    EXPECT_FALSE(with(declaring("EAS_SELECTION"), {{"appGrpId", "team"}}));
+    EXPECT_TRUE(with(declaring(kAsked), {{"appGrpId", "team"}})) << "NOTE 4";
+    EXPECT_TRUE(with(declaring("SOMETHING"), json::object()));
+    EXPECT_TRUE(with(declaring(), {{"eecId", ""}}));
+    EXPECT_TRUE(with(declaring(), {{"selEasIds", {"a", "b"}}}));
+}
+
+TEST(EesDeclarations, AllHaveToSupportAWayOfMoving) {
+    const json ees{{"svcContSupp", {"EEC_INITIATED", "SOURCE_EES_EXECUTED"}}};
+    const json eas{{"svcContSupp", {"SOURCE_EES_EXECUTED", "EEC_INITIATED", "SOURCE_EAS_DECIDED"}}};
+    auto request = declaring();
+    EXPECT_TRUE(ees::common_ways(request, ees, eas).empty()) << "the EEC says that it cannot";
+    request["eecSvcContSupp"] = {"SOURCE_EAS_DECIDED", "SOURCE_EES_EXECUTED", "EEC_INITIATED"};
+    EXPECT_EQ(ees::common_ways(request, ees, eas), (json{"SOURCE_EES_EXECUTED", "EEC_INITIATED"}));
+    request["acProf"] = {{"acId", "game-client"}, {"acSvcContSupp", {"EEC_INITIATED"}}};
+    EXPECT_EQ(ees::common_ways(request, ees, eas), json::array({"EEC_INITIATED"}));
+    EXPECT_TRUE(ees::common_ways(request, json::object(), eas).empty());
+    EXPECT_TRUE(ees::common_ways(request, ees, json::object()).empty());
+}
+
 class Ees : public ::testing::Test {
 protected:
     static http2::TlsConfig tls_of(const char* nf) {
@@ -248,6 +462,7 @@ protected:
 
     Ees() : bss_server_(ioc_, "127.0.0.1", 0, tls_of("hello-nf")) {
         bss.add_routes(bss_server_);
+        add_nef_and_phone();
         bss_server_.start();
         for (int i = 0; i < 3; ++i) {
             threads_.emplace_back([this] { ioc_.run(); });
@@ -284,11 +499,15 @@ protected:
         charging["timeout_ms"] = 20000; // a sanitizer build on a busy machine is slow
         charging["registration_rating_group"] = 7;
         charging["discovery_rating_group"] = 7;
+        charging["relocation_rating_group"] = 7;
+        charging["relocation_status_rating_group"] = 7;
+        charging["relocation_events_rating_group"] = 7;
         change(cfg);
         std::ofstream(config) << cfg.dump(2);
         if (!nrf_.has_value()) {
             nrf_.emplace(NRF_PATH);
             nf_test::wait_tcp_listening(7777);
+            nf_test::register_test_nf("6c9e5f3a-1d2b-4c8e-9a10-0000000010e1", "NEF");
             const auto bss_base = "https://127.0.0.1:" + std::to_string(bss_server_.local_port());
             ::setenv("CHF_PRODUCT_CATALOG_BASE", bss_base.c_str(), 1);
             ::setenv("CHF_BALANCE_MANAGEMENT_BASE", bss_base.c_str(), 1);
@@ -332,7 +551,9 @@ protected:
         req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
         req.headers.emplace("content-type", "application/x-www-form-urlencoded");
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
-                   "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration&"
+                   "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
+                   "eees-easinfoprov%20eees-eeccontextreloc%20"
+                   "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -368,6 +589,119 @@ protected:
     http2::ClientResponse discover(const json& request) {
         return call("POST", "/eees-easdiscovery/v1/eas-profiles/request-discovery", request);
     }
+    // The NEF says at once where a phone is, and has the address for what comes later.
+    void add_nef_and_phone() {
+        bss_server_.add_route("POST",
+                              "/3gpp-monitoring-event/v1/{af}/subscriptions",
+                              [this](const http2::Request& req) {
+                                  auto body = json::parse(req.body);
+                                  const std::lock_guard lock(mutex_);
+                                  const auto id = std::to_string(++asked_);
+                                  if (body.at("monitoringType") == "LOCATION_REPORTING") {
+                                      body["monitoringEventReport"] = {
+                                          {"monitoringType", "LOCATION_REPORTING"},
+                                          {"locationInfo", {{"userLocation", at_tai("000001")}}}};
+                                      if (!body.contains("maximumNumberOfReports")) {
+                                          follow_uri_ = body.at("notificationDestination");
+                                      }
+                                  }
+                                  open_[id] = body;
+                                  auto resp = http2::Response::json(201, body.dump());
+                                  resp.headers.emplace(
+                                      "location",
+                                      "/3gpp-monitoring-event/v1/af/subscriptions/" + id);
+                                  return resp;
+                              });
+        bss_server_.add_route("DELETE",
+                              "/3gpp-monitoring-event/v1/{af}/subscriptions/{id}",
+                              [this](const http2::Request& req) {
+                                  const std::lock_guard lock(mutex_);
+                                  http2::Response resp;
+                                  resp.status =
+                                      open_.erase(req.path_params.at("id")) != 0 ? 204 : 404;
+                                  return resp;
+                              });
+        // Another EES, which knows one phone.
+        bss_server_.add_route(
+            "GET", "/eees-eeccontextreloc/v1/eec-contexts", [this](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                asked_context_ = req.query_params.find("eec-cntx-id")->second + " for " +
+                                 req.query_params.find("ees-id")->second;
+                return http2::Response::json(200, theirs_.dump());
+            });
+        bss_server_.add_route(
+            "POST", "/eees-eeccontextreloc/v1/eec-contexts", [this](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                pushed_ = json::parse(req.body);
+                return http2::Response::json(200, theirs_.dump());
+            });
+        // The ECS, and the discovery of that EES.
+        bss_server_.add_route(
+            "POST", "/eecs-eesregistration/v1/registrations", [this](const http2::Request& req) {
+                auto resp = http2::Response::json(201, req.body);
+                resp.headers.emplace("location",
+                                     outside() + "/eecs-eesregistration/v1/registrations/1");
+                return resp;
+            });
+        bss_server_.add_route(
+            "GET", "/eecs-targeteesdiscovery/v1/ees-profiles", [this](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                asked_sites_ = req.query_params.find("ue-id")->second;
+                json sites = json::array();
+                for (const char* id : {"ees-stranger", "ees-far"}) {
+                    sites.push_back(
+                        {{"eesId", id}, {"endPt", {{"uri", outside()}}}, {"eecRegConf", true}});
+                }
+                return http2::Response::json(
+                    200,
+                    json{{"ednCnfgInfo", {{{"ednConInfo", json::object()}, {"eess", sites}}}}}
+                        .dump());
+            });
+        bss_server_.add_route(
+            "POST",
+            "/eees-easdiscovery/v1/eas-profiles/request-discovery",
+            [this](const http2::Request&) {
+                const std::lock_guard lock(mutex_);
+                http2::Response none;
+                none.status = 204;
+                return far_server_.is_null()
+                           ? none
+                           : http2::Response::json(
+                                 200, json{{"discoveredEas", {{{"eas", far_server_}}}}}.dump());
+            });
+        bss_server_.add_route("POST", "/server", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            told_server_.push_back(json::parse(req.body));
+            http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+        bss_server_.add_route("POST", "/phone", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            told_.push_back(json::parse(req.body));
+            http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
+    }
+    std::string outside() const {
+        return "https://127.0.0.1:" + std::to_string(bss_server_.local_port());
+    }
+    std::vector<json> told() {
+        const std::lock_guard lock(mutex_);
+        return told_;
+    }
+    bool told_times(std::size_t times) {
+        return nf_test::wait_until_ready([&] { return told().size() >= times; }, 15s);
+    }
+    std::string follow_uri() {
+        const std::lock_guard lock(mutex_);
+        return follow_uri_;
+    }
+    std::size_t open_at_nef() {
+        const std::lock_guard lock(mutex_);
+        return open_.size();
+    }
     bool settles_at(int events) {
         const auto there = [&] {
             return std::abs(bss.spent() - spent_at_start - events * kOne) < 1e-6 &&
@@ -389,6 +723,25 @@ protected:
     const std::string config = std::string(::testing::TempDir()) + "ees.json";
 
 private:
+    std::map<std::string, json> open_; // subscriptions at the NEF
+    std::string follow_uri_;
+
+protected:
+    std::mutex mutex_;
+    json theirs_; // the EECContext at another EES
+    std::string asked_context_;
+    json pushed_; // EECContextPush
+    std::string asked_sites_;
+    json far_server_; // EASProfile
+    std::vector<json> told_server_;
+    std::vector<json> told_server() {
+        const std::lock_guard lock(mutex_);
+        return told_server_;
+    }
+
+private:
+    int asked_ = 0;
+    std::vector<json> told_;
     boost::asio::io_context ioc_;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
         boost::asio::make_work_guard(ioc_)};
@@ -559,6 +912,373 @@ TEST_F(Ees, OnlyWhoMayActForAProviderRegistersItsServers) {
     EXPECT_EQ(discover(asking(servers({{"appGrpId", "x"}}))).status, 400);
     EXPECT_EQ(discover({{"requestorId", {{"eecId", "a"}, {"easId", "b"}}}}).status, 400);
     EXPECT_TRUE(settles_at(1));
+}
+
+TEST_F(Ees, ASubscriberIsToldWhenServersComeAndGoAndWhenItMoves) {
+    start([this](json& cfg) { cfg["nef_base_url"] = outside(); });
+    constexpr const char* kWatches = "/eees-easdiscovery/v1/subscriptions";
+    auto harbour = kGame;
+    harbour["svcArea"]["topServAr"]["tais"] = json::array({tai("000001")});
+    ASSERT_EQ(add(harbour).status, 201);
+    auto wanted = watching();
+    EXPECT_EQ(call("POST", kWatches, wanted, "").status, 401);
+    wanted["easEventType"] = "SOMETHING";
+    EXPECT_EQ(call("POST", kWatches, wanted).status, 400);
+    wanted = watching();
+    wanted["notificationDestination"] = outside() + "/phone";
+    const auto created = call("POST", kWatches, wanted);
+    ASSERT_EQ(created.status, 201) << created.body;
+    EXPECT_TRUE(
+        json::parse(created.body).contains("expTime")); // "shall include the expiration time"
+    const auto path = path_of(created);
+    EXPECT_EQ(call("PATCH", path, {{"easEventType", "EAS_AVAILABILITY_CHANGE"}}).status, 415);
+    EXPECT_EQ(call("DELETE", path, nullptr, other).status, 403);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !follow_uri().empty(); }, 15s));
+    EXPECT_TRUE(told().empty()) << "nothing has changed";
+
+    // A second server comes.
+    auto film = kGame;
+    film["easId"] = "film.example.com";
+    const auto second = add(film);
+    ASSERT_EQ(second.status, 201);
+    ASSERT_TRUE(told_times(1));
+    EXPECT_EQ(told()[0].at("subId"), path.substr(path.rfind('/') + 1));
+    EXPECT_EQ(told()[0].at("eventType"), "EAS_AVAILABILITY_CHANGE");
+    EXPECT_EQ(told()[0].at("discoveredEas").size(), 2);
+
+    // The phone leaves the harbour.
+    http2::ClientRequest report;
+    report.method = "POST";
+    report.url = follow_uri();
+    report.headers.emplace("content-type", "application/json");
+    report.body = json{{"monitoringEventReports",
+                        {{{"monitoringType", "LOCATION_REPORTING"},
+                          {"locationInfo", {{"userLocation", at_tai("000002")}}}}}}}
+                      .dump();
+    const auto taken = client.send(report);
+    ASSERT_TRUE(taken.has_value());
+    EXPECT_EQ(taken->status, 204);
+    ASSERT_TRUE(told_times(2));
+    ASSERT_EQ(told()[1].at("discoveredEas").size(), 1);
+    EXPECT_EQ(told()[1]["discoveredEas"][0]["eas"]["easId"], "film.example.com");
+
+    // Now it wants to hear of changes of the server itself, also after a restart of the EES.
+    ASSERT_EQ(call("PATCH",
+                   path,
+                   {{"easEventType", "EAS_DYNAMIC_INFO_CHANGE"}},
+                   std::nullopt,
+                   "application/merge-patch+json")
+                  .status,
+              200);
+    ees_restart();
+    film["easFeats"] = {"video"};
+    ASSERT_EQ(call("PUT", path_of(second), {{"easProf", film}}).status, 200);
+    ASSERT_TRUE(told_times(3));
+    EXPECT_EQ(told()[2]["discoveredEas"][0]["eas"], film);
+
+    EXPECT_EQ(call("DELETE", path).status, 204);
+    EXPECT_EQ(call("DELETE", path).status, 404);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return open_at_nef() == 0; }, 15s))
+        << "the phone is not followed any more";
+    EXPECT_TRUE(settles_at(2)) << "two registrations; news cost nothing";
+}
+
+TEST_F(Ees, AClientTellsWhichServerItUses) {
+    constexpr const char* kDeclare = "/eees-easinfoprov/v1/declare";
+    start([](json& cfg) {
+        cfg["ecs"]["profile"]["eecRegConf"] = true;
+        cfg["ecs"]["profile"]["svcContSupp"] = {"EEC_INITIATED"};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    EXPECT_EQ(call("POST", kDeclare, declaring(), "").status, 401);
+    EXPECT_EQ(call("POST", kDeclare, declaring()).status, 403) << "it has to register first";
+    ASSERT_EQ(call("POST", kClients, {{"eecId", "phone-1"}}).status, 201);
+
+    // It has the name of the server only: where it is.
+    const auto where = call("POST", kDeclare, declaring());
+    ASSERT_EQ(where.status, 200) << where.body;
+    EXPECT_EQ(json::parse(where.body).at("instEasInfo").at("eas"), kGame);
+    auto known = declaring();
+    known["selEasEndPoints"] = json::array({kGame["endPt"]});
+    EXPECT_EQ(call("POST", kDeclare, known).status, 204);
+    known["selEasEndPoints"] = json::array({{{"fqdn", "gone.example.com"}}});
+    EXPECT_EQ(call("POST", kDeclare, known).status, 404);
+
+    // How the application moves later.
+    auto asked = declaring("ACR_SCENARIO_SELECTION_REQUEST");
+    asked["selEasEndPoints"] = json::array({kGame["endPt"]});
+    asked["eecSvcContSupp"] = {"SOURCE_EAS_DECIDED", "EEC_INITIATED"};
+    const auto ways = call("POST", kDeclare, asked);
+    ASSERT_EQ(ways.status, 200) << ways.body;
+    EXPECT_EQ(json::parse(ways.body), (json{{"selAcrScenarioList", {"EEC_INITIATED"}}}));
+
+    auto group = declaring("EAS_SELECTION");
+    group["appGrpId"] = "team-red";
+    EXPECT_EQ(call("POST", kDeclare, group).status, 503) << "nobody keeps the common server";
+    EXPECT_TRUE(settles_at(1)) << "a declaration costs nothing";
+}
+
+TEST_F(Ees, AClientComesFromAnotherServerAndGoesToTheNext) {
+    constexpr const char* kContexts = "/eees-eeccontextreloc/v1/eec-contexts";
+    start([this](json& cfg) {
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["ecs"]["profile"]["eecRegConf"] = true;
+        cfg["ecs"]["profile"]["svcContSupp"] = {"EEC_INITIATED"};
+        cfg["peer_ees"] = {{{"ees_id", "ees-far"},
+                            {"base_url", outside()},
+                            {"caller", std::string(nf_test::kTestAfInstanceId)}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    const json session{{"acId", "game-client"},
+                       {"easId", "game.example.com"},
+                       {"endPt", {{"fqdn", "far.example.com"}}},
+                       {"acrList", {"EEC_INITIATED"}}};
+    const json context{{"eecId", "phone-1"},
+                       {"cntxId", "ctx-far"},
+                       {"ueId", "msisdn-99970000101"},
+                       {"acProfs", {{{"acId", "game-client"}}}},
+                       {"sessCntxs", {{"sessCntxs", {session}}}},
+                       {"eecSrvContSupp", {{"srvContSupp", false}}}};
+    theirs_ = context;
+    // The phone brings the ID of its context, TS 23.558 8.9.2.2. The address is not used: this EES
+    // knows its peers.
+    const auto came = call("POST",
+                           kClients,
+                           {{"eecId", "phone-1"},
+                            {"eecCntxId", "ctx-far"},
+                            {"srcEesId", "ees-far"},
+                            {"endPt", {{"uri", "https://wrong.test"}}}});
+    ASSERT_EQ(came.status, 201) << came.body;
+    EXPECT_EQ(asked_context_, "ctx-far for ees-here");
+    const auto here = json::parse(came.body);
+    EXPECT_EQ(here["ueId"], "msisdn-99970000101") << "from the other EES";
+    const auto id = here["eecCntxId"].get<std::string>();
+    EXPECT_NE(id, "ctx-far");
+
+    // It goes on: the next EES asks here.
+    const auto ask = std::string(kContexts) + "?ees-id=ees-far&eec-cntx-id=";
+    EXPECT_EQ(call("GET", ask + id, nullptr, other).status, 403) << "not the token of that EES";
+    EXPECT_EQ(call("GET", ask + "ctx-far").status, 404);
+    EXPECT_EQ(call("GET", kContexts).status, 400);
+    const auto given = call("GET", ask + id);
+    ASSERT_EQ(given.status, 200) << given.body;
+    auto same = context;
+    same["cntxId"] = id;
+    EXPECT_EQ(json::parse(given.body), same);
+
+    // Another one is brought here, with a server that it will use.
+    auto pushed = context;
+    pushed["eecId"] = "phone-2";
+    pushed["cntxId"] = "ctx-2";
+    pushed["eecSrvContSupp"] = {{"srvContSupp", true},
+                                {"acrScenarios", {"SOURCE_EAS_DECIDED", "EEC_INITIATED"}}};
+    json push{{"eesId", "ees-far"},
+              {"eecCntx", pushed},
+              {"tgtEas", kGame["endPt"]},
+              {"acrScenariosSelReq", true}};
+    EXPECT_EQ(call("POST", kContexts, push, other).status, 403);
+    const auto taken = call("POST", kContexts, push);
+    ASSERT_EQ(taken.status, 200) << taken.body;
+    const auto answer = json::parse(taken.body);
+    EXPECT_EQ(answer["selAcrScenariosList"], json::array({"EEC_INITIATED"}));
+    const auto registration =
+        std::string(kClients) + "/" + answer["implReg"]["regId"].get<std::string>();
+    EXPECT_EQ(json::parse(call("POST", kContexts, push).body)["implReg"]["regId"],
+              answer["implReg"]["regId"])
+        << "the same context again changes it";
+    push["tgtEas"] = {{"fqdn", "gone.example.com"}};
+    EXPECT_EQ(call("POST", kContexts, push).status, 404);
+    // It is registered, and the first who knows the registration has it.
+    EXPECT_EQ(call("DELETE", registration, nullptr, other).status, 204);
+    EXPECT_EQ(call("DELETE", registration, nullptr, other).status, 404);
+}
+
+// TS 23.558 8.8.2.3: the phone moves its application by this EES, the source.
+TEST_F(Ees, AnApplicationMovesToAnotherSiteWhileItIsUsed) {
+    constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
+    constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
+    constexpr const char* kUe = "msisdn-99970000101";
+    start([this](json& cfg) {
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["ecs"]["profile"]["eecRegConf"] = true;
+        cfg["peer_ees"] = {{{"ees_id", "ees-far"}, {"base_url", outside()}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+
+    // The server wants to hear of moves.
+    const json events{{"easId", "game.example.com"},
+                      {"eventSubscs", {{{"event", "ACT_START_STOP"}}, {{"event", "UP_PATH_CHG"}}}},
+                      {"notificationDestination", outside() + "/server"}};
+    EXPECT_EQ(call("POST", kServerEvents, events, other).status, 403) << "not its server";
+    const auto listening = call("POST", kServerEvents, events);
+    ASSERT_EQ(listening.status, 201) << listening.body;
+    EXPECT_EQ(json::parse(listening.body)["failEventReports"][0]["event"], "UP_PATH_CHG");
+    const auto listed = json::parse(call("GET", kServerEvents).body);
+    ASSERT_EQ(listed.size(), 1);
+    EXPECT_EQ(path_of(listening),
+              listed[0]["self"].get<std::string>().substr(std::string(kBase).size()));
+    EXPECT_EQ(json::parse(call("GET", kServerEvents, nullptr, other).body), json::array());
+
+    // So does the phone, which plays.
+    const auto client =
+        call("POST",
+             kClients,
+             {{"eecId", "phone-1"}, {"ueId", kUe}, {"acProfs", {{{"acId", "game-client"}}}}});
+    ASSERT_EQ(client.status, 201) << client.body;
+    auto used = declaring();
+    used["acId"] = "game-client";
+    ASSERT_EQ(call("POST", "/eees-easinfoprov/v1/declare", used).status, 200);
+    json moves{{"eecId", "phone-1"},
+               {"easIds", {"game.example.com"}},
+               {"eventIds", "TARGET_INFORMATION"},
+               {"notificationDestination", outside() + "/phone"}};
+    ASSERT_EQ(call("POST", kPhoneEvents, moves).status, 201);
+    moves["eventIds"] = "ACR_COMPLETE";
+    const auto complete = call("POST", kPhoneEvents, moves);
+    ASSERT_EQ(complete.status, 201) << complete.body;
+    EXPECT_TRUE(json::parse(complete.body).contains("expTime"));
+
+    // The server has found the next one: the phone gets its address.
+    const json far{{"fqdn", "far.example.com"}};
+    const json chosen{{"requestorId", "game.example.com"},
+                      {"ueId", kUe},
+                      {"tEasId", "game.example.com"},
+                      {"tEasEndpoint", far}};
+    EXPECT_EQ(call("POST", "/eees-appctxtreloc/v1/declare", chosen, other).status, 403);
+    ASSERT_EQ(call("POST", "/eees-appctxtreloc/v1/declare", chosen).status, 204);
+    ASSERT_TRUE(told_times(1));
+    EXPECT_EQ(told()[0]["eventId"], "TARGET_INFORMATION");
+    EXPECT_EQ(told()[0]["trgtInfo"]["trgetEASInfo"]["eas"]["endPt"], far);
+
+    // The phone starts the move, and its context goes along.
+    theirs_ = {{"implReg", {{"regId", "far-1"}}}, {"selAcrScenariosList", {"EEC_INITIATED"}}};
+    json move{{"requestorId", "phone-1"},
+              {"ueId", kUe},
+              {"acId", "game-client"},
+              {"easId", "game.example.com"},
+              {"tEasEndpoint", far},
+              {"easNotifInd", true},
+              {"eecCtxtReloc",
+               {{"eecCtxtId", json::parse(client.body)["eecCntxId"]}, {"tEesId", "ees-far"}}}};
+    EXPECT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 400)
+        << "whom to tell is not said";
+    move["sEasEndpoint"] = {{"fqdn", "gone.example.com"}};
+    EXPECT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 404);
+    move["sEasEndpoint"] = kGame["endPt"];
+    const auto started = call("POST", "/eees-appctxtreloc/v1/initiate", move);
+    ASSERT_EQ(started.status, 204) << started.body;
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 1; }, 10s));
+    const auto report = told_server()[0]["eventReports"][0];
+    EXPECT_EQ(report["event"], "ACT_START_STOP");
+    EXPECT_EQ(report["actStatus"], "ACT_START");
+    EXPECT_EQ(report["easEndPoint"], far);
+    EXPECT_EQ(report["ueId"]["gpsi"], kUe);
+
+    // It is done: the phone hears it, with its registration at the next site.
+    const json ended{
+        {"easId", "game.example.com"},
+        {"actResultInfo", {{"actResult", "SUCCESSFUL"}, {"ueId", kUe}, {"easEndPoint", far}}}};
+    EXPECT_EQ(call("POST", "/eees-acrstatus-update/v1/request-acrupdate", ended, other).status,
+              403);
+    ASSERT_EQ(call("POST", "/eees-acrstatus-update/v1/request-acrupdate", ended).status, 204);
+    ASSERT_TRUE(told_times(2));
+    EXPECT_EQ(told()[1]["eventId"], "ACR_COMPLETE");
+    EXPECT_EQ(told()[1]["acrStatus"], (json{{"acrRes", true}, {"tEasEndpoint", far}}));
+    EXPECT_EQ(told()[1]["eecCtxtReloc"]["implReg"]["regId"], "far-1");
+    EXPECT_EQ(told()[1]["acrScenarioList"], json::array({"EEC_INITIATED"}));
+    {
+        const std::lock_guard lock(mutex_);
+        EXPECT_EQ(pushed_["eesId"], "ees-here");
+        EXPECT_EQ(pushed_["tgtEas"], far);
+        EXPECT_EQ(pushed_["eecCntx"]["eecId"], "phone-1");
+        EXPECT_EQ(pushed_["eecCntx"]["sessCntxs"]["sessCntxs"][0]["acId"], "game-client");
+    }
+
+    // The server gives its subscription another address.
+    const auto id = path_of(listening).substr(std::string(kServerEvents).size() + 1);
+    json address{{"easId", "game.example.com"},
+                 {"e3SubscIds", {id}},
+                 {"e3NotificationUri", outside() + "/other"}};
+    const auto renewed = call("POST", "/eees-acrstatus-update/v1/request-acrupdate", address);
+    ASSERT_EQ(renewed.status, 200) << renewed.body;
+    EXPECT_EQ(json::parse(renewed.body)["e3SubscsStatus"], "SUCCESSFUL");
+    EXPECT_EQ(json::parse(call("GET", path_of(listening)).body)["notificationDestination"],
+              outside() + "/other");
+    EXPECT_EQ(call("DELETE", path_of(listening)).status, 204);
+    EXPECT_EQ(call("DELETE", path_of(complete)).status, 204);
+    EXPECT_TRUE(settles_at(5))
+        << "a registration, a subscription of the server, a move and two reports of it";
+}
+
+// TS 23.558 8.8.2.5: the EES finds the next site and moves the application.
+TEST_F(Ees, TheServerFindsTheNextSiteForAPhone) {
+    constexpr const char* kDetermine = "/eees-appctxtreloc/v1/determine";
+    constexpr const char* kUe = "msisdn-99970000101";
+    start([this](json& cfg) {
+        cfg["ecs"]["enabled"] = true;
+        cfg["ecs"]["base_url"] = outside();
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["peer_ees"] = {{{"ees_id", "ees-far"}, {"base_url", outside()}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    ASSERT_EQ(call("POST",
+                   "/eees-acrmgntevent/v1/subscriptions",
+                   {{"easId", "game.example.com"},
+                    {"eventSubscs", {{{"event", "ACT_START_STOP"}}}},
+                    {"notificationDestination", outside() + "/server"}})
+                  .status,
+              201);
+    json move{{"requestorId", "phone-1"},
+              {"ueId", kUe},
+              {"acId", "game-client"},
+              {"sEasEndpoint", kGame["endPt"]}};
+    EXPECT_EQ(call("POST", kDetermine, move).status, 403) << "it has to register first";
+    ASSERT_EQ(call("POST",
+                   kClients,
+                   {{"eecId", "phone-1"}, {"ueId", kUe}, {"acProfs", {{{"acId", "game-client"}}}}})
+                  .status,
+              201);
+    for (const char* event : {"TARGET_INFORMATION", "ACR_COMPLETE"}) {
+        ASSERT_EQ(call("POST",
+                       "/eees-acrevents/v1/subscriptions",
+                       {{"eecId", "phone-1"},
+                        {"easIds", {"game.example.com"}},
+                        {"eventIds", event},
+                        {"notificationDestination", outside() + "/phone"}})
+                      .status,
+                  201);
+    }
+
+    // Nobody has such a server where the phone is.
+    ASSERT_EQ(call("POST", kDetermine, move).status, 204);
+    ASSERT_TRUE(told_times(1));
+    EXPECT_EQ(told()[0]["eventId"], "ACR_COMPLETE");
+    EXPECT_FALSE(told()[0]["acrStatus"]["acrRes"].get<bool>());
+    EXPECT_TRUE(told_server().empty()) << "nothing moves";
+
+    {
+        const std::lock_guard lock(mutex_);
+        EXPECT_EQ(asked_sites_, kUe);
+        far_server_ = kGame;
+        far_server_["endPt"] = {{"fqdn", "far.example.com"}};
+        theirs_ = {{"implReg", {{"regId", "far-1"}}}};
+    }
+    ASSERT_EQ(call("POST", kDetermine, move).status, 204);
+    ASSERT_TRUE(told_times(2));
+    EXPECT_EQ(told()[1]["eventId"], "TARGET_INFORMATION");
+    EXPECT_EQ(told()[1]["trgtInfo"]["trgetEASInfo"]["eas"]["endPt"]["fqdn"], "far.example.com");
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 1; }, 10s));
+    EXPECT_EQ(told_server()[0]["eventReports"][0]["easEndPoint"]["fqdn"], "far.example.com");
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex_);
+            return pushed_.is_object() && pushed_["eecCntx"]["eecId"] == "phone-1";
+        },
+        10s));
+
+    move["expectedLocArea"] = json::object();
+    EXPECT_EQ(call("POST", kDetermine, move).status, 400) << "a place to come";
+    EXPECT_TRUE(settles_at(4)) << "a registration, a subscription and two searches";
 }
 
 } // namespace

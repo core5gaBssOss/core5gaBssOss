@@ -320,7 +320,7 @@ protected:
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
                    "&scope=eecs-eesregistration%20eecs-serviceprovisioning%20"
                    "eecs-targeteesdiscovery%20eecs-esp%20eecs-eim%20eecs-ecsdiscovery%20"
-                   "eees-easregistration&targetNfType=AF";
+                   "eees-easregistration%20eees-easinfoprov&targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
                    ? json::parse(resp->body).at("access_token").get<std::string>()
@@ -581,6 +581,66 @@ TEST_F(Ecs, ARealEesTellsItWhichApplicationsItHas) {
     EXPECT_EQ(ask(json::object()).status, 200) << "the server itself is there still";
     stop_ees();
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return ask(json::object()).status == 204; }, 20s));
+}
+
+// ADR-1057: the phones of a group tell the EES which server they chose.
+TEST_F(Ecs, AGroupHasOneServerWhoeverChoosesFirst) {
+    start();
+    start_ees();
+    const std::string ees = "https://127.0.0.1:7845";
+    const auto add_server = [&](const char* name) {
+        return call("POST",
+                    ees + "/eees-easregistration/v1/registrations",
+                    {{"easProf", {{"easId", "game.example.com"}, {"endPt", {{"fqdn", name}}}}}});
+    };
+    const auto first = add_server("one.edge.test");
+    ASSERT_EQ(first.status, 201);
+    ASSERT_EQ(add_server("two.edge.test").status, 201);
+    const auto choose = [&](const char* name) {
+        return call("POST",
+                    ees + "/eees-easinfoprov/v1/declare",
+                    {{"eecId", "phone-1"},
+                     {"acId", "game-client"},
+                     {"reqType", "EAS_SELECTION"},
+                     {"appGrpId", "team-red"},
+                     {"selEasIds", {"game.example.com"}},
+                     {"selEasEndPoints", {{{"fqdn", name}}}}});
+    };
+    // The EES has to be known at the ECS first.
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return choose("one.edge.test").status == 204; }, 20s));
+    EXPECT_EQ(choose("one.edge.test").status, 204);
+    const auto second = choose("two.edge.test");
+    ASSERT_EQ(second.status, 200) << second.body;
+    EXPECT_EQ(json::parse(second.body), (json{{"comEasEndpoint", {{"fqdn", "one.edge.test"}}}}))
+        << "of this EES, so without comEesEndpoint";
+
+    // When it goes the group is free again.
+    ASSERT_EQ(call("DELETE", location_of(first)).status, 204);
+    EXPECT_TRUE(
+        nf_test::wait_until_ready([&] { return choose("two.edge.test").status == 204; }, 25s));
+
+    // Another EES is first.
+    ASSERT_EQ(add(harbour()).status, 201);
+    const json theirs{{"appGroupId", "team-blue"},
+                      {"easId", "game.example.com"},
+                      {"easEndpoints", {{{"fqdn", "far.edge.test"}}}},
+                      {"eesEndpoint", {{"uri", "https://harbour.edge.test"}}}};
+    ASSERT_EQ(
+        call("POST", "/eecs-eim/v1/bindings", {{"requestorId", "ees-harbour"}, {"binding", theirs}})
+            .status,
+        201);
+    const auto away = call("POST",
+                           ees + "/eees-easinfoprov/v1/declare",
+                           {{"eecId", "phone-2"},
+                            {"acId", "game-client"},
+                            {"reqType", "EAS_SELECTION"},
+                            {"appGrpId", "team-blue"},
+                            {"selEasIds", {"game.example.com"}}});
+    ASSERT_EQ(away.status, 200) << away.body;
+    const auto told_it = json::parse(away.body);
+    EXPECT_EQ(told_it["comEasEndpoint"], theirs["easEndpoints"][0]);
+    EXPECT_EQ(told_it["comEesEndpoint"], theirs["eesEndpoint"]);
 }
 
 // ADR-1045. The partner's server is played by `other`.

@@ -44,8 +44,8 @@ public:
     bool replace(const Registration& registration);
     bool remove(const std::string& id);
     std::vector<Registration> all() const;
-    // Forgets those whose time is over.
-    void expire();
+    // Forgets those whose time is over. True: there was one.
+    bool expire();
 
 private:
     void store(const Registration& registration);

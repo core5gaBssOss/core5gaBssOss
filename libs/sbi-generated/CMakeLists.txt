@@ -176,6 +176,12 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29558_Eees_EASRegistration.yaml
     TS24558_Eees_EASDiscovery.yaml
     TS24558_Eees_EECRegistration.yaml
+    TS24558_Eees_EASInformationProvisioning.yaml
+    TS29558_Eees_EECContextRelocation.yaml
+    TS24558_Eees_AppContextRelocation.yaml
+    TS24558_Eees_ACREvents.yaml
+    TS29558_Eees_ACRManagementEvent.yaml
+    TS29558_Eees_ACRStatusUpdate.yaml
     TS29558_Eecs_EESRegistration.yaml
     TS29558_Eecs_TargetEESDiscovery.yaml
     TS29558_Eecs_ECSServiceProvisioning.yaml
@@ -420,6 +426,12 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_EASRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EECRegistration.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_EASInformationProvisioning.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_EECContextRelocation.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_AppContextRelocation.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eees_ACREvents.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_ACRManagementEvent.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_ACRStatusUpdate.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EESRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_TargetEESDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSServiceProvisioning.yaml

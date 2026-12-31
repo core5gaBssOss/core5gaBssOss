@@ -945,7 +945,12 @@
   "ADR-1052-a-phone-s-edge-client-registers-at-the-ees.md",
   "ADR-1053-the-settings-of-every-function-are-kept-in-postgresql-tables.md",
   "ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md",
-  "ADR-1055-functions-are-reached-by-their-names-and-operators-set.md"
+  "ADR-1055-functions-are-reached-by-their-names-and-operators-set.md",
+  "ADR-1056-a-phone-hears-of-changes-of-the-edge-servers-it-can-use.md",
+  "ADR-1057-a-phone-tells-the-edge-server-which-application-server-it.md",
+  "ADR-1058-what-an-edge-site-knows-of-a-phone-goes-with-it-to-the-next.md",
+  "ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md",
+  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md"
  ],
  "split_commit": "0530e4f"
 }

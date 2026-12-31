@@ -947,6 +947,11 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1053](decisions/ADR-1053-the-settings-of-every-function-are-kept-in-postgresql-tables.md) The settings of every function are kept in PostgreSQL tables
 - [1054](decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md) A broken connection to the balance system does not refuse a customer
 - [1055](decisions/ADR-1055-functions-are-reached-by-their-names-and-operators-set.md) Functions are reached by their names, and operators set their profile at the NRF
+- [1056](decisions/ADR-1056-a-phone-hears-of-changes-of-the-edge-servers-it-can-use.md) A phone hears of changes of the edge servers it can use
+- [1057](decisions/ADR-1057-a-phone-tells-the-edge-server-which-application-server-it.md) A phone tells the edge server which application server it uses
+- [1058](decisions/ADR-1058-what-an-edge-site-knows-of-a-phone-goes-with-it-to-the-next.md) What an edge site knows of a phone goes with it to the next site
+- [1059](decisions/ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md) An application moves to another edge site while it is used
+- [1060](decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md) Every program may open as many files as the system allows
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -63,7 +63,11 @@ EcsLink::EcsLink(EcsSettings settings,
     : settings_(std::move(settings)), self_base_(self_base), servers_(std::move(servers)),
       client_(tls),
       token_(client_, nrf_base + "/oauth2/token", instance_id, "eecs-eesregistration", "AF"),
-      thread_([this](const std::stop_token& stop) { run(stop); }) {}
+      thread_([this](const std::stop_token& stop) {
+          // An ECS that does not answer must not hold up the end of this program.
+          client_.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+          run(stop);
+      }) {}
 
 std::optional<sbi_core::http2::ClientResponse>
 EcsLink::call(const char* method, const std::string& url, const std::string& body) {

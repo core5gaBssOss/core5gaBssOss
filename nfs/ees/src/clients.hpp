@@ -33,6 +33,9 @@ struct Client {
     std::string context_id;
     std::optional<Registrations::Clock::time_point> expires;
     nlohmann::json content; // EECRegistration as it was asked for
+    // What it declared to use: application client -> easId, endPt and, chosen by the phone or the
+    // EES, ways (ACRScenario).
+    nlohmann::json used = nlohmann::json::object();
     bool over(Registrations::Clock::time_point now) const {
         return expires.has_value() && *expires <= now;
     }

@@ -15,6 +15,7 @@
 #include "nf_config/state_map.hpp"
 #include "partners.hpp"
 #include "provisioning.hpp"
+#include "ue_tracking/locator.hpp"
 #include "ue_tracking/resources.hpp"
 #include "ue_tracking/tracker.hpp"
 
@@ -91,9 +92,8 @@ private:
     ue_tracking::Resources& of_partners_;
     Partners partners_;
     sbi_core::http2::Client nef_client_;
-    sbi_core::http2::Client asking_;
     sbi_core::http2::Client phones_client_;
-    sbi_core::OAuth2Client nef_token_;
+    ue_tracking::Locator locator_;
     ue_tracking::Tracker tracker_;
     std::atomic<bool> telling_ = false;
     // Last: their threads end before what they use does.
