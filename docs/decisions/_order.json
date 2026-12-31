@@ -933,7 +933,8 @@
   "ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md",
   "ADR-1044-any-parameter-of-any-network-function-can-decide-a-price-by.md",
   "ADR-1045-the-edge-configuration-server-works-with-partners-and-keeps.md",
-  "ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md"
+  "ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md",
+  "ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md"
  ],
  "split_commit": "0530e4f"
 }

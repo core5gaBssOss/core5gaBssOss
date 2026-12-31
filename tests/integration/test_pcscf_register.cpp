@@ -4,6 +4,7 @@
 #include <set>
 
 #include "pcscf_fixture.hpp"
+#include "told_messages.hpp"
 
 namespace {
 
@@ -181,6 +182,18 @@ TEST_F(PcscfRegister, AChallengeWithoutKeysOrWithoutTheKernelIsNotPassedOn) {
     challenge(*forwarded().first);
     EXPECT_EQ(ue_code(), 503);
     EXPECT_TRUE(ipsec_.sas.empty()) << "the two that were set up must go again";
+}
+
+// ADR-1047: the customer behind a phone's address, for what a price wants of its messages.
+TEST(PcscfToldMessages, ThePrivateIdentityNamesTheCustomer) {
+    EXPECT_EQ(supi_of("999700000000101@ims.mnc070.mcc999.3gppnetwork.org"), "imsi-999700000000101");
+    for (const char* other : {"",
+                              "alice@ims.mnc070.mcc999.3gppnetwork.org",
+                              "999700000000101",
+                              "999700000000101@example.org",
+                              "1234@ims.mnc070.mcc999.3gppnetwork.org"}) {
+        EXPECT_EQ(supi_of(other), "") << other;
+    }
 }
 
 TEST_F(PcscfRegister, RegistersOverTheNewAssociations) {

@@ -935,6 +935,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1044](decisions/ADR-1044-any-parameter-of-any-network-function-can-decide-a-price-by.md) Any parameter of any network function can decide a price, by a setting
 - [1045](decisions/ADR-1045-the-edge-configuration-server-works-with-partners-and-keeps.md) The edge configuration server works with partners and keeps one common server per group
 - [1046](decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md) A price can ask for any parameter of an NGAP message
+- [1047](decisions/ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md) A price can ask for any parameter of a SIP message of a phone
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

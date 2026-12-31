@@ -1,6 +1,8 @@
 // ADR-0823: libs/ims-sip, the SIP layer of the CSCFs. The expected digests were computed with
 // Python's hashlib and hmac from the formulas of RFC 3310 3.3, RFC 4169 2.1 and RFC 7616 3.4.1.
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
@@ -24,6 +26,7 @@
 #include "ims_sip/charging_vector.hpp"
 #include "ims_sip/digest_aka.hpp"
 #include "ims_sip/endpoint.hpp"
+#include "ims_sip/sip_json.hpp"
 
 #include <gtest/gtest.h>
 
@@ -53,6 +56,80 @@ ims_sip::DigestFields register_fields() {
             .qop = "auth",
             .nonce_count = "00000001",
             .cnonce = "0a4f113b"};
+}
+
+// ADR-1047.
+TEST(ImsSipParameters, AMessageHasItsParametersByName) {
+    const std::string sdp =
+        "v=0\r\no=- 1 1 IN IP4 192.0.2.1\r\ns=-\r\nc=IN IP4 192.0.2.1\r\nb=AS:9\r\n"
+        "t=0 0\r\nm=audio 5000 RTP/AVP 96 97\r\nb=AS:49\r\n"
+        "a=rtpmap:97 AMR/8000\r\na=rtpmap:96 AMR-WB/16000/1\r\n"
+        "m=video 5002 RTP/AVP 98\r\na=rtpmap:98 H265/90000\r\n";
+    const std::string text =
+        "INVITE tel:+99970;phone-context=ims.test SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 192.0.2.1:5060;branch=z9hG4bKa\r\n"
+        "From: \"Doe; A, B\" <sip:a;x=1@ims.test>;tag=1\r\nTo: <tel:+99970>\r\n"
+        "Call-ID: c1\r\nCSeq: 1 INVITE\r\nMax-Forwards: 70\r\n"
+        "p-access-network-info: 3GPP-NR-FDD;UTRAN-Cell-ID-3GPP=\"99970000001000000010\", "
+        "IEEE-802.11\r\n"
+        "Session-ID: ab12;remote=cd34;logme\r\n"
+        "User-Agent: Phone 1; big, blue\r\n"
+        "Authorization: Digest username=\"a@ims.test\",response=\"secret\"\r\n"
+        "X-Unknown: 1\r\n"
+        "Content-Type: application/sdp\r\nContent-Length: " +
+        std::to_string(sdp.size()) + "\r\n\r\n" + sdp;
+    const std::unique_ptr<resip::SipMessage> message(
+        resip::SipMessage::make(resip::Data(text), true));
+    ASSERT_NE(message, nullptr);
+    EXPECT_EQ(ims_sip::message_name(*message), "INVITE");
+    const auto j = ims_sip::message_json(*message);
+    EXPECT_EQ(j.at("method"), "INVITE");
+    EXPECT_EQ(j.at("requestUri"), "tel:+99970;phone-context=ims.test");
+    EXPECT_EQ(
+        j.at("P-Access-Network-Info"),
+        (nlohmann::json{{"value", "3GPP-NR-FDD"}, {"utran-cell-id-3gpp", "99970000001000000010"}}));
+    EXPECT_EQ(j.at("From"),
+              (nlohmann::json{{"value", "\"Doe; A, B\" <sip:a;x=1@ims.test>"}, {"tag", "1"}}));
+    EXPECT_EQ(j.at("Session-ID"),
+              (nlohmann::json{{"value", "ab12"}, {"remote", "cd34"}, {"logme", true}}));
+    EXPECT_EQ(j.at("User-Agent").at("value"), "Phone 1; big, blue");
+    EXPECT_EQ(j.at("sdp"),
+              (nlohmann::json{{"audio", {{"port", 5000}, {"codec", "AMR-WB"}, {"bandwidth", 49}}},
+                              {"video", {{"port", 5002}, {"codec", "H265"}}}}));
+    EXPECT_FALSE(j.dump().contains("secret"));
+    EXPECT_FALSE(j.contains("X-Unknown"));
+
+    const std::unique_ptr<resip::SipMessage> answer(resip::Helper::makeResponse(*message, 486));
+    EXPECT_EQ(ims_sip::message_name(*answer), "INVITE-response");
+    EXPECT_EQ(ims_sip::message_json(*answer).at("status"), 486);
+}
+
+TEST(ImsSipParameters, WhatDoesNotExistOrIsSecretIsRefused) {
+    const auto refused = [](const char* message, const char* pointer) {
+        return ims_sip::unknown_parameter(message, pointer).has_value();
+    };
+    for (const char* good : {"/requestUri",
+                             "/P-Access-Network-Info/value",
+                             "/Priority/value",
+                             "/Cellular-Network-Info/utran-cell-id-3gpp",
+                             "/sdp/video/codec"}) {
+        EXPECT_FALSE(refused("INVITE", good)) << good;
+    }
+    EXPECT_FALSE(refused("INVITE-response", "/status"));
+    for (const char* bad : {"/status",
+                            "/requestUri/x",
+                            "/P-Acces-Network-Info/value",
+                            "/Priority",
+                            "/priority/value",
+                            "/sdp/audio",
+                            "/sdp/sound/codec",
+                            "/sdp/audio/colour",
+                            "/Authorization/response",
+                            "/Security-Client/spi-c"}) {
+        EXPECT_TRUE(refused("INVITE", bad)) << bad;
+    }
+    EXPECT_TRUE(refused("CALL", "/method"));
+    EXPECT_TRUE(refused("ACK-response", "/status"));
 }
 
 TEST(ImsSipDigestAka, AkaV1Md5MatchesAnIndependentCalculation) {

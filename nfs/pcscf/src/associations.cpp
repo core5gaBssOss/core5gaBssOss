@@ -254,6 +254,8 @@ void Associations::remove(std::uint64_t id) {
         const std::scoped_lock lock(ports_mutex_);
         ports_.erase(flow);
         towards_.erase({set.ue_ip, set.ue.port_server});
+        users_.erase(flow);
+        users_.erase({set.ue_ip, set.ue.port_server});
     }
     const auto ue_ip = set.ue_ip;
     sets_.erase(entry);
@@ -301,6 +303,12 @@ void Associations::refresh_towards(const std::string& ue_ip) {
         }
     }
     const std::scoped_lock lock(ports_mutex_);
+    for (const auto* entry : sets_of(ue_ip)) {
+        if (rank(entry->set) > 0) {
+            users_[{ue_ip, entry->set.ue.port_client}] = entry->set.impi;
+            users_[{ue_ip, entry->set.ue.port_server}] = entry->set.impi;
+        }
+    }
     for (const auto& [port, set] : best) {
         if (set != nullptr) {
             towards_[{ue_ip, port}] = set->pcscf.port_client;
@@ -313,6 +321,13 @@ std::optional<std::uint16_t> Associations::client_port_towards(const std::string
     const std::scoped_lock lock(ports_mutex_);
     const auto found = towards_.find({ue_ip, ue_server_port});
     return found == towards_.end() ? std::nullopt : std::optional(found->second);
+}
+
+std::optional<std::string> Associations::user(const std::string& ue_ip,
+                                              std::uint16_t ue_port) const {
+    const std::scoped_lock lock(ports_mutex_);
+    const auto found = users_.find({ue_ip, ue_port});
+    return found == users_.end() ? std::nullopt : std::optional(found->second);
 }
 
 std::optional<std::uint16_t> Associations::client_port(const std::string& ue_ip,

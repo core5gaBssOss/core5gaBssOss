@@ -80,13 +80,13 @@
             "properties": {
               "operation": {
                 "type": "string",
-                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+)$",
-                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio, e.g. NGAP InitialUEMessage"
+                "pattern": "^((GET|POST|PUT|PATCH|DELETE) /[^ ]+|NGAP [A-Za-z0-9]+|SIP [A-Z]+(-response)?)$",
+                "title": "Method and path of the operation, e.g. POST /nsmf-pdusession/v1/sm-contexts; at the AMF also a message of the radio, e.g. NGAP InitialUEMessage; at the P-CSCF one of a call, e.g. SIP INVITE or SIP INVITE-response"
               },
               "parameter": {
                 "type": "string",
                 "pattern": "^((request|response|message):/.*|(path|query|header):.+)$",
-                "title": "Which parameter: request:/anType, response:/..., path:supi, query:..., header:...; of a message: message:/RRCEstablishmentCause"
+                "title": "Which parameter: request:/anType, response:/..., path:supi, query:..., header:...; of a message: message:/RRCEstablishmentCause, message:/P-Access-Network-Info/utran-cell-id-3gpp or message:/sdp/video/codec"
               },
               "subject": {
                 "type": "string",

@@ -29,6 +29,7 @@
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
 #include "sbi_core/problem_details.hpp"
+#include "sbi_core/told_parameters.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -53,12 +54,14 @@
 #include "call_proxy.hpp"
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
+#include "ims_sip/sip_json.hpp"
 #include "ims_sip/trusted_networks.hpp"
 #include "ipsec.hpp"
 #include "media_policy.hpp"
 #include "nf_config/nf_config.hpp"
 #include "reg_watch.hpp"
 #include "register_proxy.hpp"
+#include "told_messages.hpp"
 
 namespace {
 
@@ -192,6 +195,7 @@ std::unique_ptr<pcscf::Ipsec> make_ipsec(const std::string& mode,
 
 class EndpointSender : public pcscf::Sip {
 public:
+    explicit EndpointSender(const pcscf::ToldMessages& told) : told_(told) {}
     // nullptr on shutdown: one endpoint goes first while the other still delivers messages.
     void attach(ims_sip::Endpoint* gm, ims_sip::Endpoint* mw) {
         const std::scoped_lock lock(mutex_);
@@ -199,12 +203,14 @@ public:
         mw_ = mw;
     }
     void to_ue(std::unique_ptr<resip::SipMessage> response) override {
+        told_.to_ue(*response);
         const std::scoped_lock lock(mutex_);
         if (gm_ != nullptr) {
             gm_->send(std::move(response));
         }
     }
     void to_ue(std::unique_ptr<resip::SipMessage> request, const resip::Uri& ue) override {
+        told_.to_ue(*request, ue);
         const std::scoped_lock lock(mutex_);
         if (gm_ != nullptr) {
             gm_->send_to(std::move(request), ue);
@@ -239,6 +245,7 @@ public:
     }
 
 private:
+    const pcscf::ToldMessages& told_;
     std::mutex mutex_;
     ims_sip::Endpoint* gm_ = nullptr;
     ims_sip::Endpoint* mw_ = nullptr;
@@ -335,7 +342,16 @@ int main() {
              nf_config::require<std::uint32_t>(config, "reg_await_auth_seconds")),
          .max_sets = nf_config::require<std::size_t>(config, "max_security_association_sets")},
         *ipsec);
-    EndpointSender sender;
+    // The server is there before the SIP: its messages ask it for the rules (ADR-1047).
+    boost::asio::io_context ioc;
+    http2::Server server(ioc, sbi_bind, sbi_port, pcscf_tls());
+    server.set_nf_instance_id(instance_id);
+    server.add_told_protocol({"SIP", ims_sip::unknown_parameter});
+    const pcscf::ToldMessages told([&server] { return server.told_parameters(); },
+                                   [&associations](const std::string& ip, std::uint16_t port) {
+                                       return associations.user(ip, port);
+                                   });
+    EndpointSender sender(told);
     const pcscf::CallConfig call_config{.protected_address = gm_address,
                                         .protected_port = server_port,
                                         .core_uri = register_config.core_uri,
@@ -407,6 +423,7 @@ int main() {
                                         }}},
         [&](std::unique_ptr<resip::SipMessage> message) {
             endpoints_ready.wait();
+            told.from_ue(*message);
             if (message->isRequest() && message->method() == resip::REGISTER) {
                 proxy.from_ue(std::move(message));
             } else {
@@ -439,9 +456,6 @@ int main() {
         }
     });
 
-    boost::asio::io_context ioc;
-    http2::Server server(ioc, sbi_bind, sbi_port, pcscf_tls());
-    server.set_nf_instance_id(instance_id);
     // terminationRequest of Npcf_PolicyAuthorization. A notification carries no access token
     // (TS 33.501 13.4.1.0); mutual TLS authenticates the PCF, and the call's name is not guessable.
     server.add_route(

@@ -2,6 +2,7 @@
 # transactions, transports and parsing) behind one endpoint class, plus what reSIProcate lacks for
 # IMS -- digest AKA (RFC 3310, RFC 4169) and access to P-Charging-Vector (RFC 7315).
 find_package(OpenSSL REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 
 # The overlay port (overlay-ports/resiprocate) installs libraries and headers, no CMake package.
@@ -17,6 +18,7 @@ add_library(ims_sip STATIC
     src/endpoint.cpp
     src/identity.cpp
     src/relay.cpp
+    src/sip_json.cpp
     src/trusted_networks.cpp
 )
 
@@ -34,6 +36,7 @@ target_link_libraries(ims_sip
         OpenSSL::SSL
         OpenSSL::Crypto
         Threads::Threads
+        nlohmann_json::nlohmann_json
     PRIVATE
         aka_crypto
 )

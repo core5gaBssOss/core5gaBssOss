@@ -23,6 +23,7 @@
 #include <set>
 #include <thread>
 
+#include "enabler_peers.hpp"
 #include "pcscf_test_ue.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -51,7 +52,8 @@ class Network { // the IMS core, unless it runs elsewhere
 public:
     // `qos`: with a BSF and a PCF. `data_channels`: with an IMS AS on ISC, a DCSF and a
     // NEF.
-    explicit Network(bool qos = false, bool data_channels = false) {
+    // `told`: the P-CSCF's setting told_parameters (ADR-1047).
+    explicit Network(bool qos = false, bool data_channels = false, const json& told = nullptr) {
         if (kRemote) {
             return;
         }
@@ -59,6 +61,9 @@ public:
         std::ifstream in(CONFIG_DIR "/pcscf.json");
         auto config = json::parse(in);
         config["ipsec"] = "off";
+        if (told.is_object()) {
+            config["told_parameters"] = told;
+        }
         std::ofstream(path) << config.dump();
         setenv("PCSCF_CONFIG_FILE", path.c_str(), 1);
         // The lab's shared filter set 1 sends every originating INVITE through the IMS-GWF
@@ -462,6 +467,63 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"UdpGmac", false, {.integrity = "aes-gmac-us", .encryption = "null"}},
         Case{"UdpSha1Cbc", false, {.integrity = "hmac-sha-1-96", .encryption = "aes-cbc"}}),
     [](const auto& i) { return i.param.name; });
+
+// ADR-1047: what the phones say in SIP decides a price, each for its own customer.
+TEST(PcscfToldMessages, ThePriceKnowsTheCellAndTheKindOfACall) {
+    if (kRemote) {
+        GTEST_SKIP() << "the P-CSCF runs elsewhere";
+    }
+    nf_test::Peers chf;
+    const auto rule = [](const char* message, const char* parameter, const char* fact) {
+        return json{{"operation", std::string("SIP ") + message},
+                    {"parameter", std::string("message:/") + parameter},
+                    {"subject", "ue"},
+                    {"fact", fact}};
+    };
+    const Network network(false,
+                          false,
+                          {{"chf_base_url", chf.base()},
+                           {"rules",
+                            {rule("INVITE", "P-Access-Network-Info/utran-cell-id-3gpp", "cell"),
+                             rule("INVITE", "sdp/video/codec", "video"),
+                             rule("INVITE-response", "status", "answer")}}});
+    ASSERT_TRUE(nf_test::wait_until_ready([] { return nf_test::register_chf(); }, 20s));
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+
+    const auto invite = alice.request(resip::INVITE, bob.user());
+    invite->header(resip::h_PAccessNetworkInfos)
+        .push_back(resip::Token("3GPP-NR-FDD;utran-cell-id-3gpp=99970000001000000010"));
+    invite->setContents(std::make_unique<resip::GenericContents>(
+        resip::Data("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+                    "m=audio 5000 RTP/AVP 96\r\na=rtpmap:96 AMR-WB/16000\r\n"
+                    "m=video 5002 RTP/AVP 98\r\na=rtpmap:98 H265/90000\r\n"),
+        resip::Mime("application", "sdp")));
+    alice.send(*invite);
+    const auto ringing = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(ringing);
+    bob.reply(*ringing, 486);
+    EXPECT_TRUE(alice.wait_for(resip::INVITE, 486));
+
+    const auto last = [&](const std::string& user, const char* fact) {
+        nf_test::wait_until_ready([&] { return !chf.facts("imsi-" + user, fact).empty(); }, 10s);
+        const auto all = chf.facts("imsi-" + user, fact);
+        return all.empty() ? json() : all.back();
+    };
+    EXPECT_EQ(last("999700000000101", "cell"), "99970000001000000010");
+    EXPECT_EQ(last("999700000000101", "video"), "H265");
+    EXPECT_EQ(last("999700000000102", "answer"), 486) << "what the called phone said";
+    EXPECT_EQ(last("999700000000102", "video"), "H265") << "what the called phone was asked";
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto all = chf.facts("imsi-999700000000101", "answer");
+            return !all.empty() && all.back() == 486;
+        },
+        10s));
+}
 
 // ADR-0835: two phones behind one P-CSCF, served by one S-CSCF, so each request passes both twice.
 TEST(PcscfCall, TwoPhonesCallEachOther) {

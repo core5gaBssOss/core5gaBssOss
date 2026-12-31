@@ -12,6 +12,7 @@ add_library(pcscf_core STATIC
     src/reg_watch.cpp
     src/register_proxy.cpp
     src/sec_agree.cpp
+    src/told_messages.cpp
 )
 target_include_directories(pcscf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(pcscf_core PUBLIC ims_sip sbi_core aka_crypto PRIVATE LibXml2::LibXml2)

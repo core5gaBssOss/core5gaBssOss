@@ -23,7 +23,7 @@
 - 73 of the messages in the module cannot be read by this codec (ADR-0031), such as LOCATION REPORT and SECONDARY RAT DATA USAGE REPORT. A rule for one is refused.
 - Extensions of an element (`iE-Extensions`) and newer elements than those of the module (V17.9) are not named.
 - Only the message and its element are checked, not the rest of the pointer: a wrong member says nothing, as an absent one does.
-- NAS (what the phone itself says), PFCP and SIP come next in the same way.
+- NAS (what the phone itself says) and PFCP come next in the same way; SIP is ADR-1047.
 - A phone that arrives by handover is known only when its work has been handled; until then values wait.
 
 **Rejected alternatives.** *A function per parameter*: 287 elements and no end. *The JSON encoding (JER) of the ASN.1 compiler*: it would write the elements as undecoded octets, since the containers are patched, and make the codec larger for all users.

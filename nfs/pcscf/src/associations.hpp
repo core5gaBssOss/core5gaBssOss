@@ -2,7 +2,7 @@
 
 // The "SA_table" of TS 33.203 V19.1.0 7.1: the sets of security associations towards the UEs with
 // their SIP level lifetimes, TS 24.229 V19.7.0 5.2.2.2 and its table 5.2.2-1. A set is two pairs
-// of SAs. Not thread-safe, except client_port().
+// of SAs. Not thread-safe, except client_port(), client_port_towards() and user().
 //
 // SIMPLIFIED: sets belong to a private identity at one UE address. A UE that registers several
 // contacts with one private identity from the same address has the older ones replaced.
@@ -97,6 +97,10 @@ public:
     std::optional<std::uint16_t> client_port_towards(const std::string& ue_ip,
                                                      std::uint16_t ue_server_port) const;
 
+    // Whose address this is: a client or server port of a set that a registration has confirmed.
+    // Thread-safe.
+    std::optional<std::string> user(const std::string& ue_ip, std::uint16_t ue_port) const;
+
 private:
     struct Entry {
         SaSet set;
@@ -118,6 +122,7 @@ private:
     mutable std::mutex ports_mutex_;
     std::map<std::pair<std::string, std::uint16_t>, std::uint16_t> ports_;
     std::map<std::pair<std::string, std::uint16_t>, std::uint16_t> towards_;
+    std::map<std::pair<std::string, std::uint16_t>, std::string> users_;
 };
 
 } // namespace pcscf
