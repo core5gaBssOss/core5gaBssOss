@@ -7,11 +7,13 @@
 #include <chrono>
 #include <cstring>
 #include <errmsg.h>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
 #include <sstream>
+#include <unistd.h>
 
 #include "cdr_event_producer.hpp"
 #include "cdr_journal.hpp"
@@ -518,29 +520,8 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
         return result;
     }
 
-    // Everything older than the window, read in full BEFORE anything is deleted.
-    const std::string cutoff =
-        "DATE_SUB(NOW(), INTERVAL " + std::to_string(retention_days) + " DAY)";
-    const std::string select =
-        "SELECT charging_data_ref, invocation_sequence_number, service_type, operation, "
-        "subscriber_identifier, nf_consumer_node_functionality, rating_group, "
-        "granted_total_volume, granted_service_specific_units, used_total_volume, reserved_cost, "
-        "reserved_cost_currency, invocation_time_stamp, recorded_at, asn1_cdr FROM cdr WHERE "
-        "recorded_at < " +
-        cutoff;
-    if (mysql_real_query(conn_, select.c_str(), static_cast<unsigned long>(select.size())) != 0) {
-        spdlog::error("chf: CDR retention SELECT failed: {}", mysql_error(conn_));
-        drop_lost_connection_locked();
-        result.failed = true;
-        return result;
-    }
-    MYSQL_RES* rows = mysql_store_result(conn_);
-    if (rows == nullptr) {
-        spdlog::error("chf: CDR retention SELECT returned no result set: {}", mysql_error(conn_));
-        result.failed = true;
-        return result;
-    }
-
+    // The columns of the table (deploy/db/doris), recorded_date apart: it is the day of
+    // invocation_time_stamp.
     static const char* kColumns[] = {"charging_data_ref",
                                      "invocation_sequence_number",
                                      "service_type",
@@ -555,7 +536,53 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
                                      "reserved_cost_currency",
                                      "invocation_time_stamp",
                                      "recorded_at",
+                                     "serving_plmn",
+                                     "is_roaming",
+                                     "charging_information_type",
+                                     "service_charging_information",
                                      "asn1_cdr"};
+    const auto ask = [&](const std::string& sql) -> MYSQL_RES* {
+        if (mysql_real_query(conn_, sql.c_str(), static_cast<unsigned long>(sql.size())) != 0) {
+            spdlog::error("chf: CDR retention SELECT failed: {}", mysql_error(conn_));
+            drop_lost_connection_locked();
+            return nullptr;
+        }
+        MYSQL_RES* rows = mysql_store_result(conn_);
+        if (rows == nullptr) {
+            spdlog::error("chf: CDR retention SELECT returned no result set: {}",
+                          mysql_error(conn_));
+        }
+        return rows;
+    };
+
+    // One moment for both statements. With NOW() in each of them the rows that became old while the
+    // archive was written were deleted without being in it.
+    std::string cutoff;
+    if (MYSQL_RES* moment =
+            ask("SELECT DATE_SUB(NOW(), INTERVAL " + std::to_string(retention_days) + " DAY)");
+        moment != nullptr) {
+        const MYSQL_ROW row = mysql_fetch_row(moment);
+        if (row != nullptr && row[0] != nullptr) {
+            cutoff = std::string("'") + row[0] + "'";
+        }
+        mysql_free_result(moment);
+    }
+    if (cutoff.empty()) {
+        result.failed = true;
+        return result;
+    }
+
+    // Everything older than the window, read in full BEFORE anything is deleted.
+    std::string select = "SELECT ";
+    for (const char* column : kColumns) {
+        select += (column == kColumns[0] ? "" : ", ") + std::string(column);
+    }
+    select += " FROM cdr WHERE recorded_at < " + cutoff;
+    MYSQL_RES* rows = ask(select);
+    if (rows == nullptr) {
+        result.failed = true;
+        return result;
+    }
     const unsigned int column_count = mysql_num_fields(rows);
 
     std::vector<nlohmann::json> archived_rows;
@@ -605,11 +632,23 @@ CdrWriter::RetentionResult CdrWriter::apply_retention(int retention_days,
             return result;
         }
     }
+    // The file and its name, also when the power fails after the DELETE.
+    for (const auto& name : {path, archive_dir}) {
+        const int fd = ::open(name.c_str(), O_RDONLY | O_CLOEXEC);
+        const bool kept = fd >= 0 && ::fsync(fd) == 0;
+        if (fd >= 0) {
+            ::close(fd);
+        }
+        if (!kept) {
+            spdlog::error("chf: CDR archive {} is not on disk -- deleting nothing", path);
+            result.failed = true;
+            return result;
+        }
+    }
     result.archived = static_cast<std::int64_t>(archived_rows.size());
 
-    // Only now, with the archive written and flushed, delete. Same predicate as the SELECT: a row
-    // that became old between the two statements is archived on the NEXT sweep rather than being
-    // deleted unarchived by this one.
+    // Only now, with the archive on disk, delete. The same moment as in the SELECT: a row that
+    // became old meanwhile is for the next sweep.
     const std::string del = "DELETE FROM cdr WHERE recorded_at < " + cutoff;
     if (mysql_real_query(conn_, del.c_str(), static_cast<unsigned long>(del.size())) != 0) {
         spdlog::error("chf: CDR retention DELETE failed after archiving {} row(s) to {}: {} -- the "
