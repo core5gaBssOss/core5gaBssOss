@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of equal_plan.py: all cases get the same, nothing is lost by rounding, and what cannot be done is named."""
+import struct
 import types
 import unittest
 from unittest import mock
@@ -126,6 +127,36 @@ class Traffic(unittest.TestCase):
             answers["c"] = "403"
             with self.assertRaises(SystemExit):
                 pr.post_many(ask, "201", tls, failed=[])
+
+    def test_a_session_without_units_is_counted_and_the_others_go_on(self):
+        octets = ("32251@3gpp.org", 421, "!Q", 100, 100, b"")
+
+        class Socket:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        def exchange(_, command, __, body):
+            if command != 272:
+                return {}
+            granted = b"" if b"imsi-2;" in body else pr.avp(431, pr.avp(421, struct.pack("!Q", 100)))
+            return {456: granted}
+        people = [("imsi-%d" % n, 1, octets, "0", 0) for n in (1, 2, 3)]
+        with mock.patch.object(pr.socket, "create_connection", lambda *_, **__: Socket()), mock.patch.object(pr, "exchange", exchange):
+            failed = []
+            self.assertEqual(pr.in_parallel(pr.diameter, people, 1, failed), 2 + 1 + 2)
+            self.assertEqual(failed, ["imsi-2"])
+            with self.assertRaises(SystemExit):
+                pr.in_parallel(pr.diameter, people, 1)
+
+    def test_a_call_without_time_is_counted_and_the_others_go_on(self):
+        answers = iter([(60, b"1"), ("end", None), (None, b"2"), (60, b"3"), ("end", None)])
+        with mock.patch.object(pr.socket, "socket"), mock.patch.object(pr, "cap_answer", lambda _: next(answers)):
+            failed = []
+            self.assertEqual(pr.cap([("imsi-%d" % n, 1, 60, "0", 0) for n in (1, 2, 3)], failed), 5)
+            self.assertEqual(failed, ["imsi-2"])
 
 
 if __name__ == "__main__":

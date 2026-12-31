@@ -14,6 +14,7 @@
 #include <nf_config/nf_config.hpp>
 #include <vector>
 
+#include "balance_request.hpp"
 #include "charging_information.hpp"
 #include "unit_pooling.hpp"
 
@@ -667,7 +668,7 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
     req.method = "GET";
     req.url =
         balance_management_base() + kBalanceManagementApiRoot + "/bucket?relatedParty.id=" + supi;
-    auto resp = balance_client.send(req);
+    auto resp = ask_balance(balance_client, req);
     if (!resp.has_value() || resp->status >= 500) {
         return std::nullopt;
     }
@@ -751,7 +752,7 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
         outbox->undo(undoing, outbox->repeat_window());
     }
 
-    auto resp = balance_client.send(req);
+    auto resp = ask_balance(balance_client, req);
     if (!resp.has_value() || resp->status != 201) {
         if (outbox != nullptr && resp.has_value() && resp->status < 500) {
             outbox->forget_undo(key); // refused as a request: nothing is held
@@ -839,7 +840,7 @@ std::optional<double> take_included(sbi_core::http2::Client& balance_client,
     if (outbox != nullptr) {
         outbox->undo(undoing, outbox->repeat_window());
     }
-    const auto resp = balance_client.send(req);
+    const auto resp = ask_balance(balance_client, req);
     if (resp.has_value() && resp->status == 201) {
         try {
             const auto answer = json::parse(resp->body).get<bss_sid::ReserveBalance>();

@@ -361,6 +361,10 @@ bool Client::never_sent(const std::string& error) {
         [&error](CURLcode code) { return error == curl_easy_strerror(code); });
 }
 
+bool Client::timed_out(const std::string& error) {
+    return error == curl_easy_strerror(CURLE_OPERATION_TIMEDOUT);
+}
+
 namespace {
 
 bool connection_ended(CURLcode code) {
