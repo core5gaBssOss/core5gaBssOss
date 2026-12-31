@@ -140,3 +140,5 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 | 5,000,000 | 200 consumer, 200 enterprise | 10,000 |
 | 10,000,000 | 200 consumer, 200 enterprise | 20,000 |
 | 20,000,000 | 200 consumer, 200 enterprise | 40,000 |
+
+**Operator console, v0.5.0** (ADR-1042, ADR-1043, ADR-1066): `render_smoke.py` opens every page of every function. In the installation: change one setting of three functions, approve it as a second person and see it at the function after its restart; make a product from the page of the UAE, buy it and compare the charge; repeat the product round, because the CHF reads every parameter of a message now.

@@ -7,7 +7,7 @@ the missing side, this check fails until the state is updated. Comment lines do 
 
 It proves that the code is there, not that it conforms to the specification.
 
-    gen_reference_points.py            write docs/REFERENCE_POINTS.md and the counts in docs/readme/new-in-v0.4.0.md
+    gen_reference_points.py            write docs/REFERENCE_POINTS.md, the console's copy and the counts in docs/readme/new-in-v0.4.0.md
     gen_reference_points.py --check    fail when a state is wrong or a file is out of date (CI lint)
 
 For every built point the register also names the settings of each node, checked against the operator
@@ -21,6 +21,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs/reference-points.json"
 TARGET = ROOT / "docs/REFERENCE_POINTS.md"
+SCREEN = ROOT / "gui/web/src/schemas/reference-points.json"  # the console's own copy (ADR-1066)
 README = ROOT / "docs/readme/new-in-v0.4.0.md"
 SCHEMAS = ROOT / "gui/web/src/schemas/nf-config"
 BEGIN, END = "<!-- reference-points:begin -->", "<!-- reference-points:end -->"
@@ -149,6 +150,13 @@ def document(data):
     return "\n".join(out) + "\n"
 
 
+def for_the_console(points):
+    """One line for each point: what the console shows of it."""
+    keep = ("id", "between", "protocol", "spec", "state", "note", "settings")
+    rows = [json.dumps({k: p[k] for k in keep if k in p}, ensure_ascii=False, separators=(",", ":")) for p in points]
+    return "[\n" + ",\n".join(rows) + "\n]\n"
+
+
 def readme_block(points):
     total = counts(points)
     lines = [BEGIN, "| State | Count | Reference points |", "|---|---|---|"]
@@ -172,6 +180,7 @@ def main():
     start, end = readme.index(BEGIN), readme.index(END) + len(END)
     wanted = {
         TARGET: document(data),
+        SCREEN: for_the_console(data["points"]),
         README: readme[:start] + readme_block(data["points"]) + readme[end:],
     }
     stale = [

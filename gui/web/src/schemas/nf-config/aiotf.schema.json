@@ -305,7 +305,13 @@
                 },
                 "location": {
                   "type": "object",
-                  "title": "Location that is told for its devices (AIoTDeviceLoc)"
+                  "title": "Where it is, told with each device that it reads",
+                  "properties": {
+                    "customLocInfo": {
+                      "type": "string",
+                      "title": "In your own words, e.g. Warehouse 1, gate 1"
+                    }
+                  }
                 }
               }
             }

@@ -15,6 +15,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **The AMF, the MFAF and the UDSF are called back by their names:** with an IP address the certificate check refused
   what others had to tell them, for example the end of a session ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - **A first start waits for its databases:** the migrations no longer begin while PostgreSQL is still making them ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
+- **A new operator console:** the product's logo, colour themes and detailed menus; every network function has its own page with status, settings by topic, products and prices, interfaces, databases, versions and restart ([ADR-1066](docs/decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md)).
 - **Products on the operator's screens:** one form for a whole product with every rule of its prices, 146 ready products and 12 ready purses to start from, screens for purses and for what prices depend on ([ADR-1043](docs/decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md)).
 - **Every parameter in a price:** any member of an N40, Gy/Ro or CAP message can decide a price, with tests such as "at least", "starts with" or "is missing" ([ADR-1042](docs/decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md)).
 - **A restart of a function** no longer lets a read of another one fail: the read is asked again on a new connection

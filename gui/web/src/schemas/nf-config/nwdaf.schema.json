@@ -339,7 +339,13 @@
           "type": "boolean"
         },
         "nrf_status_nf_types": {
-          "type": "array"
+          "type": "array",
+          "title": "Types of network functions, e.g. AMF",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+$"
+          },
+          "x-parsed-by": "nfs/nwdaf/src/main.cpp"
         },
         "observation_window_seconds": {
           "type": "integer"
@@ -443,7 +449,13 @@
           }
         },
         "nf_types": {
-          "type": "array"
+          "type": "array",
+          "title": "Types of network functions, e.g. AMF",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z0-9_]+$"
+          },
+          "x-parsed-by": "nfs/nwdaf/src/main.cpp"
         },
         "accuracy_threshold": {
           "type": "integer"
@@ -935,9 +947,7 @@
     "location_facts: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "strange_use: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "data_collection: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "data_collection.nrf_status_nf_types: empty array, item type unknown",
     "ml_model_provision: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "ml_model_provision.nf_types: empty array, item type unknown",
     "mtlf: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "mtlf.fl_client: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "mtlf.fl_server: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
