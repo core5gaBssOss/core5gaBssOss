@@ -13,10 +13,12 @@
 
 **Not done.**
 
-- **The customer's consent is not checked** at the UDM (TS 29.558 5.3.2.2.3, TS 33.558 5.1.3). The text asks for it where the law or the operator does. An operator who needs it must leave `location_providers` empty until this is built.
+- *(Since ADR-1065 the NEF checks it.)* **The customer's consent is not checked** at the UDM (TS 29.558 5.3.2.2.3, TS 33.558 5.1.3). The text asks for it where the law or the operator does. An operator who needs it must leave `location_providers` empty until this is built.
 - Groups of phones, coarser places than a cell (`gran`), a wished quality (`locQos`), periodic reports and predicted places are refused.
 - A notification that is not taken is not repeated; the next move is told.
 
 **Rejected alternative.** *To allow every registered server*: a provider would learn the place of any customer whose number it knows.
 
 **Verified:** `EesPlaces.WhatItCannotDoIsRefused`; with the real program, a real CHF and Valkey and a scripted NEF `Ees.AnApplicationServerLearnsWhereAPhoneIs`: a provider that is not named gets 403, one that is named gets the cell and is told of a move, and five charges are right to the cent. Not tried with the real NEF and a phone.
+
+**Correction (ADR-1064):** until then no report came from a real phone, because the UDM did not ask the AMF. The tests here use a scripted NEF.

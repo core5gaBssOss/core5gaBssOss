@@ -137,6 +137,8 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 **Edge near you, new in v0.6.0** (ADR-1032): `ecs_tests`. A phone asks for its edge site by place and by application, is told of the next site when it moves, and hears
 nothing when nothing changes for it. The ECS is not charged; the discovery at the site it names is one of the edge services cases above.
 
+**Where a real phone is, and the customer's consent, new in v0.6.0** (ADR-1064, ADR-1065): `integration_tests` `NefLocation.*`, with a phone that registers at the real AMF. In the installation, with a UERANSIM phone: an application asks for the place; the drone server, the vehicle server and "Proof of place" get it from the phone, not from a simulated core; without consent nobody gets it.
+
 **A name for each application, new in v0.6.0** (ADR-1063): `integration_tests` `NefUeIdentity.*`. With a phone: two applications ask for the phone at the same address and get two names; the location service accepts the name.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.

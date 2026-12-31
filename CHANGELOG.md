@@ -10,6 +10,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with
+  `location_consent` switched on, no application learns the place of a customer who has not agreed, and a consent that
+  is taken back stops the next report ([ADR-1065](docs/decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md)).
 - **Every application knows a phone by its own name:** the core tells an allowed application who the phone at an
   address is, with a name that no other application can match
   ([ADR-1063](docs/decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md)).
@@ -194,6 +197,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **An application that asks for the place of a phone now gets it.** The request was accepted, but the UDM never asked
+  the AMF, so no report came from a real phone. This also concerned the drone server, the vehicle server and "Proof of
+  place" in v0.4.0 and v0.5.0 ([ADR-1064](docs/decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md)).
 - **Open files:** a CHF with many busy Diameter connections used up its 1,024 open files and refused customers. Every
   program now raises that limit when it starts ([ADR-1060](docs/decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md)).
 - **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the

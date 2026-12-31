@@ -955,6 +955,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1061](decisions/ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md) An application server may ask where a phone is, when the operator allows its provider
 - [1062](decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md) An application server orders the quality of a phone's connection at the edge site
 - [1063](decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md) Every application knows a phone by its own name
+- [1064](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
+- [1065](decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md) A customer agrees to be located, or is not
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

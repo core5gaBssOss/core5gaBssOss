@@ -29,3 +29,5 @@
 **Rejected alternatives.** *Asking the NEF for the place at each change of a server*: a request for each phone and change. *Telling a phone whose place is not known of every server*: 5.3.2.4.2 forbids a server outside its area.
 
 **Verified:** `EesWatches.*` and `Ees.ASubscriberIsToldWhenServersComeAndGoAndWhenItMoves` with the real program, a real CHF and Valkey, and a scripted NEF and phone. The ECS and the enablers that use the same code pass their tests as before (`Ecs.*`, `Uae*`, `Vae*`).
+
+**Correction (ADR-1064):** until then the place of a real phone never came from the NEF, because the UDM did not ask the AMF. The tests here use a scripted NEF.

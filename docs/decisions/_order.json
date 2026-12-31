@@ -953,7 +953,9 @@
   "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md",
   "ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md",
   "ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md",
-  "ADR-1063-every-application-knows-a-phone-by-its-own-name.md"
+  "ADR-1063-every-application-knows-a-phone-by-its-own-name.md",
+  "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md",
+  "ADR-1065-a-customer-agrees-to-be-located-or-is-not.md"
  ],
  "split_commit": "0530e4f"
 }
