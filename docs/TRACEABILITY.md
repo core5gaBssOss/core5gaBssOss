@@ -5927,3 +5927,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1036 | The SMF takes other P-CSCF addresses, congestion limits and the quota threshold while it runs. Test: `SmfCongestion.OtherLimitsAreTakenAndTheMinuteGoesOn`. Accepted. |
 | ADR-1037 | The SMF takes other DNS servers and edge sites while it runs, for sessions that start then. Test: `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1038 | The NSSF and the AMF take other slices while they run. Test: `scripts/test/node-config-cluster.py`. Accepted. |
+| ADR-1039 | A GET that met the end of a kept connection is asked once more. Test: `test_http2_client_ended_connection.cpp`. Accepted. |
