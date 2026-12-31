@@ -429,7 +429,13 @@ int main() {
     auto fetch_counter = meter->CreateUInt64Counter(
         "mfaf_fetches_total", "Nmfaf_3caDataManagement_Fetch requests served");
 
-    const std::string self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    // ADR-1040: a certificate names a host, seldom an address. Empty: the advertised address.
+    std::string self_base =
+        nf_config::optional<std::string>(config, "self_base_url", "MFAF_SELF_BASE_URL")
+            .value_or("");
+    if (self_base.empty()) {
+        self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    }
     const std::string fetch_uri = self_base + kInboundPrefix + "/fetch";
 
     boost::asio::io_context ioc;

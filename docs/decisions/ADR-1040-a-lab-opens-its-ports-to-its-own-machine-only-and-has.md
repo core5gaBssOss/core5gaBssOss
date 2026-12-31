@@ -19,6 +19,8 @@
 
 - **Nothing starts on a half-made database.** The first start on TESTMASTER failed: `db-migrate` ran while the databases were still being made. `postgres-chf` now counts as healthy once Patroni calls it primary or standby, which is after they are made; before, 2.6 s too early in a measured start. `doris-schema-init` also waits until Doris has told its disk space. `make lab-phone` on an empty lab waits until the CHF has read the new prices, up to 30 s; before, it granted nothing when the phone was faster.
 
+- **The AMF, the MFAF and the UDSF are called back by name.** They gave others their IP address, which no certificate names, so the SMF could not tell the AMF that a session had ended (seen on TESTMASTER). `self_base_url` has the name, as the other functions have it; `make lab-config` fills it in for Compose and Helm. `make lab-phone` now fails when a certificate is refused.
+
 **Rejected alternatives.**
 
 - *Making the logins at `make lab-up`.* A login with known rights should be something a person asks for.

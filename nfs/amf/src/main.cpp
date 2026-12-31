@@ -369,7 +369,12 @@ int main() {
         nf_config::require<std::string>(config, "advertised_ipv4", "AMF_ADVERTISED_IPV4");
     // ADR-0518: what the NFProfile registers (ipv4Addresses), as a literal the NRF accepts.
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die("amf", advertised_ipv4, nrf_base);
-    peers.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    // ADR-1040: a certificate names a host, seldom an address. Empty: the advertised address.
+    peers.self_base =
+        nf_config::optional<std::string>(config, "self_base_url", "AMF_SELF_BASE_URL").value_or("");
+    if (peers.self_base.empty()) {
+        peers.self_base = "https://" + advertised_ipv4 + ":" + std::to_string(port);
+    }
     // ADR-0818: off unless the operator has an IMS voice network behind the IMS DNN.
     if (config.contains("nas_security")) {
         const auto& nas_security = config.at("nas_security");

@@ -166,6 +166,8 @@ def generate():
                 # ADR-0844: the NRF's answer holds the SMSC's IP address, which no lab certificate
                 # names, and `smsc` is no TS 29.571 Fqdn (it has one label), so the lab names it.
                 data['mo_sms'].setdefault('iwmsc', {})['base_url'] = 'https://smsc:7832'
+            if data.get('self_base_url') == '':
+                data['self_base_url'] = f'https://{name}:{data["port"]}'  # what its certificate names
             if binary == 'node-config':
                 data['etcd_endpoints'] = [f'https://etcd-{i}:2379' for i in (1, 2, 3)]
             else:
