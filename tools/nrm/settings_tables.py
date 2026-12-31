@@ -249,11 +249,12 @@ def check(url, functions):
         db.execute(COMMON)
         db.execute("INSERT INTO common.node VALUES ('node', 'check', 0, '', 0, '')")
         run = lambda text, values: db.execute(text, values).fetchall()
-        paths = [(f, p) for f in functions or sorted(schemas) for d in ("config", "deploy/docker/lab/config")
-                 for p in sorted((ROOT / d).glob(f"{f}*.json")) if p.stem == f or re.fullmatch(f"{f}-([0-9]+|b|mtlf)", p.stem)]
+        paths = [(f, p) for f in functions or sorted(schemas) for d in ("config", "deploy/docker/lab/config", "deploy/docker")
+                 for p in sorted((ROOT / d).glob(f"{f}*.json")) if re.fullmatch(f"{f}(-([0-9]+|b|mtlf)|[.]compose)?", p.stem)]
         made = set()
         for function, path in paths:
-            shipped = json.loads(path.read_text())
+            # a comment is no setting
+            shipped = {k: v for k, v in json.loads(path.read_text()).items() if not k.startswith("//")}
             tables = Tables(function, schemas[function])
             schema = "check_" + snake(function)
             if schema not in made:

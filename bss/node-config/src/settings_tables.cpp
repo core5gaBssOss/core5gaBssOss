@@ -459,7 +459,7 @@ json SettingsTables::history(const std::string& node) {
 
 void SettingsTables::save(const std::string& node,
                           const json& document,
-                          const json& settings,
+                          const json& given,
                           std::int64_t before,
                           const std::string& delivered,
                           Reason reason) {
@@ -467,6 +467,10 @@ void SettingsTables::save(const std::string& node,
     if (!has(component)) {
         throw std::logic_error("no tables for " + component);
     }
+    // A comment of a settings file ("//") is no setting.
+    auto settings = given;
+    std::erase_if(settings.get_ref<json::object_t&>(),
+                  [](const auto& entry) { return entry.first.starts_with("//"); });
     in_transaction([&](pqxx::work& txn) {
         const auto version = document.at("version").get<std::int64_t>();
         const auto by = document.at("by").get<std::string>();

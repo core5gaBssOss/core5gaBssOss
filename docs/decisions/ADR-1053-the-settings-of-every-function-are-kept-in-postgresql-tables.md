@@ -61,3 +61,5 @@ The settings of the running functions do not pass PostgreSQL, so their traffic d
 - `scripts/test/node-config-cluster.py`, 75 of 75 with the real programs, three etcd members and PostgreSQL: with PostgreSQL stopped a change of the AMF is refused (503) and the AMF starts again with its settings.
 - `scripts/test/postgres-failover.sh`, 19 of 19: only the certificate of `node-config` opens the database.
 - Not tried: the whole Compose or Kubernetes installation with it, and the console's history against a real `node-config` with tables.
+
+**First complete installation (31 December 2026, commit 15996746).** An empty Compose installation of v0.6.0: 63 of 65 functions had their settings in the tables. `li-admf` and `oam-gui-bff` had not: their Compose files have comment lines (`"//"`), which counted as unknown settings. They ran from etcd all the same. A comment is no setting now, and the check of the shipped files includes `deploy/docker/*.compose.json`. Test: `SettingsInTables.ACommentOfAFileIsNoSetting`.

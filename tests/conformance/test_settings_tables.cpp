@@ -160,6 +160,17 @@ TEST_F(SettingsInTables, WhatAProgramBringsIsInItsTables) {
     }
 }
 
+TEST_F(SettingsInTables, ACommentOfAFileIsNoSetting) {
+    auto settings = shipped("li-admf");
+    settings["//"] = "a comment";
+    settings["//paths"] = "another";
+    start("li-admf", settings);
+    nodes->synchronize();
+    EXPECT_EQ(value("SELECT count(*) FROM li_admf.setting"), "1");
+    change("li-admf", {{"db_pool_size", 7}});
+    EXPECT_EQ(nodes->one("li-admf")->at("settings").at("db_pool_size"), 7);
+}
+
 TEST_F(SettingsInTables, AnOperatorsChangeIsInItsColumnAndInTheHistory) {
     start("amf", shipped("amf"));
     nodes->synchronize();
