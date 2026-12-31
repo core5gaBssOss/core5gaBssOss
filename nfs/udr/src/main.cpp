@@ -1490,6 +1490,10 @@ int main() {
             am_data["nssai"]["defaultSingleNssais"] =
                 json::array({json{{"sst", 1}, {"sd", "000001"}}});
             am_data["gpsis"] = json::array({test_gpsi_by_supi.at(supi)});
+            // ADR-1064: a request about the number finds the customer, as after an order.
+            identity_data.apply_patch(
+                test_gpsi_by_supi.at(supi),
+                json::array({{{"op", "add"}, {"path", "/supiList"}, {"value", {supi}}}}));
             json sm_data;
             sm_data["singleNssai"] = json{{"sst", 1}, {"sd", "000001"}};
             json lcs_bca_data;
