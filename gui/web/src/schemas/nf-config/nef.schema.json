@@ -431,6 +431,27 @@
       },
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "location_consent": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Customer consent to being located (TS 33.501 annex V)",
+      "properties": {
+        "required": {
+          "type": "boolean",
+          "title": "An application learns where a phone is only if the customer agrees"
+        },
+        "edge_servers": {
+          "type": "array",
+          "uniqueItems": true,
+          "title": "Edge enabler servers, by NF instance ID; they need the consent for edge applications",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "signed_location_reports": {
       "type": "object",
       "additionalProperties": false,

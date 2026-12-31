@@ -6,6 +6,8 @@
 
 #include <utility>
 
+#include "ue_tracking/tracker.hpp"
+
 namespace ue_tracking {
 
 using nlohmann::json;
@@ -43,6 +45,7 @@ json Locator::locate(const std::string& gpsi) {
     } else {
         return place;
     }
+    take_revocation(wanted);
     const auto token = token_.get_bearer_token();
     if (!token.has_value()) {
         spdlog::warn("{}: no token for the NEF: {}", settings_.log_name, token.error());

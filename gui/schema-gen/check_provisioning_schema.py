@@ -25,6 +25,7 @@ STORE = "bss/provisioning/src/provisioning_store.cpp"
 SCHEMA = "gui/web/src/schemas/provisioning-customer-order.schema.json"
 CHANGE_SOURCE = "bss/provisioning/src/customer_change.cpp"  # ADR-0876
 LIMIT_SCHEMA = "gui/web/src/schemas/provisioning-company-limit.schema.json"
+CONSENT_SCHEMA = "gui/web/src/schemas/provisioning-consent.schema.json"
 CHANGE_SCHEMA = "gui/web/src/schemas/provisioning-customer-change.schema.json"
 SUBSCRIBER_SQL = "deploy/db/charging/20-subscriber.sql"
 
@@ -118,6 +119,16 @@ def check_company_limit(repo: Path) -> int:
     return len(keys)
 
 
+def check_consent(repo: Path) -> int:
+    """ADR-1065: the purposes that the service takes."""
+    src = (repo / "bss/provisioning/src/consent.cpp").read_text()
+    schema = json.loads((repo / CONSENT_SCHEMA).read_text())
+    keys = re.findall(r'\{"(\w+)", "[A-Z_]+"\}', src)
+    if not keys or sorted(schema["properties"]) != sorted([*keys, "supi"]):
+        fail(f"consent: schema {sorted(schema['properties'])} != service reads {sorted(keys)}")
+    return len(keys)
+
+
 def main(argv: list[str]) -> int:
     repo = Path(argv[1]) if len(argv) > 1 else Path(".")
     src = (repo / STORE).read_text()
@@ -173,6 +184,7 @@ def main(argv: list[str]) -> int:
         if schema["properties"]["sim"]["properties"][field].get("writeOnly") is not True:
             fail(f"sim.{field} must be writeOnly")
 
+    print(f"{CONSENT_SCHEMA}: consistent with its service ({check_consent(repo)} purposes)")
     print(f"{LIMIT_SCHEMA}: consistent with its service ({check_company_limit(repo)} keys)")
     print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")
     print(f"{SCHEMA}: consistent with {STORE} and {SUBSCRIBER_SQL} "

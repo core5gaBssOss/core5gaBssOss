@@ -678,6 +678,11 @@ std::optional<nlohmann::json> AfMonitoringSubStore::get(const std::string& af_id
     return it->second;
 }
 
+std::string AfMonitoringSubStore::consumer(const std::string& af_id, const std::string& sub_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return quota_.owner(key(af_id, sub_id));
+}
+
 std::vector<nlohmann::json> AfMonitoringSubStore::list(const std::string& af_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto prefix = af_id + "/";

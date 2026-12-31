@@ -1575,10 +1575,34 @@ void UcDataStore::seed(const std::string& ue_id, nlohmann::json data) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
+    // A consent that was taken back stays so when the UDR starts again.
     txn.exec("INSERT INTO udr_uc_data (ue_id, data) VALUES ($1, $2::jsonb) "
-             "ON CONFLICT (ue_id) DO UPDATE SET data = EXCLUDED.data",
+             "ON CONFLICT (ue_id) DO NOTHING",
              pqxx::params{ue_id, data.dump()});
     txn.commit();
+}
+
+std::optional<nlohmann::json> UcDataStore::change(const std::string& ue_id,
+                                                  const nlohmann::json& data) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    if (txn.exec("SELECT 1 FROM udr_authentication_subscription WHERE ue_id = $1 FOR UPDATE",
+                 pqxx::params{ue_id})
+            .empty()) {
+        return std::nullopt;
+    }
+    const auto row =
+        txn.exec("INSERT INTO udr_uc_data (ue_id, data) VALUES ($1, $2::jsonb) "
+                 "ON CONFLICT (ue_id) DO UPDATE SET data = jsonb_set(udr_uc_data.data, "
+                 "'{userConsentPerPurposeList}', "
+                 "COALESCE(udr_uc_data.data->'userConsentPerPurposeList', '{}') || "
+                 "(EXCLUDED.data->'userConsentPerPurposeList')) RETURNING data",
+                 pqxx::params{ue_id, data.dump()})
+            .one_row();
+    auto now = nlohmann::json::parse(row[0].as<std::string>());
+    txn.commit();
+    return now;
 }
 
 std::optional<nlohmann::json> UcDataStore::get(const std::string& ue_id) {
@@ -3999,6 +4023,8 @@ SubscriberProvisioningStore::remove(const std::string& ue_id) {
     }
     txn.exec("DELETE FROM udr_am_policy_data WHERE ue_id = $1", pqxx::params{ue_id});
     txn.exec("DELETE FROM udr_sm_policy_data WHERE ue_id = $1", pqxx::params{ue_id});
+    // ADR-1065: whoever gets this SIM number next has not agreed to anything.
+    txn.exec("DELETE FROM udr_uc_data WHERE ue_id = $1", pqxx::params{ue_id});
     write_identities(txn, ue_id, nlohmann::json::object()); // the number leads to nobody
     txn.commit();
     return plmns;

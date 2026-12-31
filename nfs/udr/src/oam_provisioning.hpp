@@ -5,6 +5,7 @@
 //   PUT /oam-provisioning/v1/subscribers/{ueId}
 //   PUT /oam-provisioning/v1/subscribers/{ueId}/authentication-subscription   (ADR-0569)
 //   DELETE /oam-provisioning/v1/subscribers/{ueId}                            (ADR-0876)
+//   GET, PATCH /oam-provisioning/v1/subscribers/{ueId}/uc-data                (ADR-1065)
 //
 // ADR-0569: the first PUT's authenticationSubscription is optional. The second writes the
 // credentials alone, so the network data (TMF640 activation) and the SIM keys (the order flow)
@@ -58,5 +59,11 @@ void register_routes(sbi_core::http2::Server& server,
                      SubscriberProvisioningStore& store,
                      std::vector<std::string> allowed_clients,
                      ChangeListener on_change = {});
+
+// ADR-1065: what a customer agrees to, a UcSubscriptionData (TS29503_Nudm_SDM.yaml). PATCH
+// (application/merge-patch+json) changes the purposes that it names.
+void register_consent_routes(sbi_core::http2::Server& server,
+                             UcDataStore& consents,
+                             std::vector<std::string> allowed_clients);
 
 } // namespace udr::oam

@@ -1091,6 +1091,48 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                          return charging(c, kPerm, "GET", "/charges/" + ref, nullptr);
                      }));
 
+    // ADR-1065: what a customer agrees to. What was recorded, by whom and when is in the trail.
+    const auto consent_call = [](Ctx& c, const std::string& supi, const json& body) {
+        constexpr const char* kPerm = "customer_consent:manage";
+        if (!c.can(kPerm, c.who.active_unit))
+            return c.deny(kPerm, 403, "missing permission");
+        if (!is_safe_id(supi))
+            return c.deny(kPerm, 400, "supi missing or malformed");
+        c.audit(kPerm, "ALLOWED", 0, "decision", "consent/" + supi, supi, nullptr, body);
+        const bool read = body.is_null();
+        const auto r = c.upstream(read ? "GET" : "POST",
+                                  c.d.config.provisioning_base_url + kProvisioningRoot +
+                                      "/consent" + (read ? "/" + supi : std::string()),
+                                  read ? std::string() : body.dump());
+        c.audit(kPerm,
+                r && r->status < 300 ? "ALLOWED" : "ERROR",
+                r ? static_cast<int>(r->status) : 502,
+                "result",
+                "consent/" + supi,
+                supi);
+        if (!r)
+            return problem(502, "Bad Gateway", "provisioning unreachable");
+        const auto resp = json::parse(r->body, nullptr, false);
+        return json_resp(static_cast<int>(r->status), resp.is_discarded() ? json::object() : resp);
+    };
+    server.add_route(
+        "POST",
+        "/api/provisioning/consent",
+        api(d, "/api/provisioning/consent", "customer_consent:manage", [consent_call](Ctx& c) {
+            const auto body = parse_body(c.req);
+            if (!body)
+                return c.deny("customer_consent:manage", 400, "body is not a JSON object");
+            return consent_call(c, string_member(*body, "supi"), *body);
+        }));
+    server.add_route("GET",
+                     "/api/provisioning/consent/{supi}",
+                     api(d,
+                         "/api/provisioning/consent/{supi}",
+                         "customer_consent:manage",
+                         [consent_call](Ctx& c) {
+                             return consent_call(c, c.req.path_params.at("supi"), nullptr);
+                         }));
+
     // ADR-1043: purses (ADR-1002). Who takes part is in the trail, as with the limits of a company.
     const auto purse_call =
         [](Ctx& c, const char* method, const std::string& path, const json& body) {

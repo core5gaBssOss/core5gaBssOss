@@ -17,6 +17,8 @@ namespace {
 
 constexpr const char* kApi = "/3gpp-monitoring-event/v1/";
 constexpr const char* kLocation = "LOCATION_REPORTING";
+// ADR-1065: a subscription that the customer no longer agrees to, until the NEF has deleted it.
+constexpr const char* kRevoked = "revoked";
 constexpr std::array kTypes{kLocation, "LOSS_OF_CONNECTIVITY", "UE_REACHABILITY"};
 
 } // namespace
@@ -35,6 +37,11 @@ bool apply_reports(UeState& state, const json& notification, const std::string& 
         }
     }
     return changed;
+}
+
+void take_revocation(json& subscription) {
+    subscription["supportedFeatures"] = "4000000"; // TS 29.122 5.3.4, feature 27
+    subscription["revocationNotifUri"] = subscription.at("notificationDestination");
 }
 
 Tracker::Tracker(sbi_core::http2::Client& client,
@@ -84,6 +91,7 @@ bool Tracker::subscribe(const std::string& gpsi, const std::string& type) {
     }
     if (type == kLocation) {
         body["locationType"] = "CURRENT_LOCATION";
+        take_revocation(body);
     } else if (type == "UE_REACHABILITY") {
         body["reachabilityType"] = "DATA";
     }
@@ -169,6 +177,16 @@ bool Tracker::follow(const std::set<std::string>& wanted) {
     }
     bool done = true;
     for (const auto& gpsi : wanted) {
+        if (const auto revoked = have[gpsi].find(kRevoked); revoked != have[gpsi].end()) {
+            if (!unsubscribe(revoked->second)) {
+                done = false;
+                continue;
+            }
+            const std::lock_guard lock(mutex_);
+            auto& followed = ues_[gpsi];
+            followed.subscriptions.erase(kRevoked);
+            store(gpsi, followed);
+        }
         for (const std::string type : kTypes) {
             if (!have[gpsi].contains(type)) {
                 done = subscribe(gpsi, type) && done;
@@ -203,6 +221,15 @@ bool Tracker::notified(const std::string& gpsi, const json& notification) {
         }
         changed =
             apply_reports(it->second.state, notification, sbi_core::format_rfc3339(Clock::now()));
+        if (notification.contains("consentsRevoked")) {
+            auto& [subscriptions, until, state] = it->second;
+            if (auto location = subscriptions.extract(kLocation)) {
+                location.key() = kRevoked;
+                subscriptions.insert(std::move(location));
+            }
+            state.location = json::object(); // it is not used any more
+            changed = true;
+        }
         if (changed) {
             store(gpsi, it->second);
         }

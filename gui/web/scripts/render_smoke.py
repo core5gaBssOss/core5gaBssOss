@@ -25,7 +25,7 @@ ME = {"userId": "u1", "username": "agent.a", "displayName": "Agent A", "orgUnit"
       "terminal": "terminal-shop-a",
       "permissions": ["customer_order:create", "customer_order:read", "product_offering:read",
                       "product_offering:create", "product_offering_price:read",
-                      "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage",
+                      "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage", "customer_consent:manage",
                       "node_status:read", "nf_restart:request", "purse:manage", "charging_fact:read", "charging_fact:set", "charge:read"]}
 NOW = int(time.time() * 1000)
 

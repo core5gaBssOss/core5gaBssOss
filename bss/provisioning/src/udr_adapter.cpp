@@ -254,6 +254,25 @@ UdrAdapter::provision_network(const std::string& supi,
     return out;
 }
 
+tl::expected<json, int> UdrAdapter::consent(const std::string& supi, const json& change) {
+    sbi_core::http2::ClientRequest req;
+    req.method = change.is_null() ? "GET" : "PATCH";
+    req.url = config_.udr_base_url + "/oam-provisioning/v1/subscribers/" + supi + "/uc-data";
+    if (!change.is_null()) {
+        req.headers.emplace("content-type", "application/merge-patch+json");
+        req.body = change.dump();
+    }
+    const auto resp = client_.send(req);
+    if (!resp.has_value() || resp->status != 200) {
+        return tl::unexpected(resp.has_value() ? static_cast<int>(resp->status) : 0);
+    }
+    auto body = json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
+    if (!body.is_object()) {
+        return tl::unexpected(0);
+    }
+    return body;
+}
+
 tl::expected<UdrProvisionOutcome, UdrWriteError>
 UdrAdapter::provision_credentials(const std::string& supi, const SimCredentials& sim) {
     return put(supi + "/authentication-subscription",

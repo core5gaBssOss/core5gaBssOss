@@ -23,6 +23,10 @@ namespace ue_tracking {
 // False: nothing in it is about a UE's place or connection.
 bool apply_reports(UeState& state, const nlohmann::json& notification, const std::string& now);
 
+// ADR-1065, TS 29.522 4.4.2: a subscription to a UE's place says that it takes the news that the
+// customer no longer agrees (UserConsentRevocation), where its reports go.
+void take_revocation(nlohmann::json& subscription);
+
 // Follows UEs with the 3gpp-monitoring-event API of the NEF, which stands in for the SEAL servers
 // of TS 23.434 (TS 23.255 V19.5.0 7.5.2.1, TS 23.286 V19.1.0 9.16.3): location, loss of
 // connectivity and reachability of each.

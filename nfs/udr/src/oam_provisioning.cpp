@@ -298,4 +298,67 @@ void register_routes(sbi_core::http2::Server& server,
         sbi_core::http2::RouteAuth::None);
 }
 
+void register_consent_routes(sbi_core::http2::Server& server,
+                             UcDataStore& consents,
+                             std::vector<std::string> allowed_clients) {
+    const auto path = std::string(kOamProvisioningRoot) + "/subscribers/{ueId}/uc-data";
+    const auto not_there = [] {
+        return sbi_core::http2::problem_response(
+            404, "Not Found", "no such subscriber", std::nullopt);
+    };
+    server.add_route(
+        "GET",
+        path,
+        [&consents, allowed = allowed_clients](const sbi_core::http2::Request& req) {
+            if (!peer_allowed(req, allowed)) {
+                return refuse_peer(req);
+            }
+            // Nothing recorded: the customer has agreed to nothing.
+            return sbi_core::http2::Response::json(
+                200, consents.get(req.path_params.at("ueId")).value_or(json::object()).dump());
+        },
+        sbi_core::http2::RouteAuth::None);
+    server.add_route(
+        "PATCH",
+        path,
+        [&consents, not_there, allowed = std::move(allowed_clients)](
+            const sbi_core::http2::Request& req) {
+            if (!peer_allowed(req, allowed)) {
+                return refuse_peer(req);
+            }
+            const auto type = req.headers.find("content-type");
+            if (type == req.headers.end() ||
+                !type->second.starts_with("application/merge-patch+json")) {
+                return sbi_core::http2::problem_response(415,
+                                                         "Unsupported Media Type",
+                                                         "application/merge-patch+json is needed",
+                                                         std::nullopt);
+            }
+            const auto body = parse_body(req);
+            if (!body.has_value()) {
+                return malformed();
+            }
+            const auto given = body->find("userConsentPerPurposeList");
+            const bool usable = body->size() == 1 && given != body->end() && given->is_object() &&
+                                !given->empty() && std::ranges::all_of(*given, [](const json& one) {
+                                    return one == "CONSENT_GIVEN" || one == "CONSENT_NOT_GIVEN";
+                                });
+            if (!usable) {
+                return sbi_core::http2::problem_response(
+                    400,
+                    "Bad Request",
+                    "userConsentPerPurposeList: CONSENT_GIVEN or CONSENT_NOT_GIVEN by purpose",
+                    "MANDATORY_IE_INCORRECT");
+            }
+            const auto& ue_id = req.path_params.at("ueId");
+            const auto now = consents.change(ue_id, *body);
+            if (!now.has_value()) {
+                return not_there();
+            }
+            spdlog::info("udr: the consent of {} is recorded", ue_id);
+            return sbi_core::http2::Response::json(200, now->dump());
+        },
+        sbi_core::http2::RouteAuth::None);
+}
+
 } // namespace udr::oam

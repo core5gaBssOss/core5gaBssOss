@@ -1044,6 +1044,9 @@ public:
 
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
+    // ADR-1065: changes what the purposes in `data` say and keeps the others. The result; nullopt
+    // for a customer that nobody has activated.
+    std::optional<nlohmann::json> change(const std::string& ue_id, const nlohmann::json& data);
 
 private:
     std::mutex mutex_;

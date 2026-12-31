@@ -261,6 +261,8 @@ public:
     std::expected<std::string, sbi_core::Refusal>
     create(const std::string& af_id, nlohmann::json subscription, const std::string& consumer);
     std::optional<nlohmann::json> get(const std::string& af_id, const std::string& sub_id);
+    // Who made it: the NF instance ID in its token. Empty: nobody, or it is gone.
+    std::string consumer(const std::string& af_id, const std::string& sub_id);
     std::vector<nlohmann::json> list(const std::string& af_id);
     bool put(const std::string& af_id, const std::string& sub_id, nlohmann::json subscription);
     bool remove(const std::string& af_id, const std::string& sub_id);

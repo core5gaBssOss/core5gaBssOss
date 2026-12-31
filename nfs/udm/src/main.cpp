@@ -3853,6 +3853,7 @@ int main() {
          &ee_subscribe_counter,
          &amf_registrations,
          &home_plmns,
+         &udr_unavailable,
          &resolve_supi,
          &notify_client,
          &smf_base_urls,
@@ -3880,7 +3881,11 @@ int main() {
                 }
             }
             if (sms_event && !is_supi_shaped(ue_identity)) {
-                const auto supi = resolve_supi(ue_identity);
+                bool udr_failed = false;
+                const auto supi = resolve_supi(ue_identity, &udr_failed);
+                if (udr_failed) {
+                    return udr_unavailable();
+                }
                 if (!supi) {
                     return sbi_core::http2::problem_response(404,
                                                              "Not Found",
@@ -3940,7 +3945,11 @@ int main() {
                 spdlog::warn("udm: nobody reports where {} is: amf_base_urls is empty",
                              ue_identity);
             } else if (wanted.has_value()) {
-                const auto supi = resolve_supi(ue_identity);
+                bool udr_failed = false;
+                const auto supi = resolve_supi(ue_identity, &udr_failed);
+                if (udr_failed) {
+                    return udr_unavailable();
+                }
                 if (!supi) {
                     return sbi_core::http2::problem_response(404,
                                                              "Not Found",
@@ -4003,7 +4012,11 @@ int main() {
             // ADR-0901: TS 29.503 5.5.2.2, events that the SMF detects.
             const auto at_amfs = at_nfs.size();
             if (auto wanted = udm::smf_subscription(j, "", udm_instance_id)) {
-                const auto supi = resolve_supi(ue_identity);
+                bool udr_failed = false;
+                const auto supi = resolve_supi(ue_identity, &udr_failed);
+                if (udr_failed) {
+                    return udr_unavailable();
+                }
                 if (!supi) {
                     return sbi_core::http2::problem_response(404,
                                                              "Not Found",

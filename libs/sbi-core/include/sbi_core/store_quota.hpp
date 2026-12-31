@@ -58,6 +58,12 @@ public:
         return !try_admit(key, consumer).has_value();
     }
 
+    // Whom `key` is counted for; empty: nobody, or it is not held.
+    std::string owner(const std::string& key) const {
+        const auto it = owner_.find(key);
+        return it == owner_.end() ? std::string{} : it->second;
+    }
+
     // Forgets `key`; a key not held is ignored.
     void release(const std::string& key) {
         const auto it = owner_.find(key);

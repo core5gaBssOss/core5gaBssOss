@@ -10269,6 +10269,7 @@ int main() {
     // ADR-0876: on a thread of its own, one after the other, so the writer does not wait and two
     // changes of a subscriber arrive in their order.
     boost::asio::thread_pool provisioning_changes(1);
+    udr::oam::register_consent_routes(server, uc_data, oam_provisioning_allowed_clients);
     udr::oam::register_routes(
         server,
         subscriber_provisioning,

@@ -11,6 +11,7 @@ import type { Schema } from './forms/uischema';
 import { validate } from './forms/validate';
 import { ProductView } from './products';
 import changeSchemaJson from './schemas/provisioning-customer-change.schema.json';
+import consentSchemaJson from './schemas/provisioning-consent.schema.json';
 import companyLimitSchemaJson from './schemas/provisioning-company-limit.schema.json';
 import orderSchemaJson from './schemas/provisioning-customer-order.schema.json';
 import tmf620 from './schemas/tmf620.derived.json';
@@ -18,6 +19,7 @@ import tmf620 from './schemas/tmf620.derived.json';
 const orderSchema = orderSchemaJson as Schema;
 const changeSchema = changeSchemaJson as Schema;
 const companyLimitSchema = companyLimitSchemaJson as Schema;
+const consentSchema = consentSchemaJson as Schema;
 const nfSchemas = import.meta.glob('./schemas/nf-config/*.schema.json', { eager: true, import: 'default' }) as Record<
   string,
   Schema
@@ -237,6 +239,46 @@ export function CompanyLimitsScreen() {
       <button onClick={() => void call('GET', `/api/provisioning/companyLimit/${encodeURIComponent(company)}`).then(setResult)}>
         Get
       </button>
+      <Result r={result} />
+    </section>
+  );
+}
+
+// ---- customer consent (ADR-1065) ----------------------------------------------------------------
+
+export function ConsentScreen() {
+  const [data, setData] = useState<unknown>({});
+  const [supi, setSupi] = useState('');
+  const [errors, setErrors] = useState<string[]>([]);
+  const [result, setResult] = useState<ApiResult | null>(null);
+
+  const submit = async () => {
+    const body = prune(data) ?? {};
+    const errs = valid(consentSchema, body);
+    setErrors(errs);
+    if (errs.length) return;
+    setResult(await call('POST', '/api/provisioning/consent', body));
+  };
+
+  return (
+    <section>
+      <h2>Customer consent</h2>
+      <p className="note">
+        What a customer agrees to. Only what you fill in is changed. A consent that is taken back works at once: the next
+        report of the phone&apos;s place is not passed on. Who recorded it and when is in the audit trail.
+      </p>
+      <SchemaForm schema={consentSchema} data={data} onChange={(d) => setData(d)} />
+      {errors.length > 0 && (
+        <ul className="errors">
+          {errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      )}
+      <button onClick={() => void submit()}>Record</button>
+      <h3>Show a customer</h3>
+      <input value={supi} onChange={(e) => setSupi(e.target.value)} placeholder="imsi-..." />
+      <button onClick={() => void call('GET', `/api/provisioning/consent/${encodeURIComponent(supi)}`).then(setResult)}>Get</button>
       <Result r={result} />
     </section>
   );

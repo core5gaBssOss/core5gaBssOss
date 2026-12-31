@@ -27,6 +27,7 @@
 #include <stop_token>
 #include <thread>
 
+#include "consent.hpp"
 #include "order_api_errors.hpp"
 #include "provisioning_store.hpp"
 #include "slice_service.hpp"
@@ -241,6 +242,32 @@ int main() {
                          return limits.has_value()
                                     ? sbi_core::http2::Response::json(200, limits->dump())
                                     : provisioning::order_api::company_not_found();
+                     });
+
+    // ADR-1065: what a customer agrees to. It is kept in the UDR, where the core reads it.
+    const auto consent_answer = [&udr](const std::string& supi, const json& change) {
+        const auto now = udr.consent(supi, change);
+        if (now.has_value()) {
+            return sbi_core::http2::Response::json(200,
+                                                   provisioning::consent_shown(supi, *now).dump());
+        }
+        return now.error() == 404 ? provisioning::order_api::customer_not_found()
+                                  : provisioning::order_api::udr_unavailable();
+    };
+    server.add_route(
+        "POST", "/provisioning/v1/consent", [consent_answer](const sbi_core::http2::Request& req) {
+            const auto body = json::parse(req.body, nullptr, false);
+            if (!body.is_object()) {
+                return provisioning::order_api::malformed_body();
+            }
+            const auto change = provisioning::consent_document(body);
+            return change.has_value() ? consent_answer(body.at("supi").get<std::string>(), *change)
+                                      : provisioning::order_api::order_rejected(change.error());
+        });
+    server.add_route("GET",
+                     "/provisioning/v1/consent/{supi}",
+                     [consent_answer](const sbi_core::http2::Request& req) {
+                         return consent_answer(req.path_params.at("supi"), nullptr);
                      });
 
     // ADR-1006: what is left of the included amounts.

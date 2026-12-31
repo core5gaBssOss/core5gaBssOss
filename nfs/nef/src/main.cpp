@@ -243,6 +243,7 @@
 #include "TS29591_Nnef_VFLInference.hpp"
 #include "TS29591_Nnef_VFLTraining.hpp"
 #include "analytics_exposure.hpp"
+#include "consent.hpp"
 #include "ims_events.hpp"
 #include "influence.hpp"
 #include "li_poi.hpp"
@@ -988,6 +989,13 @@ int main() {
     if (!charging_settings.has_value()) {
         nf_config::fatal("nef: exposure_charging: " + charging_settings.error());
     }
+    // ADR-1065: whether a customer agrees to be located.
+    const auto consent_settings = config.value("location_consent", json::object());
+    nef::Consent consent(
+        {.for_location = consent_settings.value("required", false),
+         .edge_servers = consent_settings.value("edge_servers", std::set<std::string>{})},
+        influence,
+        udm_base_url);
     // Whom an AF identifier belongs to.
     // ADR-1063: who may ask for the identifier of a phone, by the NF instance ID in the token.
     const auto ue_identity_callers = config.value("ue_identity_callers", std::set<std::string>{});
@@ -7834,7 +7842,12 @@ int main() {
     server.add_route(
         "POST",
         "/nnef-callback/v1/monitoring-notify/{afId}/{subscriptionId}",
-        [&af_monitoring_subs, &notify_af, self_base_url](const sbi_core::http2::Request& req) {
+        [&af_monitoring_subs,
+         &notify_af,
+         &consent,
+         &end_monitoring,
+         &influence_worker,
+         self_base_url](const sbi_core::http2::Request& req) {
             // Deliberately NOT bearer-checked: the caller here is UDM over mTLS, and this URI is
             // one NEF generated and handed out itself. Requiring an OAuth2 token would mean UDM's
             // event-exposure path needing an NEF-scoped token it has no reason to hold.
@@ -7882,6 +7895,60 @@ int main() {
             }
             sbi_core::http2::Response accepted;
             accepted.status = 204;
+            const auto has_place = [](const sbi_gen::MonitoringEventReport& one) {
+                return one.locationInfo.has_value();
+            };
+            if (consent.asked() && std::ranges::any_of(plan.reports, has_place)) { // ADR-1065
+                // The phone that is followed at the UDM, whatever the AF has changed since.
+                const auto followed = af_monitoring_subs.ee_subscription(af_id, sub_id);
+                const auto gpsi =
+                    followed.has_value()
+                        ? followed->first
+                        : af_target_to_gpsi(
+                              subscription->get<sbi_gen::MonitoringEventSubscription>())
+                              .value_or(std::string{});
+                const auto caller = af_monitoring_subs.consumer(af_id, sub_id);
+                const auto given = consent.to_location(gpsi, caller);
+                if (given != true) {
+                    std::erase_if(plan.reports, has_place);
+                    spdlog::warn("nef: a place is not told to AF {}: {}",
+                                 af_id,
+                                 given.has_value() ? "the customer does not agree"
+                                                   : "the UDM does not say whether the customer "
+                                                     "agrees");
+                }
+                if (given == false) { // TS 29.522 4.4.2: the AF learns it, the UE is not followed
+                    json revoked{{"ucPurpose", consent.purpose_of(caller)}};
+                    if (gpsi.starts_with("msisdn-")) {
+                        revoked["msisdn"] = gpsi.substr(7);
+                    } else if (gpsi.starts_with("extid-")) {
+                        revoked["externalId"] = gpsi.substr(6);
+                    }
+                    const auto to = subscription->value("revocationNotifUri", std::string{});
+                    if (!influence_worker.try_post([&notify_af,
+                                                    &end_monitoring,
+                                                    followed,
+                                                    af_id,
+                                                    to,
+                                                    told = json{{"subscriptionId", sub_id},
+                                                                {"consentsRevoked", {revoked}}}] {
+                            if (followed.has_value()) {
+                                end_monitoring(followed->first, followed->second);
+                            }
+                            if (!to.empty()) {
+                                notify_af(af_id,
+                                          kAfMonitoringEventApiRoot,
+                                          to,
+                                          told.dump(),
+                                          "consent taken back",
+                                          /*has_result=*/false);
+                            }
+                        })) {
+                        spdlog::warn("nef: too much to do, a phone is followed until its next "
+                                     "report");
+                    }
+                }
+            }
             if (plan.reports.empty()) {
                 return accepted;
             }
@@ -8226,6 +8293,7 @@ int main() {
          &monitor_slice,
          &monitor_area,
          &end_monitoring,
+         &consent,
          nsacf_base_url,
          amf_base_urls,
          udm_base_url,
@@ -8258,6 +8326,33 @@ int main() {
 
             const auto af_id = req.path_params.at("scsAsId");
             json j = *body;
+            if (consent.asked() && *ee_event == sbi_gen::EventType_Nudm_EE::LOCATION_REPORTING) {
+                if (const auto refused = consent.refused_edge_server(req.token_sub, j)) {
+                    return sbi_core::http2::problem_response(
+                        refused->first,
+                        refused->first == 403 ? "Forbidden" : "Bad Request",
+                        "an edge server must take the news that a customer no longer agrees "
+                        "(UserConsentRevocation, revocationNotifUri)",
+                        refused->second);
+                }
+                if (const auto who = af_target_to_gpsi(*body); who.has_value()) {
+                    const auto given = consent.to_location(*who, req.token_sub);
+                    if (!given.has_value()) {
+                        return sbi_core::http2::problem_response(
+                            502,
+                            "Bad Gateway",
+                            "the UDM does not say whether the customer agrees",
+                            "INBOUND_SERVER_ERROR");
+                    }
+                    if (!*given) {
+                        return sbi_core::http2::problem_response(
+                            403,
+                            "Forbidden",
+                            "the customer does not agree to be located",
+                            "USER_CONSENT_NOT_GRANTED");
+                    }
+                }
+            }
             // ADR-0538: TS 29.522 4.4.2 -- the NEF may determine the monitoring expiry by
             // operator policy, taking the requested one into account.
             confirm_expiry(j, "/monitorExpireTime");

@@ -30,6 +30,9 @@ sbi_core::http2::Response order_not_found();
 // No shared balance of that name (ADR-0987).
 sbi_core::http2::Response company_not_found();
 
+// The UDR does not take or show it (ADR-1065).
+sbi_core::http2::Response udr_unavailable();
+
 // No purse of that name (ADR-1002).
 sbi_core::http2::Response purse_not_found();
 

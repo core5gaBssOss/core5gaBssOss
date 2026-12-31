@@ -34,6 +34,7 @@ CREATE TABLE nef.setting (
     amf_base_urls_set boolean NOT NULL DEFAULT false,
     application_functions_set boolean NOT NULL DEFAULT false,
     ue_identity_callers_set boolean NOT NULL DEFAULT false,
+    location_consent_set boolean NOT NULL DEFAULT false,
     signed_location_reports_set boolean NOT NULL DEFAULT false,
     signed_location_reports_enabled boolean,
     signed_location_reports_issuer text,
@@ -181,6 +182,20 @@ CREATE TABLE nef.value (
 CREATE TABLE nef.ue_identity_callers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES nef.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.location_consent (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.setting(id) ON DELETE CASCADE,
+    required boolean,
+    edge_servers_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nef.edge_servers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.location_consent(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)

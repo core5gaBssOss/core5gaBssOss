@@ -41,6 +41,10 @@
   ],
   "application_functions": {},
   "ue_identity_callers": [],
+  "location_consent": {
+    "required": false,
+    "edge_servers": []
+  },
   "signed_location_reports": {
     "enabled": false,
     "issuer": "nef.operator.test",
