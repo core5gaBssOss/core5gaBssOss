@@ -1,11 +1,15 @@
 // ADR-1053: the settings of the functions in PostgreSQL tables. Needs an empty database:
 //   NODE_CONFIG_TEST_DATABASE_URL (the schema common and one for each function are made in it).
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <pqxx/pqxx>
+#include <ranges>
 #include <sstream>
+#include <string>
+#include <vector>
 
 #include "../../bss/node-config/src/settings_tables.hpp"
 #include "node_config_memory.hpp"
@@ -44,28 +48,52 @@ struct SettingsInTables : ::testing::Test {
         // ctest runs several tests at once: one after the other has the database.
         turn.emplace(url);
         pqxx::nontransaction(*turn).exec("SELECT pg_advisory_lock(1053)");
-        // The 800 tables are made once for each state of the file, and emptied for each test.
-        const auto ddl = text_of("deploy/db/migrations/settings/0001-settings.sql");
-        const auto state = "test:" + node_config::sha256_hex(ddl);
-        pqxx::connection db(url);
-        pqxx::work txn(db);
-        if (txn.exec("SELECT obj_description(to_regnamespace('common'), 'pg_namespace') = $1",
-                     pqxx::params{state})
-                .one_field()
-                .as<bool>(false)) {
-            txn.exec("DELETE FROM common.node; DELETE FROM common.history");
-        } else {
-            txn.exec("SET client_min_messages = warning");
-            for (std::size_t at = 0;
-                 (at = ddl.find("\nCREATE SCHEMA ", at)) != std::string::npos;) {
-                at += std::string_view("\nCREATE SCHEMA ").size();
-                txn.exec("DROP SCHEMA IF EXISTS " + ddl.substr(at, ddl.find(';', at) - at) +
-                         " CASCADE");
-            }
-            txn.exec(ddl);
-            txn.exec("COMMENT ON SCHEMA common IS " + txn.quote(state));
+        // The tables are made once for each state of the files, and emptied for each test.
+        std::vector<std::filesystem::path> files;
+        for (const auto& file : std::filesystem::directory_iterator(
+                 std::string(SOURCE_ROOT) + "/deploy/db/migrations/settings")) {
+            files.push_back(file.path());
         }
-        txn.commit();
+        std::ranges::sort(files);
+        std::vector<std::string> ddl;
+        std::string all;
+        for (const auto& file : files) {
+            ddl.push_back(text_of("deploy/db/migrations/settings/" + file.filename().string()));
+            all += ddl.back();
+        }
+        const auto state = "test:" + node_config::sha256_hex(all);
+        pqxx::connection db(url);
+        const auto run = [&db](const std::string& sql) {
+            pqxx::work txn(db);
+            txn.exec(sql);
+            txn.commit();
+        };
+        bool made = false;
+        {
+            pqxx::nontransaction txn(db);
+            made =
+                txn.exec("SELECT obj_description(to_regnamespace('common'), 'pg_namespace') = $1",
+                         pqxx::params{state})
+                    .one_field()
+                    .as<bool>(false);
+        }
+        if (made) {
+            run("DELETE FROM common.node; DELETE FROM common.history");
+        } else {
+            run("SET client_min_messages = warning");
+            // Each file is a transaction, as in scripts/db/migrate.py. "common" is first and is
+            // dropped last: until then a run that was stopped is not taken for a finished one.
+            for (const auto& text : ddl | std::views::reverse) {
+                const auto at =
+                    text.find("CREATE SCHEMA ") + std::string_view("CREATE SCHEMA ").size();
+                run("DROP SCHEMA IF EXISTS " + text.substr(at, text.find(';', at) - at) +
+                    " CASCADE");
+            }
+            for (const auto& text : ddl) {
+                run(text);
+            }
+            run("COMMENT ON SCHEMA common IS '" + state + "'");
+        }
         tables.emplace(url, test_ring());
         nodes.emplace(store, test_ring(), [] { return 1'000'000; }, &*tables);
     }

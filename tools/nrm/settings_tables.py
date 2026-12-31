@@ -2,7 +2,7 @@
 """The settings of a function as normalized tables, and how its document is taken apart and put together (ADR-1053).
 
   settings_tables.py check postgresql://... amf smf ...   the shipped settings go through real tables and come back the same
-  settings_tables.py write [--check]                      the migration and the mapping that node-config is built with
+  settings_tables.py write [--check]                      the migrations and the mapping that node-config is built with
 
 A table has: name, parent, many (a row for each entry), and members: document key -> what holds it
   {"column": c}      a value; "secret": what the console's schemas call a credential, sealed by node-config
@@ -20,11 +20,14 @@ from config_model import INLINE, console_schemas, kind, resolve, snake  # noqa: 
 
 ROOT = Path(__file__).resolve().parents[2]
 OWN_FILE = {"node-config"}  # it cannot ask itself
-MIGRATION = ROOT / "deploy/db/migrations/settings/0001-settings.sql"
+# One file, so one transaction, for each function: all the tables together need more locks than a
+# PostgreSQL with its default settings has.
+MIGRATIONS = ROOT / "deploy/db/migrations/settings"
 MAPPING = ROOT / "bss/node-config/src/tables.json"
-COMMON = """-- ADR-1053: the settings of the functions, written by node-config alone. Made by
+HEAD = """-- ADR-1053: the settings of the functions, written by node-config alone. Made by
 -- tools/nrm/settings_tables.py write from the console's schemas; do not edit.
-CREATE SCHEMA common;
+"""
+COMMON = HEAD + """CREATE SCHEMA common;
 CREATE TABLE common.node (
     node text PRIMARY KEY,
     component text NOT NULL,
@@ -272,10 +275,21 @@ def check(url, functions):
     return bad
 
 
+def migrations(tables):
+    """File -> text. A function keeps the number that it has; a new one gets the next."""
+    numbers = {p.stem[5:]: int(p.name[:4]) for p in MIGRATIONS.glob("[0-9][0-9][0-9][0-9]-*.sql")}
+    out = {MIGRATIONS / "0001-common.sql": COMMON}
+    numbers["common"] = 1
+    for function, t in tables.items():
+        number = numbers.setdefault(function, max(numbers.values()) + 1)
+        out[MIGRATIONS / f"{number:04d}-{function}.sql"] = f"{HEAD}{t.sql(snake(function))}"
+    return out
+
+
 def write(only_check):
     schemas = console_schemas()
     tables = {f: Tables(f, schemas[f]) for f in sorted(schemas) if f not in OWN_FILE}
-    wanted = {MIGRATION: COMMON + "".join(f"\n{t.sql(snake(f))}" for f, t in tables.items()),
+    wanted = {**migrations(tables),
               MAPPING: json.dumps({f: t.mapping() for f, t in tables.items()}, indent=0, separators=(",", ":")) + "\n"}
     old = [p for p, text in wanted.items() if not p.is_file() or p.read_text() != text]
     for p in old:

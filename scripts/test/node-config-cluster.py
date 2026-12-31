@@ -127,7 +127,8 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         until('PostgreSQL answers', lambda: sql('SELECT 1') == '1', 30)
         check('it has the tables of the settings',
-              sql((SOURCE / 'deploy/db/migrations/settings/0001-settings.sql').read_text()) is not None)
+              all(sql(p.read_text()) is not None
+                  for p in sorted((SOURCE / 'deploy/db/migrations/settings').glob('*.sql'))))
         endpoints = [f'https://127.0.0.1:{c}' for c, _ in MEMBERS]
         for i, port in enumerate(SERVICES):
             config = json.loads((SOURCE / 'config/node-config.json').read_text())
