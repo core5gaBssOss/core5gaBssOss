@@ -56,7 +56,7 @@ if [ -n "$(sql "SHOW ROUTINE LOAD FOR cdr_from_event_bus" 2>/dev/null)" ]; then
     exit 1
 fi
 echo "cdr key: rating_group becomes part of the key"
-sed "s/^CREATE TABLE IF NOT EXISTS cdr (/CREATE TABLE IF NOT EXISTS $new (/" "$schema" | "${client[@]}" "$db"
+sed "s/^CREATE TABLE IF NOT EXISTS cdr (/CREATE TABLE IF NOT EXISTS $new (/; s/^ALTER TABLE cdr SET/ALTER TABLE $new SET/" "$schema" | "${client[@]}" "$db"
 has_key "$new" || { echo "cdr key: $schema does not make the new table" >&2; exit 1; }
 copy cdr "$new"
 sql "ALTER TABLE cdr REPLACE WITH TABLE $new PROPERTIES ('swap' = 'true')"

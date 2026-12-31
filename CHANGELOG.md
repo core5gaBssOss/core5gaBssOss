@@ -152,6 +152,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- A database without traffic for more than a week makes its daily partitions again, and Doris no longer reads the whole CDR table for its statistics
+  ([ADR-1034](docs/decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md)).
 - The upgrade from v0.4.0, the way back and the second upgrade are run for real, and eleven faults are corrected; five of them would
   have stopped a new Compose lab too: nodes with a hyphen in their name had no settings, the CHF ended at its start, Keycloak could not read
   its key, OpenBao could not read its own, and a restart of OpenBao stopped the lab
