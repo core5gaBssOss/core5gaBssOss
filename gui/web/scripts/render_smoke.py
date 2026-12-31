@@ -295,6 +295,30 @@ def change(page, posted: list, problems: list[str]) -> None:
     page.wait_for_selector("text=Sent. A second person decides under Approvals.")
     if posted != [("/api/config/amf", {"content": {**shipped("amf")["content"], "amf_set_id": 5}, "reason": "a second set"})]:
         problems.append(f"changed setting: {str(posted)[:300]}")
+    # The browser drops its requests when the computer's network changes: a list is read again, and
+    # nobody is told that a change was not made when it may have been.
+    lost: list = []
+
+    def lose(route):
+        lost.append(route.request.method)
+        return route.abort("connectionreset") if lost.count(route.request.method) == 1 else route.fallback()
+
+    page.route("**/api/products", lose)
+    page.goto("https://oam.test/#/products")
+    page.wait_for_selector("td:has-text('Old plan')")
+    page.unroute("**/api/products", lose)
+    if len(lost) < 2:
+        problems.append("the list of products was not read again")
+    page.route("**/api/config/amf", lambda r: r.abort("connectionreset") if r.request.method == "POST" else r.fallback())
+    page.goto("https://oam.test/#/nf/amf/find/amf_set_id")
+    page.locator("input[id*='amf_set_id']").fill("6")
+    page.get_by_label("Change reason *").fill("lost")
+    page.get_by_role("button", name="Submit change for approval").click()
+    page.locator("strong", has_text="it may have been carried out").wait_for()
+    page.unroute("**/api/config/amf")
+    page.get_by_role("button", name="Discard").click()
+    for _ in range(2):  # the two losses that this test makes
+        problems.remove("console.error: Failed to load resource: net::ERR_CONNECTION_RESET")
     # From a function to a new product for its service.
     page.goto("https://oam.test/#/nf/uae/products")
     page.locator(".chip", has_text="Drone traffic").get_by_role("button", name="New product").click()

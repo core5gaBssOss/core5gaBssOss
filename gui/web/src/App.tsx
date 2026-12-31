@@ -176,7 +176,7 @@ function Console({ me }: { me: Me }) {
                             className={area === 'nf' && second === f.id ? 'nf active' : 'nf'}
                             title={f.title}
                           >
-                            <i className={`dot ${states.get(f.id) ?? 'never'}`} />
+                            <i className={`dot ${states.get(f.id) ?? 'unknown'}`} />
                             <span>{f.name}</span>
                             <small>{f.title}</small>
                           </a>

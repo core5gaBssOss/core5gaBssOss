@@ -27,8 +27,8 @@ function Outcome({ r }: { r: ApiResult | null }) {
   const said = r.status === 202 ? 'Proposed. A second person decides under Approvals.' : r.ok ? 'Done.' : String(body.detail ?? body.title ?? 'Refused.');
   return (
     <div className={r.ok ? 'result ok' : 'result err'}>
-      <strong>{said}</strong> (HTTP {r.status})
-      <pre>{JSON.stringify(r.body, null, 2)}</pre>
+      <strong>{said}</strong> {r.status !== 0 && `(HTTP ${r.status})`}
+      {r.status !== 0 && <pre>{JSON.stringify(r.body, null, 2)}</pre>}
     </div>
   );
 }

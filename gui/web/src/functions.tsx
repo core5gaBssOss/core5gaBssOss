@@ -50,7 +50,7 @@ function Answer({ r }: { r: ApiResult | null }) {
   const body = (r.body ?? {}) as { detail?: string; title?: string; validationErrors?: string[] };
   return (
     <div className={r.ok ? 'result ok' : 'result err'} role={r.ok ? 'status' : 'alert'}>
-      <strong>{r.ok ? 'Sent. A second person decides under Approvals.' : `Not sent: ${body.detail ?? body.title ?? `HTTP ${r.status}`}`}</strong>
+      <strong>{r.ok ? 'Sent. A second person decides under Approvals.' : `${r.status === 0 ? '' : 'Not sent: '}${body.detail ?? body.title ?? `HTTP ${r.status}`}`}</strong>
       {body.validationErrors && (
         <ul>
           {body.validationErrors.map((e) => (
