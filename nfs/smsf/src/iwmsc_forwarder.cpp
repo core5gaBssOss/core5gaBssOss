@@ -1,6 +1,7 @@
 #include "iwmsc_forwarder.hpp"
 
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/nf_service.hpp"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -28,7 +29,7 @@ sms_core::RpMessage rp_error(std::uint8_t message_reference, std::uint8_t cause)
 }
 
 // The niwmsc-smservice base URL of the first SMS-IWMSC in a SearchResult (TS 29.510), from its
-// NFService ipEndPoints, else the NF profile's fqdn / first ipv4Address with the service scheme.
+// name or else its address (sbi_core/nf_service.hpp).
 std::optional<std::string> iwmsc_base_from(const json& search_result) {
     const auto it = search_result.find("nfInstances");
     if (it == search_result.end() || !it->is_array()) {
@@ -43,21 +44,8 @@ std::optional<std::string> iwmsc_base_from(const json& search_result) {
             if (!svc.is_object() || svc.value("serviceName", std::string{}) != "niwmsc-smservice") {
                 continue;
             }
-            const auto scheme = svc.value("scheme", std::string{"https"});
-            if (const auto eps = svc.find("ipEndPoints");
-                eps != svc.end() && eps->is_array() && !eps->empty()) {
-                const auto& ep = (*eps)[0];
-                if (ep.contains("ipv4Address") && ep.contains("port")) {
-                    return scheme + "://" + ep.at("ipv4Address").get<std::string>() + ":" +
-                           std::to_string(ep.at("port").get<int>());
-                }
-            }
-            if (inst.contains("fqdn")) {
-                return scheme + "://" + inst.at("fqdn").get<std::string>();
-            }
-            if (const auto addrs = inst.find("ipv4Addresses");
-                addrs != inst.end() && addrs->is_array() && !addrs->empty()) {
-                return scheme + "://" + (*addrs)[0].get<std::string>();
+            if (auto root = sbi_core::nrf::service_api_root(inst, svc)) {
+                return root;
             }
         }
     }

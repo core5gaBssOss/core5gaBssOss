@@ -48,6 +48,7 @@
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -282,7 +283,7 @@ void run_nrf_lifecycle(const std::string& instance_id,
         put.headers.emplace(
             sbi_core::headers::kSenderTimestamp,
             sbi_core::headers::format_sender_timestamp(std::chrono::system_clock::now()));
-        put.body = profile.dump();
+        put.body = sbi_core::nrf::registered_profile(profile).dump();
         const auto r = http_client.send(put);
         registered = r && (r->status == 200 || r->status == 201);
         if (registered) {

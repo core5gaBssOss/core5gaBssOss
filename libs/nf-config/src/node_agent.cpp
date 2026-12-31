@@ -258,7 +258,7 @@ std::string node_name(const std::string& service, const std::string& file) {
     return stem.starts_with(service + "-") ? stem : service;
 }
 
-namespace {
+namespace {} // namespace
 
 std::string variable_of(const std::string& service, const std::string& key) {
     auto out = service + "_" + key;
@@ -268,10 +268,9 @@ std::string variable_of(const std::string& service, const std::string& key) {
     return out;
 }
 
-} // namespace
-
 bool is_local(const std::string& setting) {
-    static constexpr std::array<std::string_view, 8> kLocal{"port",
+    static constexpr std::array<std::string_view, 9> kLocal{"port",
+                                                            "advertised_fqdn",
                                                             "advertised_ipv4",
                                                             "advertised_ipv6",
                                                             "bind_address",

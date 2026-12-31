@@ -18,9 +18,21 @@ nlohmann::json service_entry(const std::string& name,
                              const std::string& ipv4,
                              std::uint16_t port);
 
-// The apiRoot of `service` of `profile`: its scheme, its host (the service's FQDN or end point,
-// else the profile's), its port (absent: the scheme's default) and its apiPrefix.
+// The apiRoot of someone who has given a name and end points. The name goes first: a certificate
+// has the name, and with https TS 29.510 6.1.6.2.2 NOTE 1 lets the target URI be made with nothing
+// else. The port is the end point's (6.1.6.2.5 NOTE 4; absent: the scheme's default). Without a
+// name it is the end point's address, else `otherwise`.
+std::optional<std::string> api_root(const std::string& scheme,
+                                    const std::string& fqdn,
+                                    const nlohmann::json& end_points,
+                                    const std::string& otherwise);
+
+// The apiRoot of `service` of `profile`, with its apiPrefix. The service's own FQDN goes before the
+// profile's, and the profile's address is the last choice.
 std::optional<std::string> service_api_root(const nlohmann::json& profile,
                                             const nlohmann::json& service);
+
+// The PCF that a PcfBinding or PcfForUeInfo (TS 29.521) names: pcfFqdn, pcfIpEndPoints.
+std::optional<std::string> pcf_api_root(const nlohmann::json& binding);
 
 } // namespace sbi_core::nrf

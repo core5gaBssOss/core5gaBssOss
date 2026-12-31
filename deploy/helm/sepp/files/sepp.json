@@ -5,6 +5,15 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9494",
   "nrf_base_url": "https://nrf:7777",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "fqdn": "sepp.5gc.mnc001.mcc001.3gppnetwork.org",
   "cert_path": "sepp/cert.pem",
   "key_path": "sepp/key.pem",

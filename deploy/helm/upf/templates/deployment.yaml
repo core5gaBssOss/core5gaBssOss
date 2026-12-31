@@ -34,6 +34,10 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: UPF_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "upf" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
           ports:
             - name: sbi
               containerPort: {{ $cfg.port }}

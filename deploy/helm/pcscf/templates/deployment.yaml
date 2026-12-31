@@ -40,6 +40,10 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: PCSCF_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "pcscf" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
           ports:
             - name: sbi # the PCF's N5 termination requests (ADR-0838)
               containerPort: 7831

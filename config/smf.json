@@ -17,6 +17,16 @@
   "sepp_base_url": "",
   "inter_plmn_api_root": "",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "advertised_fqdn": "",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "told_parameters": {
     "chf_base_url": "https://127.0.0.1:7784",
     "rules": []

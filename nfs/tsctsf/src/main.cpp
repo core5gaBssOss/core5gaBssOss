@@ -40,6 +40,8 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -192,7 +194,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         put.headers.emplace(
             sbi_core::headers::kSenderTimestamp,
             sbi_core::headers::format_sender_timestamp(std::chrono::system_clock::now()));
-        put.body = profile.dump();
+        put.body = sbi_core::nrf::registered_profile(profile).dump();
         if (const auto r = http_client.send(put); r && (r->status == 200 || r->status == 201)) {
             spdlog::info("tsctsf: registered with NRF (HTTP {})", r->status);
             // ADR-0499: a token refused before NFRegister is asked for again now.
@@ -361,20 +363,6 @@ int main() {
         return b.is_object() ? std::optional{b} : std::nullopt;
     };
 
-    const auto pcf_base_of = [](const json& binding) -> std::optional<std::string> {
-        if (binding.contains("pcfIpEndPoints") && !binding.at("pcfIpEndPoints").empty()) {
-            const auto& ep = binding.at("pcfIpEndPoints").at(0);
-            if (ep.contains("ipv4Address")) {
-                return "https://" + ep.at("ipv4Address").get<std::string>() + ":" +
-                       std::to_string(ep.value("port", 443));
-            }
-        }
-        if (binding.contains("pcfFqdn")) {
-            return "https://" + binding.at("pcfFqdn").get<std::string>();
-        }
-        return std::nullopt;
-    };
-
     const auto url_encode = [](const std::string& s) {
         std::string out;
         for (const unsigned char c : s) {
@@ -529,7 +517,7 @@ int main() {
             Context ctx;
             ctx.data = json(body);
             for (const auto& binding : bindings) {
-                const auto pcf = pcf_base_of(binding);
+                const auto pcf = sbi_core::nrf::pcf_api_root(binding);
                 if (!pcf) {
                     continue;
                 }

@@ -40,6 +40,9 @@ spec:
             capabilities:
               drop: [ALL]
           env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: MFAF_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "mfaf" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
             # The address the NF registers in the NRF: the pod IP, known only at runtime
             # (files/mfaf.json has no advertised_ipv4, so a missing value fails fast).
             - name: MFAF_ADVERTISED_IPV4

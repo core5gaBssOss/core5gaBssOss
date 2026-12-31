@@ -26,34 +26,54 @@ json service_entry(const std::string& name,
             {"ipEndPoints", {{{"ipv4Address", ipv4}, {"transport", "TCP"}, {"port", port}}}}};
 }
 
-std::optional<std::string> service_api_root(const json& profile, const json& service) {
-    const auto scheme = text(service, "scheme");
-    std::string host = text(service, "fqdn");
+std::optional<std::string> api_root(const std::string& scheme,
+                                    const std::string& fqdn,
+                                    const json& end_points,
+                                    const std::string& otherwise) {
+    std::string host = fqdn;
     std::int64_t port = scheme == "http" ? 80 : 443; // TS 29.510 6.1.6.2.5: absent, the default
-    if (const auto points = service.find("ipEndPoints"); points != service.end() &&
-                                                         points->is_array() && !points->empty() &&
-                                                         points->front().is_object()) {
-        if (const auto p = points->front().find("port");
-            p != points->front().end() && p->is_number_integer()) {
+    if (end_points.is_array() && !end_points.empty() && end_points.front().is_object()) {
+        const auto& point = end_points.front();
+        if (const auto p = point.find("port"); p != point.end() && p->is_number_integer()) {
             port = p->get<std::int64_t>();
         }
         if (host.empty()) {
-            host = text(points->front(), "ipv4Address");
+            host = text(point, "ipv4Address");
+        }
+        if (const auto v6 = text(point, "ipv6Address"); host.empty() && !v6.empty()) {
+            host = "[" + v6 + "]";
         }
     }
     if (host.empty()) {
-        host = text(profile, "fqdn");
-    }
-    if (host.empty()) {
-        if (const auto all = profile.find("ipv4Addresses");
-            all != profile.end() && all->is_array() && !all->empty() && all->front().is_string()) {
-            host = all->front().get<std::string>();
-        }
+        host = otherwise;
     }
     if (host.empty() || scheme.empty()) {
         return std::nullopt;
     }
-    return scheme + "://" + host + ":" + std::to_string(port) + text(service, "apiPrefix");
+    return scheme + "://" + host + ":" + std::to_string(port);
+}
+
+std::optional<std::string> service_api_root(const json& profile, const json& service) {
+    auto name = text(service, "fqdn");
+    if (name.empty()) {
+        name = text(profile, "fqdn");
+    }
+    std::string address;
+    if (const auto all = profile.find("ipv4Addresses");
+        all != profile.end() && all->is_array() && !all->empty() && all->front().is_string()) {
+        address = all->front().get<std::string>();
+    }
+    auto root = api_root(
+        text(service, "scheme"), name, service.value("ipEndPoints", json::array()), address);
+    if (root) {
+        *root += text(service, "apiPrefix");
+    }
+    return root;
+}
+
+std::optional<std::string> pcf_api_root(const json& binding) {
+    return api_root(
+        "https", text(binding, "pcfFqdn"), binding.value("pcfIpEndPoints", json::array()), "");
 }
 
 } // namespace sbi_core::nrf

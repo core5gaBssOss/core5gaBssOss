@@ -46,6 +46,9 @@ spec:
             capabilities:
               drop: [ALL]
           env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: AMF_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "amf" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
             # The address AMF registers in the NRF and puts in its callback URIs: the pod IP, known
             # only at runtime (files/amf.json has no advertised_ipv4, so a missing value fails fast).
             - name: AMF_ADVERTISED_IPV4

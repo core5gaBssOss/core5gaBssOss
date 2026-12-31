@@ -1,5 +1,6 @@
 #include "media_policy.hpp"
 
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/uri.hpp"
 
 #include <spdlog/spdlog.h>
@@ -242,15 +243,7 @@ std::optional<std::string> PolicyClient::find_pcf(http2::Client& client, const s
         return std::nullopt;
     }
     try {
-        for (const auto& point : binding.value("pcfIpEndPoints", json::array())) {
-            if (point.contains("ipv4Address")) {
-                return "https://" + point.at("ipv4Address").get<std::string>() + ":" +
-                       std::to_string(point.value("port", 443));
-            }
-        }
-        if (binding.contains("pcfFqdn")) {
-            return "https://" + binding.at("pcfFqdn").get<std::string>();
-        }
+        return sbi_core::nrf::pcf_api_root(binding);
     } catch (const json::exception& error) {
         spdlog::warn("pcscf: PcfBinding not understood: {}", error.what());
     }

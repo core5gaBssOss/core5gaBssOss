@@ -1,6 +1,7 @@
 #include "ee_relay.hpp"
 
 #include "sbi_core/datetime.hpp"
+#include "sbi_core/nf_service.hpp"
 
 #include <algorithm>
 
@@ -210,17 +211,10 @@ std::optional<std::string> nupf_ee_base(const json& search_result, const std::st
             if (svc.value("serviceName", std::string{}) != "nupf-ee") {
                 continue;
             }
-            const auto eps = svc.find("ipEndPoints");
-            if (eps == svc.end() || !eps->is_array() || eps->empty()) {
+            const auto base = sbi_core::nrf::service_api_root(inst, svc);
+            if (!base) {
                 continue;
             }
-            const auto& ep = (*eps)[0];
-            if (!ep.contains("ipv4Address") || !ep.contains("port")) {
-                continue;
-            }
-            const auto base = svc.value("scheme", std::string{"https"}) + "://" +
-                              ep.at("ipv4Address").get<std::string>() + ":" +
-                              std::to_string(ep.at("port").get<int>());
             const auto addrs = inst.find("ipv4Addresses");
             if (!upf_ip.empty() && addrs != inst.end() && addrs->is_array() &&
                 std::find(addrs->begin(), addrs->end(), upf_ip) != addrs->end()) {

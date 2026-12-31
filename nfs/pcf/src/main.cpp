@@ -125,6 +125,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
@@ -482,7 +483,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         put_req.headers.emplace(
             sbi_core::headers::kSenderTimestamp,
             sbi_core::headers::format_sender_timestamp(std::chrono::system_clock::now()));
-        put_req.body = profile.dump();
+        put_req.body = sbi_core::nrf::registered_profile(profile).dump();
 
         auto put_resp = http_client.send(put_req);
         if (put_resp.has_value() && (put_resp->status == 200 || put_resp->status == 201)) {
@@ -902,7 +903,11 @@ int main() {
                  json{{"asTimeDisParam", update->param}});
     };
     json own_address{
-        {"pcfIpEndPoints", json::array({{{"ipv4Address", profile_ipv4}, {"port", port}}})}};
+        {"pcfIpEndPoints",
+         json::array({{{"ipv4Address", profile_ipv4}, {"transport", "TCP"}, {"port", port}}})}};
+    if (const auto name = sbi_core::nrf::own_fqdn(); !name.empty()) {
+        own_address["pcfFqdn"] = name;
+    }
     pcf::SpendingLimitTrackingStore spending_limit_tracking;
     pcf::AppSessionStore app_sessions;
     pcf::AppSessionBindings app_bindings; // ADR-0526
@@ -1221,22 +1226,6 @@ int main() {
             return bsf_ue_client.send(req);
         },
         "pcf-ue-bindings");
-    const auto own_end_points = [&]() {
-        const auto scheme = self_base_url.find("://");
-        const auto host =
-            scheme == std::string::npos ? self_base_url : self_base_url.substr(scheme + 3);
-        const auto colon = host.rfind(':');
-        int pcf_port = 443;
-        if (colon != std::string::npos) {
-            try {
-                pcf_port = std::stoi(host.substr(colon + 1));
-            } catch (const std::exception&) {
-                spdlog::warn("pcf: self_base_url {} has no numeric port", self_base_url);
-            }
-        }
-        return json::array({json{
-            {"ipv4Address", host.substr(0, colon)}, {"transport", "TCP"}, {"port", pcf_port}}});
-    };
     const auto register_binding = [&](const std::string& sm_policy_id,
                                       const sbi_gen::SmPolicyContextData& ctx) {
         if (bsf_base_url.empty() || (!ctx.ipv4Address && !ctx.ipv6AddressPrefix)) {
@@ -1245,8 +1234,8 @@ int main() {
         json binding{{"supi", ctx.supi},
                      {"dnn", ctx.dnn},
                      {"snssai", json(ctx.sliceInfo)},
-                     {"pcfId", pcf_instance_id},
-                     {"pcfIpEndPoints", own_end_points()}};
+                     {"pcfId", pcf_instance_id}};
+        binding.update(own_address);
         if (ctx.ipv4Address) {
             binding["ipv4Addr"] = *ctx.ipv4Address;
         }
@@ -1477,10 +1466,13 @@ int main() {
                     am_policies.put(id, j);
                 }
                 if (given.first && !bsf_base_url.empty()) {
-                    ue_bindings.add_later(body->supi,
-                                          json{{"supi", body->supi},
-                                               {"pcfId", pcf_instance_id},
-                                               {"pcfForUeIpEndPoints", own_end_points()}});
+                    json binding{{"supi", body->supi},
+                                 {"pcfId", pcf_instance_id},
+                                 {"pcfForUeIpEndPoints", own_address.at("pcfIpEndPoints")}};
+                    if (own_address.contains("pcfFqdn")) {
+                        binding["pcfForUeFqdn"] = own_address.at("pcfFqdn");
+                    }
+                    ue_bindings.add_later(body->supi, std::move(binding));
                 }
             }
             am_create_counter->Add(1);

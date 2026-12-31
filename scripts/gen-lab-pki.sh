@@ -104,7 +104,12 @@ extra_sans() {
     if [ "$1" = "nwdaf" ]; then
         # ADR-0517: the MTLF runs the NWDAF binary with this identity (CERTS_DIR/nwdaf/) behind the
         # name nwdaf-mtlf, which the AnLF's mtlf_base_url names and the SBI client verifies.
-        printf ',DNS:nwdaf-mtlf'
+        printf ',DNS:nwdaf-mtlf,DNS:nwdaf-mtlf.%s' "${LAB_DOMAIN}" # ADR-1055: as the NRF tells it
+    fi
+    if [ -n "${LAB_CLUSTER_DOMAIN:-}" ]; then
+        # ADR-1055: the name of its Service in a cluster, which it registers at the NRF.
+        printf ',DNS:%s.%s' "$1" "${LAB_CLUSTER_DOMAIN}"
+        if [ "$1" = "nwdaf" ]; then printf ',DNS:nwdaf-mtlf.%s' "${LAB_CLUSTER_DOMAIN}"; fi
     fi
 }
 

@@ -47,7 +47,7 @@ The settings of the running functions do not pass PostgreSQL, so their traffic d
 
 **Not done:**
 
-- Step 4. `node-config` itself keeps its own file: it cannot ask itself.
+- Step 4, but for its first part, the profile at the NRF (ADR-1055). `node-config` itself keeps its own file: it cannot ask itself.
 - The next release needs migrations that change these tables. The tool writes only the first one; after a release that file may not change.
 - An older version in PostgreSQL than in etcd, for example after a restored backup, takes the one of etcd.
 - Settings changed by an environment variable are in the tables as the program reports them.

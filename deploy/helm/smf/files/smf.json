@@ -17,6 +17,16 @@
   "sepp_base_url": "",
   "inter_plmn_api_root": "",
   "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "smf.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "told_parameters": {
     "chf_base_url": "https://chf:7784",
     "rules": []

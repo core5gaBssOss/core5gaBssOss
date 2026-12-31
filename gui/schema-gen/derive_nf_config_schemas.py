@@ -35,7 +35,8 @@ SEARCH_ROOTS = ["nfs", "bss", "tools"]
 # Components whose directory name differs from the config file's name.
 DIR_OVERRIDES = {"oam-gui-bff": ["gui/bff"], "oam-pm": ["simulators/oam-pm"]}  # ADR-0740
 # Shared readers: keys read by libraries on the NF's behalf (sbi_core::read_tps_limit).
-SHARED_SOURCES = ["libs/sbi-core/src/rate_limit.cpp", "libs/sbi-core/include/sbi_core/rate_limit.hpp"]
+SHARED_SOURCES = ["libs/sbi-core/src/rate_limit.cpp", "libs/sbi-core/include/sbi_core/rate_limit.hpp",
+                  "libs/nf-config/include/nf_config/nf_config.hpp"]
 
 REQUIRE_RE = re.compile(
     r'require<\s*([^>]+?)\s*>\(\s*\w+\s*,\s*"([A-Za-z0-9_]+)"\s*(?:,\s*"([A-Z0-9_]+)")?')

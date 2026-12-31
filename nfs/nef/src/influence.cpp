@@ -1,6 +1,7 @@
 #include "influence.hpp"
 
 #include "sbi_core/json_body.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/uri.hpp"
 
 #include <spdlog/spdlog.h>
@@ -65,24 +66,6 @@ std::string binding_query(const Sub& sub) {
         q += "&snssai=" + encode_query_value(json(*sub.snssai).dump());
     }
     return q;
-}
-
-std::optional<std::string> pcf_of(const json& binding) {
-    if (const auto points = binding.find("pcfIpEndPoints");
-        points != binding.end() && points->is_array() && !points->empty()) {
-        const auto& p = points->at(0);
-        const auto port = std::to_string(p.value("port", 443));
-        if (const auto v4 = text(p, "ipv4Address"); !v4.empty()) {
-            return "https://" + v4 + ":" + port;
-        }
-        if (const auto v6 = text(p, "ipv6Address"); !v6.empty()) {
-            return "https://[" + v6 + "]:" + port;
-        }
-    }
-    if (const auto fqdn = text(binding, "pcfFqdn"); !fqdn.empty()) {
-        return "https://" + fqdn;
-    }
-    return std::nullopt;
 }
 
 json app_session_request(const Sub& sub, const std::string& notif_uri) {
@@ -246,8 +229,9 @@ std::optional<Response> Broker::to_pcf(const std::string& af_id,
             if (!found.has_value()) {
                 return found.error();
             }
-            const auto address = found->at("body").is_object() ? pcf_of(found->at("body"))
-                                                               : std::optional<std::string>{};
+            const auto address = found->at("body").is_object()
+                                     ? sbi_core::nrf::pcf_api_root(found->at("body"))
+                                     : std::optional<std::string>{};
             if (!address.has_value()) { // 204: no PDU session with this address
                 return sbi_core::http2::problem_response(500,
                                                          "Internal Server Error",

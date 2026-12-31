@@ -1,5 +1,7 @@
 #include "peers.hpp"
 
+#include "sbi_core/nf_service.hpp"
+
 #include <spdlog/spdlog.h>
 
 #include <chrono>
@@ -149,11 +151,9 @@ discover(Client& client, const std::string& nrf_base_url, const std::string& own
             nf.service_areas = profile.value("nsacfInfo", json::object())
                                    .value("nsacSaiList", std::vector<std::string>{});
             for (const auto& service : profile.value("nfServices", json::array())) {
-                const auto points = service.value("ipEndPoints", json::array());
-                if (service.value("serviceName", std::string{}) == "nnsacf-nsac" &&
-                    !points.empty()) {
-                    nf.base_url = "https://" + points[0].at("ipv4Address").get<std::string>() +
-                                  ":" + std::to_string(points[0].at("port").get<int>());
+                if (service.value("serviceName", std::string{}) == "nnsacf-nsac") {
+                    nf.base_url =
+                        sbi_core::nrf::service_api_root(profile, service).value_or(nf.base_url);
                 }
             }
             if (nf.instance_id != own_id && !nf.base_url.empty()) {

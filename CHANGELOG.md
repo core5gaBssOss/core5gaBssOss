@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Functions reach each other by name:** each registers its name at the NRF, so the certificates fit in Kubernetes too. Operators set
+  on the console which functions, networks and slices may use a function, without a restart ([ADR-1055](docs/decisions/ADR-1055-functions-are-reached-by-their-names-and-operators-set.md)).
 - **The settings of all functions are in PostgreSQL tables**, with a history on the console of who changed what;
   etcd brings them to the running functions ([ADR-1053](docs/decisions/ADR-1053-the-settings-of-every-function-are-kept-in-postgresql-tables.md)).
 - **Prices by what the radio says:** why a phone connects, its cell or why a connection ends; any parameter of the readable NGAP messages ([ADR-1046](docs/decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md)).

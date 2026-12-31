@@ -1,5 +1,7 @@
 #include "fl_server.hpp"
 
+#include "sbi_core/nf_service.hpp"
+
 #include <algorithm>
 
 #include "fl_client.hpp"
@@ -15,12 +17,8 @@ std::string training_base(const json& profile) {
         if (svc.value("serviceName", "") != "nnwdaf-mlmodeltraining") {
             continue;
         }
-        for (const auto& ep : svc.value("ipEndPoints", json::array())) {
-            if (ep.contains("ipv4Address") && ep.contains("port")) {
-                return svc.value("scheme", "https") + "://" +
-                       ep.at("ipv4Address").get<std::string>() + ":" +
-                       std::to_string(ep.at("port").get<int>());
-            }
+        if (auto root = sbi_core::nrf::service_api_root(profile, svc)) {
+            return *root;
         }
     }
     return {};

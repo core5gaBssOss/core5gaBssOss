@@ -30,7 +30,9 @@ helm_install() { # chart, then arguments for helm
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
 if [ "${SECRETS:-lab}" = lab ]; then
     # Not `apply`: it would keep a copy of each secret in an annotation.
-    scripts/helm/lab-pki-secrets.sh node-config "${nodes[@]}" | kubectl apply --server-side --force-conflicts -n "$NAMESPACE" -f - > /dev/null
+    # ADR-1055: each certificate has the name of its Service too.
+    LAB_CLUSTER_DOMAIN="${LAB_CLUSTER_DOMAIN:-$NAMESPACE.svc.cluster.local}" \
+        scripts/helm/lab-pki-secrets.sh node-config "${nodes[@]}" | kubectl apply --server-side --force-conflicts -n "$NAMESPACE" -f - > /dev/null
 fi
 
 helm_install node-config --wait --timeout 5m

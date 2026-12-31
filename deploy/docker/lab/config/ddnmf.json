@@ -6,6 +6,16 @@
   "advertised_ipv4": "172.30.0.25",
   "metrics_bind_address": "0.0.0.0:9556",
   "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "ddnmf.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "aanf_base_url": "https://aanf:7824",
   "gba_bsf_base_url": "https://gba-bsf:7837",
   "udm_base_url": "https://udm:7780",

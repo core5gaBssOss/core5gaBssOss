@@ -1,6 +1,16 @@
 {
   "metrics_bind_address": "0.0.0.0:9504",
   "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "imsgwf.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "advertised_ipv4": "172.30.0.40",
   "hss_base_url": "https://hss:7828",
   "identity_cache_seconds": 300,

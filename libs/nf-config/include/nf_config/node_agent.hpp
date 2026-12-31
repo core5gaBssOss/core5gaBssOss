@@ -48,6 +48,9 @@ std::string node_name(const std::string& service, const std::string& file);
 // A node's own addresses, and how it finds the node-config service: they stay as its file has them.
 bool is_local(const std::string& setting);
 
+// The environment variable that a setting of `service` can come from: AMF_ADVERTISED_IPV4.
+std::string variable_of(const std::string& service, const std::string& key);
+
 // `initial` with the values of the environment variables <SERVICE>_<KEY> of its keys.
 nlohmann::json with_environment(const std::string& service, nlohmann::json initial);
 

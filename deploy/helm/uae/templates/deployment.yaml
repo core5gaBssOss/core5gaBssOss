@@ -55,6 +55,9 @@ spec:
             periodSeconds: 5
           {{- if .Values.capif.enabled }}
           env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: UAE_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "uae" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
             - name: CAPIF_ENABLED
               value: "true"
             - name: CAPIF_STATE_DIR

@@ -39,6 +39,10 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+          env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: MMSC_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "mmsc" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
           ports:
             - name: mm1
               containerPort: 7844

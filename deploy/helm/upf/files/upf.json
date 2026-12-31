@@ -5,6 +5,16 @@
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9471",
   "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "upf.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "told_parameters": {
     "chf_base_url": "https://chf:7784",
     "rules": []

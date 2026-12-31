@@ -329,12 +329,3 @@ TEST(NefInfluence, NamesOneTargetAndOneKindOfTraffic) {
     EXPECT_TRUE(why({{"anyUeInd", true}}));
     EXPECT_TRUE(why({{"afAppId", "a"}, {"anyUeInd", true}, {"gpsi", "msisdn-1"}}));
 }
-
-TEST(NefInfluence, ThePcfsAddressIsInTheBinding) {
-    using nef::influence::pcf_of;
-    EXPECT_EQ(
-        pcf_of(json::parse(R"({"pcfIpEndPoints": [{"ipv4Address": "10.0.0.3", "port": 7}]})")),
-        "https://10.0.0.3:7");
-    EXPECT_EQ(pcf_of(json{{"pcfFqdn", "pcf.example"}}), "https://pcf.example");
-    EXPECT_FALSE(pcf_of(json::object()));
-}

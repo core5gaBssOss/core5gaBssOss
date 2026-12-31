@@ -45,6 +45,8 @@ CREATE TABLE aanf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -60,6 +62,62 @@ CREATE TABLE aanf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE aanf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE aanf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aanf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aanf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aanf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aanf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aanf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aanf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE aanf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -125,6 +183,8 @@ CREATE TABLE adm.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -134,6 +194,62 @@ CREATE TABLE adm.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE adm.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE adm.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adm.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adm.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adm.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adm.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adm.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE adm.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -188,6 +304,8 @@ CREATE TABLE adrf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -206,6 +324,62 @@ CREATE TABLE adrf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE adrf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE adrf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adrf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adrf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adrf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adrf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adrf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adrf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE adrf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -280,6 +454,8 @@ CREATE TABLE aiotf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -300,6 +476,62 @@ CREATE TABLE aiotf.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE aiotf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE aiotf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aiotf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aiotf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aiotf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aiotf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE aiotf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES aiotf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE aiotf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -402,6 +634,8 @@ CREATE TABLE akma_af.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     aanf_base_url text NOT NULL,
     gba_bsf_base_url text NOT NULL,
@@ -416,6 +650,62 @@ CREATE TABLE akma_af.setting (
     timeout_ms bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE akma_af.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE akma_af.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE akma_af.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE akma_af.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE akma_af.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE akma_af.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE akma_af.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES akma_af.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE akma_af.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -460,6 +750,8 @@ CREATE TABLE amf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -527,6 +819,62 @@ CREATE TABLE amf.setting (
     management_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE amf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE amf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE amf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE amf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE amf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE amf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE amf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES amf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE amf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -769,6 +1117,8 @@ CREATE TABLE ausf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -782,6 +1132,62 @@ CREATE TABLE ausf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE ausf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE ausf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ausf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ausf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ausf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ausf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ausf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ausf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE ausf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -849,6 +1255,8 @@ CREATE TABLE bsf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -856,6 +1264,62 @@ CREATE TABLE bsf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE bsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE bsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE bsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE bsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE bsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE bsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE bsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE bsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -996,6 +1460,8 @@ CREATE TABLE cbcf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -1010,6 +1476,62 @@ CREATE TABLE cbcf.setting (
     max_warnings bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE cbcf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE cbcf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE cbcf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE cbcf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE cbcf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE cbcf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE cbcf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES cbcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE cbcf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1073,6 +1595,8 @@ CREATE TABLE chf.setting (
     visited_networks_set boolean NOT NULL DEFAULT false,
     sepp_certificate_names_set boolean NOT NULL DEFAULT false,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -1144,6 +1668,62 @@ CREATE TABLE chf.visited_networks (
 CREATE TABLE chf.sepp_certificate_names (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES chf.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE chf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE chf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES chf.managed_nf_profile(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)
@@ -1269,6 +1849,8 @@ CREATE TABLE dccf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -1282,6 +1864,62 @@ CREATE TABLE dccf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE dccf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE dccf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dccf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dccf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dccf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dccf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dccf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dccf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE dccf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1333,6 +1971,8 @@ CREATE TABLE dcsf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     hss_base_url text NOT NULL,
@@ -1342,6 +1982,62 @@ CREATE TABLE dcsf.setting (
     answer_time_ms bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE dcsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE dcsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dcsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dcsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dcsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dcsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE dcsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES dcsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE dcsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1388,6 +2084,8 @@ CREATE TABLE ddnmf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     aanf_base_url text NOT NULL,
     gba_bsf_base_url text NOT NULL,
     udm_base_url text NOT NULL,
@@ -1410,6 +2108,62 @@ CREATE TABLE ddnmf.setting (
     max_offset_seconds bigint,
     match_report_max_age_seconds bigint,
     prose_charging_set boolean NOT NULL DEFAULT false
+);
+CREATE TABLE ddnmf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE ddnmf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ddnmf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ddnmf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ddnmf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ddnmf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ddnmf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ddnmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE ddnmf.applications (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1454,6 +2208,8 @@ CREATE TABLE easdf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -1471,6 +2227,62 @@ CREATE TABLE easdf.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE easdf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE easdf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE easdf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE easdf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE easdf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE easdf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE easdf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES easdf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE easdf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1545,6 +2357,8 @@ CREATE TABLE ecs.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,
     self_base_url text NOT NULL,
@@ -1566,6 +2380,62 @@ CREATE TABLE ecs.setting (
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE ecs.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE ecs.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ecs.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ecs.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ecs.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ecs.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ecs.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ecs.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE ecs.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1753,6 +2623,8 @@ CREATE TABLE ees.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     oauth2_required boolean NOT NULL,
@@ -1769,6 +2641,62 @@ CREATE TABLE ees.setting (
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE ees.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE ees.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE ees.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1908,6 +2836,8 @@ CREATE TABLE eir.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -1916,6 +2846,62 @@ CREATE TABLE eir.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE eir.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE eir.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE eir.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE eir.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE eir.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE eir.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE eir.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES eir.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE eir.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1996,6 +2982,8 @@ CREATE TABLE gba_bsf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     oauth2_required boolean,
     ub_bind_address text NOT NULL,
@@ -2013,6 +3001,62 @@ CREATE TABLE gba_bsf.setting (
     nafs_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE gba_bsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE gba_bsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gba_bsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gba_bsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gba_bsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gba_bsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gba_bsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gba_bsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE gba_bsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2089,6 +3133,8 @@ CREATE TABLE gmlc.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -2096,6 +3142,62 @@ CREATE TABLE gmlc.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE gmlc.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE gmlc.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gmlc.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gmlc.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gmlc.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gmlc.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE gmlc.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES gmlc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE gmlc.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2156,6 +3258,8 @@ CREATE TABLE hss.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     oauth2_required boolean,
@@ -2170,6 +3274,62 @@ CREATE TABLE hss.setting (
     ims_subscriptions_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE hss.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE hss.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE hss.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE hss.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE hss.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE hss.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE hss.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES hss.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE hss.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2605,6 +3765,8 @@ CREATE TABLE icscf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     hss_base_url text NOT NULL,
     sip_bind_address text NOT NULL,
     sip_port bigint NOT NULL,
@@ -2615,6 +3777,62 @@ CREATE TABLE icscf.setting (
     scscfs_set boolean NOT NULL DEFAULT false,
     hss_worker_threads bigint NOT NULL,
     hss_max_pending_queries bigint NOT NULL
+);
+CREATE TABLE icscf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE icscf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE icscf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE icscf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE icscf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE icscf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE icscf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES icscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE icscf.sip_own_uris (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2658,6 +3876,8 @@ CREATE TABLE imsas.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     hss_base_url text NOT NULL,
@@ -2678,6 +3898,62 @@ CREATE TABLE imsas.setting (
     subscription_max_lifetime_seconds bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE imsas.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE imsas.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsas.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsas.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsas.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsas.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsas.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsas.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE imsas.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2717,6 +3993,8 @@ CREATE TABLE imsgwf.setting (
     node_config_certs_dir text,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     advertised_ipv4 text NOT NULL,
     hss_base_url text NOT NULL,
     identity_cache_seconds bigint NOT NULL,
@@ -2742,6 +4020,62 @@ CREATE TABLE imsgwf.setting (
     reauthorise_before_seconds bigint NOT NULL,
     charge_terminating boolean NOT NULL,
     continue_uncharged boolean NOT NULL
+);
+CREATE TABLE imsgwf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE imsgwf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsgwf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsgwf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsgwf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsgwf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE imsgwf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES imsgwf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE imsgwf.sip_trusted_networks (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -2922,6 +4256,8 @@ CREATE TABLE lmf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -2929,6 +4265,62 @@ CREATE TABLE lmf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE lmf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE lmf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE lmf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE lmf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE lmf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE lmf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE lmf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES lmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE lmf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3054,6 +4446,8 @@ CREATE TABLE mfaf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -3068,6 +4462,62 @@ CREATE TABLE mfaf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE mfaf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE mfaf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mfaf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mfaf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mfaf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mfaf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mfaf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mfaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE mfaf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3121,6 +4571,8 @@ CREATE TABLE mmsc.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     bsf_base_url text NOT NULL,
     udm_base_url text NOT NULL,
     timeout_ms bigint NOT NULL,
@@ -3134,6 +4586,62 @@ CREATE TABLE mmsc.setting (
     max_validity_seconds bigint,
     acknowledge_seconds bigint,
     mms_charging_set boolean NOT NULL DEFAULT false
+);
+CREATE TABLE mmsc.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE mmsc.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mmsc.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mmsc.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mmsc.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mmsc.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mmsc.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mmsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE mmsc.mms_charging (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3273,6 +4781,8 @@ CREATE TABLE nef.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -3313,6 +4823,62 @@ CREATE TABLE nef.setting (
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE nef.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nef.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nef.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3617,6 +5183,8 @@ CREATE TABLE nsacf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -3631,6 +5199,62 @@ CREATE TABLE nsacf.setting (
     management_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE nsacf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nsacf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nsacf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nsacf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nsacf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nsacf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nsacf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nsacf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nsacf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3793,6 +5417,8 @@ CREATE TABLE nssaaf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -3810,6 +5436,62 @@ CREATE TABLE nssaaf.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE nssaaf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nssaaf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssaaf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssaaf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssaaf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssaaf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssaaf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssaaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nssaaf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -3896,6 +5578,8 @@ CREATE TABLE nssf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -3918,6 +5602,62 @@ CREATE TABLE nssf.setting (
     management_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE nssf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nssf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nssf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nssf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nssf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -4187,6 +5927,8 @@ CREATE TABLE nswof.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     ausf_base_url text NOT NULL,
     timeout_ms bigint NOT NULL,
     swa_bind_address text NOT NULL,
@@ -4200,6 +5942,62 @@ CREATE TABLE nswof.setting (
     max_logins bigint NOT NULL,
     session_seconds bigint NOT NULL,
     watchdog_seconds bigint NOT NULL
+);
+CREATE TABLE nswof.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nswof.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nswof.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nswof.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nswof.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nswof.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nswof.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nswof.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nswof.wlan_peers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -4230,6 +6028,8 @@ CREATE TABLE nwdaf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -4288,6 +6088,62 @@ CREATE TABLE nwdaf.setting (
     charging_facts_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE nwdaf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nwdaf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nwdaf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nwdaf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nwdaf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nwdaf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nwdaf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nwdaf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE nwdaf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -4805,6 +6661,8 @@ CREATE TABLE pcf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -4843,6 +6701,62 @@ CREATE TABLE pcf.setting (
     inter_plmn_fqdn text,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE pcf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE pcf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE pcf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -7329,6 +9243,8 @@ CREATE TABLE pcscf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     bsf_base_url text NOT NULL,
@@ -7355,6 +9271,62 @@ CREATE TABLE pcscf.setting (
     icscf_response_timeout_ms bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE pcscf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE pcscf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcscf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcscf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcscf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcscf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcscf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE pcscf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -7505,12 +9477,70 @@ CREATE TABLE scp.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     self_base_url text,
     oauth2_required boolean,
     fqdn text NOT NULL,
     relay_threads bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE scp.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE scp.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scp.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scp.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scp.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scp.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scp.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 
 CREATE SCHEMA scscf;
@@ -7524,6 +9554,8 @@ CREATE TABLE scscf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     hss_base_url text NOT NULL,
@@ -7547,6 +9579,62 @@ CREATE TABLE scscf.setting (
     shared_ifc_sets_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE scscf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE scscf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scscf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scscf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scscf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scscf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE scscf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES scscf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE scscf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -7655,6 +9743,7 @@ CREATE TABLE sepp.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     fqdn text NOT NULL,
     cert_path text,
     key_path text,
@@ -7673,6 +9762,62 @@ CREATE TABLE sepp.setting (
     local_nf_routes_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE sepp.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE sepp.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE sepp.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE sepp.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE sepp.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE sepp.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE sepp.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES sepp.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE sepp.trust_anchors (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -7816,6 +9961,8 @@ CREATE TABLE smf.setting (
     sepp_base_url text,
     inter_plmn_api_root text,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -7875,6 +10022,62 @@ CREATE TABLE smf.partner_networks (
     plmn_mcc text,
     plmn_mnc text,
     chf_api_root text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE smf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE smf.told_parameters (
@@ -8142,6 +10345,8 @@ CREATE TABLE smsc.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     self_base_url text NOT NULL,
     udm_base_url text NOT NULL,
@@ -8159,6 +10364,62 @@ CREATE TABLE smsc.setting (
     validity_max_seconds bigint,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE smsc.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE smsc.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE smsc.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -8205,6 +10466,8 @@ CREATE TABLE smsf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -8227,6 +10490,62 @@ CREATE TABLE smsf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE smsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE smsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE smsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -8484,6 +10803,8 @@ CREATE TABLE tsctsf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -8495,6 +10816,62 @@ CREATE TABLE tsctsf.setting (
     charging_facts_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE tsctsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE tsctsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE tsctsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE tsctsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE tsctsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE tsctsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE tsctsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES tsctsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE tsctsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -8569,6 +10946,8 @@ CREATE TABLE uae.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,
     self_base_url text NOT NULL,
@@ -8592,6 +10971,62 @@ CREATE TABLE uae.setting (
     charging_facts_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE uae.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE uae.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE uae.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE uae.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE uae.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE uae.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE uae.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES uae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE uae.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -8832,6 +11267,8 @@ CREATE TABLE ucmf.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -8849,6 +11286,62 @@ CREATE TABLE ucmf.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE ucmf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE ucmf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ucmf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ucmf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ucmf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ucmf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ucmf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ucmf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE ucmf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -8907,6 +11400,8 @@ CREATE TABLE udm.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -8930,6 +11425,62 @@ CREATE TABLE udm.setting (
     store_sweep_interval_seconds bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE udm.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE udm.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE udm.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -9048,6 +11599,8 @@ CREATE TABLE udr.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -9063,6 +11616,62 @@ CREATE TABLE udr.setting (
     store_sweep_interval_seconds bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE udr.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE udr.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udr.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udr.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udr.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udr.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udr.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udr.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE udr.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -9123,6 +11732,8 @@ CREATE TABLE udsf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
@@ -9138,6 +11749,62 @@ CREATE TABLE udsf.setting (
     oauth2_required boolean NOT NULL,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE udsf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE udsf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udsf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udsf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udsf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udsf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udsf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udsf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE udsf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -9204,6 +11871,8 @@ CREATE TABLE upf.setting (
     sbi_bind_address text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     nf_instance_id text,
     advertised_ipv4 text NOT NULL,
@@ -9226,6 +11895,62 @@ CREATE TABLE upf.setting (
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE upf.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE upf.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE upf.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE upf.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE upf.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE upf.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE upf.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES upf.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE upf.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -9331,6 +12056,8 @@ CREATE TABLE vae.setting (
     advertised_ipv4 text NOT NULL,
     metrics_bind_address text NOT NULL,
     nrf_base_url text NOT NULL,
+    advertised_fqdn text,
+    managed_nf_profile_set boolean NOT NULL DEFAULT false,
     told_parameters_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,
     self_base_url text NOT NULL,
@@ -9369,6 +12096,62 @@ CREATE TABLE vae.setting (
     charging_facts_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
+);
+CREATE TABLE vae.managed_nf_profile (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.setting(id) ON DELETE CASCADE,
+    nf_instance_name text,
+    allowed_nf_types_set boolean NOT NULL DEFAULT false,
+    allowed_nf_domains_set boolean NOT NULL DEFAULT false,
+    allowed_plm_ns_set boolean NOT NULL DEFAULT false,
+    allowed_nssa_is_set boolean NOT NULL DEFAULT false,
+    nf_set_id_list_set boolean NOT NULL DEFAULT false,
+    serving_scope_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE vae.allowed_nf_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('NRF', 'UDM', 'AMF', 'SMF', 'AUSF', 'NEF', 'PCF', 'SMSF', 'NSSF', 'UDR', 'LMF', 'GMLC', '5G_EIR', 'SEPP', 'UPF', 'N3IWF', 'AF', 'UDSF', 'DN', 'BSF', 'CHF', 'NWDAF', 'PCSCF', 'CBCF', 'HSS', 'UCMF', 'SOR_AF', 'SPAF', 'MME', 'SCSAS', 'SCEF', 'SCP', 'NSSAAF', 'ICSCF', 'SCSCF', 'DRA', 'IMS_AS', 'AANF', '5G_DDNMF', 'NSACF', 'MFAF', 'EASDF', 'DCCF', 'MB_SMF', 'TSCTSF', 'ADRF', 'GBA_BSF', 'CEF', 'MB_UPF', 'NSWOF', 'PKMF', 'MNPF', 'SMS_GMSC', 'SMS_IWMSC', 'MBSF', 'MBSTF', 'PANF', 'TNGF', 'W_AGF', 'TWIF', 'TSN_AF')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE vae.allowed_nf_domains (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE vae.allowed_plm_ns (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    mcc text,
+    mnc text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE vae.allowed_nssa_is (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    sst bigint,
+    sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE vae.nf_set_id (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE vae.serving_scope (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES vae.managed_nf_profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
 );
 CREATE TABLE vae.told_parameters (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

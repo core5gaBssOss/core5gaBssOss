@@ -2,6 +2,7 @@
 
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/json_body.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/uri.hpp"
 #include "sbi_core/uuid.hpp"
@@ -100,15 +101,7 @@ std::string path_of(const std::string& location) {
 }
 
 std::string pcf_root(const json& info) { // PcfForUeInfo
-    if (info.contains("pcfIpEndPoints") && !info.at("pcfIpEndPoints").empty()) {
-        const auto& point = info.at("pcfIpEndPoints").front();
-        if (point.contains("ipv4Address")) {
-            return "https://" + point.at("ipv4Address").get<std::string>() + ":" +
-                   std::to_string(point.value("port", 443));
-        }
-    }
-    const auto name = info.value("pcfFqdn", std::string{});
-    return name.empty() ? name : "https://" + name;
+    return sbi_core::nrf::pcf_api_root(info).value_or("");
 }
 
 } // namespace

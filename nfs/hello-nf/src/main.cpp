@@ -12,6 +12,7 @@
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/logging.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
 #include "sbi_core/sbi_headers.hpp"
@@ -102,7 +103,7 @@ int main() {
         put_req.headers.emplace(
             sbi_core::headers::kSenderTimestamp,
             sbi_core::headers::format_sender_timestamp(std::chrono::system_clock::now()));
-        put_req.body = profile.dump();
+        put_req.body = sbi_core::nrf::registered_profile(profile).dump();
 
         auto put_resp = http_client.send(put_req);
         if (!put_resp.has_value() || (put_resp->status != 200 && put_resp->status != 201)) {

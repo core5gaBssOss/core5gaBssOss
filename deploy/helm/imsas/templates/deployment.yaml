@@ -40,6 +40,10 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
+          env:
+            # The name that others reach it by, from the NRF (ADR-1055): its Service, as in its certificate.
+            - name: IMSAS_ADVERTISED_FQDN
+              value: "{{ .Values.service.name | default "imsas" }}.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain | default "cluster.local" }}"
           ports:
             - name: sbi
               containerPort: 7842

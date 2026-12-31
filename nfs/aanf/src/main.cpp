@@ -37,6 +37,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -215,7 +216,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         put.headers.emplace(
             sbi_core::headers::kSenderTimestamp,
             sbi_core::headers::format_sender_timestamp(std::chrono::system_clock::now()));
-        put.body = profile.dump();
+        put.body = sbi_core::nrf::registered_profile(profile).dump();
         if (const auto r = http_client.send(put); r && (r->status == 200 || r->status == 201)) {
             spdlog::info("aanf: registered with NRF (HTTP {})", r->status);
             // ADR-0499: a token refused before NFRegister is asked for again now.

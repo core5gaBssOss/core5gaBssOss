@@ -78,6 +78,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -400,7 +401,7 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         put_req.method = "PUT";
         put_req.url = nrf_base + "/nnrf-nfm/v1/nf-instances/" + instance_id;
         put_req.headers.emplace("content-type", "application/json");
-        put_req.body = profile.dump();
+        put_req.body = sbi_core::nrf::registered_profile(profile).dump();
         auto put_resp = http_client.send(put_req);
         if (put_resp && (put_resp->status == 200 || put_resp->status == 201)) {
             spdlog::info("adrf: registered with NRF (HTTP {})", put_resp->status);

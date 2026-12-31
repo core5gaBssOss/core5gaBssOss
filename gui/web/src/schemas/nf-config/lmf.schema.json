@@ -29,6 +29,158 @@
       "x-env-override": "LMF_NRF_BASE_URL",
       "x-cpp-type": "std::string"
     },
+    "advertised_fqdn": {
+      "type": "string",
+      "pattern": "^(([0-9A-Za-z]([-0-9A-Za-z]{0,61}[0-9A-Za-z])?\\.)+[A-Za-z]{2,63}\\.?)?$",
+      "maxLength": 253,
+      "title": "Name under which others reach this instance; its certificate must have it (empty: its IP address)",
+      "x-parsed-by": "libs/sbi-core/src/nf_profile.cpp"
+    },
+    "managedNFProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Profile at the repository (ManagedNFProfile of TS 28.541)",
+      "description": "What this instance registers in addition. Empty: nothing is said, and for the allowed lists everyone may use it.",
+      "properties": {
+        "nfInstanceName": {
+          "type": "string",
+          "title": "Name of the instance for people"
+        },
+        "allowedNfTypes": {
+          "type": "array",
+          "title": "Only these types of functions may find and use it",
+          "items": {
+            "type": "string",
+            "enum": [
+              "NRF",
+              "UDM",
+              "AMF",
+              "SMF",
+              "AUSF",
+              "NEF",
+              "PCF",
+              "SMSF",
+              "NSSF",
+              "UDR",
+              "LMF",
+              "GMLC",
+              "5G_EIR",
+              "SEPP",
+              "UPF",
+              "N3IWF",
+              "AF",
+              "UDSF",
+              "DN",
+              "BSF",
+              "CHF",
+              "NWDAF",
+              "PCSCF",
+              "CBCF",
+              "HSS",
+              "UCMF",
+              "SOR_AF",
+              "SPAF",
+              "MME",
+              "SCSAS",
+              "SCEF",
+              "SCP",
+              "NSSAAF",
+              "ICSCF",
+              "SCSCF",
+              "DRA",
+              "IMS_AS",
+              "AANF",
+              "5G_DDNMF",
+              "NSACF",
+              "MFAF",
+              "EASDF",
+              "DCCF",
+              "MB_SMF",
+              "TSCTSF",
+              "ADRF",
+              "GBA_BSF",
+              "CEF",
+              "MB_UPF",
+              "NSWOF",
+              "PKMF",
+              "MNPF",
+              "SMS_GMSC",
+              "SMS_IWMSC",
+              "MBSF",
+              "MBSTF",
+              "PANF",
+              "TNGF",
+              "W_AGF",
+              "TWIF",
+              "TSN_AF"
+            ],
+            "x-yaml": "TS28541_5GcNrm.yaml#/components/schemas/NFType"
+          }
+        },
+        "allowedNfDomains": {
+          "type": "array",
+          "title": "Only functions whose name matches one of these patterns",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowedPLMNs": {
+          "type": "array",
+          "title": "Only functions of these networks",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mcc": {
+                "type": "string",
+                "pattern": "^[0-9]{3}$"
+              },
+              "mnc": {
+                "type": "string",
+                "pattern": "^[0-9]{2,3}$"
+              }
+            },
+            "x-yaml": "TS28623_ComDefs.yaml#/components/schemas/PlmnId"
+          }
+        },
+        "allowedNSSAIs": {
+          "type": "array",
+          "title": "Only functions that serve one of these slices",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$"
+              }
+            },
+            "x-yaml": "TS28541_NrNrm.yaml#/components/schemas/Snssai"
+          }
+        },
+        "nfSetIdList": {
+          "type": "array",
+          "title": "Sets that it belongs to (TS 23.003 28.12)",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "servingScope": {
+          "type": "array",
+          "title": "Areas that it serves",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x-parsed-by": "libs/sbi-core/src/nf_profile.cpp"
+    },
     "told_parameters": {
       "type": "object",
       "additionalProperties": false,

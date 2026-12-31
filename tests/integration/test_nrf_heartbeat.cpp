@@ -5,6 +5,7 @@
 
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -16,6 +17,8 @@
 #include <stop_token>
 #include <string>
 #include <thread>
+
+#include "nf_config/live_settings.hpp"
 
 #include <gtest/gtest.h>
 
@@ -202,4 +205,36 @@ TEST(NrfHeartbeatSleep, SleepUnlessStoppedReportsWhetherTheWholeDurationPassed) 
     const auto start = std::chrono::steady_clock::now();
     EXPECT_FALSE(sbi_core::nrf::sleep_unless_stopped(stop.get_token(), std::chrono::seconds(30)));
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+}
+
+// ADR-1055: a changed managedNFProfile is registered while the program runs; a wrong one is refused
+// and the registered profile stays.
+TEST_F(NrfHeartbeat, WhatOperatorsSetOfTheProfileIsRegisteredWithoutARestart) {
+    auto& settings = nf_config::LiveSettings::instance();
+    settings.start({{"managedNFProfile", json::object()}}, 1);
+    sbi_core::nrf::use_fqdn("amf.5gc.mnc070.mcc999.3gppnetwork.org");
+    ASSERT_TRUE(sbi_core::nrf::register_instance(client, reg));
+    std::jthread loop([this](const std::stop_token& stop) {
+        sbi_core::nrf::run_heartbeats(client, reg, std::chrono::seconds(1), stop);
+    });
+    const auto registered = [this] {
+        const std::lock_guard lock(nrf.mutex_);
+        return nrf.registry.at(kInstance);
+    };
+    EXPECT_EQ(registered().at("fqdn"), "amf.5gc.mnc070.mcc999.3gppnetwork.org");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    settings.change_to({{"managedNFProfile", {{"allowedNfTypes", {"SMF"}}}}}, 2);
+    for (int i = 0; i < 100 && !registered().contains("allowedNfTypes"); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    EXPECT_EQ(registered().value("allowedNfTypes", json()), json({"SMF"}));
+    EXPECT_EQ(settings.report().at("version"), 2);
+
+    settings.change_to({{"managedNFProfile", {{"allowedNfTypes", "SMF"}}}}, 3);
+    EXPECT_TRUE(settings.report().at("refused").contains("managedNFProfile"));
+    EXPECT_EQ(registered().value("allowedNfTypes", json()), json({"SMF"}));
+    loop.request_stop();
+    loop.join();
+    sbi_core::nrf::use_profile_settings(json::object());
+    sbi_core::nrf::use_fqdn("");
 }

@@ -2,6 +2,7 @@
 
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/json_body.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/sbi_headers.hpp"
 
@@ -1171,12 +1172,8 @@ std::optional<std::string> Mtlf::anlf_monitor_base(const std::string& nf_instanc
             if (svc.value("serviceName", "") != "nnwdaf-mlmodelmonitor") {
                 continue;
             }
-            for (const auto& ep : svc.value("ipEndPoints", json::array())) {
-                if (ep.contains("ipv4Address") && ep.contains("port")) {
-                    return svc.value("scheme", "https") + "://" +
-                           ep.at("ipv4Address").get<std::string>() + ":" +
-                           std::to_string(ep.at("port").get<int>());
-                }
+            if (auto root = sbi_core::nrf::service_api_root(profile, svc)) {
+                return root;
             }
         }
     } catch (const std::exception&) {

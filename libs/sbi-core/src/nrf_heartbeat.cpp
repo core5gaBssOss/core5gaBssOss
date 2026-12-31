@@ -1,5 +1,6 @@
 #include "sbi_core/nrf_heartbeat.hpp"
 
+#include "sbi_core/nf_profile.hpp"
 #include "sbi_core/sbi_headers.hpp"
 
 #include <spdlog/spdlog.h>
@@ -7,6 +8,9 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
+
+#include "nf_config/live_settings.hpp"
 
 namespace sbi_core::nrf {
 
@@ -29,7 +33,7 @@ bool register_instance(http2::Client& client, const Registration& reg) {
     put.headers.emplace("content-type", "application/json");
     put.headers.emplace(headers::kSenderTimestamp,
                         headers::format_sender_timestamp(std::chrono::system_clock::now()));
-    put.body = reg.profile.dump();
+    put.body = registered_profile(reg.profile).dump();
     const auto resp = client.send(put);
     if (!resp || (resp->status != 200 && resp->status != 201)) {
         spdlog::warn("{}: NRF registration failed ({})", reg.log_name, outcome(resp));
@@ -67,17 +71,26 @@ HeartbeatResult heartbeat(http2::Client& client, const Registration& reg) {
 }
 
 void run_heartbeats(http2::Client& client, const Registration& reg, std::chrono::seconds interval) {
-    while (true) {
-        std::this_thread::sleep_for(interval);
-        static_cast<void>(heartbeat(client, reg));
-    }
+    run_heartbeats(client, reg, interval, std::stop_token{}); // returns only when asked to stop
+    std::unreachable();
 }
 
 void run_heartbeats(http2::Client& client,
                     const Registration& reg,
                     std::chrono::seconds interval,
                     const std::stop_token& stop) {
+    // ADR-1055: what operators change of the profile is registered instead of the next heart-beat.
+    auto registered = registered_profile(reg.profile);
+    const auto live =
+        nf_config::on_change({"managedNFProfile"}, [](const nlohmann::json& settings) {
+            use_profile_settings(settings.value("managedNFProfile", nlohmann::json::object()));
+        });
     while (sleep_unless_stopped(stop, interval)) {
+        if (auto now = registered_profile(reg.profile);
+            now != registered && register_instance(client, reg)) {
+            registered = std::move(now);
+            continue;
+        }
         static_cast<void>(heartbeat(client, reg));
     }
 }

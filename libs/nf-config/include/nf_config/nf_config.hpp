@@ -115,6 +115,14 @@ inline nlohmann::json load(const std::string& service_name, const std::string& c
                      .c_str(),
                  0);
     }
+    // ADR-1055: what sbi_core adds to the profile that this NF registers at the NRF.
+    if (const auto it = j.find("managedNFProfile"); it != j.end()) {
+        ::setenv("SBI_NF_PROFILE", it->dump().c_str(), 0);
+    }
+    if (const auto it = j.find("advertised_fqdn"); it != j.end() && it->is_string()) {
+        const auto* const env = std::getenv(variable_of(service_name, "advertised_fqdn").c_str());
+        ::setenv("SBI_ADVERTISED_FQDN", env != nullptr ? env : it->get<std::string>().c_str(), 0);
+    }
     // ADR-0490: TS 29.500 5.2.2.2 -- every SBI request "should" carry a User-Agent starting with
     // the requester's TS 29.510 NFType. Set only for a service whose name IS an NFType (eir is the
     // NFType 5G_EIR); hello-nf, li-* and the BSS services are not NFs and send none rather than an

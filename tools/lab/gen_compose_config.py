@@ -29,6 +29,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / 'deploy/docker/docker-compose.yml'
 OUT_DIR = ROOT / 'deploy/docker/lab/config'
 OVERRIDE = ROOT / 'deploy/docker/docker-compose.lab.yml'
+# The names of the lab's certificates (scripts/gen-lab-pki.sh, LAB_DOMAIN; TS 23.003 28.2).
+DOMAIN = '5gc.mnc070.mcc999.3gppnetwork.org'
 SUBNET = ipaddress.ip_network('172.30.0.0/24')
 MOUNT = '/build/deploy/docker/lab/config'
 
@@ -156,6 +158,10 @@ def generate():
         if cfg.exists() and mounts_config and not own:
             data = rewrite(json.loads(cfg.read_text()), '', ports, ips, name, unresolved)
             valkey_auth(data, binary, svc.get('environment') or {})
+            if 'advertised_fqdn' in data:
+                # ADR-1055: what the NRF tells others to reach it by, and its certificate has.
+                data['advertised_fqdn'] = f'{name}.{DOMAIN}'
+                entry['networks']['lab']['aliases'] = [data['advertised_fqdn']]
             if name == 'smf':
                 # ADR-0859: 8806 is only for one host shared with the UPF. In its own container the
                 # SMF takes a UPF's requests on the PFCP port.

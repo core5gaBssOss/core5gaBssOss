@@ -26,6 +26,8 @@
 #
 # usage: scripts/helm/lab-pki-secrets.sh [nf ...] | kubectl apply -n <namespace> -f -
 #        (no arguments: every NF chart under deploy/helm)
+# LAB_CLUSTER_DOMAIN=<namespace>.svc.cluster.local puts the names of the Services into the certificates,
+# which the NFs register at the NRF (ADR-1055); scripts/helm/install.sh sets it.
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." &>/dev/null && pwd)"

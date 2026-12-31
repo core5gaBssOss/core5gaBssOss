@@ -40,6 +40,7 @@ add_library(sbi_core STATIC
     src/impi.cpp
     src/http_digest.cpp
     src/tls_material.cpp
+    src/nf_profile.cpp
     src/nf_service.cpp
     src/alternatives.cpp
     src/indirect.cpp

@@ -4,6 +4,16 @@
   "advertised_ipv4": "127.0.0.1",
   "metrics_bind_address": "0.0.0.0:9479",
   "nrf_base_url": "https://127.0.0.1:7777",
+  "advertised_fqdn": "",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "self_base_url": "https://127.0.0.1:7791",
   "oauth2_required": true,
   "fqdn": "scp.5gc.mnc070.mcc999.3gppnetwork.org",

@@ -28,10 +28,8 @@ namespace nef::influence {
 std::optional<std::string> invalid(const sbi_gen::TrafficInfluSub_TrafficInfluence& sub);
 bool by_address(const sbi_gen::TrafficInfluSub_TrafficInfluence& sub);
 
-// The query for the PDU session's binding (TS 29.521 table 5.3.2.3.2-1), and the PCF's address in
-// the answer (PcfBinding).
+// The query for the PDU session's binding (TS 29.521 table 5.3.2.3.2-1).
 std::string binding_query(const sbi_gen::TrafficInfluSub_TrafficInfluence& sub);
-std::optional<std::string> pcf_of(const nlohmann::json& pcf_binding);
 
 // TS 29.514 AppSessionContextReqData: the traffic as one media component with one subcomponent
 // for each flow, and its afRoutReq.

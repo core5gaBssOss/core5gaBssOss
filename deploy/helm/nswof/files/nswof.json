@@ -2,6 +2,16 @@
   "advertised_ipv4": "auto",
   "metrics_bind_address": "0.0.0.0:9537",
   "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "nswof.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
   "ausf_base_url": "https://ausf:7782",
   "timeout_ms": 5000,
   "swa_bind_address": "0.0.0.0",
