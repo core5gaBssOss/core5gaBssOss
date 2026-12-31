@@ -147,3 +147,8 @@ PROPERTIES (
     "dynamic_partition.prefix" = "p",
     "dynamic_partition.buckets" = "32"
 );
+
+-- ADR-1034: Doris reads whole columns of a table again and again for its statistics, the record itself
+-- too. In a table of records that only grows, that took most of the processor after 7 million rows.
+-- The questions asked of it name a day and a customer or a session, and need no statistics.
+ALTER TABLE cdr SET ("auto_analyze_policy" = "disable");

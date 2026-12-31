@@ -53,10 +53,11 @@ services:
     # PostgreSQL (user 999) refuses a key that others can read, and so does its client library (ADR-1023).
     # A new volume gets the mode of the folder in our images, 770: PostgreSQL and OpenBao, who are not in
     # group 0, must be able to pass through it to their own folders (ADR-1033).
+    # The console runs as the user of the host (LAB_UID), so its key is that user's (ADR-1040).
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem && chown ${LAB_UID:-1000}:0 oam-gui-bff/key.pem"
 
   nrf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "nrf", "/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"] # ADR-1025
@@ -90,8 +91,8 @@ services:
       # runtime-mounted-not-baked-in shape above.
       - ../../config:/build/config:ro
     ports:
-      - "7777:7777"   # Nnrf_NFManagement / Nnrf_NFDiscovery / Nnrf_AccessToken (TLS 1.3 + mTLS)
-      - "9464:9464"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7777:7777"   # Nnrf_NFManagement / Nnrf_NFDiscovery / Nnrf_AccessToken (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9464:9464"   # Prometheus /metrics
 
   amf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "amf", "/build/amf"] # ADR-1025
@@ -133,9 +134,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7778:7778"   # Namf_Communication (TLS 1.3 + mTLS)
-      - "9465:9465"   # Prometheus /metrics
-      - "7807:7807"   # LI_X1 provisioning for the AMF IRI-POI (ADR-0377; bound only when li_poi.enabled)
+      - "${LAB_BIND:-127.0.0.1}:7778:7778"   # Namf_Communication (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9465:9465"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7807:7807"   # LI_X1 provisioning for the AMF IRI-POI (ADR-0377; bound only when li_poi.enabled)
 
   smf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "smf", "/build/smf"] # ADR-1025
@@ -168,8 +169,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7779:7779"   # Nsmf_PDUSession /sm-contexts (TLS 1.3 + mTLS)
-      - "9466:9466"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7779:7779"   # Nsmf_PDUSession /sm-contexts (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9466:9466"   # Prometheus /metrics
 
   # ADR-0466: UPF -- PFCP (N4) + the lab eBPF/XDP GTP-U datapath. The datapath needs capabilities a
   # container does not have by default (ip link/netns need NET_ADMIN + SYS_ADMIN, the netns bind-mount
@@ -212,9 +213,9 @@ services:
       # ADR-0453 (mandatory, DoD item 7): config/upf.json is not in the image.
       - ../../config:/build/config:ro
     ports:
-      - "7796:7796"       # Nupf SBI (TLS 1.3 + mTLS)
-      - "8805:8805/udp"   # PFCP N4
-      - "9471:9471"       # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7796:7796"       # Nupf SBI (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:8805:8805/udp"   # PFCP N4
+      - "${LAB_BIND:-127.0.0.1}:9471:9471"       # Prometheus /metrics
 
   udm:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "udm", "/build/udm"] # ADR-1025
@@ -246,8 +247,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7780:7780"   # Nudm_UECM / Nudm_SDM (TLS 1.3 + mTLS)
-      - "9467:9467"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7780:7780"   # Nudm_UECM / Nudm_SDM (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9467:9467"   # Prometheus /metrics
 
 
   udr:
@@ -284,8 +285,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7781:7781"   # Nudr_DataRepository context-data group (TLS 1.3 + mTLS)
-      - "9468:9468"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7781:7781"   # Nudr_DataRepository context-data group (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9468:9468"   # Prometheus /metrics
 
   ausf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "ausf", "/build/ausf"] # ADR-1025
@@ -314,8 +315,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7782:7782"   # Nausf_UEAuthentication ue-authentications group (TLS 1.3 + mTLS)
-      - "9469:9469"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7782:7782"   # Nausf_UEAuthentication ue-authentications group (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9469:9469"   # Prometheus /metrics
 
   pcf:
     restart: unless-stopped # ADR-1022
@@ -336,8 +337,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7783:7783"   # Npcf_AMPolicyControl / Npcf_SMPolicyControl (TLS 1.3 + mTLS)
-      - "9470:9470"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7783:7783"   # Npcf_AMPolicyControl / Npcf_SMPolicyControl (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9470:9470"   # Prometheus /metrics
 
   nssf:
     restart: unless-stopped # ADR-1022
@@ -358,8 +359,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7801:7801"   # Nnssf_NSSelection / Nnssf_NSSAIAvailability (TLS 1.3 + mTLS)
-      - "9486:9486"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7801:7801"   # Nnssf_NSSelection / Nnssf_NSSAIAvailability (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9486:9486"   # Prometheus /metrics
 
   bsf:
     restart: unless-stopped # ADR-1022
@@ -380,8 +381,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7789:7789"   # Nbsf_Management (TLS 1.3 + mTLS)
-      - "9477:9477"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7789:7789"   # Nbsf_Management (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9477:9477"   # Prometheus /metrics
 
   nef:
     restart: unless-stopped # ADR-1022
@@ -404,8 +405,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7790:7790"   # Nnef_PFDmanagement (TLS 1.3 + mTLS)
-      - "9478:9478"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7790:7790"   # Nnef_PFDmanagement (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9478:9478"   # Prometheus /metrics
 
   scp:
     restart: unless-stopped # ADR-1022
@@ -426,8 +427,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7791:7791"   # Nscp_EventExposure (TLS 1.3 + mTLS)
-      - "9479:9479"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7791:7791"   # Nscp_EventExposure (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9479:9479"   # Prometheus /metrics
 
   eir:
     restart: unless-stopped # ADR-1022
@@ -448,8 +449,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7792:7792"   # N5g-eir_EquipmentIdentityCheck (TLS 1.3 + mTLS)
-      - "9480:9480"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7792:7792"   # N5g-eir_EquipmentIdentityCheck (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9480:9480"   # Prometheus /metrics
 
   # ADR-0740: SIMULATED OAM performance-data source (TS 23.288 6.2.3.2, OAM side): TS 28.550
   # measurement jobs and TS 28.532 file data reporting. Every value it reports is generated from
@@ -469,8 +470,8 @@ services:
       # ADR-0453: every NF service gets this -- see this file's own header note (top of file).
       - ../../config:/build/config:ro
     ports:
-      - "7840:7840"   # PerfMeasJobCtrlMnS + fileDataReportingMnS + file download (TLS 1.3 + mTLS)
-      - "9540:9540"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7840:7840"   # PerfMeasJobCtrlMnS + fileDataReportingMnS + file download (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9540:9540"   # Prometheus /metrics
 
   # ADR-0491: SEPP, N32-c + N32-f with TLS security. SBI port for this PLMN's NFs, N32 port for
   # partner SEPPs. config/sepp.json's partner (PLMN 001/02) is not part of this compose lab, so
@@ -500,9 +501,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7820:7820"   # SBI side: NFs of this PLMN (TLS 1.3 + mTLS)
-      - "7821:7821"   # N32-c / N32-f: partner SEPPs (TLS 1.3 + mTLS)
-      - "9494:9494"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7820:7820"   # SBI side: NFs of this PLMN (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7821:7821"   # N32-c / N32-f: partner SEPPs (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9494:9494"   # Prometheus /metrics
 
   # ADR-0495: AAnF (AKMA). AKMA contexts in Valkey; the AUSF registers KAKMA here (config/ausf.json
   # "akma").
@@ -531,8 +532,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7824:7824"   # Naanf_AKMA (TLS 1.3 + mTLS)
-      - "9496:9496"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7824:7824"   # Naanf_AKMA (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9496:9496"   # Prometheus /metrics
 
   # ADR-0794: CAPIF core function (TS 23.222 / TS 29.222 / TS 33.122). Not a 5GC NF: it does not
   # register with the NRF. API invokers onboard on 7827 (server-certificate TLS, OAuth 2.0
@@ -560,9 +561,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7826:7826"   # CAPIF APIs (TLS 1.3 + mTLS)
-      - "7827:7827"   # CAPIF_API_Invoker_Management onboarding (TLS 1.3, server certificate)
-      - "9499:9499"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7826:7826"   # CAPIF APIs (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7827:7827"   # CAPIF_API_Invoker_Management onboarding (TLS 1.3, server certificate)
+      - "${LAB_BIND:-127.0.0.1}:9499:9499"   # Prometheus /metrics
 
   # ADR-0796: HSS, the UDM-HSS interworking services (TS 29.563 Nhss_*). Subscribers come from
   # config/hss.json; no S6a/Diameter toward an EPC.
@@ -585,8 +586,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7828:7828"   # Nhss_UEAU/SDM/UECM/EE/PP (TLS 1.3 + mTLS)
-      - "9500:9500"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7828:7828"   # Nhss_UEAU/SDM/UECM/EE/PP (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9500:9500"   # Prometheus /metrics
 
   # ADR-0824: the S-CSCF, registration and authentication of IMS users (TS 24.229 5.4.1).
   scscf:
@@ -610,10 +611,10 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7829:7829"   # HSS callbacks (TLS 1.3 + mTLS)
-      - "6060:6060/udp"   # SIP (Mw)
-      - "6060:6060/tcp"
-      - "9501:9501"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7829:7829"   # HSS callbacks (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:6060:6060/udp"   # SIP (Mw)
+      - "${LAB_BIND:-127.0.0.1}:6060:6060/tcp"
+      - "${LAB_BIND:-127.0.0.1}:9501:9501"   # Prometheus /metrics
 
   # ADR-0841: the IMS-GWF, online charging of IMS calls over Diameter Ro (TS 32.260 4.3), a SIP
   # AS the S-CSCF reaches over ISC.
@@ -640,9 +641,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "6070:6070/udp"   # SIP (ISC)
-      - "6070:6070/tcp"
-      - "9504:9504"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:6070:6070/udp"   # SIP (ISC)
+      - "${LAB_BIND:-127.0.0.1}:6070:6070/tcp"
+      - "${LAB_BIND:-127.0.0.1}:9504:9504"   # Prometheus /metrics
 
   # ADR-0920: an IMS AS that watches the data channels of calls and reports them to the HSS's
   # subscribers and the NEF (N71, N92), reached by the S-CSCF over ISC.
@@ -667,10 +668,10 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7842:7842"       # Nimsas_ImsEE (TLS 1.3 + mTLS)
-      - "6071:6071/udp"   # SIP (ISC)
-      - "6071:6071/tcp"
-      - "9552:9552"       # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7842:7842"       # Nimsas_ImsEE (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:6071:6071/udp"   # SIP (ISC)
+      - "${LAB_BIND:-127.0.0.1}:6071:6071/tcp"
+      - "${LAB_BIND:-127.0.0.1}:9552:9552"       # Prometheus /metrics
 
   # ADR-0925: the DCSF, which tells the IMS AS which data channels a call may have, by the user's
   # data at the HSS (N72).
@@ -695,8 +696,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7843:7843"       # session events of the IMS AS (TLS 1.3 + mTLS)
-      - "9553:9553"       # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7843:7843"       # session events of the IMS AS (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9553:9553"       # Prometheus /metrics
 
   # ADR-0887: the N3IWF, for phones on a network that the operator does not trust (TS 24.502).
   # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not
@@ -722,7 +723,7 @@ services:
       # ADR-0453 (mandatory, DoD item 7): config/n3iwf.json is not in the image.
       - ../../config:/build/config:ro
     ports:
-      - "9550:9550"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:9550:9550"   # Prometheus /metrics
 
   # ADR-0887: the TNGF, for phones on Wi-Fi that the operator trusts (TS 24.502 7.3A).
   # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not
@@ -754,7 +755,7 @@ services:
       # ADR-0453 (mandatory, DoD item 7): config/tngf.json is not in the image.
       - ../../config:/build/config:ro
     ports:
-      - "9551:9551"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:9551:9551"   # Prometheus /metrics
 
   # ADR-0825: the I-CSCF, entry of the home IMS for registrations and calls (TS 24.229 5.3).
   icscf:
@@ -780,9 +781,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "6061:6061/udp"   # SIP (Mw)
-      - "6061:6061/tcp"
-      - "9502:9502"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:6061:6061/udp"   # SIP (Mw)
+      - "${LAB_BIND:-127.0.0.1}:6061:6061/tcp"
+      - "${LAB_BIND:-127.0.0.1}:9502:9502"   # Prometheus /metrics
 
   # ADR-0831: the P-CSCF, the UEs' entry to the IMS (TS 24.229 5.2). NET_ADMIN is for the IPsec
   # security associations of TS 33.203, set up in this container's own network namespace. Its Gm ports
@@ -811,10 +812,10 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7831:7831"   # the PCF's N5 termination requests (TLS 1.3 + mTLS, ADR-0838)
-      - "6062:6062/udp"   # SIP (Mw)
-      - "6062:6062/tcp"
-      - "9503:9503"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7831:7831"   # the PCF's N5 termination requests (TLS 1.3 + mTLS, ADR-0838)
+      - "${LAB_BIND:-127.0.0.1}:6062:6062/udp"   # SIP (Mw)
+      - "${LAB_BIND:-127.0.0.1}:6062:6062/tcp"
+      - "${LAB_BIND:-127.0.0.1}:9503:9503"   # Prometheus /metrics
 
   # ADR-0498: TSCTSF (Ntsctsf_QoSandTSCAssistance). The NEF routes GPSI-only AF QoS requests here.
   tsctsf:
@@ -836,8 +837,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7825:7825"   # Ntsctsf_QoSandTSCAssistance (TLS 1.3 + mTLS)
-      - "9497:9497"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7825:7825"   # Ntsctsf_QoSandTSCAssistance (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9497:9497"   # Prometheus /metrics
 
   # ADR-0906: an application of the operator; phones sign in with their AKMA keys (N62).
   akma-af:
@@ -863,9 +864,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7833:7833"   # the application (HTTPS)
-      - "7839:7839"   # key pushes for the operator's messaging system (mTLS, ADR-0911)
-      - "9532:9532"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7833:7833"   # the application (HTTPS)
+      - "${LAB_BIND:-127.0.0.1}:7839:7839"   # key pushes for the operator's messaging system (mTLS, ADR-0911)
+      - "${LAB_BIND:-127.0.0.1}:9532:9532"   # Prometheus /metrics
 
   # ADR-0907: phones are authenticated for a slice by the AAA server of its owner (N58, N59). The
   # AAA server is the owner's own: config/nssaaf.json, `slices`.
@@ -893,9 +894,9 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7834:7834"       # Nnssaaf_NSSAA (TLS 1.3 + mTLS)
-      - "9533:9533"       # Prometheus /metrics
-      - "3799:3799/udp"   # RADIUS Disconnect-Request of AAA servers
+      - "${LAB_BIND:-127.0.0.1}:7834:7834"       # Nnssaaf_NSSAA (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9533:9533"       # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:3799:3799/udp"   # RADIUS Disconnect-Request of AAA servers
 
   # ADR-0913: Edge Application Server Discovery Function (TS 23.501 6.2.23), N88. The DNS server of
   # phones that look for servers at the edge; port 53 is not published on the host.
@@ -915,8 +916,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7841:7841"       # Neasdf_DNSContext, Neasdf_BaselineDNSPattern (TLS 1.3 + mTLS)
-      - "9538:9538"       # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7841:7841"       # Neasdf_DNSContext, Neasdf_BaselineDNSPattern (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9538:9538"       # Prometheus /metrics
 
   # ADR-0909: UE radio Capability Management Function (TS 23.501 6.2.21), N55, N56 and N57.
   ucmf:
@@ -947,8 +948,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7835:7835"   # Nucmf_UECapabilityManagement, Nucmf_Provisioning (TLS 1.3 + mTLS)
-      - "9534:9534"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7835:7835"   # Nucmf_UECapabilityManagement, Nucmf_Provisioning (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9534:9534"   # Prometheus /metrics
 
   # ADR-0927: Edge Enabler Server (TS 23.558), charged at the CHF (N49).
   ees:
@@ -982,8 +983,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7845:7845"   # Eees_EASRegistration, Eees_EASDiscovery (TLS 1.3 + mTLS)
-      - "9555:9555"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7845:7845"   # Eees_EASRegistration, Eees_EASDiscovery (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9555:9555"   # Prometheus /metrics
 
   # ADR-1032: Edge Configuration Server (TS 29.558, TS 24.558), tells phones which EES to use.
   ecs:
@@ -1017,8 +1018,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7859:7859"   # Eecs_EESRegistration, Eecs_ServiceProvisioning, Eecs_TargetEESDiscovery (TLS 1.3 + mTLS)
-      - "9565:9565"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7859:7859"   # Eecs_EESRegistration, Eecs_ServiceProvisioning, Eecs_TargetEESDiscovery (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9565:9565"   # Prometheus /metrics
 
   # ADR-0972: UAE server (TS 29.257), the application enabler for drones.
   uae:
@@ -1052,9 +1053,9 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7849:7849"   # UAE_RealtimeUAVStatus, UAE_UAVDynamicInfo (TLS 1.3 + mTLS)
-      - "7850:7850"   # U1-AE for drones, when drone_link.enabled (TLS 1.3, key of the SIM)
-      - "9559:9559"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7849:7849"   # UAE_RealtimeUAVStatus, UAE_UAVDynamicInfo (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7850:7850"   # U1-AE for drones, when drone_link.enabled (TLS 1.3, key of the SIM)
+      - "${LAB_BIND:-127.0.0.1}:9559:9559"   # Prometheus /metrics
 
   # ADR-0979: Ambient IoT Data Management (TS 29.369 Nadm_DM and Nadm_Sec).
   adm:
@@ -1081,8 +1082,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7852:7852"   # Nadm_DM, Nadm_Sec (TLS 1.3 + mTLS)
-      - "9561:9561"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7852:7852"   # Nadm_DM, Nadm_Sec (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9561:9561"   # Prometheus /metrics
 
   # ADR-0981: Ambient IoT Function (TS 29.569 Naiotf_AIoT).
   aiotf:
@@ -1117,8 +1118,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7853:7853"   # Naiotf_AIoT (TLS 1.3 + mTLS)
-      - "9562:9562"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7853:7853"   # Naiotf_AIoT (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9562:9562"   # Prometheus /metrics
 
   # ADR-0978: VAE server (TS 29.486), the application enabler for vehicles.
   vae:
@@ -1152,8 +1153,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7851:7851"   # VAE_HDMapDynamicInfo, VAE_ServiceContinuity (TLS 1.3 + mTLS)
-      - "9560:9560"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7851:7851"   # VAE_HDMapDynamicInfo, VAE_ServiceContinuity (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9560:9560"   # Prometheus /metrics
 
   # ADR-0928: 5G DDNMF (TS 24.554), open ProSe discovery, charged at the CHF (N48).
   ddnmf:
@@ -1195,8 +1196,8 @@ services:
       - ../../config:/build/config:ro
       - ddnmf_charging:/var/lib/ddnmf
     ports:
-      - "7846:7846"   # PC3a of the phones (HTTP/1.1, TLS 1.3 with a key of the SIM)
-      - "9556:9556"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7846:7846"   # PC3a of the phones (HTTP/1.1, TLS 1.3 with a key of the SIM)
+      - "${LAB_BIND:-127.0.0.1}:9556:9556"   # Prometheus /metrics
 
   # ADR-0935: the slice subnets of the core (TS 28.531), in the NSSF, the NSACF and the AMF.
   nssms:
@@ -1231,8 +1232,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7847:7847"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
-      - "9557:9557"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7847:7847"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9557:9557"   # Prometheus /metrics
 
   # ADR-0936: network slices (TS 28.531), made of a slice subnet at nssms. provisioning orders them.
   nsms:
@@ -1263,8 +1264,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7848:7848"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
-      - "9558:9558"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7848:7848"   # TS 28.531 / TS 28.532 provisioning MnS (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9558:9558"   # Prometheus /metrics
 
   # ADR-0911: GBA Bootstrapping Server Function (TS 33.220), N65 to N68. The phone uses 7838.
   gba-bsf:
@@ -1285,9 +1286,9 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7837:7837"   # keys for the applications (TLS 1.3 + mTLS)
-      - "7838:7838"   # Ub, the phones (HTTP; the keys never cross it)
-      - "9536:9536"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7837:7837"   # keys for the applications (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7838:7838"   # Ub, the phones (HTTP; the keys never cross it)
+      - "${LAB_BIND:-127.0.0.1}:9536:9536"   # Prometheus /metrics
 
   # ADR-0912: Non-Seamless WLAN Offload Function (TS 33.501 annex S), N60 and SWa'.
   nswof:
@@ -1308,8 +1309,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "5658:5658"   # Diameter over TLS, WLAN access networks and AAA proxies
-      - "9537:9537"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:5658:5658"   # Diameter over TLS, WLAN access networks and AAA proxies
+      - "${LAB_BIND:-127.0.0.1}:9537:9537"   # Prometheus /metrics
 
   # ADR-0910: Cell Broadcast Centre Function (TS 23.041 3.4), N50.
   cbcf:
@@ -1340,8 +1341,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro
     ports:
-      - "7836:7836"   # warnings of cell broadcast entities, notifications of AMFs (TLS 1.3 + mTLS)
-      - "9535:9535"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7836:7836"   # warnings of cell broadcast entities, notifications of AMFs (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9535:9535"   # Prometheus /metrics
 
   nsacf:
     restart: unless-stopped # ADR-1022
@@ -1362,8 +1363,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7797:7797"   # Nnsacf_NSAC + Nnsacf_SliceEventExposure (TLS 1.3 + mTLS)
-      - "9484:9484"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7797:7797"   # Nnsacf_NSAC + Nnsacf_SliceEventExposure (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9484:9484"   # Prometheus /metrics
 
   # ADR-0358/0368/0369: the NWDAF containing AnLF -- Nnwdaf_AnalyticsInfo, EventsSubscription,
   # DataManagement; collects via the DCCF; takes its NF_LOAD model from nwdaf-mtlf below and
@@ -1414,8 +1415,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7798:7798"   # Nnwdaf_AnalyticsInfo + EventsSubscription + DataManagement (TLS 1.3 + mTLS)
-      - "9485:9485"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7798:7798"   # Nnwdaf_AnalyticsInfo + EventsSubscription + DataManagement (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9485:9485"   # Prometheus /metrics
 
   # ADR-0369: the NWDAF containing MTLF -- Nnwdaf_MLModelProvision. Trains the NF_LOAD model
   # through the Python sidecar baked into the same image (/opt/nwdaf-training, its own venv),
@@ -1472,8 +1473,8 @@ services:
     ports:
       # Host ports 7799/9488: 7797 is the NSACF's and 9486 the NSSF's on the host (ADR-0503); in
       # the compose network the MTLF still listens on 7797.
-      - "7799:7797"   # Nnwdaf_MLModelProvision (TLS 1.3 + mTLS)
-      - "9488:9486"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7799:7797"   # Nnwdaf_MLModelProvision (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9488:9486"   # Prometheus /metrics
 
   # MDF2 -- Mediation and Delivery Function for IRI (ADR-0377). Deliberately has no NRF
   # dependency: TS 33.127 keeps the LI architecture off the service-based plane, so this NF
@@ -1507,9 +1508,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7805:7805"   # LI_X1 provisioning from the ADMF (TLS 1.3 + mTLS)
-      - "7806:7806"   # LI_X2 from the IRI-POIs (TLS 1.3 + mTLS)
-      - "9491:9491"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7805:7805"   # LI_X1 provisioning from the ADMF (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7806:7806"   # LI_X2 from the IRI-POIs (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9491:9491"   # Prometheus /metrics
 
   # ADR-0464: MDF3 -- the content-of-communication counterpart of li-mdf (LI_X3 in, LI_HI3 out).
   li-mdf3:
@@ -1541,9 +1542,9 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7811:7811"   # LI_X1 provisioning from the ADMF (TLS 1.3 + mTLS)
-      - "7812:7812"   # LI_X3 from the UPF CC-POI (TLS 1.3 + mTLS)
-      - "9493:9493"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7811:7811"   # LI_X1 provisioning from the ADMF (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:7812:7812"   # LI_X3 from the UPF CC-POI (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9493:9493"   # Prometheus /metrics
 
   # ADR-0365: MFAF -- the TS 23.288 Messaging Framework Adaptor over Kafka; state in Valkey.
   # Replicate with `docker compose up --scale mfaf=N`: replicas share Valkey and join one Kafka
@@ -1592,8 +1593,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7800:7800"   # Nmfaf_3daDataManagement + ContextManagement + inbound/fetch (TLS 1.3 + mTLS)
-      - "9487:9487"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7800:7800"   # Nmfaf_3daDataManagement + ContextManagement + inbound/fetch (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9487:9487"   # Prometheus /metrics
 
   # ADR-0400: UDSF -- Nudsf_DataRepository + Nudsf_Timer (TS 29.598); all state in Valkey, so
   # replicas are stateless (--scale udsf=N; expiries are claimed so each fires once).
@@ -1630,8 +1631,8 @@ services:
       # functional check.
       - ../../config:/build/config:ro
     ports:
-      - "7830:7830"   # Nudsf_DataRepository + Nudsf_Timer (TLS 1.3 + mTLS)
-      - "9530:9530"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7830:7830"   # Nudsf_DataRepository + Nudsf_Timer (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9530:9530"   # Prometheus /metrics
 
   # ADR-0366: DCCF -- data collection coordination; one source subscription per data spec,
   # fanned out through the MFAF; state in Valkey (stateless replicas, --scale dccf=N).
@@ -1672,8 +1673,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7803:7803"   # Ndccf_DataManagement + Ndccf_ContextManagement (TLS 1.3 + mTLS)
-      - "9489:9489"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7803:7803"   # Ndccf_DataManagement + Ndccf_ContextManagement (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9489:9489"   # Prometheus /metrics
 
 
   # ADR-0462: the ADMF -- LI_HI1 receiver for the LEA (ETSI TS 103 120) and X1 client of the POIs and
@@ -1704,8 +1705,8 @@ services:
       - ../../config:/build/config:ro
       - ./li-admf.compose.json:/build/deploy/docker/li-admf.compose.json:ro
     ports:
-      - "7808:7808"   # LI_HI1 from the LEA + LI_X1 reports from the NEs (TLS 1.3 + mTLS)
-      - "9492:9492"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7808:7808"   # LI_HI1 from the LEA + LI_X1 reports from the NEs (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9492:9492"   # Prometheus /metrics
 
   # ADR-0462: the ADMF's warrant store -- its own PostgreSQL, a separate security domain from every
   # NF/BSS datastore (TS 33.127 5.6), because warrants and legal documents are durable records.
@@ -1719,7 +1720,7 @@ services:
       - postgres_li_data:/var/lib/postgresql/data
       - ../../nfs/li-admf/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
     ports:
-      - "5439:5432"
+      - "${LAB_BIND:-127.0.0.1}:5439:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U li_admf"]
       interval: 5s
@@ -1768,8 +1769,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7804:7804"   # Nadrf_DataManagement + Nadrf_MLModelManagement (TLS 1.3 + mTLS)
-      - "9490:9490"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7804:7804"   # Nadrf_DataManagement + Nadrf_MLModelManagement (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9490:9490"   # Prometheus /metrics
 
   smsf:
     restart: unless-stopped # ADR-1022
@@ -1794,8 +1795,8 @@ services:
       - ../../config:/build/config:ro
       - smsf_state:/build/state   # ADR-0862
     ports:
-      - "7793:7793"   # Nsmsf_SMService (TLS 1.3 + mTLS)
-      - "9481:9481"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7793:7793"   # Nsmsf_SMService (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9481:9481"   # Prometheus /metrics
 
 
   # ADR-0844: the SMSC -- SMS-IWMSC, SMS-SC and SMS-GMSC over SBI (TS 23.540).
@@ -1828,8 +1829,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7832:7832"   # Niwmsc_SMService (TLS 1.3 + mTLS)
-      - "9505:9505"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7832:7832"   # Niwmsc_SMService (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9505:9505"   # Prometheus /metrics
 
 
   # ADR-0926: the MMSC, the MMS Node of TS 32.270 (N100). It knows a phone by its IP address, so the
@@ -1868,8 +1869,8 @@ services:
       - ../../config:/build/config:ro
       - mmsc_charging:/var/lib/mmsc
     ports:
-      - "7844:7844"   # MM1 of the phones (HTTP/1.1)
-      - "9554:9554"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7844:7844"   # MM1 of the phones (HTTP/1.1)
+      - "${LAB_BIND:-127.0.0.1}:9554:9554"   # Prometheus /metrics
 
   gmlc:
     restart: unless-stopped # ADR-1022
@@ -1890,8 +1891,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7794:7794"   # Ngmlc_Location (TLS 1.3 + mTLS)
-      - "9482:9482"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7794:7794"   # Ngmlc_Location (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9482:9482"   # Prometheus /metrics
 
   lmf:
     restart: unless-stopped # ADR-1022
@@ -1912,8 +1913,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7795:7795"   # Nlmf_Location (TLS 1.3 + mTLS)
-      - "9483:9483"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7795:7795"   # Nlmf_Location (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9483:9483"   # Prometheus /metrics
 
   product-catalog:
     dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
@@ -1941,8 +1942,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7785:7785"   # TMF620 Product Catalog Management (TLS 1.3 + mTLS)
-      - "9473:9473"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7785:7785"   # TMF620 Product Catalog Management (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9473:9473"   # Prometheus /metrics
 
   balance-management:
     dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
@@ -1974,8 +1975,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7786:7786"   # TMF654 Prepay Balance Management (TLS 1.3 + mTLS)
-      - "9474:9474"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7786:7786"   # TMF654 Prepay Balance Management (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9474:9474"   # Prometheus /metrics
 
   # ADR-1025: the passwords and keys of the nodes, on three servers. `secrets` moves them there at each
   # start of the lab; a node fetches its own into memory (openbao/with-secrets.sh).
@@ -2070,7 +2071,7 @@ services:
           subpath: postgres-chf
       - ../db:/domain-ddl:ro
     ports:
-      - "5434:5432"
+      - "${LAB_BIND:-127.0.0.1}:5434:5432"
     # Ready once the databases are there: Patroni names itself primary or standby after that.
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request as r; r.urlopen('http://127.0.0.1:8008/health', timeout=3)\" && psql -U postgres -d keycloak -Atc 'SELECT 1'"]
@@ -2176,7 +2177,7 @@ services:
       - --https-certificate-file=/build/certs/keycloak/cert.pem
       - --https-certificate-key-file=/build/certs/keycloak/key.pem
     ports:
-      - "8443:8443"   # 5gc-r19-operators realm OIDC endpoints (TLS 1.3, lab CA)
+      - "${LAB_BIND:-127.0.0.1}:8443:8443"   # 5gc-r19-operators realm OIDC endpoints (TLS 1.3, lab CA)
     # No healthcheck: the Keycloak image ships no shell/curl/wget to probe its own health endpoint
     # with. oam-gui-bff below depends_on keycloak only at service_started (not a health condition
     # this image cannot report) -- ADR-0442's own OidcAuthenticator does not fetch JWKS at
@@ -2265,8 +2266,8 @@ services:
         bind:
           create_host_path: false
     ports:
-      - "8710:8710"   # operator-facing HTTPS (TLS 1.3 + operator-CA mTLS + OIDC session)
-      - "9510:9510"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:8710:8710"   # operator-facing HTTPS (TLS 1.3 + operator-CA mTLS + OIDC session)
+      - "${LAB_BIND:-127.0.0.1}:9510:9510"   # Prometheus /metrics
 
   # Real Redis/Valkey for CHF's own ChargingDataStore (ADR-0055/E3 persistence).
   # ADR-0355 (single broker) -> ADR-0443 (3-broker KRaft cluster, real replication). Apache Kafka
@@ -2312,7 +2313,7 @@ services:
       timeout: 10s
       retries: 20
     ports:
-      - "9092:9092"
+      - "${LAB_BIND:-127.0.0.1}:9092:9092"
 
   kafka-2:
     <<: *kafka-broker
@@ -2321,7 +2322,7 @@ services:
       KAFKA_NODE_ID: 2
       KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:9192,INTERNAL://kafka-2:29092
     ports:
-      - "9192:9092"
+      - "${LAB_BIND:-127.0.0.1}:9192:9092"
 
   kafka-3:
     <<: *kafka-broker
@@ -2330,7 +2331,7 @@ services:
       KAFKA_NODE_ID: 3
       KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:9292,INTERNAL://kafka-3:29092
     ports:
-      - "9292:9092"
+      - "${LAB_BIND:-127.0.0.1}:9292:9092"
 
   # ADR-0443. Runs once against the up cluster and exits: KAFKA_AUTO_CREATE_TOPICS_ENABLE is now
   # "false" (see kafka-1's own comment), so nothing else will create these topics.
@@ -2479,27 +2480,27 @@ services:
       timeout: 5s
       retries: 10
     ports:
-      - "7001:6379"
+      - "${LAB_BIND:-127.0.0.1}:7001:6379"
   valkey-cluster-2:
     <<: *valkey-cluster-node
     ports:
-      - "7002:6379"
+      - "${LAB_BIND:-127.0.0.1}:7002:6379"
   valkey-cluster-3:
     <<: *valkey-cluster-node
     ports:
-      - "7003:6379"
+      - "${LAB_BIND:-127.0.0.1}:7003:6379"
   valkey-cluster-4:
     <<: *valkey-cluster-node
     ports:
-      - "7004:6379"
+      - "${LAB_BIND:-127.0.0.1}:7004:6379"
   valkey-cluster-5:
     <<: *valkey-cluster-node
     ports:
-      - "7005:6379"
+      - "${LAB_BIND:-127.0.0.1}:7005:6379"
   valkey-cluster-6:
     <<: *valkey-cluster-node
     ports:
-      - "7006:6379"
+      - "${LAB_BIND:-127.0.0.1}:7006:6379"
 
   # Runs `--cluster create` once, against all 6 nodes' own container IPs on the compose network
   # (valkey-cli resolves them by service DNS name here; the resulting CLUSTER SLOTS map itself is
@@ -2555,9 +2556,9 @@ services:
       - doris_be:/opt/apache-doris/be/storage
     stop_grace_period: 60s
     ports:
-      - "8030:8030"   # FE HTTP (/api/health)
-      - "9030:9030"   # FE MySQL protocol (real query port CHF connects to)
-      - "8040:8040"   # BE HTTP (stream load)
+      - "${LAB_BIND:-127.0.0.1}:8030:8030"   # FE HTTP (/api/health)
+      - "${LAB_BIND:-127.0.0.1}:9030:9030"   # FE MySQL protocol (real query port CHF connects to)
+      - "${LAB_BIND:-127.0.0.1}:8040:8040"   # BE HTTP (stream load)
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8030/api/health"]
       interval: 5s
@@ -2662,9 +2663,9 @@ services:
       - ../../nfs/chf/training/models:/build/models:ro
       - chf_state:/build/state   # ADR-0861: the CDR journal
     ports:
-      - "7784:7784" # Nchf_ConvergedCharging + Nchf_OfflineOnlyCharging + Nchf_SpendingLimitControl
-      - "3868:3868" # Diameter Gy + Rf + Sy (ADR-0059)
-      - "9472:9472" # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7784:7784" # Nchf_ConvergedCharging + Nchf_OfflineOnlyCharging + Nchf_SpendingLimitControl
+      - "${LAB_BIND:-127.0.0.1}:3868:3868" # Diameter Gy + Rf + Sy (ADR-0059)
+      - "${LAB_BIND:-127.0.0.1}:9472:9472" # Prometheus /metrics
       # CAP (port 2905) is deliberately NOT host-published here: Docker's `ports:` short syntax
       # only accepts tcp/udp, and SCTP does not traverse Docker's userland-proxy/iptables NAT the
       # way tcp/udp do -- a real, disclosed Docker networking limitation, not this project's own
@@ -2700,8 +2701,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7787:7787"   # TMF632 Party Management + E1/E10 (TLS 1.3 + mTLS)
-      - "9475:9475"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7787:7787"   # TMF632 Party Management + E1/E10 (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9475:9475"   # Prometheus /metrics
 
   roaming-interconnect:
     dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
@@ -2731,8 +2732,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7788:7788"   # TMF651 Agreement Management, E7 InterconnectAgreement (TLS 1.3 + mTLS)
-      - "9476:9476"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7788:7788"   # TMF651 Agreement Management, E7 InterconnectAgreement (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9476:9476"   # Prometheus /metrics
 
   # ADR-1022: the settings of all nodes and what the nodes report about themselves. Three etcd members
   # and two instances of the service, so that one of each can fail. The members have a certificate
@@ -2818,8 +2819,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro # ADR-0453
     ports:
-      - "7857:7857" # the console and the nodes (TLS 1.3 + mTLS)
-      - "9563:9563" # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7857:7857" # the console and the nodes (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9563:9563" # Prometheus /metrics
 
   node-config-2:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "node-config", "/build/node-config"] # ADR-1025
@@ -2848,8 +2849,8 @@ services:
       - certs_data:/build/certs
       - ../../config:/build/config:ro # ADR-0453
     ports:
-      - "7858:7857" # the console and the nodes (TLS 1.3 + mTLS)
-      - "9564:9563" # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7858:7857" # the console and the nodes (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9564:9563" # Prometheus /metrics
 
   # ADR-0516 (REVIEW-5ae0ef1 DEP-03): the customer order-to-activation runner (ADR-0382). Its UDR
   # address comes from the lab config set (`make lab-config`); the oam-gui-bff names it
@@ -2882,8 +2883,8 @@ services:
       # host takes effect on container restart without an image rebuild.
       - ../../config:/build/config:ro
     ports:
-      - "7802:7802"   # customer order API (TLS 1.3 + mTLS)
-      - "9498:9498"   # Prometheus /metrics
+      - "${LAB_BIND:-127.0.0.1}:7802:7802"   # customer order API (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9498:9498"   # Prometheus /metrics
 
   # --- Database management GUIs (dev/ops consoles; web UIs on the lab network) ---
   # Kafka console: browse topics (chf.cdr), messages, consumer groups. http://localhost:8080
@@ -2900,7 +2901,7 @@ services:
       KAFKA_CLUSTERS_0_NAME: lab
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
     ports:
-      - "8080:8080"
+      - "${LAB_BIND:-127.0.0.1}:8080:8080"
     restart: unless-stopped
 
   # Valkey/Redis console. http://localhost:5540 -- add a DB with host=valkey port=6379, username an
@@ -2914,7 +2915,7 @@ services:
       valkey-watch-1:
         condition: service_healthy
     ports:
-      - "5540:5540"
+      - "${LAB_BIND:-127.0.0.1}:5540:5540"
     restart: unless-stopped
 
 volumes:

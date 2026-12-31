@@ -19,6 +19,7 @@ writes, from config/ (the single source of truth), never by hand:
 import argparse
 import ipaddress
 import json
+import os
 import pathlib
 import re
 import sys
@@ -31,7 +32,8 @@ OUT_DIR = ROOT / 'deploy/docker/lab/config'
 OVERRIDE = ROOT / 'deploy/docker/docker-compose.lab.yml'
 # The names of the lab's certificates (scripts/gen-lab-pki.sh, LAB_DOMAIN; TS 23.003 28.2).
 DOMAIN = '5gc.mnc070.mcc999.3gppnetwork.org'
-SUBNET = ipaddress.ip_network('172.30.0.0/24')
+# LAB_SUBNET: another network for a second lab on the machine, for `make lab-config` and all after it.
+SUBNET = ipaddress.ip_network(os.environ.get('LAB_SUBNET') or '172.30.0.0/24')
 MOUNT = '/build/deploy/docker/lab/config'
 
 # Datastores: the host port config/ uses -> the compose service and its in-network port.
@@ -65,7 +67,7 @@ def published_ports(services):
     ports = {}
     for name, svc in services.items():
         for p in svc.get('ports', []) or []:
-            m = re.match(r'^"?(\d+):(\d+)', str(p))
+            m = re.match(r'^(?:\$\{LAB_BIND:-[0-9.]+\}:)?(\d+):(\d+)', str(p))
             if m and m.group(1) == m.group(2):
                 ports.setdefault(int(m.group(1)), name)
     return ports

@@ -925,11 +925,14 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1031](decisions/ADR-1031-the-databases-of-charging-and-analytics-in-kubernetes.md) The databases of charging and analytics in Kubernetes
 - [1032](decisions/ADR-1032-the-edge-configuration-server-and-the-rest-of-the-ees.md) The Edge Configuration Server and the rest of the EES, procedures
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
+- [1034](decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md) The daily partitions are made after a pause too, and Doris makes no statistics of the records
 - [1035](decisions/ADR-1035-rules-of-the-pcf-and-default-products-follow-the-settings.md) Rules of the PCF and default products follow the settings
 - [1036](decisions/ADR-1036-p-cscf-addresses-and-limits-of-the-smf-follow-the-settings.md) P-CSCF addresses and limits of the SMF follow the settings
 - [1037](decisions/ADR-1037-dns-servers-and-edge-sites-of-the-smf-follow-the-settings.md) DNS servers and edge sites of the SMF follow the settings
 - [1038](decisions/ADR-1038-slices-of-the-nssf-and-the-amf-follow-the-settings.md) Slices of the NSSF and the AMF follow the settings
 - [1039](decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md) A read is asked again when the peer ended the connection
+- [1040](decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md) A lab opens its ports to its own machine only and has logins for its console
+- [1041](decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md) A session gives back all the money it holds
 - [1042](decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md) Every parameter of a protocol can be used in a price
 - [1043](decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md) Products, purses and what prices depend on are set on the operator's screens
 - [1044](decisions/ADR-1044-any-parameter-of-any-network-function-can-decide-a-price-by.md) Any parameter of any network function can decide a price, by a setting

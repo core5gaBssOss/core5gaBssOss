@@ -5923,11 +5923,14 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1031 | Doris, Kafka, the Valkey Cluster and the database of lawful interception in Kubernetes, installed with the nodes that need them. Tests: `scripts/test/kubernetes.py`, `scripts/test/billing_checks.py kubernetes`. Accepted. |
 | ADR-1032 | The Edge Configuration Server and the rest of the EES, in five steps. Step 1 built: `nfs/ecs` (TS 23.558 8.3.3, 8.4.4, 8.8.3.3), and the EES registers there. Test: `test_ecs.cpp`. Accepted. |
 | ADR-1033 | The upgrade from v0.4.0 to v0.5.0, the way back and the second upgrade, run for real; eleven faults corrected, five of them also of a new Compose lab. Tests: `scripts/lab/upgrade-test.sh`, `NodeConfigAgent.SettingsReadTwiceAreAskedForOnce`, `scripts/db/test_migrate.py`, `scripts/test/openbao-secrets.sh`. |
+| ADR-1034 | The daily partitions of the charging tables are made after a pause too; Doris makes no statistics of the CDR table. Test: `scripts/test/partitions-after-a-pause.sh`. Accepted. |
 | ADR-1035 | The PCF takes other traffic influence policies and analytics actions, and the CHF other default products, while they run. Tests: `PcfInfluence.OtherPoliciesAreTakenWhileItRuns`, `PcfAnalytics.OtherActionsAreTakenWhileItRuns`, `ChfDefaultProducts.AreTakenWhileItRuns`. Accepted. |
 | ADR-1036 | The SMF takes other P-CSCF addresses, congestion limits and the quota threshold while it runs. Test: `SmfCongestion.OtherLimitsAreTakenAndTheMinuteGoesOn`. Accepted. |
 | ADR-1037 | The SMF takes other DNS servers and edge sites while it runs, for sessions that start then. Test: `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1038 | The NSSF and the AMF take other slices while they run. Test: `scripts/test/node-config-cluster.py`. Accepted. |
 | ADR-1039 | A GET that met the end of a kept connection is asked once more. Test: `test_http2_client_ended_connection.cpp`. Accepted. |
+| ADR-1040 | A lab publishes its ports on 127.0.0.1 only, can have another network, and has logins for the operator console; load runs reach it from a container. Accepted. |
+| ADR-1041 | A session gives back exactly what it holds: the balance corrects a sum of the CHF that is off by less than a millionth. Accepted. |
 | ADR-1042 | Every parameter of N40, Gy/Ro and CAP in a price: any depth, names with stars, tests. Tests: `test_charging_scope.cpp`, `test_charging_condition.cpp`, `test_protocol_attributes.cpp`; the list of names is checked in CI. Accepted. |
 | ADR-1043 | Products, purses and facts on the operator's screens, ready products, and the check that every rule has a field. Tests: `test_products.cpp`, `test_bff_security.cpp`, `render_smoke.py`, `check_product_schema.py`. Accepted. |
 | ADR-1044 | The setting `told_parameters`: any parameter of an SBI operation told to the CHF as a fact. `libs/sbi-core/src/told_parameters.cpp`. Test: `test_told_parameters.cpp`. Accepted. |
