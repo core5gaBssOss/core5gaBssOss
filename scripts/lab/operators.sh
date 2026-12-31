@@ -24,7 +24,7 @@ for server in postgres-chf postgres-chf-2; do # the one that leads takes it
     fi
 done
 [ -n "$done_on" ] || { echo "no PostgreSQL server takes writes: is the lab up?"; exit 1; }
-$COMPOSE exec -T "$done_on" cat /build/certs/ca/ca.crt > certs/lab-ca.crt 2>/dev/null || rm -f certs/lab-ca.crt
+$COMPOSE exec -T oam-gui-bff cat /build/certs/ca/ca.crt > certs/lab-ca.crt 2>/dev/null || rm -f certs/lab-ca.crt
 
 cat <<EOF
 The operator console: https://127.0.0.1:8710
@@ -34,13 +34,13 @@ The operator console: https://127.0.0.1:8710
  2. From another computer, first:  ssh -L 8710:127.0.0.1:8710 -L 8443:127.0.0.1:8443 <this machine>
  3. Open the address. The browser warns twice, for 8710 and for 8443: the certificates are of this lab.
     $([ -f certs/lab-ca.crt ] && echo "Without the warnings: import certs/lab-ca.crt as an authority.")
- 4. Log in. The code is new every 30 seconds: deploy/keycloak/totp.py <name>, or the key in an
+ 4. Log in. The code is new every 30 seconds: python3 deploy/keycloak/totp.py <name>, or the key in an
     authenticator application.
 
 EOF
 for user in operator.lab approver.lab; do
     printf '    %-13s password %s   code now %s   key %s\n' "$user" "$(cat "$users/$user.password")" \
-        "$(deploy/keycloak/totp.py "$user")" "$(base32 -w0 < "$users/$user.otp-secret" | tr -d =)"
+        "$(python3 deploy/keycloak/totp.py "$user")" "$(base32 -w0 < "$users/$user.otp-secret" | tr -d =)"
 done
 echo
 echo "operator.lab sees all screens and proposes changes. approver.lab, in another browser window, approves them."

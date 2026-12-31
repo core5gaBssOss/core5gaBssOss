@@ -15,6 +15,8 @@
 - **`make lab-operators`** makes two test logins and prints how to use them: `operator.lab` sees all screens and proposes changes, `approver.lab` approves them.
 - **`scripts/e2e-voice/load-client.sh`** starts a container in the lab's network, from which a load run reaches the services and databases.
 
+- **The console's key** belongs to the user of the host, as whom the console runs. Before, it could not read the key and started again every minute. `make lab-status` now names a service that started again more than once.
+
 **Rejected alternatives.**
 
 - *Making the logins at `make lab-up`.* A login with known rights should be something a person asks for.
@@ -25,4 +27,6 @@
 - A lab from before this does not get the new Keycloak users: Keycloak reads them only at its first start.
 - Who wants the old, open ports after an upgrade has to set `LAB_BIND`.
 - Doris still has a root user without a password inside the lab's network.
+- `LAB_SUBNET` changes tracked files under `deploy/docker/`; `make lab-config` without it brings them back.
 
+**Verified:** in a new Compose lab on another network, Chrome logged in as `operator.lab` with the client certificate, the password and the code; the six screens opened without an error, with 64 nodes running and 40 of 40 database connections.

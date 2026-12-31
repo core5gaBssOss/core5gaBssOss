@@ -923,6 +923,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 - [1034](decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md) The daily partitions are made after a pause too, and Doris makes no statistics of the records
 - [1040](decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md) A lab opens its ports to its own machine only and has logins for its console
+- [1041](decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md) A session gives back all the money it holds
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

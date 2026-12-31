@@ -5921,3 +5921,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1033 | The upgrade from v0.4.0 to v0.5.0, the way back and the second upgrade, run for real; eleven faults corrected, five of them also of a new Compose lab. Tests: `scripts/lab/upgrade-test.sh`, `NodeConfigAgent.SettingsReadTwiceAreAskedForOnce`, `scripts/db/test_migrate.py`, `scripts/test/openbao-secrets.sh`. |
 | ADR-1034 | The daily partitions of the charging tables are made after a pause too; Doris makes no statistics of the CDR table. Test: `scripts/test/partitions-after-a-pause.sh`. Accepted. |
 | ADR-1040 | A lab publishes its ports on 127.0.0.1 only, can have another network, and has logins for the operator console; load runs reach it from a container. Accepted. |
+| ADR-1041 | A session gives back exactly what it holds: the balance corrects a sum of the CHF that is off by less than a millionth. Accepted. |

@@ -91,6 +91,8 @@ lab-status:
 	@$(COMPOSE) ps --all --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
 	@exited=$$($(COMPOSE) ps --all --status exited --format '{{.Service}} {{.ExitCode}}' | awk '$$2 != 0'); \
 	if [ -n "$$exited" ]; then echo; echo "Exited with an error (make lab-logs S=<service>):"; echo "$$exited"; fi
+	@again=$$($(COMPOSE) ps --all -q | xargs -r docker inspect -f '{{.RestartCount}} {{index .Config.Labels "com.docker.compose.service"}}' | awk '$$1 > 1 {print $$2 ": " $$1 " times"}'); \
+	if [ -n "$$again" ]; then echo; echo "Started again after an error (make lab-logs S=<service>):"; echo "$$again"; fi
 
 # ADR-0505 (the ADR-0503 "lab-status reports container state, not registration" gap): every
 # service whose lab config names an NRF, and whether its own log shows a successful NFRegister.

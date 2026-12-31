@@ -152,6 +152,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **Held money:** after a session with thousands of updates its whole reservation could stay held, although the charge
+  was right. The balance now gives back exactly what the session holds
+  ([ADR-1041](docs/decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md)).
+- **The console starts in a new Compose lab:** it could not read its own key, and `make lab-status` did not show that it
+  started again and again ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - The Compose lab opens its ports on its own machine only (`LAB_BIND` opens them), can have another network (`LAB_SUBNET`), and has logins for the operator console: `make lab-operators`
   ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - A database without traffic for more than a week makes its daily partitions again, and Doris no longer reads the whole CDR table for its statistics
