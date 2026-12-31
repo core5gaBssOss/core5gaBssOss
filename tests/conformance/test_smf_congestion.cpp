@@ -57,6 +57,21 @@ TEST(SmfCongestion, SessionsAboveTheLimitWaitUntilTheNextMinute) {
     EXPECT_FALSE(dnn.ask("internet", kSlice, start + 60s));
 }
 
+// ADR-1036
+TEST(SmfCongestion, OtherLimitsAreTakenAndTheMinuteGoesOn) {
+    auto dnn = control(json::array({limit({{"dnn", "internet"}}, 5)}));
+    const auto start = Control::Clock::now();
+    EXPECT_FALSE(dnn.ask("internet", kSlice, start));
+    EXPECT_FALSE(dnn.ask("internet", kSlice, start));
+    dnn.take(*smf::congestion::parse_limits(
+        {{"congestion_control", {limit({{"dnn", "internet"}}, 3), limit({{"dnn", "ims"}}, 0)}}}));
+    EXPECT_FALSE(dnn.ask("internet", kSlice, start + 1s));
+    EXPECT_TRUE(dnn.ask("internet", kSlice, start + 2s)) << "two of the three were used before";
+    EXPECT_TRUE(dnn.ask("ims", kSlice, start + 2s));
+    dnn.take({});
+    EXPECT_FALSE(dnn.ask("internet", kSlice, start + 3s));
+}
+
 TEST(SmfCongestion, ASliceHasItsOwnCauses) {
     const auto now = Control::Clock::now();
     auto slice = control(json::array({limit({{"snssai", kSlice}}, 0)}));

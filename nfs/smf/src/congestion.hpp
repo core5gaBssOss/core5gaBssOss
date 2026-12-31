@@ -53,10 +53,14 @@ public:
     std::optional<Refusal>
     ask(const std::string& dnn, const nlohmann::json& snssai, Clock::time_point now);
 
+    // Other limits from now on (ADR-1036). For the DNN and slice of a limit before, the sessions of
+    // this minute count on.
+    void take(std::vector<Limit> limits);
+
 private:
     struct Watched {
         Limit limit;
-        Clock::time_point since;
+        Clock::time_point since{};
         int requests = 0;
     };
     std::mutex mutex_;

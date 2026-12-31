@@ -252,6 +252,15 @@ def main():
         until('and refused by the PCF', lambda: any(
             'default_session_ambr' in i.get('refused', {}) for i in ask(b, 'GET', '/pcf')[1]['instances']), 15)
         check('which keeps the one before', speed() == ['20 Mbps'])
+        # ADR-1035: the rules of the PCF, and what needs a restart beside them.
+        settings = ask(b, 'GET', '/pcf')[1]['settings']
+        settings |= {'default_session_ambr': {'uplink': '1 Gbps', 'downlink': '20 Mbps'}, 'traffic_influence_policies': [
+            {'dnn': 'internet', 'dnais': ['site-1'], 'qosData': {'5qi': 8}}], 'analytics_resync_seconds': 61}
+        check('a rule for traffic influence is set',
+              ask(b, 'PUT', '/pcf', {'by': 'test', 'version': 2, 'settings': settings})[0] == 200)
+        until('the PCF has taken it, and names what waits', lambda: any(
+            i['waiting'] == ['analytics_resync_seconds'] and not i['refused']
+            for i in ask(b, 'GET', '/pcf')[1]['instances'] if i['running']), 15)
         check('it is the same process', programs['nrf'].pid == process and programs['nrf'].poll() is None)
 
         subprocess.run(['docker', 'kill', f'{NAME}-1'], check=True, stdout=subprocess.DEVNULL)

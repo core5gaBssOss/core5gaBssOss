@@ -6730,6 +6730,15 @@ int main() {
         spdlog::critical("smf: FATAL: quota_threshold_percent must be 1 to 100 -- exiting");
         return 1;
     }
+    // ADR-1036: from the next grant on.
+    const auto live_threshold =
+        nf_config::on_change({"quota_threshold_percent"}, [](const nlohmann::json& settings) {
+            const auto percent = settings.value("quota_threshold_percent", std::uint32_t{80});
+            if (percent < 1 || percent > 100) {
+                throw std::runtime_error("quota_threshold_percent must be 1 to 100");
+            }
+            smf::usage::threshold_percent = percent;
+        });
     if (no_quota_retry.count() <= 0 || charging_retry.count() <= 0) {
         spdlog::critical("smf: FATAL: no_quota_retry_seconds and charging_retry_seconds must be "
                          "above 0 -- exiting");
@@ -7526,7 +7535,14 @@ int main() {
         }
     }
     // ADR-0818: the P-CSCF addresses a UE gets on the IMS DNN (TS 23.501 5.16.3.4).
-    const auto pcscf = smf::epco::parse_config(config);
+    std::atomic<std::shared_ptr<const smf::epco::PcscfConfig>> pcscf{
+        std::make_shared<const smf::epco::PcscfConfig>(smf::epco::parse_config(config))};
+    // ADR-1036: a session that starts gets the addresses there are now.
+    const auto live_pcscf =
+        nf_config::on_change({"pcscf"}, [&pcscf](const nlohmann::json& settings) {
+            pcscf.store(
+                std::make_shared<const smf::epco::PcscfConfig>(smf::epco::parse_config(settings)));
+        });
     // ADR-0913: the DNS servers that phones get, and the sites at the edge.
     smf::edge::EdgeDns edge_dns(smf::edge::parse_settings(config),
                                 nrf_base_url,
@@ -7595,6 +7611,14 @@ int main() {
         nf_config::fatal("smf: " + congestion_limits.error());
     }
     smf::congestion::Control congestion(std::move(*congestion_limits));
+    const auto live_congestion = nf_config::on_change(
+        {"congestion_control"}, [&congestion](const nlohmann::json& settings) { // ADR-1036
+            auto limits = smf::congestion::parse_limits(settings);
+            if (!limits.has_value()) {
+                throw std::runtime_error(limits.error());
+            }
+            congestion.take(std::move(*limits));
+        });
     const auto charging_facts = sbi_core::make_charging_facts( // ADR-1008
         config,
         "smf",
@@ -8807,13 +8831,14 @@ int main() {
                     // ADR-0818: P-CSCF address delivery (TS 23.501 5.16.3.4), when the UE asked.
                     smf::epco::Ipv4List pcscf_for_ue;
                     smf::epco::Ipv4List dns_for_ue;
-                    if (body->dnn == pcscf.dnn && smf::epco::requests_pcscf_ipv4(n1_sm_bytes)) {
-                        pcscf_for_ue = pcscf.ipv4_addresses;
+                    if (const auto ims = pcscf.load();
+                        body->dnn == ims->dnn && smf::epco::requests_pcscf_ipv4(n1_sm_bytes)) {
+                        pcscf_for_ue = ims->ipv4_addresses;
                         spdlog::info("smf: pduSessionId {} on DNN {}: UE requested P-CSCF IPv4 "
                                      "addresses, {} sent",
                                      *body->pduSessionId,
-                                     pcscf.dnn,
-                                     pcscf.ipv4_addresses.size());
+                                     ims->dnn,
+                                     ims->ipv4_addresses.size());
                     }
                     // ADR-0924: whether the I-SMF may let traffic leave near the UE.
                     const auto local_offloading =

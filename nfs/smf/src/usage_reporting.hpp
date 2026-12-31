@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -50,13 +51,14 @@ inline std::uint64_t without_limit(std::uint64_t step) {
 // ADR-0891: at how much of a grant the UPF reports and the SMF asks for the next one, in percent
 // (config/smf.json quota_threshold_percent). What is left has to last until the CHF's answer is at
 // the UPF, or packets are dropped meanwhile. Set once, before there are sessions.
-inline std::uint32_t threshold_percent = 90; // the ratio in TS 29.244 Annex C.2.1.1
+inline std::atomic<std::uint32_t> threshold_percent = 90; // the ratio in TS 29.244 Annex C.2.1.1
 
 inline std::uint64_t volume_threshold(std::uint64_t granted) {
     if (granted > kNoVolumeLimit) {
         return granted - kNoVolumeLimit;
     }
-    return granted / 100 * threshold_percent + granted % 100 * threshold_percent / 100;
+    const std::uint64_t percent = threshold_percent;
+    return granted / 100 * percent + granted % 100 * percent / 100;
 }
 inline std::uint32_t time_threshold(std::uint32_t granted_s) {
     return static_cast<std::uint32_t>(std::uint64_t{granted_s} * threshold_percent / 100);

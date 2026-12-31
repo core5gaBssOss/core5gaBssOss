@@ -83,6 +83,23 @@ Control::Control(std::vector<Limit> limits, Pick pick)
     }
 }
 
+void Control::take(std::vector<Limit> limits) {
+    const std::lock_guard lock(mutex_);
+    std::vector<Watched> now;
+    for (auto& limit : limits) {
+        const auto before = std::ranges::find_if(watched_, [&](const Watched& one) {
+            return one.limit.dnn == limit.dnn && one.limit.snssai == limit.snssai;
+        });
+        Watched next;
+        if (before != watched_.end()) {
+            next = *before;
+        }
+        next.limit = std::move(limit);
+        now.push_back(std::move(next));
+    }
+    watched_ = std::move(now);
+}
+
 std::optional<Refusal>
 Control::ask(const std::string& dnn, const json& snssai, Clock::time_point now) {
     const std::lock_guard lock(mutex_);

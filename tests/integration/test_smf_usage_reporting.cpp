@@ -42,7 +42,7 @@ TEST(SmfUsageReporting, WithoutUnitsTheUsageIsReportedEveryStepAndNotStopped) {
 
 // ADR-0891: the next grant is asked for at quota_threshold_percent of this one.
 TEST(SmfUsageReporting, TheThresholdIsASetting) {
-    const auto before = std::exchange(smf::usage::threshold_percent, 80U);
+    const auto before = smf::usage::threshold_percent.exchange(80U);
     EXPECT_EQ(smf::usage::rearm_after_grant(ReportingMode::Cumulative, 5000, 1001),
               (UrrLimits{5800, 6001}));
     EXPECT_EQ(smf::usage::volume_threshold(smf::usage::kNoVolumeLimit),
