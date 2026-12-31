@@ -922,6 +922,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 - [1034](decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md) The daily partitions are made after a pause too, and Doris makes no statistics of the records
+- [1039](decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md) A read is asked again when the peer ended the connection
 - [1040](decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md) A lab opens its ports to its own machine only and has logins for its console
 - [1041](decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md) A session gives back all the money it holds
 - [1054](decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md) A broken connection to the balance system does not refuse a customer

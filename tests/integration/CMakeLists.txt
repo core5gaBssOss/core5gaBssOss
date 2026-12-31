@@ -49,6 +49,7 @@ add_executable(integration_tests
     test_http2_route_precedence.cpp
     test_tmf640_events.cpp
     test_http2_authorizer.cpp
+    test_http2_client_ended_connection.cpp
     test_eir_authorization.cpp
     test_eir_shutdown.cpp
     test_gmlc_authorization.cpp

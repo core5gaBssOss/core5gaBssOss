@@ -364,6 +364,15 @@ bool Client::timed_out(const std::string& error) {
     return error == curl_easy_strerror(CURLE_OPERATION_TIMEDOUT);
 }
 
+namespace {
+
+bool connection_ended(CURLcode code) {
+    return code == CURLE_SEND_ERROR || code == CURLE_RECV_ERROR || code == CURLE_GOT_NOTHING ||
+           code == CURLE_HTTP2 || code == CURLE_HTTP2_STREAM || code == CURLE_PARTIAL_FILE;
+}
+
+} // namespace
+
 tl::expected<ClientResponse, std::string>
 Client::transfer_direct(const ClientRequest& request, const std::optional<std::string>& bearer) {
     long timeout_ms =
@@ -479,7 +488,23 @@ Client::transfer_direct(const ClientRequest& request, const std::optional<std::s
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, &stopping_callback);
 
-    const CURLcode res = curl_easy_perform(curl);
+    CURLcode res = curl_easy_perform(curl);
+    // ADR-1039: the peer ended the connection that this handle kept, for example by a restart, and
+    // the request met its end. Only what changes nothing at the peer is asked again, once.
+    long new_connections = 1;
+    curl_easy_getinfo(curl, CURLINFO_NUM_CONNECTS, &new_connections);
+    if (connection_ended(res) && new_connections == 0 &&
+        (request.method == "GET" || request.method == "HEAD")) {
+        curl_off_t used_us = 0;
+        curl_easy_getinfo(curl, CURLINFO_TOTAL_TIME_T, &used_us);
+        const long left_ms = timeout_ms - static_cast<long>(used_us / 1000);
+        if (left_ms > 0) {
+            response = {};
+            curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, left_ms);
+            res = curl_easy_perform(curl);
+        }
+    }
 
     if (header_list != nullptr) {
         curl_slist_free_all(header_list);
