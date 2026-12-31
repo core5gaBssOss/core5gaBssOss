@@ -25,6 +25,16 @@
     "workers": 2,
     "max_queued": 10000
   },
+  "ecs": {
+    "enabled": false,
+    "base_url": "https://127.0.0.1:7859",
+    "lifetime_seconds": 600,
+    "profile": {
+      "eesId": "ees.operator.test",
+      "provId": "operator",
+      "eecRegConf": false
+    }
+  },
   "capif": {
     "enabled": false,
     "ccf_base_url": "https://127.0.0.1:7826",

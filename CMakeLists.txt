@@ -127,6 +127,7 @@ add_subdirectory(nfs/nssaaf)
 add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
 add_subdirectory(nfs/uae) # ADR-0972: the application enabler for drones
+add_subdirectory(nfs/ecs) # ADR-1032: tells phones which edge enabler server to use
 add_subdirectory(nfs/vae) # ADR-0978
 add_subdirectory(nfs/adm) # ADR-0979
 add_subdirectory(nfs/aiotf) # ADR-0981

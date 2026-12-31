@@ -817,7 +817,10 @@
     "items": {
      "type": "object",
      "additionalProperties": false,
-     "required": ["integrity", "confidentiality"],
+     "required": [
+      "integrity",
+      "confidentiality"
+     ],
      "properties": {
       "dnn": {
        "type": "string",
@@ -826,12 +829,20 @@
       "integrity": {
        "type": "string",
        "title": "Protected against changes",
-       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+       "enum": [
+        "REQUIRED",
+        "PREFERRED",
+        "NOT_NEEDED"
+       ]
       },
       "confidentiality": {
        "type": "string",
        "title": "Encrypted",
-       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+       "enum": [
+        "REQUIRED",
+        "PREFERRED",
+        "NOT_NEEDED"
+       ]
       }
      }
     }
@@ -2930,7 +2941,11 @@
       "items": {
        "type": "object",
        "additionalProperties": false,
-       "required": ["id", "profile", "private_key_file"],
+       "required": [
+        "id",
+        "profile",
+        "private_key_file"
+       ],
        "properties": {
         "id": {
          "type": "integer",
@@ -2941,7 +2956,10 @@
         "profile": {
          "type": "string",
          "title": "Protection profile (TS 33.501 annex C)",
-         "enum": ["A", "B"]
+         "enum": [
+          "A",
+          "B"
+         ]
         },
         "private_key_file": {
          "type": "string",
@@ -3646,14 +3664,14 @@
  },
  "provisioning": {
   "product_end_check_seconds": {
-      "source": "bss/provisioning/src/main.cpp",
-      "schema": {
-        "type": "integer",
-        "minimum": 1,
-        "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer"
-      }
-    },
-    "network_profiles": {
+   "source": "bss/provisioning/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer"
+   }
+  },
+  "network_profiles": {
    "source": "bss/provisioning/src/udr_adapter.cpp",
    "schema": {
     "type": "object",
@@ -6203,6 +6221,281 @@
       "title": "Most events that wait for the CHF",
       "minimum": 1
      }
+    }
+   }
+  },
+  "ecs": {
+   "source": "nfs/ees/src/ecs_link.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Register this EES at an Edge Configuration Server, so that phones find it",
+    "additionalProperties": false,
+    "required": [
+     "enabled",
+     "base_url",
+     "lifetime_seconds",
+     "profile"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Register"
+     },
+     "base_url": {
+      "type": "string",
+      "pattern": "^https://",
+      "title": "ECS"
+     },
+     "lifetime_seconds": {
+      "type": "integer",
+      "minimum": 10,
+      "title": "Time of the registration (s); it is renewed after half of it"
+     },
+     "profile": {
+      "type": "object",
+      "title": "What the ECS is told (EESProfile of TS 29.558, without address and applications)",
+      "required": [
+       "eesId",
+       "eecRegConf"
+      ],
+      "properties": {
+       "eesId": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Identifier of this EES"
+       },
+       "provId": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Provider"
+       },
+       "eecRegConf": {
+        "type": "boolean",
+        "title": "Phones have to register here first"
+       },
+       "appLocs": {
+        "type": "array",
+        "uniqueItems": true,
+        "title": "Access points (DNAI) of this EES",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "ecs": {
+  "self_base_url": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that edge servers, phones and the NEF reach this ECS at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the registrations and subscriptions"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"ecs\""
+   }
+  },
+  "nef_base_url": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "NEF that tells where a phone is; empty: it is not asked"
+   }
+  },
+  "max_registrations": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most edge enabler servers that are registered"
+   }
+  },
+  "registration_max_lifetime_seconds": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Longest time of a registration (s); 0: no limit"
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions of phones"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "Longest time of a subscription (s); 0: no limit"
+   }
+  },
+  "answer_lifetime_seconds": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "How long a phone may keep an answer (s); 0: no limit"
+   }
+  },
+  "edge_data_networks": {
+   "source": "nfs/ecs/src/provisioning.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Data networks with edge servers, and how a phone connects to them",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "dnn"
+     ],
+     "properties": {
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network name"
+      },
+      "snssai": {
+       "type": "object",
+       "title": "Slice",
+       "additionalProperties": false,
+       "required": [
+        "sst"
+       ],
+       "properties": {
+        "sst": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 255,
+         "title": "Slice type"
+        },
+        "sd": {
+         "type": "string",
+         "pattern": "^[A-Fa-f0-9]{6}$",
+         "title": "Slice differentiator"
+        }
+       }
+      },
+      "dnais": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Access points (DNAI); a server at one of them is in this network",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "tais": {
+       "type": "array",
+       "title": "Tracking areas it can be reached from",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "plmnId",
+         "tac"
+        ],
+        "properties": {
+         "plmnId": {
+          "type": "object",
+          "title": "Network",
+          "additionalProperties": false,
+          "required": [
+           "mcc",
+           "mnc"
+          ],
+          "properties": {
+           "mcc": {
+            "type": "string",
+            "pattern": "^[0-9]{3}$",
+            "title": "MCC"
+           },
+           "mnc": {
+            "type": "string",
+            "pattern": "^[0-9]{2,3}$",
+            "title": "MNC"
+           }
+          }
+         },
+         "tac": {
+          "type": "string",
+          "pattern": "(^[A-Fa-f0-9]{4}$)|(^[A-Fa-f0-9]{6}$)",
+          "title": "Tracking area code"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "providers": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Which API callers may register the edge servers of a provider; empty: not checked",
+    "additionalProperties": {
+     "type": "array",
+     "uniqueItems": true,
+     "title": "NF instance IDs",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "consumers": {
+   "source": "nfs/ecs/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "NF instance IDs that may use this server; empty: every one with a token",
+    "items": {
+     "type": "string",
+     "minLength": 1
     }
    }
   }

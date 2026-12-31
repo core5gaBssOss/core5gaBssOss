@@ -1,6 +1,7 @@
 # Edge Enabler Server (ADR-0927): application servers register, phones find them; charging on N49.
 find_package(redis++ CONFIG REQUIRED)
-add_library(ees_core STATIC src/registrations.cpp src/discovery.cpp src/charging.cpp)
+add_library(ees_core STATIC src/registrations.cpp src/discovery.cpp src/charging.cpp
+    src/ecs_link.cpp)
 target_include_directories(ees_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ees_core PUBLIC sbi_core sbi_generated nf_config redis++::redis++_static)
 

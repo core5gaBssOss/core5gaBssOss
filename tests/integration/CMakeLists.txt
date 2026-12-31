@@ -626,6 +626,21 @@ target_compile_definitions(ees_tests PRIVATE
 )
 gtest_discover_tests(ees_tests PROPERTIES TIMEOUT 300)
 
+# ADR-1032: the ECS with the real nrf and ees; its state is in Valkey (ECS_REDIS_URL) or the last
+# tests skip.
+add_executable(ecs_tests test_ecs.cpp)
+target_link_libraries(ecs_tests PRIVATE ecs_core GTest::gtest_main)
+add_dependencies(ecs_tests nrf ecs ees)
+target_compile_definitions(ecs_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ECS_PATH="$<TARGET_FILE:ecs>"
+    EES_PATH="$<TARGET_FILE:ees>"
+    ECS_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ecs.json"
+    EES_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/ees.json"
+)
+gtest_discover_tests(ecs_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0972: the UAE server for drones through the real nrf, nef and uae; its subscriptions are in
 # Valkey (UAE_REDIS_URL) or the last tests skip.
 add_executable(uae_tests test_uae.cpp)

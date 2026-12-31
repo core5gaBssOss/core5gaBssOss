@@ -158,6 +158,67 @@
       },
       "x-parsed-by": "nfs/ees/src/charging.cpp"
     },
+    "ecs": {
+      "type": "object",
+      "title": "Register this EES at an Edge Configuration Server, so that phones find it",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "base_url",
+        "lifetime_seconds",
+        "profile"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Register"
+        },
+        "base_url": {
+          "type": "string",
+          "pattern": "^https://",
+          "title": "ECS"
+        },
+        "lifetime_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "title": "Time of the registration (s); it is renewed after half of it"
+        },
+        "profile": {
+          "type": "object",
+          "title": "What the ECS is told (EESProfile of TS 29.558, without address and applications)",
+          "required": [
+            "eesId",
+            "eecRegConf"
+          ],
+          "properties": {
+            "eesId": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Identifier of this EES"
+            },
+            "provId": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Provider"
+            },
+            "eecRegConf": {
+              "type": "boolean",
+              "title": "Phones have to register here first"
+            },
+            "appLocs": {
+              "type": "array",
+              "uniqueItems": true,
+              "title": "Access points (DNAI) of this EES",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/ees/src/ecs_link.cpp"
+    },
     "capif": {
       "type": "object",
       "additionalProperties": false,
@@ -235,6 +296,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "ecs",
     "edge_charging",
     "max_discovered",
     "max_registrations",

@@ -132,6 +132,9 @@ Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF a
 is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
 ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)). They are not part of the load run.
 
+**Edge near you, new in v0.6.0** (ADR-1032): `ecs_tests`. A phone asks for its edge site by place and by application, is told of the next site when it moves, and hears
+nothing when nothing changes for it. The ECS is not charged; the discovery at the site it names is one of the edge services cases above.
+
 | Total CDRs, with 250 cases | Customers for each case | CDRs for each case and segment |
 |---|---|---|
 | 2,110,000 | 200 consumer, 200 enterprise | 4,220 |

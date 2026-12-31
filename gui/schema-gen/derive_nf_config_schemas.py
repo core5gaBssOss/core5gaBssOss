@@ -230,7 +230,8 @@ NODES = {
         "hello-nf": "Example network function"},
     "Exposure and verticals": {
         "nef": "Network exposure", "capif": "API gateway for partners", "akma-af": "AKMA application",
-        "ees": "Edge enabler server", "uae": "Drones", "vae": "Vehicles", "ddnmf": "Nearby discovery",
+        "ees": "Edge enabler server", "ecs": "Edge configuration server",
+        "uae": "Drones", "vae": "Vehicles", "ddnmf": "Nearby discovery",
         "aiotf": "Ambient IoT function", "adm": "Ambient IoT device keys"},
     "Voice and messages": {
         "pcscf": "Proxy call control", "icscf": "Interrogating call control", "scscf": "Serving call control",

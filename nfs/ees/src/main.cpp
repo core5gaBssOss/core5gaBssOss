@@ -9,9 +9,10 @@
 //
 // DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has two. No
 // subscription to EAS changes, no registration of the phone's client, no move of an application
-// from one server to another, no Edge Configuration Server that tells phones of this EES. The
-// phone's place is only known when the request has it, and geographical service areas, schedules
-// and KPIs of a server are stored but not looked at. No optional feature is negotiated.
+// from one server to another. It registers itself at an Edge Configuration Server (nfs/ecs) when
+// `ecs` is on. The phone's place is only known when the request has it, and geographical service
+// areas, schedules and KPIs of a server are stored but not looked at. No optional feature is
+// negotiated.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -48,10 +49,11 @@
 #include <utility>
 
 #include "TS24558_Eees_EASDiscovery.hpp"
-#include "TS29558_Eees_EASRegistration.hpp"
+#include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
 #include "discovery.hpp"
+#include "ecs_link.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "registrations.hpp"
@@ -180,6 +182,14 @@ int main() {
     }
     if (const char* url = std::getenv("EES_CHF_BASE_URL"); url != nullptr) {
         charging_settings->chf_base_url = url;
+    }
+    auto ecs_settings = ees::parse_ecs(nf_config::require<json>(config, "ecs"));
+    if (!ecs_settings.has_value()) {
+        spdlog::critical("ees: the setting ecs cannot be used: {}", ecs_settings.error());
+        return 1;
+    }
+    if (const char* url = std::getenv("EES_ECS_BASE_URL"); url != nullptr) {
+        ecs_settings->base_url = url;
     }
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
         "ees",
@@ -481,6 +491,19 @@ int main() {
             registrations->expire();
         }
     });
+    std::optional<ees::EcsLink> ecs_link;
+    if (ecs_settings->enabled) {
+        ecs_link.emplace(*ecs_settings, self_base, nrf_base, instance_id, ees_tls(), [&] {
+            std::set<std::string> ids;
+            for (const auto& registration : registrations->all()) {
+                const auto& server = registration.profile;
+                if (server.value("statusVal", server.value("status", "")) != "DISABLED") {
+                    ids.insert(server.at("easId").get<std::string>());
+                }
+            }
+            return json(ids);
+        });
+    }
     if (capif_exposer) {
         capif_exposer->start(server);
     }

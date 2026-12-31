@@ -1,7 +1,7 @@
 {
   "port": 7849,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.90",
+  "advertised_ipv4": "172.30.0.91",
   "metrics_bind_address": "0.0.0.0:9559",
   "nrf_base_url": "https://nrf:7777",
   "nef_base_url": "https://nef:7790",

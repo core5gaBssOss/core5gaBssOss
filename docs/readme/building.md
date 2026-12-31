@@ -73,6 +73,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    dcsf (decides which data channels a call may have, by the user's data at the HSS),
                    mmsc (multimedia messages between phones, charged on N100),
                    ees (application servers near the phones, charged on N49),
+                   ecs (tells phones which edge server to use, and when to change it),
                    ddnmf (phones find each other nearby with ProSe, charged on N48),
                    uae (tells drone operators where their drones are and which are near, and sends their
                    settings, warnings and no-transmit zones to the drones),

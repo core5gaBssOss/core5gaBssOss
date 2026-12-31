@@ -1,7 +1,31 @@
 ## ADR-1032: The Edge Configuration Server and the rest of the EES, procedures
 
-**Date:** 2026-12-31. **Status:** Proposed. The list of procedures waits for the user's yes (guardrail 2); no code yet.
+**Date:** 2026-12-31. **Status:** Accepted: the user approved the five steps on 2026-12-31. Step 1 is built.
 Point 1 of ADR-1024, first part. Builds on ADR-0927 (the EES).
+
+**Step 1, built.** `nfs/ecs` serves the three APIs of step 1, and `nfs/ees` registers itself there when `ecs.enabled` is set.
+
+| Question | What the ECS does |
+|---|---|
+| Which EES fits | its area has the phone, it has a server one of the applications needs, its provider, satellite and ways of moving an application fit, and the server is open to the phone's network |
+| Where the phone is | what the request says, else what the ECS follows already, else one report of the NEF (`3gpp-monitoring-event`); unknown: servers of every area are named |
+| How the phone gets there | the data network (DNN, slice) in the setting `edge_data_networks`, found by the DNN or the access point (DNAI) of the EES |
+| Who is told | a subscriber, when the answer for it is another one: a server came, changed or went, or the phone moved. That all servers are gone cannot be told, the file asks for at least one |
+| An EES that comes again without its old registration | the new one takes the place of the old one; an `eesId` of another caller is refused |
+
+- **Nothing is charged at the ECS.** TS 32.257 V19.0.0 names services of the EES only. The product "Edge near you" is paid at the EES, which
+  the phone finds through the ECS.
+- **As shipped** `ecs.enabled` of the EES is off, as its charging is.
+- **`eec-srv-cont-supp` and `serving-mno-info`** are objects in the query of `TS29558_Eecs_TargetEESDiscovery.yaml` without a style.
+  OpenAPI then makes each member a parameter (`srvContSupp`, `acrScenarios`, `mcc`, `mnc`), and the ECS reads them so.
+
+**Not in step 1:** the key of the SIM as the phone's proof (a token of the NRF or of CAPIF is needed), a token of the ECS for the EES
+(TS 33.558 6.2), groups, bundles, tunnels, load, the trigger to a phone without an address, and test notifications. A request with one of the first
+that the ECS reads is refused with its name. Areas in coordinates or addresses are passed on, not compared. A notification that is not taken is
+tried again each minute. One copy of the ECS runs: it reads its state at the start.
+
+**Verified** (2026-12-31): the 9 tests of `tests/integration/test_ecs.cpp`, 5 of them with the real NRF, ECS and EES and a simulated NEF and phone,
+and the 11 of `test_ees.cpp`. Not tried: the real NEF behind the ECS, containers, Kubernetes.
 
 **Context.** A phone has to know its Edge Enabler Server (EES) today, because there is no Edge Configuration Server (ECS), and the EES has 2
 of its 19 APIs. The rules are in TS 23.558 V19.10.0, the APIs in TS 29.558 and TS 24.558.

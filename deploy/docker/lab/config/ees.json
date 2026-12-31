@@ -1,7 +1,7 @@
 {
   "port": 7845,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.29",
+  "advertised_ipv4": "172.30.0.30",
   "metrics_bind_address": "0.0.0.0:9555",
   "nrf_base_url": "https://nrf:7777",
   "self_base_url": "https://ees:7845",
@@ -24,6 +24,16 @@
     "retry_interval_ms": 2000,
     "workers": 2,
     "max_queued": 10000
+  },
+  "ecs": {
+    "enabled": false,
+    "base_url": "https://ecs:7859",
+    "lifetime_seconds": 600,
+    "profile": {
+      "eesId": "ees.operator.test",
+      "provId": "operator",
+      "eecRegConf": false
+    }
   },
   "capif": {
     "enabled": false,
