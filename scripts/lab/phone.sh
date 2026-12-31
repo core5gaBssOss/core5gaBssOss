@@ -38,6 +38,15 @@ if [ "$prices" = 0 ]; then
             SUBSCRIBERS=1 scripts/e2e-voice/seed-voice-data-offering.sh' > "$out/seed.log" 2>&1 ||
         fail "no prices could be created"
     echo "prices and balance created"
+    # The CHF reads the catalogue every 30 seconds and grants nothing without a price.
+    seeded=$(date +%s) read_them=
+    for _ in $(seq 90); do
+        log=$(docker logs --since "$seeded" "$(container chf)" 2>&1)
+        case "$log" in *"catalog snapshot refreshed"*) read_them=yes && break ;; esac
+        sleep 1
+    done
+    [ -n "$read_them" ] || fail "the CHF did not read the new prices"
+    echo "the CHF has the prices"
 fi
 
 docker run -d --rm --init --name "$phone" --network "$net" --cap-add NET_ADMIN --device /dev/net/tun \
