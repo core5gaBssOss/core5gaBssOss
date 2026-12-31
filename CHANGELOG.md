@@ -15,6 +15,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **The AMF, the MFAF and the UDSF are called back by their names:** with an IP address the certificate check refused
   what others had to tell them, for example the end of a session ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - **A first start waits for its databases:** the migrations no longer begin while PostgreSQL is still making them ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
+- **A restart of a function** no longer lets a read of another one fail: the read is asked again on a new connection
+  ([ADR-1039](docs/decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md)).
 - **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
   ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
   the drone, vehicle and edge servers publish their APIs there, check each call and charge it

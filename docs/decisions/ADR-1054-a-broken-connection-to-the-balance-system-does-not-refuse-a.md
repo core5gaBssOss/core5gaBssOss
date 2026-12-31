@@ -4,7 +4,7 @@
 
 **Context.** The run stopped after 87,611 records. A prepaid customer with EUR 101 started a call, and the CHF gave no units.
 
-- The CHF had asked the balance system which balance the customer draws from, and had no usable answer after 12 ms. The balance system logged nothing. So the connection probably broke; the CHF did not log the reason, and it cannot be found any more.
+- The CHF had asked the balance system which balance the customer draws from, and had no usable answer after 12 ms. The balance system logged nothing. So a kept connection probably broke; the CHF did not log the reason, and it cannot be found any more. ADR-1039 describes such a fault.
 - The CHF then gives nothing, which is right (ADR-0862). But one broken connection is no reason to refuse a call.
 - The test tool ended the run at once, because over Diameter and CAP it did not count a failed request as it does over HTTP.
 
@@ -16,9 +16,11 @@
 - **What went wrong is logged**: the error of the connection, or the status and the text of an answer of 500 and above.
 - `equal_traffic.py` sets a customer aside who gets no units over Diameter or CAP, names them, and goes on. As over HTTP, the run ends when more than 20 requests and more than 0.1 % failed.
 
+- **ADR-1039 is part of v0.5.0 too**: every function asks a GET again that met the end of a kept connection.
+
 **Rejected alternatives.**
 
-- *Repeating in the SBI client, for every function.* A POST may have been carried out, and only the caller knows whether the other side recognises it.
+- *Repeating a POST in the SBI client, for every function.* It may have been carried out, and only the caller knows whether the other side recognises it.
 - *Repeating more often.* If the second connection breaks too, the balance system is not there, and the settlement outbox does the rest.
 
 **Limits.**

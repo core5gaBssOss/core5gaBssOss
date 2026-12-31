@@ -921,6 +921,7 @@
   "ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md",
   "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md",
   "ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md",
+  "ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md",
   "ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md",
   "ADR-1041-a-session-gives-back-all-the-money-it-holds.md",
   "ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md"
