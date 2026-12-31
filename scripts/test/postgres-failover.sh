@@ -16,7 +16,11 @@ passed=0
 ok() { passed=$((passed + 1)); echo "ok    $1"; }
 fail() { echo "FAIL  $1"; dc logs --no-log-prefix --tail 30 postgres-chf postgres-chf-2; exit 1; }
 
-dc up -d --wait postgres-chf postgres-chf-2 > /dev/null 2>&1 || fail "the servers start"
+# A server is ready when its databases are made, not before: whoever waits for it would meet them half made.
+dc up -d --wait postgres-chf > /dev/null 2>&1 || fail "the first server starts"
+dc logs --no-log-prefix postgres-chf 2>&1 | grep -q "initialized a new cluster" || fail "it is ready before its databases are made"
+ok "the first server is ready when its databases are made"
+dc up -d --wait postgres-chf-2 > /dev/null 2>&1 || fail "the servers start"
 ok "the servers start"
 
 dc up -d db-migrate > /dev/null 2>&1

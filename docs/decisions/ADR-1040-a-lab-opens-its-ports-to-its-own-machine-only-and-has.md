@@ -17,6 +17,8 @@
 
 - **The console's key** belongs to the user of the host, as whom the console runs. Before, it could not read the key and started again every minute. `make lab-status` now names a service that started again more than once.
 
+- **Nothing starts on a half-made database.** The first start on TESTMASTER failed: `db-migrate` ran while the databases were still being made. `postgres-chf` now counts as healthy once Patroni calls it primary or standby, which is after they are made; before, 2.6 s too early in a measured start. `doris-schema-init` also waits until Doris has told its disk space.
+
 **Rejected alternatives.**
 
 - *Making the logins at `make lab-up`.* A login with known rights should be something a person asks for.
@@ -30,3 +32,5 @@
 - `LAB_SUBNET` changes tracked files under `deploy/docker/`; `make lab-config` without it brings them back.
 
 **Verified:** in a new Compose lab on another network, Chrome logged in as `operator.lab` with the client certificate, the password and the code; the six screens opened without an error, with 64 nodes running and 40 of 40 database connections. A changed setting of the product catalogue, its approval by `approver.lab`, the restart and its approval, a new product offering and a customer order went through; `make lab-phone` passed, whichever of the phone's two sessions came first.
+
+**Verified, first start:** `scripts/test/postgres-failover.sh`, 18 of 18, and `doris-schema-init` on an empty Doris, 31 December 2026. The fault of Doris itself did not come up here, only on TESTMASTER.
