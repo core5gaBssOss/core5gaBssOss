@@ -48,4 +48,8 @@ AfMonitoringPlan af_monitoring_reports(const nlohmann::json& udm_reports,
 AfMonitoringPlan af_session_reports(const nlohmann::json& smf_notification,
                                     const sbi_gen::MonitoringEventSubscription& sub);
 
+// ADR-1064: the same for an AmfEventNotification (TS 29.518) with LOCATION_REPORT.
+AfMonitoringPlan af_location_reports(const nlohmann::json& amf_notification,
+                                     const sbi_gen::MonitoringEventSubscription& sub);
+
 } // namespace nef

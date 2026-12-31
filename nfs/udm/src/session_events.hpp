@@ -17,4 +17,12 @@ std::optional<nlohmann::json> smf_subscription(const nlohmann::json& subscriptio
                                                const std::string& supi,
                                                const std::string& udm_instance_id);
 
+// ADR-1064, TS 23.502 4.15.3.2.1: the AmfEventSubscription (TS 29.518) for where the phone is; the
+// AMF reports to the consumer itself. nullopt when `subscription` does not ask for that.
+std::optional<nlohmann::json> amf_subscription(const nlohmann::json& subscription,
+                                               const std::string& supi,
+                                               const std::string& udm_instance_id);
+// The MonitoringReports of `subscription` for the reports in the answer of an AMF.
+nlohmann::json location_reports(const nlohmann::json& subscription, const nlohmann::json& answer);
+
 } // namespace udm

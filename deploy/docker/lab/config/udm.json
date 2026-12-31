@@ -11,6 +11,9 @@
   "smf_base_urls": [
     "https://smf:7779"
   ],
+  "amf_base_urls": [
+    "https://amf:7778"
+  ],
   "amf_deregistration_notice": {
     "enabled": true,
     "timeout_ms": 3000,

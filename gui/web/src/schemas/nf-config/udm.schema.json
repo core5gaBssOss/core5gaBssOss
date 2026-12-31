@@ -86,6 +86,16 @@
       },
       "x-parsed-by": "nfs/udm/src/main.cpp"
     },
+    "amf_base_urls": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "AMFs that report where a phone is to the NEF (N8); empty: not offered",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://"
+      },
+      "x-parsed-by": "nfs/udm/src/main.cpp"
+    },
     "amf_deregistration_notice": {
       "type": "object",
       "additionalProperties": false,

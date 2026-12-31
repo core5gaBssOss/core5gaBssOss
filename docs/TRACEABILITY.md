@@ -5925,3 +5925,4 @@ Disclosed: the UPF `on_packet()` is a seam fed by tests; the datapath does not c
 | ADR-1041 | A session gives back exactly what it holds: the balance corrects a sum of the CHF that is off by less than a millionth. Accepted. |
 | ADR-1054 | The CHF sends a request for a grant to the balance system once more when the connection breaks, and logs why. Accepted. |
 | ADR-1060 | Every program raises its limit of open files at its start (`nf_config::raise_open_files_limit`). Tests: `ChfDiameterLanes.EveryLaneOfEightPeersCanWorkAtTheSameTime`. Accepted. |
+| ADR-1064 | Location reports (TS 23.502 4.15.3.2.3, TS 29.503 5.5.2.2, TS 29.518 `LOCATION_REPORT`, TS 29.122 5.3): the UDM subscribes at the AMFs, which report to the NEF. `nfs/udm/src/session_events.cpp`, `nfs/amf/src/event_exposure.cpp`, `nfs/nef/src/monitoring_mapping.cpp`. Tests: `test_nef_location.cpp`, `test_udm_session_events.cpp`. Accepted. |

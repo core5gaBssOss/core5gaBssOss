@@ -128,6 +128,8 @@ Tried on 2026-12-30: 180 customers, 727 charges, 0 wrong, after the fault that t
 buys each, uses every included amount inside, to its last unit and beyond, and once more after the renewal (ADR-1006). In the load run each
 is bought 100 times: 16,800 customers. A package is for consumers or for enterprises, so it has 100 cases of its segment.
 
+**Where a real phone is** (ADR-1064): `integration_tests` `NefLocation.*`, with a phone that registers at the real AMF. In the installation, with a UERANSIM phone: an application asks for the place and gets it from the phone, not from a simulated core.
+
 Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that
 is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
 ([ADR-0971](decisions/ADR-0971-a-drone-is-authenticated-by-its-uss-at-registration-or-when.md)). They are not part of the load run.
