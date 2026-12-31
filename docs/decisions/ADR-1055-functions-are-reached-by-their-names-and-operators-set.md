@@ -34,4 +34,4 @@
 
 - `test_nf_profile.cpp`, 6 tests: a name goes before an address and keeps the port, what is set is registered under the names of the NRF, a wrong value changes nothing.
 - `test_nrf_heartbeat.cpp`, `WhatOperatorsSetOfTheProfileIsRegisteredWithoutARestart`: over HTTP/2 with a stand-in for the NRF.
-- Not tried yet: an installation in Compose or Kubernetes with the names.
+- Tried in a complete Compose installation (31 December 2026, commit 15996746): all 49 functions were at the NRF with their names, two test phones worked, and `nfInstanceName` and `allowedNfTypes` of the EIR, changed on the running node, were at the NRF seconds later without a restart. Not tried yet: Kubernetes with the names.
