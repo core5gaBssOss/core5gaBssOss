@@ -65,6 +65,7 @@ TEST(CdrRetention, ArchivesBeforeDeletingAndTheArchiveReallyContainsTheRows) {
         chf::CdrRecord record{};
         record.charging_data_ref = ref;
         record.invocation_sequence_number = seq;
+        record.invocation_time_stamp = std::time(nullptr); // else there is no partition for it
         record.service_type = "ConvergedCharging";
         record.operation = seq == 1 ? "Create" : "Release";
         record.subscriber_identifier = "imsi-999700000000900";
@@ -117,6 +118,76 @@ TEST(CdrRetention, ArchivesBeforeDeletingAndTheArchiveReallyContainsTheRows) {
             << "the archive does not contain every row that was deleted";
     }
 
+    std::error_code ec;
+    std::filesystem::remove_all(archive_dir, ec);
+}
+
+// Rows that become old while the archive is written are for the next sweep. The limit was once
+// calculated for the SELECT and again for the DELETE, which deleted them without archiving.
+TEST(CdrRetention, WhatBecomesOldMeanwhileIsNotDeleted) {
+    const auto options = doris_options_from_env();
+    chf::CdrWriter writer(options);
+    if (!writer.is_connected()) {
+        GTEST_SKIP() << "no Doris reachable -- runs in CI, which has one";
+    }
+    MYSQL* db = mysql_init(nullptr);
+    ASSERT_NE(db, nullptr);
+    const my_bool off = 0; // as CdrWriter does
+    mysql_options(db, MYSQL_OPT_SSL_ENFORCE, &off);
+    mysql_options(db, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, &off);
+    ASSERT_NE(mysql_real_connect(db,
+                                 options.host.c_str(),
+                                 options.user.c_str(),
+                                 options.password.c_str(),
+                                 options.database.c_str(),
+                                 options.port,
+                                 nullptr,
+                                 0),
+              nullptr)
+        << mysql_error(db);
+    const std::string ref = "retention-edge-" + std::to_string(::getpid());
+    // 60,000 rows that become a day old one second after the other, from ten seconds ago to a
+    // minute from now. Writing the archive takes longer than a second.
+    const std::string sql =
+        "INSERT INTO cdr (recorded_date, subscriber_identifier, charging_data_ref, "
+        "invocation_sequence_number, service_type, recorded_at, serving_plmn, asn1_cdr) SELECT "
+        "CURDATE(), 'imsi-999700000000902', '" +
+        ref +
+        "', number, 'ConvergedCharging', DATE_ADD(DATE_SUB(NOW(), INTERVAL 1 DAY), INTERVAL "
+        "(number % 70 - 10) SECOND), '99970', REPEAT('x', 2000) FROM numbers(\"number\" = "
+        "\"60000\")";
+    ASSERT_EQ(mysql_real_query(db, sql.c_str(), sql.size()), 0) << mysql_error(db);
+
+    const auto archive_dir =
+        std::filesystem::temp_directory_path() / ("cdr-archive-edge-" + std::to_string(::getpid()));
+    const auto swept = writer.apply_retention(1, archive_dir.string());
+    EXPECT_FALSE(swept.failed);
+
+    std::int64_t archived = 0;
+    std::int64_t complete = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(archive_dir)) {
+        std::ifstream in(entry.path());
+        for (std::string line; std::getline(in, line);) {
+            const auto row = json::parse(line);
+            if (row.at("charging_data_ref") == ref) {
+                complete += row.value("serving_plmn", "") == "99970" ? 1 : 0;
+                ++archived;
+            }
+        }
+    }
+    const std::string count = "SELECT COUNT(*) FROM cdr WHERE charging_data_ref = '" + ref + "'";
+    ASSERT_EQ(mysql_real_query(db, count.c_str(), count.size()), 0) << mysql_error(db);
+    MYSQL_RES* rows = mysql_store_result(db);
+    ASSERT_NE(rows, nullptr);
+    const auto left = std::stoll(mysql_fetch_row(rows)[0]);
+    mysql_free_result(rows);
+    EXPECT_GT(archived, 0);
+    EXPECT_EQ(complete, archived) << "every column is evidence";
+    EXPECT_EQ(archived + left, 60000) << "each row is in the archive or in the table";
+
+    const std::string clean = "DELETE FROM cdr WHERE charging_data_ref = '" + ref + "'";
+    mysql_real_query(db, clean.c_str(), clean.size());
+    mysql_close(db);
     std::error_code ec;
     std::filesystem::remove_all(archive_dir, ec);
 }

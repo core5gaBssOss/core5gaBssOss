@@ -59,5 +59,11 @@ What it asserts is chosen deliberately:
   idempotent by predicate so this is not a correctness bug, but it is duplicated archive files --
   which lands with the state-externalisation work assigned to P11 (ADR-0284).
 
----
+**Corrected, 31 December 2026.** Until v0.4.0 the sweep could delete CDRs that were not in the archive, when
+`cdr_retention_days` was set: the limit was calculated for the SELECT and again for the DELETE, so rows that became old
+while the archive was written were lost (857 of 11,151 in the test). The archive also left out `serving_plmn`,
+`is_roaming`, `charging_information_type` and `service_charging_information`. Now both statements use one moment, the
+archive has every column, and it is synchronized to the disk before anything is deleted. Test:
+`CdrRetention.WhatBecomesOldMeanwhileIsNotDeleted`. Two CHFs that sweep at the same moment stay as described above.
 
+---
