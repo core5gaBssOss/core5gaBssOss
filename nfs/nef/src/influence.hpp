@@ -64,14 +64,16 @@ public:
     // False: it is not about a subscription with an app session.
     bool session_ended(const std::string& af_id, const std::string& sub_id);
 
+    // A request to a function of the core: its {status, location, body}, or the answer for the AF.
+    tl::expected<nlohmann::json, sbi_core::http2::Response>
+    ask(const std::string& method, const std::string& url, const nlohmann::json& body);
+
 private:
     struct AtCore {
         std::string app_session; // URL at the PCF; empty: the data is in the UDR
         std::string ue;          // the address the app session is for
         nlohmann::json request;  // its ascReqData
     };
-    tl::expected<nlohmann::json, sbi_core::http2::Response>
-    ask(const std::string& method, const std::string& url, const nlohmann::json& body);
     std::optional<AtCore> at_core(const std::string& key) const;
     std::optional<sbi_core::http2::Response>
     to_pcf(const std::string& af_id,

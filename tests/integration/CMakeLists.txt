@@ -167,7 +167,7 @@ add_executable(integration_tests
     test_cdr_billing_chain.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/billing_items.cpp
     test_udm_map_server.cpp
-    test_nef_af_traffic_influence.cpp
+    test_nef_af_traffic_influence.cpp test_nef_ue_identity.cpp
     test_influence_over_scp.cpp
     test_cdr_retention.cpp
     # ADR-0283: the retention test drives CHF's REAL CdrWriter against a real Doris, so its
@@ -249,7 +249,7 @@ set_source_files_properties(test_smf_invalid_params.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_ngap_handover.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
-set_source_files_properties(test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
+set_source_files_properties(test_nef_ue_identity.cpp test_slice_authentication.cpp test_external_login.cpp test_radio_capability.cpp test_public_warning.cpp PROPERTIES
     COMPILE_DEFINITIONS "CONFIG_DIR=\"${CMAKE_SOURCE_DIR}/config\"")
 set_source_files_properties(test_amf_pdu_session_resource_setup.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/nfs/amf/src)

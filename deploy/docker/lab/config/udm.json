@@ -68,6 +68,10 @@
       }
     ]
   },
+  "af_identifiers": {
+    "realm": "",
+    "key_file": "udm/af-identifiers.key"
+  },
   "home_plmns": [
     {
       "mcc": "999",

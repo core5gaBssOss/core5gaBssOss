@@ -620,7 +620,7 @@ protected:
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
                    "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
-                   "20eees-uelocation%20eees-session-with-qos&"
+                   "20eees-uelocation%20eees-session-with-qos%20eees-ueidentifier&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -709,6 +709,16 @@ protected:
                                   resp.status = 204;
                                   return resp;
                               });
+        bss_server_.add_route("POST", "/3gpp-ueid/v1/retrieve", [](const http2::Request& req) {
+            const auto asked = json::parse(req.body);
+            if (asked["ueIpAddr"]["ipv4Addr"] != "10.45.0.7") {
+                return http2::Response::json(404, json{{"cause", "UE_NOT_FOUND"}}.dump());
+            }
+            return http2::Response::json(
+                200,
+                json{{"externalId", "for-" + asked["afId"].get<std::string>() + "@op.test"}}
+                    .dump());
+        });
         // Another EES, which knows one phone.
         bss_server_.add_route(
             "GET", "/eees-eeccontextreloc/v1/eec-contexts", [this](const http2::Request& req) {
@@ -1488,6 +1498,27 @@ TEST_F(Ees, AnApplicationServerOrdersTheQualityOfAConnection) {
     EXPECT_EQ(call("DELETE", path).status, 204);
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return ordered().is_null(); }, 10s));
     EXPECT_EQ(call("GET", path).status, 404);
+}
+
+TEST_F(Ees, AnApplicationServerLearnsItsOwnNameForAPhone) {
+    start([this](json& cfg) { cfg["nef_base_url"] = outside(); });
+    ASSERT_EQ(add(kGame).status, 201);
+    const json who{{"easIds", {"game.example.com"}}, {"ipAddr", {{"ipv4Addr", "10.45.0.7"}}}};
+    const auto got = call("POST", "/eees-ueidentifier/v1/get", who);
+    ASSERT_EQ(got.status, 200) << got.body;
+    EXPECT_EQ(json::parse(got.body),
+              (json{{"ueIds",
+                     {{{"afSpecUeId", "extid-for-game.example.com@op.test"},
+                       {"easId", "game.example.com"}}}}}));
+    EXPECT_EQ(call("POST", "/eees-ueidentifier/v1/get", who, other).status, 403);
+    auto nobody = who;
+    nobody["ipAddr"]["ipv4Addr"] = "10.45.0.8";
+    EXPECT_EQ(call("POST", "/eees-ueidentifier/v1/get", nobody).status, 404);
+    const auto old = call("POST",
+                          "/eees-ueidentifier/v1/fetch",
+                          {{"easId", "game.example.com"}, {"ipAddr", who["ipAddr"]}});
+    ASSERT_EQ(old.status, 200) << old.body;
+    EXPECT_EQ(json::parse(old.body), "extid-for-game.example.com@op.test");
 }
 
 } // namespace

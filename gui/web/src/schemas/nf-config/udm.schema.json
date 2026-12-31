@@ -484,6 +484,24 @@
       },
       "x-parsed-by": "nfs/udm/src/suci.cpp"
     },
+    "af_identifiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "title": "Identifiers of phones that are different for each application function",
+      "properties": {
+        "realm": {
+          "type": "string",
+          "title": "Domain behind the @; empty: no such identifiers",
+          "pattern": "^([A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$"
+        },
+        "key_file": {
+          "type": "string",
+          "title": "File with the key, 128 hex digits"
+        }
+      },
+      "x-parsed-by": "nfs/udm/src/af_identifiers.cpp"
+    },
     "home_plmns": {
       "type": "array",
       "items": {

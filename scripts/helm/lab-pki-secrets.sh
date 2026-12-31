@@ -10,6 +10,7 @@
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
 #   sim-keys            (udr, udm) encrypts the SIM keys -> <nf>/sim-keys           (ADR-1018)
 #   suci-1.key, suci-2.key (udm only) open the SUCIs    -> udm/suci-<n>.key        (ADR-1017)
+#   af-identifiers.key (udm only) hides the SUPI from AFs   -> udm/af-identifiers.key (ADR-1063)
 #   entries.kek         (ddnmf only) seals its entries  -> ddnmf/entries.kek      (ADR-0928)
 #   radius-secret       (tngf) for the access points -> tngf/radius-secret            (ADR-0887)
 #   radius-secret       (nssaaf) for the AAA servers of slices -> nssaaf/radius-secret (ADR-0907)
@@ -105,7 +106,7 @@ EOF
         echo "  sim-keys: $(b64 "${CERTS_DIR}/${nf}/sim-keys")"
     fi
     if [ "${nf}" = "udm" ]; then
-        for f in suci-1.key suci-2.key; do
+        for f in suci-1.key suci-2.key af-identifiers.key; do
             need "${CERTS_DIR}/udm/${f}"
             echo "  ${f}: $(b64 "${CERTS_DIR}/udm/${f}")"
         done

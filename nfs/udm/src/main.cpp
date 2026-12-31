@@ -130,6 +130,7 @@
 #include "TS29503_Nudm_SSAU.hpp"
 #include "TS29503_Nudm_UEAU_grp.hpp"
 #include "TS29503_Nudm_UEID.hpp"
+#include "af_identifiers.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/kdf.hpp"
 #include "aka_crypto/milenage.hpp"
@@ -621,6 +622,9 @@ int main() {
     const auto config = nf_config::load("udm", CONFIG_DIR);
     // ADR-1017: opens the SUCIs of the phones with the home network's private keys.
     const udm::SuciOpener sidf(config.value("suci", nlohmann::json::object()), CERTS_DIR);
+    const udm::AfIdentifiers af_identifiers(
+        config.value("af_identifiers", nlohmann::json::object()),
+        CERTS_DIR); // ADR-1063
     // ADR-0293: the legacy VLR/MSC peer UDM pushes subscriber data to over MAP. Absent = disabled,
     // which is the default: a 5G-only deployment has no VLR.
     const auto vlr_peer_address =
@@ -788,11 +792,14 @@ int main() {
     // GPSI, TS 23.540 5.1.2 step 3) and by an EE subscription for an SMS event made with a GPSI
     // (TS 23.540 5.1.5 step 11). A SUPI is returned as it is. nullopt: the UDR knows no SUPI for
     // it. `udr_failed`, when given, tells that apart from a UDR that did not answer.
-    auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url](
+    auto resolve_supi = [&udr_client, &udr_oauth, &udr_base_url, &af_identifiers](
                             const std::string& ue_id,
                             bool* udr_failed = nullptr) -> std::optional<std::string> {
         if (is_supi_shaped(ue_id)) {
             return ue_id;
+        }
+        if (auto supi = af_identifiers.open(ue_id)) {
+            return supi;
         }
         auto token = udr_oauth.get_bearer_token();
         sbi_core::http2::ClientRequest q;
@@ -3288,7 +3295,7 @@ int main() {
     server.add_route(
         "GET",
         std::string(kSdmApiRoot) + "/{ueId}/id-translation-result",
-        [&fetch_from_udr, &id_translation_counter, &resolve_supi](
+        [&fetch_from_udr, &id_translation_counter, &resolve_supi, &af_identifiers](
             const sbi_core::http2::Request& req) {
             const auto ue_id = req.path_params.at("ueId");
             if (!is_supi_shaped(ue_id)) {
@@ -3311,6 +3318,18 @@ int main() {
             const auto& am_data = std::get<json>(result);
             sbi_gen::IdTranslationResult out;
             out.supi = ue_id;
+            // TS 29.503 5.2.2.2.10: an External Identifier for this AF only (ADR-1063).
+            const auto param = [&req](const char* name) {
+                const auto it = req.query_params.find(name);
+                return it == req.query_params.end() ? std::string{} : it->second;
+            };
+            if (param("requested-gpsi-type") == "EXT_ID") {
+                const auto af =
+                    json::array({param("af-id"), param("mtc-provider-info"), param("app-port-id")});
+                out.gpsi = af_identifiers.make(ue_id, af.dump());
+                id_translation_counter->Add(1);
+                return sbi_core::http2::Response::json(200, json(out).dump());
+            }
             if (am_data.contains("gpsis") && am_data.at("gpsis").is_array() &&
                 !am_data.at("gpsis").empty()) {
                 out.gpsi = am_data.at("gpsis").at(0).get<std::string>();

@@ -93,5 +93,7 @@ spec:
                 path: udm/suci-1.key
               - key: suci-2.key
                 path: udm/suci-2.key
+              - key: af-identifiers.key
+                path: udm/af-identifiers.key
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem

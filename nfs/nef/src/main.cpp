@@ -168,6 +168,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -250,6 +251,7 @@
 #include "stores.hpp"
 #include "time_distribution.hpp"
 #include "uav_auth.hpp" // ADR-0798
+#include "ue_identity.hpp"
 
 namespace {
 
@@ -987,6 +989,8 @@ int main() {
         nf_config::fatal("nef: exposure_charging: " + charging_settings.error());
     }
     // Whom an AF identifier belongs to.
+    // ADR-1063: who may ask for the identifier of a phone, by the NF instance ID in the token.
+    const auto ue_identity_callers = config.value("ue_identity_callers", std::set<std::string>{});
     const auto application_functions = exposure_charging::parse_application_functions(
         config.value("application_functions", json::object()));
     if (!application_functions.has_value()) {
@@ -7569,11 +7573,13 @@ int main() {
     //
     // Fourth of the 57, and the file splits cleanly in two:
     //
-    //   * THREE LOOKUPS (`/retrieve`, `/get-msisdn`, `/verify-msisdn`) ask "who is the UE at this
+    //   * `/retrieve` is ADR-1063: the BSF knows the phone at an address, and the UDM gives an
+    //     identifier that is only for this AF.
+    //   * TWO LOOKUPS (`/get-msisdn`, `/verify-msisdn`) ask "who is the UE at this
     //     IP address / does this MSISDN belong to them". Answering needs an IP-to-identity source
     //     -- a UPF session lookup or an H-NEF mapping database -- which this project does not
     //     have. `nnef-ueid/v1/fetch` (the NF-facing twin) already discloses exactly this and
-    //     answers 204. These answer **404**, which the real YAML defines for all three, rather
+    //     answers 204. These answer **404**, which the real YAML defines for both, rather
     //     than fabricating an identity or -- worse for `/verify-msisdn` -- returning
     //     `verifResult: false`, which would ASSERT that an MSISDN does not belong to a UE when the
     //     truth is that nothing here can tell.
@@ -7585,18 +7591,21 @@ int main() {
     //     store-backed and complete.
 
     server.add_route(
-        "POST", std::string(kAfUeIdApiRoot) + "/retrieve", [](const sbi_core::http2::Request& req) {
+        "POST",
+        std::string(kAfUeIdApiRoot) + "/retrieve",
+        [&](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::UeIdReq_UEId>(req, err).has_value()) {
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::UeIdReq_UEId>(req, err);
+            if (!body.has_value()) {
                 return err;
             }
-            return sbi_core::http2::problem_response(
-                404,
-                "No UE identity available",
-                "this deployment has no IP-to-identity source (no UPF session lookup, no H-NEF "
-                "mapping database), so no external identifier can be returned for the supplied "
-                "address",
-                std::nullopt);
+            if (!ue_identity_callers.contains(req.token_sub)) {
+                return sbi_core::http2::problem_response(403,
+                                                         "Forbidden",
+                                                         "the caller is not in ue_identity_callers",
+                                                         "REQUEST_NOT_AUTHORIZED");
+            }
+            return nef::af_specific_ue_id(influence, bsf_base_url, udm_base_url, json(*body));
         });
 
     server.add_route(

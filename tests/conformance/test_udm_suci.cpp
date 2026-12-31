@@ -5,9 +5,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <stdexcept>
 #include <unistd.h>
 
+#include "../../nfs/udm/src/af_identifiers.hpp"
 #include "../../nfs/udm/src/suci.hpp"
 #include "aka_crypto/hex.hpp"
 #include "aka_crypto/suci.hpp"
@@ -50,6 +52,39 @@ protected:
         "41d2039a12e1d7783a97f1ac";
     std::filesystem::path dir_;
 };
+
+// ADR-1063: each application function knows a phone by another name.
+TEST(UdmAfIdentifiers, EachApplicationHasItsOwnNameForAPhone) {
+    const auto dir = std::filesystem::temp_directory_path() / "udm-af-identifiers-test";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "one") << std::string(128, '1') << "\n";
+    std::ofstream(dir / "two") << std::string(128, '2');
+    const auto with = [&](const char* realm, const char* file) {
+        return udm::AfIdentifiers({{"realm", realm}, {"key_file", file}}, dir.string());
+    };
+    const auto here = with("op.test", "one");
+    const auto game = here.make("imsi-999700000000001", "game");
+    ASSERT_TRUE(game.has_value());
+    EXPECT_TRUE(std::regex_match(*game, std::regex("extid-[a-z2-7]{10,64}@op[.]test"))) << *game;
+    EXPECT_EQ(with("op.test", "one").make("imsi-999700000000001", "game"), game)
+        << "another UDM gives the same";
+    EXPECT_NE(here.make("imsi-999700000000001", "shop"), game);
+    EXPECT_NE(here.make("imsi-999700000000002", "game"), game);
+    EXPECT_EQ(here.open(*game), "imsi-999700000000001");
+    for (auto wrong : {std::string("extid-abc@op.test"),
+                       std::string("extid-@op.test"),
+                       std::string("msisdn-1"),
+                       std::string("extid-") + std::string(60, 'a') + "@op.test"}) {
+        EXPECT_FALSE(here.open(wrong)) << wrong;
+    }
+    auto changed = *game;
+    changed[10] = changed[10] == 'a' ? 'b' : 'a';
+    EXPECT_FALSE(here.open(changed));
+    EXPECT_FALSE(with("op.test", "two").open(*game)) << "another key";
+    EXPECT_FALSE(with("", "none").make("imsi-999700000000001", "game")) << "switched off";
+    EXPECT_THROW(with("op.test", "none"), std::runtime_error);
+    std::filesystem::remove_all(dir);
+}
 
 } // namespace
 

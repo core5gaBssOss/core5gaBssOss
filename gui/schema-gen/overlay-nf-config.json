@@ -2996,6 +2996,18 @@
     }
    }
   },
+  "ue_identity_callers": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Who may ask for the identifier of the phone at an address, by NF instance ID; empty: nobody",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
   "nsacf_base_url": {
    "source": "nfs/nef/src/main.cpp",
    "schema": {
@@ -3188,6 +3200,26 @@
   }
  },
  "udm": {
+  "af_identifiers": {
+   "source": "nfs/udm/src/af_identifiers.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Identifiers of phones that are different for each application function",
+    "properties": {
+     "realm": {
+      "type": "string",
+      "title": "Domain behind the @; empty: no such identifiers",
+      "pattern": "^([A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$"
+     },
+     "key_file": {
+      "type": "string",
+      "title": "File with the key, 128 hex digits"
+     }
+    }
+   }
+  },
   "suci": {
    "source": "nfs/udm/src/suci.cpp",
    "schema": {

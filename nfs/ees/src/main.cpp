@@ -60,6 +60,7 @@
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
 #include "TS29558_Eees_SessionWithQoS.hpp"
+#include "TS29558_Eees_UEIdentifier.hpp"
 #include "TS29558_Eees_UELocation.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
@@ -68,6 +69,7 @@
 #include "declarations.hpp"
 #include "discovery.hpp"
 #include "ecs_link.hpp"
+#include "identities.hpp"
 #include "moves.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
@@ -102,6 +104,8 @@ constexpr const char* kDeclare = "/eees-easinfoprov/v1/declare";
 constexpr const char* kContexts = "/eees-eeccontextreloc/v1/eec-contexts";
 constexpr const char* kLocate = "/eees-uelocation/v1/fetch";
 constexpr const char* kPlaces = "/eees-uelocation/v1/subscriptions";
+constexpr const char* kIdentity = "/eees-ueidentifier/v1/get";
+constexpr const char* kIdentityOld = "/eees-ueidentifier/v1/fetch";
 constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
 constexpr const char* kQosCallback = "/ees-callback/v1/qos";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
@@ -1853,6 +1857,66 @@ int main() {
             return counted("news of quality", std::move(done));
         },
         sbi_core::http2::RouteAuth::None);
+    // Eees_UEIdentifier, TS 29.558 5.4: who the phone at an address is, for a registered server.
+    // Not charged: TS 32.257 names no charging for it.
+    ees::Identities identities(nef_base, nrf_base, instance_id, ees_tls());
+    const auto nobody = [](int status) {
+        switch (status) {
+            case 403:
+                return problem_response(
+                    403, "Forbidden", "the core does not allow it", std::nullopt);
+            case 404:
+                return problem_response(
+                    404, "Not Found", "the core knows no phone at this address", std::nullopt);
+            default:
+                return problem_response(
+                    503, "Service Unavailable", "the core does not answer", std::nullopt);
+        }
+    };
+    server.add_route("POST", kIdentity, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::UserInfo>(req, no);
+        if (!body.has_value()) {
+            return counted("identify", no);
+        }
+        const json request = *body;
+        if (!request.contains("ipAddr")) {
+            return counted("identify", wrong("only ipAddr is supported", "OPTIONAL_IE_INCORRECT"));
+        }
+        auto servers = request.value("easIds", std::vector<std::string>{});
+        if (servers.empty()) {
+            servers.push_back(request.value("requestorId", ""));
+        }
+        json out{{"ueIds", json::array()}};
+        for (const auto& eas_id : servers) {
+            if (server_of(req.token_sub, eas_id).empty()) {
+                return counted("identify", not_theirs("the caller has no such server here"));
+            }
+            const auto id = identities.of(request.at("ipAddr"), eas_id);
+            if (!id.has_value()) {
+                return counted("identify", nobody(id.error()));
+            }
+            out["ueIds"].push_back({{"afSpecUeId", *id}, {"easId", eas_id}});
+        }
+        if (request.contains("suppFeat")) {
+            out["suppFeat"] = "0";
+        }
+        return counted("identify", Response::json(200, out.dump()));
+    });
+    server.add_route("POST", kIdentityOld, [&](const Request& req) { // deprecated by the TS
+        Response no;
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::UserInformation_Eees_UEIdentifier>(req, no);
+        if (!body.has_value()) {
+            return counted("identify", no);
+        }
+        if (server_of(req.token_sub, body->easId).empty()) {
+            return counted("identify", not_theirs("the caller has no such server here"));
+        }
+        const auto id = identities.of(json(body->ipAddr), body->easId);
+        return counted("identify",
+                       id.has_value() ? Response::json(200, json(*id).dump()) : nobody(id.error()));
+    });
     // Eees_UELocation, TS 29.558 5.3: where a phone is, for the servers of the providers that the
     // operator has named. Whether the customer agrees is not asked at the UDM.
     const auto place_event = [&](const Registration& asking, const std::string& gpsi) {
@@ -2244,6 +2308,7 @@ int main() {
               sbi_core::nrf::service_entry(
                   "eees-acrstatus-update", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-ueidentifier", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
                   "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port)})},
     };

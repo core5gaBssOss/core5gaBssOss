@@ -38,6 +38,7 @@
   "af_services": {},
   "amf_base_urls": ["https://127.0.0.1:7778"],
   "application_functions": {},
+  "ue_identity_callers": [],
   "signed_location_reports": {
     "enabled": false,
     "issuer": "nef.operator.test",

@@ -301,6 +301,11 @@ if has_nf udm; then
     else
         echo "  ${CERTS_DIR}/udm/suci-1.key already exists, reusing"
     fi
+    # ADR-1063: hides the SUPI in the identifiers that application functions get.
+    if ! there "${CERTS_DIR}/udm/af-identifiers.key"; then
+        (umask 027 && openssl rand -hex 64 | tr -d '\n' > "${CERTS_DIR}/udm/af-identifiers.key")
+        echo "  generated ${CERTS_DIR}/udm/af-identifiers.key"
+    fi
 fi
 
 # ADR-1018: the UDR encrypts K and OPc of the SIMs with this key and the UDM opens them, so both have

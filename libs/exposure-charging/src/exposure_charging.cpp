@@ -21,6 +21,9 @@ using nlohmann::json;
 namespace {
 
 constexpr std::string_view kAmbientIot = "/3gpp-aiot/";
+// TS29522_UEId.yaml: the AF is in the body too.
+const std::set<std::string> kAfInBody{
+    "/3gpp-ueid/v1/retrieve", "/3gpp-ueid/v1/get-msisdn", "/3gpp-ueid/v1/verify-msisdn"};
 
 std::string prefixed(const std::string& value, std::string_view prefix) {
     return value.starts_with(prefix) ? value : std::string(prefix) + value;
@@ -54,7 +57,7 @@ json user_of(const std::string& body) {
 // The AF identifier in the path, or in the body for Ambient IoT (ADR-0981); empty when the API has
 // none.
 std::string af_of(const sbi_core::http2::Request& req, const std::string& route) {
-    if (route.starts_with(kAmbientIot)) {
+    if (route.starts_with(kAmbientIot) || kAfInBody.contains(route)) {
         const auto body = json::parse(req.body, nullptr, false);
         const auto it = body.is_object() ? body.find("afId") : body.end();
         return it != body.end() && it->is_string() ? it->get<std::string>() : std::string{};

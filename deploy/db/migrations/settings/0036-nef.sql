@@ -33,6 +33,7 @@ CREATE TABLE nef.setting (
     af_services_set boolean NOT NULL DEFAULT false,
     amf_base_urls_set boolean NOT NULL DEFAULT false,
     application_functions_set boolean NOT NULL DEFAULT false,
+    ue_identity_callers_set boolean NOT NULL DEFAULT false,
     signed_location_reports_set boolean NOT NULL DEFAULT false,
     signed_location_reports_enabled boolean,
     signed_location_reports_issuer text,
@@ -173,6 +174,13 @@ CREATE TABLE nef.application_functions (
 CREATE TABLE nef.value (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES nef.application_functions(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.ue_identity_callers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)

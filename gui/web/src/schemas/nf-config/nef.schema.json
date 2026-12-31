@@ -421,6 +421,16 @@
       },
       "x-parsed-by": "nfs/nef/src/main.cpp"
     },
+    "ue_identity_callers": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "Who may ask for the identifier of the phone at an address, by NF instance ID; empty: nobody",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "signed_location_reports": {
       "type": "object",
       "additionalProperties": false,
