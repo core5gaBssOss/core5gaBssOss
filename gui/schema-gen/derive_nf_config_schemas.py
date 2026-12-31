@@ -288,6 +288,30 @@ def apply_overlay(repo: Path, nf: str, props: dict, review: list[str]) -> None:
         review[:] = [r for r in review if not r.startswith(path)]
 
 
+def without_fields(schema: dict, path: str) -> list[str]:
+    """Settings that the console could only show as raw text: a list of unknown items, a group of
+    unknown members, a value of unknown type. A 3GPP type is taken as its YAML has it."""
+    if "x-yaml" in schema or "enum" in schema or "const" in schema:
+        return []
+    choices = [c for word in ("oneOf", "anyOf", "allOf") for c in schema.get(word, [])]
+    if choices:
+        return [found for c in choices for found in without_fields({"type": schema.get("type"), **c}, path)
+                if "properties" in c or "items" in c or "type" in c]
+    kind = schema.get("type")
+    if kind == "array":
+        return without_fields(schema["items"], path + "[]") if schema.get("items") else [path]
+    if kind == "object":
+        more = schema.get("additionalProperties")
+        members = schema.get("properties", {})
+        found = [f for k, v in members.items() for f in without_fields(v, f"{path}.{k}")]
+        if isinstance(more, dict):
+            found += without_fields(more, path + ".*")
+        elif not members:
+            found.append(path)
+        return found
+    return [] if kind else [path]
+
+
 def derive_one(repo: Path, cfg: Path) -> tuple[dict, dict]:
     name = cfg.stem
     doc = json.loads(cfg.read_text())
@@ -310,6 +334,9 @@ def derive_one(repo: Path, cfg: Path) -> tuple[dict, dict]:
             review.append(f"{key}: present in the file but no source line visibly reads it")
         props[key] = s
     apply_overlay(repo, name, props, review)
+    if raw := [f for key, prop in props.items() for f in without_fields(prop, key)]:
+        raise SystemExit(f"config/{name}.json: no fields on the operator's screens for {', '.join(raw)}: "
+                         f"describe them in {OVERLAY.name}")
     missing = sorted(k for k in required if k not in doc)
     for k in missing:
         review.append(f"{k}: read with require<> but absent from the file (env-only?)")
