@@ -10,6 +10,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **A first start waits for its databases:** the migrations no longer begin while PostgreSQL is still making them ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
   ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
   the drone, vehicle and edge servers publish their APIs there, check each call and charge it
