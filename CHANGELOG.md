@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Functions found through the NRF are reached in Compose:** the certificates have the addresses of the containers;
+  before, for example the CBCF got no answers to emergency warnings ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - **The AMF, the MFAF and the UDSF are called back by their names:** with an IP address the certificate check refused
   what others had to tell them, for example the end of a session ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
 - **A first start waits for its databases:** the migrations no longer begin while PostgreSQL is still making them ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
