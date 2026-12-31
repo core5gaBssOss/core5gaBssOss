@@ -159,6 +159,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the
+  archive was written were deleted without being archived, and four columns were not in the archive. Affects v0.1.0 to
+  v0.4.0 ([ADR-0283](docs/decisions/archive/ADR-0283-cdr-retention-and-archival-p14-archive-first-delete-second.md)).
 - **Broken connections:** a customer was refused when one connection between the CHF and the balance system broke. The
   CHF now asks once more, and logs the reason ([ADR-1054](docs/decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md)).
 - **Held money:** after a session with thousands of updates its whole reservation could stay held, although the charge
