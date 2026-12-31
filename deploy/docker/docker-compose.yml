@@ -192,6 +192,8 @@ services:
       UPF_NRF_BASE_URL: https://nrf:7777
       # ADR-0650: the UE address pool the SMF allocates from (config/smf.json ue_ipv4_pools), routed
       # to upf-tun0 and source-NATed on egress by upf-entrypoint.sh, so a UE can reach N6.
+      # The voice pool, 10.46.0.0/16, has no NAT: a call must reach the phone. Who answers a call in
+      # this network needs the route: ip route add 10.46.0.0/16 via <address of the UPF>.
       UPF_N6_UE_POOL: 10.45.0.0/16
     # ADR-0650: uplink T-PDUs written to upf-tun0 are forwarded out of the container.
     sysctls:
