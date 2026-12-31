@@ -937,3 +937,6 @@ Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 - [ADR-0300 mandate: complete](decisions/_other/adr-0300-mandate-complete.md)
 - [ADR-0318/0319: QoS event delivery, and the UEId service](decisions/_other/adr-0318-0319-qos-event-delivery-and-the-ueid-service.md)
 - [ADR-0344/0345/0346/0347/0348: charging any product, on any protocol, designed for 700M CDRs](decisions/_other/adr-0344-0345-0346-0347-0348-charging-any-product-on-any.md)
+- [1042](decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md) Every parameter of a protocol can be used in a price
+- [1043](decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md) Products, purses and what prices depend on are set on the operator's screens
+- [1066](decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md) The operator console is a product: brand, themes, detailed menus and a page for every function

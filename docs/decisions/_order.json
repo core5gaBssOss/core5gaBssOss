@@ -425,7 +425,8 @@
   "archive/ADR-0461-amfstartofinterceptionwithregisteredue-the-poi-learns-which.md",
   "ADR-0462-nfs-li-admf-li-increment-5-plan-decisions-and-step-1-the-x1.md",
   "archive/ADR-0463-smf-and-upf-pois-the-plan-the-shared-poi-runtime-and-the.md",
-  "archive/ADR-0464-cc-chain-cc-tf-in-the-smf-cc-poi-in-the-upf-x3-mdf3-adr.md"
+  "archive/ADR-0464-cc-chain-cc-tf-in-the-smf-cc-poi-in-the-upf-x3-mdf3-adr.md",
+  "ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md"
  ],
  "appended": [
   "ADR-0465-closed-adrs-status-verified-against-origin-main-archived.md",

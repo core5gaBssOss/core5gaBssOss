@@ -528,64 +528,109 @@
     "capif": {
       "type": "object",
       "additionalProperties": false,
+      "required": [],
+      "title": "Offer the northbound APIs through CAPIF",
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": "boolean",
+          "title": "Publish the APIs at the CAPIF core function"
         },
         "ccf_base_url": {
-          "type": "string"
+          "type": "string",
+          "title": "Address of the CAPIF core function",
+          "pattern": "^(https://.*[^/])?$"
         },
         "credential_file": {
-          "type": "string"
+          "type": "string",
+          "title": "File with the credential for the first registration (below the certificates folder)"
         },
         "state_dir": {
-          "type": "string"
+          "type": "string",
+          "title": "Folder for the keys, the identity and the counts (below the certificates folder)"
         },
         "ccf_ca_cert_file": {
-          "type": "string"
+          "type": "string",
+          "title": "Certificate authority of the API invokers"
         },
         "trust_bundle": {
-          "type": "string"
+          "type": "string",
+          "title": "Certificate authorities that this server trusts"
         },
         "token_public_key": {
-          "type": "string"
+          "type": "string",
+          "title": "Public key of the access tokens"
         },
         "callback_base_url": {
-          "type": "string"
+          "type": "string",
+          "title": "Address that the CAPIF core function reaches this function at",
+          "pattern": "^(https://.*[^/])?$"
         },
         "api_host": {
-          "type": "string"
+          "type": "string",
+          "title": "Host that the API invokers use (empty: that of the address above)"
         },
         "api_port": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0,
+          "title": "Its port (0: that of the address above)",
+          "maximum": 65535
         },
         "apis": {
-          "type": "array"
+          "type": "array",
+          "title": "APIs that are published (empty: all)",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "resource_owner_apis": {
-          "type": "array"
+          "type": "array",
+          "title": "APIs that need the consent of the customer",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "categories": {
           "type": "object",
-          "additionalProperties": false,
-          "properties": {}
+          "title": "Category of an API, by API name",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "shareable": {
-          "type": "boolean"
+          "type": "boolean",
+          "title": "Other CAPIF core functions may be told of the APIs"
         },
         "share_with": {
-          "type": "array"
+          "type": "array",
+          "title": "Only those of these provider domains (empty: any)",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "refresh_seconds": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "title": "How often it is compared with the CAPIF core function, in seconds"
         },
         "log_interval_ms": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 100,
+          "title": "How often the calls are reported, in ms"
         },
         "max_logs": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "title": "Most calls that wait to be reported"
         }
-      }
+      },
+      "x-parsed-by": "libs/capif-aef/src/exposer.cpp"
     }
   },
   "required": [
@@ -612,12 +657,6 @@
   "x-apply": "restart",
   "x-review": [
     "signed_location_reports: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif.apis: empty array, item type unknown",
-    "capif.resource_owner_apis: empty array, item type unknown",
-    "capif.categories: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "capif.share_with: empty array, item type unknown",
-    "capif: present in the file but no source line visibly reads it"
+    "li_poi: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }
