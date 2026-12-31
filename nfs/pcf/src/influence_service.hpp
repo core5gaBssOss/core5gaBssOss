@@ -11,10 +11,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
@@ -55,7 +58,11 @@ public:
     // A notification of the UDR. False: not for the subscription of this PCF (an earlier one's).
     bool on_notification(const nlohmann::json& notification);
 
-    const Policy* policy_of(const std::string& sm_policy_id) const;
+    std::optional<Policy> policy_of(const std::string& sm_policy_id) const;
+
+    // Other policies from now on (ADR-1029): the subscription at the UDR follows them, and the
+    // sessions there are get the rules that they have under these.
+    void take(Policies policies);
 
 private:
     using Work = std::pair<std::string, std::string>; // resource URI, SM policy id
@@ -65,7 +72,9 @@ private:
     bool apply(const Work& work);
     nlohmann::json rules_for(const std::string& res_uri, const nlohmann::json& context) const;
 
-    const Policies policies_;
+    std::shared_ptr<const Policies> policies() const;
+
+    std::atomic<std::shared_ptr<const Policies>> policies_;
     const Settings settings_;
     const std::string notif_id_;
     SmPolicyStore& sm_policies_;
@@ -81,6 +90,7 @@ private:
     std::mutex mutex_;
     std::condition_variable_any changed_;
     std::set<std::string> changed_uris_;
+    bool other_policies_ = false;
     std::jthread worker_; // last: stops before the rest goes away
 };
 

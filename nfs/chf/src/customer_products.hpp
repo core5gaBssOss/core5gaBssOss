@@ -4,10 +4,12 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <ctime>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -61,6 +63,9 @@ class CustomerProducts {
 public:
     CustomerProducts(CustomerProductsConfig config, std::vector<std::string> bases);
 
+    // Other default offerings and another time to remember (ADR-1029), from the next request on.
+    void take(CustomerProductsConfig config);
+
     // std::nullopt when subscriber-management gives no usable answer and none is remembered: the
     // price is then unknown. A customer it does not know has the default offerings only.
     // `ask_again` (a session starts) does not take a remembered answer while there is another: the
@@ -81,10 +86,12 @@ private:
         std::chrono::steady_clock::time_point fetched;
     };
 
-    void remember(const std::string& supi, const CustomerProfile& profile);
+    void remember(const std::shared_ptr<const CustomerProductsConfig>& under,
+                  const std::string& supi,
+                  const CustomerProfile& profile);
 
     static constexpr std::size_t kMaxRemembered = 500'000;
-    const CustomerProductsConfig config_;
+    std::atomic<std::shared_ptr<const CustomerProductsConfig>> config_;
     const std::vector<std::string> bases_;
     const std::string& next_base();
     std::mutex mutex_;

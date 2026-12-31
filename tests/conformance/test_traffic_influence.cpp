@@ -275,6 +275,22 @@ TEST(PcfInfluence, ANewSessionHasTheRuleInItsFirstDecision) {
     EXPECT_TRUE(control.at("policy").at("pccRules").contains("influence-af-1"));
 }
 
+// ADR-1029
+TEST(PcfInfluence, OtherPoliciesAreTakenWhileItRuns) {
+    Pcf pcf;
+    const auto id = pcf.session();
+    pcf.set_reports(json::array({report()})); // after the session: it gets the rule by a push
+    ASSERT_TRUE(pcf.until([&] { return !pcf.pushed.empty(); }));
+    EXPECT_TRUE(pcf.service.policy_of(id).has_value());
+    pcf.service.take({});
+    ASSERT_TRUE(pcf.until([&] { return pcf.pushed.size() == 2; }));
+    EXPECT_TRUE(pcf.push(1).second.at("pccRules").at("influence-af-1").is_null());
+    EXPECT_FALSE(pcf.service.policy_of(id).has_value());
+    pcf.service.take(policies());
+    ASSERT_TRUE(pcf.until([&] { return pcf.pushed.size() == 3; }));
+    EXPECT_TRUE(pcf.push(2).second.at("pccRules").at("influence-af-1").is_object());
+}
+
 TEST(NefInfluence, ARequestForAnAddressIsAnAppSessionAndABindingQuery) {
     const auto sub = json{{"ipv4Addr", "10.45.0.1"},
                           {"dnn", "internet"},

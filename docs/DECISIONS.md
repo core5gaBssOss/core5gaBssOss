@@ -925,6 +925,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1031](decisions/ADR-1031-the-databases-of-charging-and-analytics-in-kubernetes.md) The databases of charging and analytics in Kubernetes
 - [1032](decisions/ADR-1032-the-edge-configuration-server-and-the-rest-of-the-ees.md) The Edge Configuration Server and the rest of the EES, procedures
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
+- [1035](decisions/ADR-1035-rules-of-the-pcf-and-default-products-follow-the-settings.md) Rules of the PCF and default products follow the settings
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

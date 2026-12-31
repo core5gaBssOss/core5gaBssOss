@@ -898,6 +898,23 @@ int main() {
         spdlog::info("chf: customer_products is off: every customer is rated from the first "
                      "matching price of the catalogue");
     }
+    // ADR-1029. Whether customers are rated from their own products is not changed while sessions
+    // run: a session would have two prices.
+    const auto live_customer_products = nf_config::on_change(
+        {"customer_products"}, [&customer_products](const nlohmann::json& settings) {
+            std::string error;
+            auto wanted = chf::parse_customer_products(settings, error);
+            if (!wanted.has_value()) {
+                throw std::runtime_error(error);
+            }
+            if (wanted->enabled != customer_products.has_value()) {
+                throw nf_config::LiveSettings::NeedsRestart(
+                    "customer_products.enabled is taken at a restart");
+            }
+            if (customer_products.has_value()) {
+                customer_products->take(std::move(*wanted));
+            }
+        });
 
     auto meter = sbi_core::get_meter("chf");
 

@@ -104,17 +104,27 @@ Service::Service(Actions actions,
                  PoliciesOf policies_of,
                  RulesOf rules_of,
                  Push push)
-    : actions_(std::move(actions)), settings_(std::move(settings)),
+    : actions_(std::make_shared<const Actions>(std::move(actions))), settings_(std::move(settings)),
       notif_id_(sbi_core::generate_uuid_v4()), send_(std::move(send)),
       policies_of_(std::move(policies_of)), rules_of_(std::move(rules_of)), push_(std::move(push)) {
-    if (enabled()) {
+    if (!settings_.nwdaf_base_url.empty()) {
         worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
     }
+}
+
+void Service::take(Actions actions) {
+    actions_.store(std::make_shared<const Actions>(std::move(actions)));
+    {
+        const std::lock_guard lock(mutex_);
+        other_actions_ = true;
+    }
+    changed_.notify_all();
 }
 
 bool Service::on_notification(const json& notifications) {
     bool ours = false;
     const auto now = Clock::now();
+    const auto actions = this->actions();
     std::vector<Key> started;
     for (const auto& note :
          notifications.is_array() ? notifications : json::array({notifications})) {
@@ -127,7 +137,7 @@ bool Service::on_notification(const json& notifications) {
                 const auto& exception = found.at("excep");
                 const auto level = exception.value("excepLevel", std::int64_t{0});
                 const auto confidence = found.value("confidence", std::int64_t{0});
-                for (const auto& action : actions_) {
+                for (const auto& action : *actions) {
                     if (action.exception != exception.value("excepId", "") ||
                         level < action.min_level || confidence < action.min_confidence) {
                         continue;
@@ -214,7 +224,7 @@ bool Service::push(const std::string& sm_policy_id, const Key& key) {
 bool Service::subscribe() {
     json exceptions = json::array();
     std::set<std::string> dnns;
-    for (const auto& action : actions_) {
+    for (const auto& action : *actions()) {
         exceptions.push_back({{"excepId", action.exception}, {"excepLevel", action.min_level}});
         dnns.insert(action.dnns.begin(), action.dnns.end());
     }
@@ -266,14 +276,20 @@ void Service::unsubscribe() {
         req.method = "DELETE";
         req.url = subscription_;
         static_cast<void>(send_(std::move(req)));
+        subscription_.clear();
     }
 }
 
 void Service::run(const std::stop_token& stop) {
-    auto next_subscribe = Clock::now();
+    auto next_subscribe = Clock::time_point::min();
     while (!stop.stop_requested()) {
         if (Clock::now() >= next_subscribe) {
-            next_subscribe = Clock::now() + (subscribe() ? settings_.resync : settings_.retry);
+            if (actions()->empty()) {
+                unsubscribe();
+                next_subscribe = Clock::time_point::max();
+            } else {
+                next_subscribe = Clock::now() + (subscribe() ? settings_.resync : settings_.retry);
+            }
         }
         std::vector<Key> ended;
         std::map<std::string, Key> work;
@@ -283,7 +299,11 @@ void Service::run(const std::stop_token& stop) {
             for (const auto& [key, limit] : limits_) {
                 wake = std::min(wake, limit.until);
             }
-            changed_.wait_until(lock, stop, wake, [this] { return !to_push_.empty(); });
+            changed_.wait_until(
+                lock, stop, wake, [this] { return !to_push_.empty() || other_actions_; });
+            if (std::exchange(other_actions_, false)) {
+                next_subscribe = Clock::time_point::min();
+            }
             const auto now = Clock::now();
             for (auto it = limits_.begin(); it != limits_.end();) {
                 if (it->second.until <= now) {

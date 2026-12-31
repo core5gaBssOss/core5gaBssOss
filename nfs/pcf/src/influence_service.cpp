@@ -24,28 +24,51 @@ Service::Service(Policies policies,
                  AppSessionBindings& bindings,
                  Send send,
                  Push push)
-    : policies_(std::move(policies)), settings_(std::move(settings)),
-      notif_id_(sbi_core::generate_uuid_v4()), sm_policies_(sm_policies), bindings_(bindings),
-      send_(std::move(send)), push_(std::move(push)) {
-    if (!policies_.empty()) {
-        worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
-    }
+    : policies_(std::make_shared<const Policies>(std::move(policies))),
+      settings_(std::move(settings)), notif_id_(sbi_core::generate_uuid_v4()),
+      sm_policies_(sm_policies), bindings_(bindings), send_(std::move(send)),
+      push_(std::move(push)) {
+    worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
-const Policy* Service::policy_of(const std::string& sm_policy_id) const {
+std::shared_ptr<const Policies> Service::policies() const {
+    return policies_.load();
+}
+
+void Service::take(Policies policies) {
+    std::vector<std::string> uris;
+    {
+        const std::lock_guard one_at_a_time(create_);
+        policies_.store(std::make_shared<const Policies>(std::move(policies)));
+        for (const auto& [uri, data] : data_.all()) {
+            uris.push_back(uri);
+        }
+    }
+    {
+        const std::lock_guard lock(mutex_);
+        changed_uris_.insert(uris.begin(), uris.end());
+        other_policies_ = true;
+    }
+    changed_.notify_all();
+}
+
+std::optional<Policy> Service::policy_of(const std::string& sm_policy_id) const {
     const auto control = sm_policies_.get(sm_policy_id);
     if (!control.has_value() || !control->contains("context")) {
-        return nullptr;
+        return std::nullopt;
     }
     const auto& context = control->at("context");
-    return policy_for(
-        policies_, context.value("dnn", std::string{}), context.value("sliceInfo", json()));
+    const auto now = policies();
+    const auto* policy =
+        policy_for(*now, context.value("dnn", std::string{}), context.value("sliceInfo", json()));
+    return policy == nullptr ? std::nullopt : std::optional(*policy);
 }
 
 json Service::rules_for(const std::string& res_uri, const json& context) const {
     const auto data = data_.get(res_uri);
-    const auto* policy = policy_for(
-        policies_, context.value("dnn", std::string{}), context.value("sliceInfo", json()));
+    const auto now = policies();
+    const auto* policy =
+        policy_for(*now, context.value("dnn", std::string{}), context.value("sliceInfo", json()));
     if (!data.has_value() || policy == nullptr || !applies(*data, context)) {
         return json::object();
     }
@@ -60,7 +83,7 @@ json Service::rules_for(const std::string& res_uri, const json& context) const {
 std::string Service::create_sm_policy(json& control) {
     const std::lock_guard one_at_a_time(create_);
     const auto id = sm_policies_.create(control);
-    if (policies_.empty()) {
+    if (policies()->empty()) {
         return id;
     }
     auto& decision = control["policy"];
@@ -111,7 +134,7 @@ bool Service::subscribe() {
     req.headers.emplace("content-type", "application/json");
     req.body =
         subscription(
-            policies_, settings_.notification_uri, notif_id_, sbi_core::format_rfc3339(expiry))
+            *policies(), settings_.notification_uri, notif_id_, sbi_core::format_rfc3339(expiry))
             .dump();
     const auto resp = send_(std::move(req));
     if (!resp.has_value() || (resp->status != 200 && resp->status != 201)) {
@@ -146,6 +169,7 @@ void Service::unsubscribe() {
     req.url = settings_.udr_base_url +
               "/nudr-dr/v2/application-data/influenceData/subs-to-notify/" + subscription_;
     (void)send_(std::move(req));
+    subscription_.clear();
 }
 
 bool Service::apply(const Work& work) {
@@ -190,21 +214,29 @@ bool Service::apply(const Work& work) {
 
 void Service::run(const std::stop_token& stop) {
     using Clock = std::chrono::steady_clock;
-    auto next_subscribe = Clock::now();
+    auto next_subscribe = Clock::time_point::min();
     std::set<Work> again; // what an SMF did not take
     auto next_again = Clock::time_point::max();
     while (!stop.stop_requested()) {
         if (Clock::now() >= next_subscribe) {
-            const bool ok = subscribe();
-            next_subscribe = Clock::now() + (ok ? settings_.resync : settings_.retry);
+            if (policies()->empty()) {
+                unsubscribe();
+                next_subscribe = Clock::time_point::max();
+            } else {
+                const bool ok = subscribe();
+                next_subscribe = Clock::now() + (ok ? settings_.resync : settings_.retry);
+            }
         }
         std::set<std::string> uris;
         {
             std::unique_lock lock(mutex_);
             changed_.wait_until(lock, stop, std::min(next_subscribe, next_again), [this] {
-                return !changed_uris_.empty();
+                return !changed_uris_.empty() || other_policies_;
             });
             uris.swap(changed_uris_);
+            if (std::exchange(other_policies_, false)) {
+                next_subscribe = Clock::time_point::min();
+            }
         }
         std::set<Work> work;
         if (!uris.empty()) {

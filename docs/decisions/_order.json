@@ -923,7 +923,8 @@
   "ADR-1030-one-command-installs-the-core-in-kubernetes-with-its.md",
   "ADR-1031-the-databases-of-charging-and-analytics-in-kubernetes.md",
   "ADR-1032-the-edge-configuration-server-and-the-rest-of-the-ees.md",
-  "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md"
+  "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md",
+  "ADR-1035-rules-of-the-pcf-and-default-products-follow-the-settings.md"
  ],
  "split_commit": "0530e4f"
 }

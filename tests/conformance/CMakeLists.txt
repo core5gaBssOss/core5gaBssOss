@@ -162,7 +162,8 @@ add_executable(sbi02_tests test_indirect_communication.cpp test_traffic_influenc
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/stores.cpp
     ${CMAKE_SOURCE_DIR}/nfs/pcf/src/media_policy.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nef/src/influence.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/nef/src/qos_mapping.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/qos_mapping.cpp
+    test_chf_default_products.cpp ${CMAKE_SOURCE_DIR}/nfs/chf/src/customer_products.cpp)
 find_package(CURL REQUIRED)
 target_link_libraries(sbi02_tests PRIVATE sbi_core sbi_generated CURL::libcurl GTest::gtest GTest::gtest_main)
 gtest_discover_tests(sbi02_tests PROPERTIES TIMEOUT 60)

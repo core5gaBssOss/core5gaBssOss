@@ -91,10 +91,22 @@ const std::string& CustomerProducts::next_base() {
 }
 
 CustomerProducts::CustomerProducts(CustomerProductsConfig config, std::vector<std::string> bases)
-    : config_(std::move(config)), bases_(std::move(bases)) {}
+    : config_(std::make_shared<const CustomerProductsConfig>(std::move(config))),
+      bases_(std::move(bases)) {}
 
-void CustomerProducts::remember(const std::string& supi, const CustomerProfile& profile) {
+void CustomerProducts::take(CustomerProductsConfig config) {
     const std::lock_guard lock(mutex_);
+    config_.store(std::make_shared<const CustomerProductsConfig>(std::move(config)));
+    remembered_.clear(); // they have the default offerings of before in them
+}
+
+void CustomerProducts::remember(const std::shared_ptr<const CustomerProductsConfig>& under,
+                                const std::string& supi,
+                                const CustomerProfile& profile) {
+    const std::lock_guard lock(mutex_);
+    if (under != config_.load()) {
+        return; // asked for before the settings changed
+    }
     if (remembered_.size() >= kMaxRemembered && !remembered_.contains(supi)) {
         remembered_.clear(); // bounded; the next requests fetch again
     }
@@ -103,7 +115,8 @@ void CustomerProducts::remember(const std::string& supi, const CustomerProfile& 
 
 std::optional<CustomerProfile>
 CustomerProducts::find(sbi_core::http2::Client& client, const std::string& supi, bool ask_again) {
-    const CustomerProfile unknown{.offering_ids = config_.default_offering_ids};
+    const auto config = config_.load();
+    const CustomerProfile unknown{.offering_ids = config->default_offering_ids};
     if (!is_safe_supi(supi)) {
         return unknown;
     }
@@ -112,7 +125,7 @@ CustomerProducts::find(sbi_core::http2::Client& client, const std::string& supi,
         const std::lock_guard lock(mutex_);
         if (const auto it = remembered_.find(supi); it != remembered_.end()) {
             if (!ask_again &&
-                std::chrono::steady_clock::now() - it->second.fetched < config_.cache_seconds) {
+                std::chrono::steady_clock::now() - it->second.fetched < config->cache_seconds) {
                 return without_ended(it->second.profile, std::time(nullptr));
             }
             last = it->second.profile;
@@ -131,8 +144,8 @@ CustomerProducts::find(sbi_core::http2::Client& client, const std::string& supi,
     if (resp.has_value() && resp->status == 200) {
         try {
             const auto profile =
-                customer_profile_from(json::parse(resp->body), config_.default_offering_ids);
-            remember(supi, profile);
+                customer_profile_from(json::parse(resp->body), config->default_offering_ids);
+            remember(config, supi, profile);
             return without_ended(profile, std::time(nullptr));
         } catch (const json::exception& e) {
             spdlog::warn("chf: malformed Subscriber for {}: {}", supi, e.what());

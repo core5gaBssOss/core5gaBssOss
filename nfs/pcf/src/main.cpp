@@ -1324,6 +1324,24 @@ int main() {
                 sm_policy_notify_client, sm_policies, sm_policy_id, {{"sessRules", sess_rules}});
         });
 
+    // ADR-1029: both rules follow the settings, for the sessions there are too.
+    const auto live_influence = nf_config::on_change(
+        {"traffic_influence_policies"}, [&influence](const nlohmann::json& settings) {
+            auto policies = pcf::influence::parse(settings);
+            if (!policies) {
+                throw std::runtime_error(policies.error());
+            }
+            influence.take(std::move(*policies));
+        });
+    const auto live_analytics =
+        nf_config::on_change({"analytics_actions"}, [&analytics](const nlohmann::json& settings) {
+            auto actions = pcf::analytics::parse(settings);
+            if (!actions) {
+                throw std::runtime_error(actions.error());
+            }
+            analytics.take(std::move(*actions));
+        });
+
     auto am_create_counter = meter->CreateUInt64Counter(
         "pcf_am_policy_create_total", "Total CreateIndividualAMPolicyAssociation calls");
     auto am_update_counter = meter->CreateUInt64Counter(
@@ -2081,7 +2099,8 @@ int main() {
             }
 
             // ADR-0883, TS 29.514 table 5.7.3-1: a routing requirement the operator does not allow.
-            const auto* routing = influence.policy_of(*bound_sm_policy);
+            const auto allowed = influence.policy_of(*bound_sm_policy);
+            const auto* routing = allowed.has_value() ? &*allowed : nullptr;
             if (const auto why = pcf::influence::refusal(routing, asc)) {
                 return sbi_core::http2::problem_response(
                     403, "Forbidden", *why, "REQUESTED_SERVICE_NOT_AUTHORIZED");
@@ -2179,8 +2198,9 @@ int main() {
                 }
             }
             const auto sm_policy_id = app_bindings.sm_policy_of(id);
-            const auto* routing =
-                sm_policy_id.has_value() ? influence.policy_of(*sm_policy_id) : nullptr;
+            const auto allowed =
+                sm_policy_id.has_value() ? influence.policy_of(*sm_policy_id) : std::nullopt;
+            const auto* routing = allowed.has_value() ? &*allowed : nullptr;
             if (const auto why =
                     pcf::influence::refusal(routing, ctx->value("ascReqData", json::object()));
                 why.has_value() && sm_policy_id.has_value()) {

@@ -17,6 +17,7 @@
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -75,7 +76,8 @@ public:
             RulesOf rules_of,
             Push push);
 
-    bool enabled() const { return !settings_.nwdaf_base_url.empty() && !actions_.empty(); }
+    // Other actions from now on (ADR-1029). A limit that has started ends at its time.
+    void take(Actions actions);
 
     // NnwdafEventsSubscriptionNotification[]. False: not for the subscription of this PCF.
     bool on_notification(const nlohmann::json& notifications);
@@ -102,7 +104,9 @@ private:
     void unsubscribe();
     bool push(const std::string& sm_policy_id, const Key& key);
 
-    const Actions actions_;
+    std::shared_ptr<const Actions> actions() const { return actions_.load(); }
+
+    std::atomic<std::shared_ptr<const Actions>> actions_;
     const Settings settings_;
     const std::string notif_id_;
     const Send send_;
@@ -114,6 +118,7 @@ private:
     std::mutex mutex_;
     std::condition_variable_any changed_;
     std::map<Key, Limit> limits_;
+    bool other_actions_ = false;
     std::map<std::string, Key> to_push_; // SM policy id -> whose it is
     std::atomic<std::uint64_t> limits_started_ = 0;
     std::jthread worker_; // last: stops before the rest goes away

@@ -27,6 +27,8 @@ struct Pcf {
     std::mutex mutex;
     std::condition_variable changed;
     std::vector<json> subscriptions;
+    std::string last_method;
+    json last_body;
     std::vector<std::pair<std::string, json>> pushed;
     bool nwdaf_up = true;
     bool smf_up = true;
@@ -48,6 +50,8 @@ struct Pcf {
                   }
                   sbi_core::http2::ClientResponse resp;
                   resp.status = req.method == "POST" ? 201 : 204;
+                  last_method = req.method;
+                  last_body = json::parse(req.body, nullptr, false);
                   if (req.method == "POST") {
                       resp.headers.emplace("location", "/nnwdaf-eventssubscription/v1/x/1");
                       subscriptions.push_back(json::parse(req.body));
@@ -165,6 +169,32 @@ TEST(PcfAnalytics, OnlyWhatTheTableSaysCounts) {
     EXPECT_FALSE(pcf.service.on_notification(foreign));
     EXPECT_EQ(pcf.service.limits_started(), 0U);
     EXPECT_EQ(uplink(pcf.service.apply("imsi-1", "internet", rules())), "200 Mbps");
+}
+
+// ADR-1029
+TEST(PcfAnalytics, OtherActionsAreTakenWhileItRuns) {
+    Pcf pcf;
+    EXPECT_TRUE(pcf.service.on_notification(pcf.report(4, 90)));
+    EXPECT_EQ(pcf.service.limits_started(), 0U);
+    auto stricter = config();
+    stricter["analytics_actions"][0]["minLevel"] = 3;
+    stricter["analytics_actions"][0]["dnns"] = {"internet", "ims"};
+    pcf.service.take(*analytics::parse(stricter));
+    ASSERT_TRUE(pcf.until([&] {
+        return pcf.last_method == "PUT" &&
+               pcf.last_body.at("eventSubscriptions").at(0).at("dnns").size() == 2;
+    })) << "the NWDAF is told";
+    EXPECT_TRUE(pcf.service.on_notification(pcf.report(4, 90)));
+    EXPECT_EQ(pcf.service.limits_started(), 1U);
+    pcf.service.take({});
+    ASSERT_TRUE(pcf.until([&] { return pcf.last_method == "DELETE"; }));
+    EXPECT_TRUE(pcf.service.on_notification(pcf.report(9, 90, "ims")));
+    EXPECT_EQ(pcf.service.limits_started(), 1U);
+    // The limit that has started ends at its time, without actions too.
+    ASSERT_TRUE(pcf.until([&] { return pcf.pushed.size() == 2; }));
+    EXPECT_EQ(pcf.pushed[1].second, rules());
+    pcf.service.take(*analytics::parse(config()));
+    ASSERT_TRUE(pcf.until([&] { return pcf.subscriptions.size() == 2; }));
 }
 
 TEST(PcfAnalytics, WithoutALimitItIsOnlyCounted) {
