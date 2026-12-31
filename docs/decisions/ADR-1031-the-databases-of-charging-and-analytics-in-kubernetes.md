@@ -26,5 +26,5 @@
 **Verified.** 2026-12-31, in a kind cluster (0.33.0) of one machine, with the CHF, catalogue, balances, MFAF, DCCF, ADRF, NWDAF, UDSF, LI-ADMF, LI-MDF and ten nodes of the core:
 
 - `scripts/helm/install.sh` from nothing: 3 min 49 s, 19 nodes ready, none started twice. The cluster used 6.5 GB of memory.
-- `scripts/test/kubernetes.py`: 22 checks. Kafka goes on without one broker; the Valkey Cluster is whole 3 seconds after the loss of all six servers. The check of Doris was too weak in that run: the old container could still answer. It now asks the new one only, and the rows were there.
+- `scripts/test/kubernetes.py`: 22 checks. Kafka goes on without one broker; the Valkey Cluster is whole 3 seconds after the loss of all six servers. Doris, killed, was back with its rows after 59 seconds; this check was corrected and run by itself after that run, because it had asked the old container.
 - `scripts/test/billing_checks.py kubernetes`: all checks. Two customers with their own products, a changed price, repeated requests, records in Doris and bills, to the last decimal.

@@ -157,6 +157,7 @@ if kubectl('get', 'statefulset', 'doris', '--ignore-not-found'):
     def rows():
         return json.loads(doris('SELECT COUNT(*) FROM kubernetes_test'))['data']['data'][0][0]
 
+    doris('DROP TABLE IF EXISTS kubernetes_test') # of a run that was stopped
     # A table of the test: an empty table of records would look the same after a loss.
     until('Doris makes a table', lambda: json.loads(doris(
         "CREATE TABLE IF NOT EXISTS kubernetes_test (id INT) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '1')"
