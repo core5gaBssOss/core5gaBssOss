@@ -1,6 +1,6 @@
 ## ADR-1053: The settings of every function are kept in PostgreSQL tables
 
-**Date:** 2026-12-31. **Status:** Accepted: the user's decision of 2026-12-31 (ADR-1049). Steps 1 and 2 are built.
+**Date:** 2026-12-31. **Status:** Accepted: the user's decision of 2026-12-31 (ADR-1049). Steps 1 to 3 are built.
 
 **Context.** ADR-1049 has the model, and the user chose PostgreSQL as the master of the settings. `node-config` (ADR-1022) is the only program that writes settings, and every function reads them through `nf_config::load()`.
 
@@ -26,16 +26,28 @@
 
 **Step 2, built:**
 
-- **Tables:** 79 for AMF, SMF, UPF and CHF and 4 common ones, in a database `settings` that only `node-config` logs in to (`deploy/db/migrations/settings/`). `settings_tables.py write` makes them and the mapping in `node-config`; CI checks that both fit the console's schemas.
+- **Tables:** first 79 for AMF, SMF, UPF and CHF, since step 3 829 for all 66 functions, and 4 common ones, in a database `settings` that only `node-config` logs in to (`deploy/db/migrations/settings/`). `settings_tables.py write` makes them and the mapping in `node-config`; CI checks that both fit the console's schemas.
 - **A change** is written to the tables, read back and compared in one transaction. Then etcd gets it. A value without a place in the tables is refused (400), and so is a change of an older version (409).
 - **A program's start** needs etcd only. Every 2 seconds `node-config` brings what the start changed to PostgreSQL, and a newer version in PostgreSQL to etcd. When etcd has lost everything, the operators' changes come back from PostgreSQL.
 - **History:** `GET /node-config/v1/nodes/{node}/history`, and on the console's node screen: when, who, which setting, before and after.
 - **Secrets:** what the console's schemas call a credential, or has a password in it, is sealed in its column and in the history. The console names it without the value.
 - `settings_database_url` empty: etcd alone keeps the settings, as before.
 
+**Step 3, measured** on a laptop with three etcd members and one PostgreSQL server, all local, 31 December 2026:
+
+| | etcd only | with the tables |
+|---|---|---|
+| 60 starts at once (AMF, SMF, UPF, CHF), in all | 0.20 s | 0.29 s |
+| a change, middle of 30 (the four functions) | 6 to 9 ms | 15 to 26 ms |
+| the slowest of 120 changes | 11 ms | 31 ms |
+| a change, middle of 30, of the functions with the most tables (PCF 228, HSS 47, NWDAF 34) | 10 to 12 ms | 35 to 47 ms |
+| the slowest of 90 of these | 14 ms | 74 ms |
+
+The settings of the running functions do not pass PostgreSQL, so their traffic does not feel it. After this all functions got their tables.
+
 **Not done:**
 
-- Steps 3 and 4. The other functions keep their settings in etcd alone and have no history yet.
+- Step 4. `node-config` itself keeps its own file: it cannot ask itself.
 - The next release needs migrations that change these tables. The tool writes only the first one; after a release that file may not change.
 - An older version in PostgreSQL than in etcd, for example after a restored backup, takes the one of etcd.
 - Settings changed by an environment variable are in the tables as the program reports them.

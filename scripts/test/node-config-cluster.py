@@ -350,8 +350,8 @@ def main():
         check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
         until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
         # ADR-1053: the AMF's settings in PostgreSQL.
-        until('PostgreSQL has the AMF and the SMF', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'amf,smf', 15)
+        until('PostgreSQL has all functions', lambda: sql(
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'amf,eir,nrf,nssf,pcf,sepp,smf', 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')
@@ -364,7 +364,7 @@ def main():
         subprocess.run(['docker', 'stop', '-t', '5', f'{NAME}-pg'], check=True, stdout=subprocess.DEVNULL)
         print('     PostgreSQL is down')
         check('a change of the AMF is refused', slices('amf', 3, 'supported_slices', [{'sst': 1}]) == 503)
-        check('a function without tables is changed', limit(4, 0) == 200)
+        check('and one of the NRF', limit(4, 0) == 503)
         programs['amf'].terminate()
         programs['amf'].wait(15)
         program('amf', 'nfs/amf/amf', {'AMF_CONFIG_FILE': str(work / 'amf.json')})

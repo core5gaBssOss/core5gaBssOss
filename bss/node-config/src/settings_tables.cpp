@@ -26,6 +26,11 @@ const json& tables_of(const std::string& component) {
     return it == all.end() ? none : *it;
 }
 
+std::string schema_of(std::string component) {
+    std::ranges::replace(component, '-', '_');
+    return component;
+}
+
 constexpr std::string_view kSealed = "sealed:";
 
 // A password by its name, or one inside an address: scheme://user:password@host.
@@ -66,7 +71,7 @@ class Rows {
 public:
     Rows(pqxx::work& txn, const aka_crypto::KeyRing& ring, std::string node, std::string component)
         : txn_(txn), ring_(ring), node_(std::move(node)), component_(std::move(component)),
-          tables_(tables_of(component_)) {}
+          schema_(schema_of(component_)), tables_(tables_of(component_)) {}
 
     std::string seal(const std::string& place, const std::string& value) const {
         const auto hex = ring_.seal(value, context(place));
@@ -77,7 +82,7 @@ public:
     }
 
     void store(const json& settings) {
-        txn_.exec("DELETE FROM " + component_ + ".setting WHERE node = $1", pqxx::params{node_});
+        txn_.exec("DELETE FROM " + schema_ + ".setting WHERE node = $1", pqxx::params{node_});
         insert("setting", {{"node", "text", node_}}, settings);
     }
 
@@ -121,7 +126,7 @@ private:
             values.append(cell.value);
             ++n;
         }
-        const auto id = txn_.exec("INSERT INTO " + component_ + "." + name + " (" + columns +
+        const auto id = txn_.exec("INSERT INTO " + schema_ + "." + name + " (" + columns +
                                       ") VALUES (" + places + ") RETURNING id",
                                   values)
                             .one_field()
@@ -202,7 +207,7 @@ private:
             columns += ", " + column;
         }
         // The rows are read before the next statement of the transaction.
-        const auto found = txn_.exec("SELECT " + columns + " FROM " + component_ + "." + name +
+        const auto found = txn_.exec("SELECT " + columns + " FROM " + schema_ + "." + name +
                                          " WHERE " + where + " ORDER BY " + order,
                                      values);
         std::vector<std::pair<std::string, json>> out;
@@ -293,6 +298,7 @@ private:
     const aka_crypto::KeyRing& ring_;
     std::string node_;
     std::string component_;
+    std::string schema_;
     const json& tables_;
 };
 
@@ -480,7 +486,8 @@ void SettingsTables::save(const std::string& node,
         if (now[1].as<std::string>() == component) {
             old = rows.load();
         } else {
-            txn.exec("DELETE FROM " + now[1].as<std::string>() + ".setting WHERE node = $1",
+            txn.exec("DELETE FROM " + schema_of(now[1].as<std::string>()) +
+                         ".setting WHERE node = $1",
                      pqxx::params{node});
         }
         txn.exec(

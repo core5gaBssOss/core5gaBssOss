@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from config_model import INLINE, console_schemas, kind, resolve, snake  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-KEPT = ["amf", "chf", "smf", "upf"]  # step 2 of ADR-1053; the others follow after the measurement
+OWN_FILE = {"node-config"}  # it cannot ask itself
 MIGRATION = ROOT / "deploy/db/migrations/settings/0001-settings.sql"
 MAPPING = ROOT / "bss/node-config/src/tables.json"
 COMMON = """-- ADR-1053: the settings of the functions, written by node-config alone. Made by
@@ -105,6 +105,8 @@ class Tables:
             if k[2]:
                 q = [("'" + str(v).replace("'", "''") + "'") if k[1] == "text" else str(v) for v in k[2]]
                 allowed = f" CHECK (%s IN ({', '.join(q)}))"
+            if k[1] == "timestamptz":  # it would come back in another spelling
+                k = ("value", "text", k[2])
             column = self.column(table, name, "")
             table["columns"][-1] = (column, k[1] + needed + (allowed % column if allowed else ""))
             return {"column": column, "type": k[1]} | ({"secret": True} if "x-sensitivity" in schema else {})
@@ -272,9 +274,9 @@ def check(url, functions):
 
 def write(only_check):
     schemas = console_schemas()
-    tables = {f: Tables(f, schemas[f]) for f in KEPT}
-    wanted = {MIGRATION: COMMON + "".join(f"\n{t.sql(f)}" for f, t in tables.items()),
-              MAPPING: json.dumps({f: t.mapping() for f, t in tables.items()}, indent=1) + "\n"}
+    tables = {f: Tables(f, schemas[f]) for f in sorted(schemas) if f not in OWN_FILE}
+    wanted = {MIGRATION: COMMON + "".join(f"\n{t.sql(snake(f))}" for f, t in tables.items()),
+              MAPPING: json.dumps({f: t.mapping() for f, t in tables.items()}, indent=0, separators=(",", ":")) + "\n"}
     old = [p for p, text in wanted.items() if not p.is_file() or p.read_text() != text]
     for p in old:
         if only_check:

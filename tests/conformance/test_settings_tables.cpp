@@ -1,7 +1,8 @@
 // ADR-1053: the settings of the functions in PostgreSQL tables. Needs an empty database:
-//   NODE_CONFIG_TEST_DATABASE_URL (its schemas common, amf, chf, smf and upf are made anew).
+//   NODE_CONFIG_TEST_DATABASE_URL (the schema common and one for each function are made in it).
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <pqxx/pqxx>
 #include <sstream>
@@ -43,11 +44,27 @@ struct SettingsInTables : ::testing::Test {
         // ctest runs several tests at once: one after the other has the database.
         turn.emplace(url);
         pqxx::nontransaction(*turn).exec("SELECT pg_advisory_lock(1053)");
+        // The 800 tables are made once for each state of the file, and emptied for each test.
+        const auto ddl = text_of("deploy/db/migrations/settings/0001-settings.sql");
+        const auto state = "test:" + node_config::sha256_hex(ddl);
         pqxx::connection db(url);
         pqxx::work txn(db);
-        txn.exec("SET client_min_messages = warning;"
-                 "DROP SCHEMA IF EXISTS common, amf, chf, smf, upf CASCADE");
-        txn.exec(text_of("deploy/db/migrations/settings/0001-settings.sql"));
+        if (txn.exec("SELECT obj_description(to_regnamespace('common'), 'pg_namespace') = $1",
+                     pqxx::params{state})
+                .one_field()
+                .as<bool>(false)) {
+            txn.exec("DELETE FROM common.node; DELETE FROM common.history");
+        } else {
+            txn.exec("SET client_min_messages = warning");
+            for (std::size_t at = 0;
+                 (at = ddl.find("\nCREATE SCHEMA ", at)) != std::string::npos;) {
+                at += std::string_view("\nCREATE SCHEMA ").size();
+                txn.exec("DROP SCHEMA IF EXISTS " + ddl.substr(at, ddl.find(';', at) - at) +
+                         " CASCADE");
+            }
+            txn.exec(ddl);
+            txn.exec("COMMENT ON SCHEMA common IS " + txn.quote(state));
+        }
         txn.commit();
         tables.emplace(url, test_ring());
         nodes.emplace(store, test_ring(), [] { return 1'000'000; }, &*tables);
@@ -87,18 +104,32 @@ int status_of(const auto& work) {
 } // namespace
 
 TEST_F(SettingsInTables, WhatAProgramBringsIsInItsTables) {
-    for (const auto* component : {"amf", "chf", "smf", "upf"}) {
+    int count = 0;
+    for (const auto& file :
+         std::filesystem::directory_iterator(std::string(SOURCE_ROOT) + "/config")) {
+        const auto component = file.path().stem().string();
+        if (file.path().extension() != ".json" || !SettingsTables::has(component)) {
+            continue;
+        }
+        ++count;
         auto initial = shipped(component);
         initial["node_config_base_url"] = "https://node-config-1:7857"; // in every installation
         start(component, initial);
     }
     nodes->synchronize();
-    EXPECT_EQ(value("SELECT count(*) FROM common.node"), "4");
+    EXPECT_GT(count, 60);
+    EXPECT_EQ(value("SELECT count(*) FROM common.node WHERE delivered_sha256 <> ''"),
+              std::to_string(count));
     EXPECT_EQ(value("SELECT port FROM amf.setting WHERE node = 'amf'"),
               shipped("amf").at("port").dump());
     // Nothing to do in the second round, and no history of nothing.
     nodes->synchronize();
-    EXPECT_EQ(value("SELECT count(*) FROM common.history"), "4");
+    EXPECT_EQ(value("SELECT count(*) FROM common.history"), std::to_string(count));
+    // Each of them comes back when etcd has lost everything.
+    for (const auto* component : {"hss", "pcf", "nwdaf", "sepp", "akma-af"}) {
+        change(component, {{"max_tps", 3}});
+        EXPECT_EQ(tables->changes(component)->at("version"), 1) << component;
+    }
 }
 
 TEST_F(SettingsInTables, AnOperatorsChangeIsInItsColumnAndInTheHistory) {
@@ -202,7 +233,7 @@ TEST(SettingsWithoutPostgres, FunctionsStartAndOnlyChangesWait) {
     SettingsTables tables("postgresql://nobody@127.0.0.1:1/none?connect_timeout=1", test_ring());
     Nodes nodes(store, test_ring(), [] { return 1'000'000; }, &tables);
     const json initial{{"max_tps", 1}};
-    for (const auto* component : {"amf", "udr"}) {
+    for (const auto* component : {"amf", "a-program-without-tables"}) {
         const auto out = nodes.start(
             component,
             {{"component", component}, {"instance", "1"}, {"host", "h"}, {"initial", initial}});
@@ -211,5 +242,5 @@ TEST(SettingsWithoutPostgres, FunctionsStartAndOnlyChangesWait) {
     const json body{{"by", "anna"}, {"version", 0}, {"settings", {{"max_tps", 2}}}};
     EXPECT_THROW(nodes.change("amf", body), node_config::StoreUnavailable);
     EXPECT_EQ(nodes.one("amf")->at("version"), 0);
-    EXPECT_EQ(nodes.change("udr", body).at("version"), 1); // has no tables yet
+    EXPECT_EQ(nodes.change("a-program-without-tables", body).at("version"), 1);
 }
