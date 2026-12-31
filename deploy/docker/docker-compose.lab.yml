@@ -523,15 +523,15 @@ services:
       LAB_ADDRESSES: aanf=172.30.0.10 adm=172.30.0.11 adrf=172.30.0.12 aiotf=172.30.0.13 akma-af=172.30.0.14
         amf=172.30.0.15 ausf=172.30.0.16 balance-management=172.30.0.17 bsf=172.30.0.18 capif=172.30.0.19
         cbcf=172.30.0.20 chf=172.30.0.21 dccf=172.30.0.23 dcsf=172.30.0.24 ddnmf=172.30.0.25 easdf=172.30.0.28
-        ees=172.30.0.29 eir=172.30.0.30 gba-bsf=172.30.0.34 gmlc=172.30.0.35 hss=172.30.0.36 icscf=172.30.0.37
-        imsas=172.30.0.38 imsgwf=172.30.0.39 li-mdf=172.30.0.47 li-mdf3=172.30.0.48 lmf=172.30.0.49 mfaf=172.30.0.50
-        mmsc=172.30.0.51 n3iwf=172.30.0.52 nef=172.30.0.53 node-config=172.30.0.54 node-config=172.30.0.55
-        nrf=172.30.0.56 nsacf=172.30.0.57 nsms=172.30.0.58 nssaaf=172.30.0.59 nssf=172.30.0.60 nssms=172.30.0.61
-        nswof=172.30.0.62 nwdaf=172.30.0.63 nwdaf=172.30.0.64 oam-pm=172.30.0.66 pcf=172.30.0.70 pcscf=172.30.0.71
-        product-catalog=172.30.0.76 provisioning=172.30.0.77 roaming-interconnect=172.30.0.79 scp=172.30.0.80
-        scscf=172.30.0.81 sepp=172.30.0.83 smf=172.30.0.84 smsc=172.30.0.85 smsf=172.30.0.86 subscriber-management=172.30.0.87
-        tngf=172.30.0.88 tsctsf=172.30.0.89 uae=172.30.0.90 ucmf=172.30.0.91 udm=172.30.0.92 udr=172.30.0.93
-        udsf=172.30.0.94 upf=172.30.0.95 vae=172.30.0.96
+        ecs=172.30.0.29 ees=172.30.0.30 eir=172.30.0.31 gba-bsf=172.30.0.35 gmlc=172.30.0.36 hss=172.30.0.37
+        icscf=172.30.0.38 imsas=172.30.0.39 imsgwf=172.30.0.40 li-mdf=172.30.0.48 li-mdf3=172.30.0.49
+        lmf=172.30.0.50 mfaf=172.30.0.51 mmsc=172.30.0.52 n3iwf=172.30.0.53 nef=172.30.0.54 node-config=172.30.0.55
+        node-config=172.30.0.56 nrf=172.30.0.57 nsacf=172.30.0.58 nsms=172.30.0.59 nssaaf=172.30.0.60
+        nssf=172.30.0.61 nssms=172.30.0.62 nswof=172.30.0.63 nwdaf=172.30.0.64 nwdaf=172.30.0.65 oam-pm=172.30.0.67
+        pcf=172.30.0.71 pcscf=172.30.0.72 product-catalog=172.30.0.77 provisioning=172.30.0.78 roaming-interconnect=172.30.0.80
+        scp=172.30.0.81 scscf=172.30.0.82 sepp=172.30.0.84 smf=172.30.0.85 smsc=172.30.0.86 smsf=172.30.0.87
+        subscriber-management=172.30.0.88 tngf=172.30.0.89 tsctsf=172.30.0.90 uae=172.30.0.91 ucmf=172.30.0.92
+        udm=172.30.0.93 udr=172.30.0.94 udsf=172.30.0.95 upf=172.30.0.96 vae=172.30.0.97
     networks:
       lab:
         ipv4_address: 172.30.0.73
