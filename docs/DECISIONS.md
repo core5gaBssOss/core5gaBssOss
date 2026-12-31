@@ -952,6 +952,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1058](decisions/ADR-1058-what-an-edge-site-knows-of-a-phone-goes-with-it-to-the-next.md) What an edge site knows of a phone goes with it to the next site
 - [1059](decisions/ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md) An application moves to another edge site while it is used
 - [1060](decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md) Every program may open as many files as the system allows
+- [1061](decisions/ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md) An application server may ask where a phone is, when the operator allows its provider
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

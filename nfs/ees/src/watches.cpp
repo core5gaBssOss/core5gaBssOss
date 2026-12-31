@@ -209,6 +209,18 @@ void Watches::stop() {
 }
 
 // Only what is known already: a change of the place comes by itself.
+void Watches::also(Places& places, Places::Told told) {
+    places_ = &places;
+    places_told_ = std::move(told);
+}
+
+json Watches::locate(const std::string& gpsi) {
+    const auto phone = tracker_.state_of(gpsi);
+    auto place =
+        phone.has_value() ? phone->location.value("userLocation", json::object()) : json::object();
+    return place.empty() ? locator_.locate(gpsi) : place;
+}
+
 json Watches::place_of(const Watch& watch) const {
     const auto phone = tracker_.state_of(watch.content.value("ueId", ""));
     return phone.has_value() ? phone->location.value("userLocation", watch.place) : watch.place;
@@ -235,6 +247,16 @@ void Watches::changed() {
 }
 
 void Watches::tell() {
+    if (places_ != nullptr) {
+        places_->tell(
+            [this](const std::string& gpsi) {
+                const auto phone = tracker_.state_of(gpsi);
+                return phone.has_value() ? phone->location.value("userLocation", json::object())
+                                         : json::object();
+            },
+            [this](const std::string& uri, const json& body) { return send(uri, body); },
+            places_told_);
+    }
     const auto servers = servers_.all();
     for (const auto& [id, stored] : subscriptions_.all()) {
         const auto watch = watch_of(stored);
@@ -281,7 +303,7 @@ void Watches::follow_soon() {
         return;
     }
     if (!follows_.try_post([this] {
-            std::set<std::string> wanted;
+            auto wanted = places_ != nullptr ? places_->phones() : std::set<std::string>{};
             for (const auto& [id, stored] : subscriptions_.all()) {
                 const auto gpsi = stored.at("content").value("ueId", "");
                 if (gpsi.starts_with("msisdn-") || gpsi.starts_with("extid-")) {
@@ -295,7 +317,7 @@ void Watches::follow_soon() {
 }
 
 void Watches::expire() {
-    bool gone = false;
+    bool gone = places_ != nullptr && places_->expire();
     for (const auto& [id, stored] : subscriptions_.all()) {
         if (watch_of(stored).over(Clock::now())) {
             gone = subscriptions_.remove(id) || gone;

@@ -950,7 +950,8 @@
   "ADR-1057-a-phone-tells-the-edge-server-which-application-server-it.md",
   "ADR-1058-what-an-edge-site-knows-of-a-phone-goes-with-it-to-the-next.md",
   "ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md",
-  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md"
+  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md",
+  "ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md"
  ],
  "split_commit": "0530e4f"
 }

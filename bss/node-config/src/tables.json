@@ -7441,6 +7441,7 @@
 "state_name":"text",
 "max_registrations":"bigint",
 "peer_ees_set":"boolean",
+"location_providers_set":"boolean",
 "registration_max_lifetime_seconds":"bigint",
 "max_discovered":"bigint",
 "max_subscriptions":"bigint",
@@ -7536,6 +7537,10 @@
 "peer_ees":{
 "table":"peer_ees",
 "set":"peer_ees_set"
+},
+"location_providers":{
+"table":"location_providers",
+"set":"location_providers_set"
 },
 "registration_max_lifetime_seconds":{
 "column":"registration_max_lifetime_seconds",
@@ -7786,6 +7791,16 @@
 }
 }
 },
+"location_providers":{
+"how":"list",
+"columns":{
+"value":"text"
+},
+"value":{
+"column":"value",
+"type":"text"
+}
+},
 "providers":{
 "how":"map",
 "columns":{
@@ -7817,6 +7832,7 @@
 "relocation_rating_group":"bigint",
 "relocation_status_rating_group":"bigint",
 "relocation_events_rating_group":"bigint",
+"location_rating_group":"bigint",
 "timeout_ms":"bigint",
 "retry_interval_ms":"bigint",
 "workers":"bigint",
@@ -7853,6 +7869,10 @@
 },
 "relocation_events_rating_group":{
 "column":"relocation_events_rating_group",
+"type":"bigint"
+},
+"location_rating_group":{
+"column":"location_rating_group",
 "type":"bigint"
 },
 "timeout_ms":{

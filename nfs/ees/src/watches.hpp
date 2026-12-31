@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "nf_config/state_map.hpp"
+#include "places.hpp"
 #include "registrations.hpp"
 #include "ue_tracking/locator.hpp"
 #include "ue_tracking/resources.hpp"
@@ -72,6 +73,11 @@ public:
             nf_config::StateMap& phones,
             const sbi_core::http2::TlsConfig& tls);
 
+    // Those who want to know where a phone is, for the same phones and with the same threads.
+    // Before the first of them.
+    void also(Places& places, Places::Told told);
+    // The UserLocation of a phone, asked for if nobody follows it; empty: nobody says it.
+    nlohmann::json locate(const std::string& gpsi);
     // Of a new or changed subscription: where the phone is, and what it is taken to know.
     void begin(Watch& watch);
     bool reported(const std::string& gpsi, const nlohmann::json& notification) {
@@ -92,6 +98,8 @@ private:
     bool send(const std::string& uri, const nlohmann::json& body);
 
     const Settings settings_;
+    Places* places_ = nullptr;
+    Places::Told places_told_;
     const Registrations& servers_;
     ue_tracking::Resources& subscriptions_;
     sbi_core::http2::Client nef_client_;

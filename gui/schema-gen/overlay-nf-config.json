@@ -6411,6 +6411,19 @@
     "title": "Name of the kept state; must begin with \"ees\""
    }
   },
+  "location_providers": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Providers whose application servers may ask where a phone is (empty: nobody)",
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Provider ID (provId)"
+    }
+   }
+  },
   "peer_ees": {
    "source": "nfs/ees/src/contexts.cpp",
    "schema": {
@@ -6560,6 +6573,12 @@
       "minimum": 0,
       "maximum": 4294967295,
       "title": "Rating group of a subscription of a server to news of moves; 0: recorded without a price"
+     },
+     "location_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of each answer to a server where a phone is; 0: recorded without a price"
      },
      "timeout_ms": {
       "type": "integer",

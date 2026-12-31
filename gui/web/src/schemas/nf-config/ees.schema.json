@@ -346,6 +346,17 @@
       },
       "x-parsed-by": "nfs/ees/src/contexts.cpp"
     },
+    "location_providers": {
+      "type": "array",
+      "title": "Providers whose application servers may ask where a phone is (empty: nobody)",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Provider ID (provId)"
+      },
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
     "registration_max_lifetime_seconds": {
       "type": "integer",
       "minimum": 0,
@@ -436,6 +447,12 @@
           "minimum": 0,
           "maximum": 4294967295,
           "title": "Rating group of a subscription of a server to news of moves; 0: recorded without a price"
+        },
+        "location_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of each answer to a server where a phone is; 0: recorded without a price"
         },
         "timeout_ms": {
           "type": "integer",

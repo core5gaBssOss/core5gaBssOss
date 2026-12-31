@@ -30,6 +30,7 @@
 #include "declarations.hpp"
 #include "discovery.hpp"
 #include "moves.hpp"
+#include "places.hpp"
 #include "registrations.hpp"
 #include "scripted_bss.hpp"
 #include "spawn_guard.hpp"
@@ -379,6 +380,31 @@ TEST(EesContexts, OnlyAPeerWithItsOwnTokenIsOne) {
     EXPECT_FALSE(ees::parse_peers({{{"ees_id", "a"}, {"base_url", "http://a.test"}}}).has_value());
 }
 
+TEST(EesPlaces, WhatItCannotDoIsRefused) {
+    const json request{{"ueId", "msisdn-1"}};
+    EXPECT_FALSE(ees::place_error(request));
+    for (const auto& [name, value] : std::map<std::string, json>{
+             {"gran", "TA_RA"}, {"locQos", json::object()}, {"ueId", "imsi-1"}}) {
+        auto other = request;
+        other[name] = value;
+        EXPECT_TRUE(ees::place_error(other)) << name;
+    }
+    json events{{"ueId", "msisdn-1"},
+                {"notificationDestination", "https://game.test"},
+                {"eventReq", {{"immRep", true}, {"maxReportNbr", 2}}}};
+    EXPECT_FALSE(ees::place_events_error(events));
+    ees::PlaceWatch watch{.owner = "af", .expires = std::nullopt, .content = events};
+    watch.reports = 1;
+    EXPECT_FALSE(watch.over(std::chrono::system_clock::now()));
+    watch.reports = 2;
+    EXPECT_TRUE(watch.over(std::chrono::system_clock::now())) << "it wanted two reports";
+    events["eventReq"]["notifMethod"] = "PERIODIC";
+    EXPECT_TRUE(ees::place_events_error(events));
+    events.erase("eventReq");
+    events["notificationDestination"] = "http://game.test";
+    EXPECT_TRUE(ees::place_events_error(events));
+}
+
 TEST(EesMoves, WhoIsTold) {
     ees::Listener listener{.owner = "af",
                            .ue_id = "msisdn-1",
@@ -502,6 +528,7 @@ protected:
         charging["relocation_rating_group"] = 7;
         charging["relocation_status_rating_group"] = 7;
         charging["relocation_events_rating_group"] = 7;
+        charging["location_rating_group"] = 7;
         change(cfg);
         std::ofstream(config) << cfg.dump(2);
         if (!nrf_.has_value()) {
@@ -553,7 +580,8 @@ protected:
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
-                   "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update&"
+                   "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
+                   "20eees-uelocation&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -1279,6 +1307,63 @@ TEST_F(Ees, TheServerFindsTheNextSiteForAPhone) {
     move["expectedLocArea"] = json::object();
     EXPECT_EQ(call("POST", kDetermine, move).status, 400) << "a place to come";
     EXPECT_TRUE(settles_at(4)) << "a registration, a subscription and two searches";
+}
+
+TEST_F(Ees, AnApplicationServerLearnsWhereAPhoneIs) {
+    constexpr const char* kFetch = "/eees-uelocation/v1/fetch";
+    constexpr const char* kPlaces = "/eees-uelocation/v1/subscriptions";
+    constexpr const char* kUe = "msisdn-99970000101";
+    start([this](json& cfg) {
+        cfg["nef_base_url"] = outside();
+        cfg["location_providers"] = {"asp-games"};
+    });
+    EXPECT_EQ(call("POST", kFetch, {{"ueId", kUe}}).status, 403) << "it has no server here";
+    auto stranger = kGame;
+    stranger["provId"] = "asp-other";
+    ASSERT_EQ(add(stranger, other).status, 201);
+    EXPECT_EQ(call("POST", kFetch, {{"ueId", kUe}}, other).status, 403)
+        << "the operator has not named its provider";
+    ASSERT_EQ(add(kGame).status, 201);
+
+    const auto where = call("POST", kFetch, {{"ueId", kUe}});
+    ASSERT_EQ(where.status, 200) << where.body;
+    EXPECT_EQ(json::parse(where.body)["ueLocation"]["userLocation"], at_tai("000001"));
+    EXPECT_EQ(call("POST", kFetch, {{"ueId", kUe}, {"gran", "PLMN"}}).status, 400);
+
+    json wanted{{"easId", "game.example.com"},
+                {"ueId", kUe},
+                {"notificationDestination", outside() + "/server"}};
+    EXPECT_EQ(call("POST", kPlaces, wanted, other).status, 403);
+    const auto created = call("POST", kPlaces, wanted);
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto path = path_of(created);
+    EXPECT_EQ(call("GET", path, nullptr, other).status, 403);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !follow_uri().empty(); }, 15s));
+    EXPECT_TRUE(told_server().empty()) << "it did not ask for a report at once";
+
+    // The phone moves.
+    http2::ClientRequest report;
+    report.method = "POST";
+    report.url = follow_uri();
+    report.headers.emplace("content-type", "application/json");
+    report.body = json{{"subscription", "x"},
+                       {"monitoringEventReports",
+                        {{{"monitoringType", "LOCATION_REPORTING"},
+                          {"locationInfo", {{"userLocation", at_tai("000002")}}}}}}}
+                      .dump();
+    ASSERT_TRUE(client.send(report).has_value());
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 1; }, 10s));
+    const auto event = told_server()[0]["locEvs"][0];
+    EXPECT_EQ(told_server()[0]["subId"], path.substr(path.rfind('/') + 1));
+    EXPECT_EQ(event["ueId"], kUe);
+    EXPECT_EQ(event["locInf"]["userLocation"], at_tai("000002"));
+
+    EXPECT_EQ(call("PATCH", path, {{"expTime", "2020-01-01T00:00:00Z"}}).status, 415);
+    wanted["ueId"] = "msisdn-1";
+    EXPECT_EQ(call("PUT", path, wanted).status, 400) << "another phone";
+    EXPECT_EQ(call("DELETE", path).status, 204);
+    EXPECT_EQ(call("GET", path).status, 404);
+    EXPECT_TRUE(settles_at(5)) << "two servers, a request, a subscription and a report";
 }
 
 } // namespace

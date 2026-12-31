@@ -29,6 +29,7 @@ struct ChargingSettings {
     std::int64_t relocation_rating_group = 0; // a move of an application
     std::int64_t relocation_status_rating_group = 0;
     std::int64_t relocation_events_rating_group = 0; // a subscription to them
+    std::int64_t location_rating_group = 0;          // a request, subscription or notification
     sbi_core::ChargingEventSettings sending;
 };
 tl::expected<ChargingSettings, std::string> parse_charging(const nlohmann::json& setting);
@@ -47,6 +48,8 @@ inline constexpr Service kRelocationStatus{"Eees_ACRStatusUpdate",
                                            &ChargingSettings::relocation_status_rating_group};
 inline constexpr Service kRelocationEvents{
     "Eees_ACRManagementEvent", &ChargingSettings::relocation_events_rating_group, true};
+inline constexpr Service kLocation{
+    "Eees_UELocation", &ChargingSettings::location_rating_group, true};
 
 struct ServiceEvent {
     Service service = kRegistration;
@@ -78,6 +81,8 @@ public:
     Answer before(const ServiceEvent& event);
     // After it, with its HTTP status. In IEC it is paid already, if it has a price.
     void after(const ServiceEvent& event, int result);
+    // Of what is reported in both modes: a notification (table 5.2.4.1.2-1).
+    void report(const ServiceEvent& event, int result);
 
 private:
     bool asks_first(const ServiceEvent& event) const;

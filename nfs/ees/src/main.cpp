@@ -10,7 +10,7 @@
 // bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for an
 // EES.
 //
-// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has nine. It
+// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has ten. It
 // moves an application when a phone or a server asks, not when it sees a phone leave (ADR-1059). It
 // registers itself at an Edge Configuration Server (nfs/ecs) when `ecs` is on. A phone is followed
 // at the NEF when it has subscribed to changes; for one discovery its place is only known when the
@@ -59,6 +59,7 @@
 #include "TS29558_Eees_ACRManagementEvent.hpp"
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
+#include "TS29558_Eees_UELocation.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
 #include "clients.hpp"
@@ -69,6 +70,7 @@
 #include "moves.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "places.hpp"
 #include "registrations.hpp"
 #include "ue_tracking/resources.hpp"
 #include "watches.hpp"
@@ -96,6 +98,8 @@ constexpr const char* kClients = "/eees-eecregistration/v1/registrations";
 constexpr const char* kDiscovery = "/eees-easdiscovery/v1/eas-profiles/request-discovery";
 constexpr const char* kDeclare = "/eees-easinfoprov/v1/declare";
 constexpr const char* kContexts = "/eees-eeccontextreloc/v1/eec-contexts";
+constexpr const char* kLocate = "/eees-uelocation/v1/fetch";
+constexpr const char* kPlaces = "/eees-uelocation/v1/subscriptions";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
 constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
 constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
@@ -231,6 +235,8 @@ int main() {
     // Which API callers may register servers of a provider. Empty: not checked.
     const auto providers =
         nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
+    const auto location_providers =
+        nf_config::require<std::set<std::string>>(config, "location_providers");
     auto charging_settings = ees::parse_charging(nf_config::require<json>(config, "edge_charging"));
     if (!charging_settings.has_value() || longest.count() < 0 || watch_longest.count() < 1 ||
         most_watches < 1 || most < 1 || most_found < 1) {
@@ -289,6 +295,8 @@ int main() {
     std::unique_ptr<ue_tracking::Resources> phone_events;
     std::unique_ptr<ue_tracking::Resources> server_events;
     std::unique_ptr<ees::Moves> moves;
+    std::unique_ptr<ue_tracking::Resources> place_watches;
+    std::unique_ptr<ees::Places> places;
     std::unique_ptr<ue_tracking::Resources> bindings;
     std::unique_ptr<ees::CommonServers> common_servers; // none without an ECS
     try {
@@ -316,6 +324,9 @@ int main() {
         phone_events =
             std::make_unique<ue_tracking::Resources>(*state.map("phone-events"), most_watches);
         server_events = std::make_unique<ue_tracking::Resources>(*state.map("server-events"), most);
+        place_watches =
+            std::make_unique<ue_tracking::Resources>(*state.map("places"), most_watches);
+        places = std::make_unique<ees::Places>(*place_watches);
         moves = std::make_unique<ees::Moves>(*phone_events, *server_events, ees_tls());
         watches = std::make_unique<ees::Watches>(
             ees::Watches::Settings{.nef_base = nef_base,
@@ -1668,6 +1679,219 @@ int main() {
         return counted("unsubscribe server from moves", unsubscribe(*server_events, req));
     });
 
+    // Eees_UELocation, TS 29.558 5.3: where a phone is, for the servers of the providers that the
+    // operator has named. Whether the customer agrees is not asked at the UDM.
+    const auto place_event = [&](const Registration& asking, const std::string& gpsi) {
+        auto event = event_for(ees::kLocation, asking.owner, asking.profile);
+        event.ue = gpsi;
+        return event;
+    };
+    const auto may_locate = [&](const std::string& owner, const std::string& eas_id) {
+        std::optional<Registration> out;
+        for (auto& one : registrations->all()) {
+            if (one.owner == owner && (eas_id.empty() || one.profile.at("easId") == eas_id) &&
+                location_providers.contains(one.profile.value("provId", ""))) {
+                out = std::move(one);
+            }
+        }
+        return out;
+    };
+    const auto may_not_locate = [&] {
+        return not_theirs("the caller has no server here whose provider may locate phones");
+    };
+    watches->also(*places, [&](const ees::PlaceWatch& watch) {
+        if (const auto asking = may_locate(watch.owner, watch.content.at("easId"))) {
+            charging.report(place_event(*asking, watch.content.at("ueId")), 204);
+        }
+    });
+    server.add_route("POST", kLocate, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::LocationRequest>(req, no);
+        if (!body.has_value()) {
+            return counted("locate", no);
+        }
+        const json request = *body;
+        const auto asking = may_locate(req.token_sub, "");
+        if (!asking.has_value()) {
+            return counted("locate", may_not_locate());
+        }
+        if (const auto error = ees::place_error(request)) {
+            return counted("locate", wrong(*error, "OPTIONAL_IE_INCORRECT"));
+        }
+        const auto gpsi = request.at("ueId").get<std::string>();
+        const auto event = place_event(*asking, gpsi);
+        if (const auto answer = charging.before(event); answer != ees::Charging::Answer::Granted) {
+            return counted(
+                "locate", answer == ees::Charging::Answer::Refused ? not_covered() : not_charged());
+        }
+        const auto place = watches->locate(gpsi);
+        charging.after(event, place.empty() ? 404 : 200);
+        if (place.empty()) {
+            return counted("locate",
+                           problem_response(
+                               404, "Not Found", "nobody says where this phone is", std::nullopt));
+        }
+        json out{{"ueLocation", {{"userLocation", place}}}};
+        if (request.contains("suppFeat")) {
+            out["suppFeat"] = "0";
+        }
+        return counted("locate", Response::json(200, out.dump()));
+    });
+    const auto shown_place = [](const ees::PlaceWatch& watch) {
+        auto out = watch.content;
+        if (watch.expires.has_value()) {
+            out["expTime"] = sbi_core::format_rfc3339(*watch.expires);
+        }
+        return out;
+    };
+    // Checks it, charges for it and lets `keep` store it.
+    const auto take_place = [&](const Request& req,
+                                const json& wanted,
+                                std::int64_t reports,
+                                const std::function<Response(const ees::PlaceWatch&)>& keep) {
+        const auto asking = may_locate(req.token_sub, wanted.at("easId"));
+        if (!asking.has_value()) {
+            return may_not_locate();
+        }
+        if (const auto error = ees::place_events_error(wanted)) {
+            return wrong(*error, "OPTIONAL_IE_INCORRECT");
+        }
+        auto until = Clock::now() + watch_longest;
+        const auto events = wanted.value("eventReq", json::object());
+        for (const auto& asked :
+             {wanted.value("expTime", ""), events.value("monDur", std::string())}) {
+            if (asked.empty()) {
+                continue;
+            }
+            const auto end = sbi_core::parse_rfc3339(asked);
+            if (!end.has_value() || *end <= Clock::now()) {
+                return wrong(asked + " is not a time to come", "OPTIONAL_IE_INCORRECT");
+            }
+            until = std::min(until, *end);
+        }
+        ees::PlaceWatch watch{
+            .owner = req.token_sub, .expires = until, .content = wanted, .reports = reports};
+        for (const char* name : {"expTime",
+                                 "suppFeat",
+                                 "requestTestNotification",
+                                 "websockNotifConfig",
+                                 "revocationNotifUri"}) {
+            watch.content.erase(name);
+        }
+        const auto gpsi = wanted.at("ueId").get<std::string>();
+        const auto event = place_event(*asking, gpsi);
+        if (const auto answer = charging.before(event); answer != ees::Charging::Answer::Granted) {
+            return answer == ees::Charging::Answer::Refused ? not_covered() : not_charged();
+        }
+        if (!events.value("immRep", false)) {
+            watch.told = watches->locate(gpsi); // only what comes later is told
+        }
+        auto resp = keep(watch);
+        charging.after(event, resp.status);
+        if (resp.status / 100 == 2) {
+            watches->follow_soon();
+            watches->changed();
+        }
+        return resp;
+    };
+    server.add_route("POST", kPlaces, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::LocationSubscription>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe to location", no);
+        }
+        const json wanted = *body;
+        return counted("subscribe to location",
+                       take_place(req, wanted, 0, [&](const ees::PlaceWatch& watch) {
+                           const auto id = place_watches->add(ees::to_json(watch));
+                           if (!id.has_value()) {
+                               return too_many();
+                           }
+                           auto out = shown_place(watch);
+                           if (wanted.contains("suppFeat")) {
+                               out["suppFeat"] = "0";
+                           }
+                           auto resp = Response::json(201, out.dump());
+                           resp.headers.emplace("location", self_base + kPlaces + "/" + *id);
+                           return resp;
+                       }));
+    });
+    const auto one_place = std::string(kPlaces) + "/{subscriptionId}";
+    const auto place_of_caller = [&](const Request& req,
+                                     Response& no) -> std::optional<ees::PlaceWatch> {
+        const auto stored = place_watches->get(req.path_params.at("subscriptionId"));
+        auto found =
+            stored.has_value() ? std::optional(ees::place_watch_of(*stored)) : std::nullopt;
+        if (!found.has_value() || found->over(Clock::now())) {
+            no = not_there("subscription");
+            found.reset();
+        } else if (found->owner != req.token_sub) {
+            no = not_theirs("the subscription is of another caller");
+            found.reset();
+        }
+        return found;
+    };
+    const auto update_place = [&](const Request& req,
+                                  const ees::PlaceWatch& before,
+                                  const json& wanted) {
+        for (const char* name : {"easId", "ueId"}) { // 5.3.2.5.2
+            if (wanted.value(name, "") != before.content.value(name, "")) {
+                return wrong(std::string(name) + " cannot change", "MANDATORY_IE_INCORRECT");
+            }
+        }
+        return take_place(req, wanted, before.reports, [&](const ees::PlaceWatch& watch) {
+            return place_watches->replace(req.path_params.at("subscriptionId"), ees::to_json(watch))
+                       ? Response::json(200, shown_place(watch).dump())
+                       : not_there("subscription");
+        });
+    };
+    server.add_route("GET", one_place, [&](const Request& req) {
+        Response no;
+        const auto found = place_of_caller(req, no);
+        return counted("read location subscription",
+                       found.has_value() ? Response::json(200, shown_place(*found).dump()) : no);
+    });
+    server.add_route("PUT", one_place, [&](const Request& req) {
+        Response no;
+        const auto found = place_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("subscribe to location", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::LocationSubscription>(req, no);
+        return counted("subscribe to location",
+                       body.has_value() ? update_place(req, *found, json(*body)) : no);
+    });
+    server.add_route("PATCH", one_place, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("subscribe to location", std::move(*resp));
+        }
+        Response no;
+        const auto found = place_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("subscribe to location", no);
+        }
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::LocationSubscriptionPatch>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe to location", no);
+        }
+        auto wanted = shown_place(*found);
+        wanted.merge_patch(json(*body)); // only what LocationSubscriptionPatch has
+        return counted("subscribe to location", update_place(req, *found, wanted));
+    });
+    server.add_route("DELETE", one_place, [&](const Request& req) {
+        Response resp;
+        if (place_of_caller(req, resp).has_value()) {
+            if (place_watches->remove(req.path_params.at("subscriptionId"))) {
+                resp.status = 204;
+                watches->follow_soon();
+            } else {
+                resp = not_there("subscription");
+            }
+        }
+        return counted("unsubscribe from location", std::move(resp));
+    });
+
     // Eees_EASDiscovery_Subscribe, _UpdateSubscription and _Unsubscribe, TS 24.558 5.3.2.3, 5.3.2.5
     // and 5.3.2.6. Nothing is charged: TS 32.257 5.2.4.2.3 is about the request alone.
     const auto shown = [](const ees::Watch& watch) {
@@ -1844,7 +2068,8 @@ int main() {
               sbi_core::nrf::service_entry("eees-acrevents", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-acrmgntevent", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
-                  "eees-acrstatus-update", "v1", "1.2.0", profile_ipv4, port)})},
+                  "eees-acrstatus-update", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     const std::jthread sweep([&](const std::stop_token& stop) {

@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **An application server learns where a phone is**, if the operator allows its provider; each answer can have a price
+  ([ADR-1061](docs/decisions/ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md)).
 - **An application moves to another edge site while it is used**: the server is told to hand over, the phone gets
   the new address and hears when it is done. Moves can have a price
   ([ADR-1059](docs/decisions/ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md)).
