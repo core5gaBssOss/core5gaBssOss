@@ -1,17 +1,19 @@
 // nfs/ees: the Edge Enabler Server. Edge application servers (EAS) register here, phones (their
 // Edge Enabler Client) ask which of them they can use, and both are charged on N49 (ADR-0927).
 //
-// Stage 2: TS 23.558 V19.10.0 8.4.3 and 8.5. Stage 3: TS 29.558 V19.8.0 5.2 and 8.1
-// (TS29558_Eees_EASRegistration.yaml), TS 24.558 V19.5.0 5.3.2.2 (TS24558_Eees_EASDiscovery.yaml,
-// request-discovery only) and TS 32.257 V19.0.0 5.2.4 (TS32291_Nchf_ConvergedCharging.yaml);
-// specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It registers with the NRF as an AF:
-// TS29510_Nnrf_NFManagement.yaml has no NFType for an EES.
+// Stage 2: TS 23.558 V19.10.0 8.4.2, 8.4.3 and 8.5. Stage 3: TS 29.558 V19.8.0 5.2 and 8.1
+// (TS29558_Eees_EASRegistration.yaml), TS 24.558 V19.5.0 5.2 (TS24558_Eees_EECRegistration.yaml)
+// and 5.3.2.2 (TS24558_Eees_EASDiscovery.yaml, request-discovery only) and TS 32.257 V19.0.0 5.2.4
+// (TS32291_Nchf_ConvergedCharging.yaml); specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit
+// bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for an
+// EES.
 //
-// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has two. No
-// subscription to EAS changes, no registration of the phone's client, no move of an application
-// from one server to another. It registers itself at an Edge Configuration Server (nfs/ecs) when
-// `ecs` is on. The phone's place is only known when the request has it, and geographical service
-// areas, schedules and KPIs of a server are stored but not looked at. No optional feature is
+// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has three. No
+// subscription to EAS changes, no move of an application from one server to another; the context of
+// a phone's client is not fetched from the EES it was at, and the phone is not followed. It
+// registers itself at an Edge Configuration Server (nfs/ecs) when `ecs` is on. The phone's place is
+// only known when the request has it, and geographical service areas and schedules of a server are
+// stored but not looked at; its KPIs only when a client registers. No optional feature is
 // negotiated.
 
 #include "sbi_core/advertised_address.hpp"
@@ -48,15 +50,17 @@
 #include <thread>
 #include <utility>
 
-#include "TS24558_Eees_EASDiscovery.hpp"
+#include "TS24558_Eecs_ServiceProvisioning_grp.hpp"
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
+#include "clients.hpp"
 #include "discovery.hpp"
 #include "ecs_link.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "registrations.hpp"
+#include "ue_tracking/resources.hpp"
 
 namespace {
 
@@ -77,6 +81,7 @@ using Registration = ees::Registrations::Registration;
 // The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kRegistrations = "/eees-easregistration/v1/registrations";
+constexpr const char* kClients = "/eees-eecregistration/v1/registrations";
 constexpr const char* kDiscovery = "/eees-easdiscovery/v1/eas-profiles/request-discovery";
 
 sbi_core::http2::TlsConfig ees_tls() {
@@ -150,6 +155,37 @@ ees::ServiceEvent event_for(ees::Service service, const std::string& owner, cons
     return out;
 }
 
+std::optional<Response> wrong_patch_type(const Request& req) {
+    const auto type = req.headers.find("content-type");
+    if (type != req.headers.end() && type->second.starts_with("application/merge-patch+json")) {
+        return std::nullopt;
+    }
+    auto resp = problem_response(
+        415, "Unsupported Media Type", "PATCH needs application/merge-patch+json", std::nullopt);
+    resp.headers.emplace("accept-patch", "application/merge-patch+json");
+    return resp;
+}
+
+// EECRegistration as the phone gets it back: with what the EES decided of it.
+json representation(const ees::Client& client, const ees::Served& served) {
+    auto out = client.content;
+    // Of the EES that it came from. And nobody follows the phone here yet, so not promised.
+    for (const char* name : {"srcEesId", "endPt", "ueMobilityReq"}) {
+        out.erase(name);
+    }
+    out["eecCntxId"] = client.context_id;
+    if (client.expires.has_value()) {
+        out["expTime"] = sbi_core::format_rfc3339(*client.expires);
+    }
+    if (!served.unfulfilled.empty()) {
+        out["unfulfillAcProfs"] = served.unfulfilled;
+    }
+    if (client.content.value("easSelReqInd", false) && !served.chosen.empty()) {
+        out["discoveredEas"] = served.chosen;
+    }
+    return out;
+}
+
 } // namespace
 
 int main() {
@@ -215,8 +251,10 @@ int main() {
 
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
     std::unique_ptr<ees::Registrations> registrations;
+    std::unique_ptr<ue_tracking::Resources> clients;
     try {
         registrations = std::make_unique<ees::Registrations>(*state.map("registrations"), most);
+        clients = std::make_unique<ue_tracking::Resources>(*state.map("clients"), most);
     } catch (const std::exception& e) {
         spdlog::critical("ees: the registrations cannot be read: {}", e.what());
         return 1;
@@ -369,15 +407,8 @@ int main() {
         return counted("update", body.has_value() ? update(req, *found, json(*body)) : no);
     });
     server.add_route("PATCH", one, [&](const Request& req) {
-        const auto type = req.headers.find("content-type");
-        if (type == req.headers.end() ||
-            !type->second.starts_with("application/merge-patch+json")) {
-            auto resp = problem_response(415,
-                                         "Unsupported Media Type",
-                                         "PATCH needs application/merge-patch+json",
-                                         std::nullopt);
-            resp.headers.emplace("accept-patch", "application/merge-patch+json");
-            return counted("update", std::move(resp));
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("update", std::move(*resp));
         }
         Response no;
         const auto found = of_caller(req, no);
@@ -418,6 +449,145 @@ int main() {
         return counted("deregister", std::move(resp));
     });
 
+    // Eees_EECRegistration, TS 24.558 5.2.2. Nothing is charged: TS 32.257 names no event for it.
+    const auto client_of_caller = [&](const Request& req, Response& no) {
+        const auto stored = clients->get(req.path_params.at("registrationId"));
+        auto found = stored.has_value() ? std::optional(ees::client_of(*stored)) : std::nullopt;
+        if (!found.has_value() || found->over(Clock::now())) {
+            no = not_there();
+            found.reset();
+        } else if (found->owner != req.token_sub) {
+            no = not_theirs("the registration is of another caller");
+            found.reset();
+        }
+        return found;
+    };
+    // Checks a new content, puts it into `client` and says which applications are served.
+    const auto take =
+        [&](ees::Client& client, const json& wanted, Response& no) -> std::optional<ees::Served> {
+        if (const auto error = ees::client_error(wanted)) {
+            no = wrong(*error, "MANDATORY_IE_INCORRECT");
+            return std::nullopt;
+        }
+        std::optional<Clock::time_point> asked;
+        if (wanted.contains("expTime")) {
+            asked = sbi_core::parse_rfc3339(wanted.at("expTime").get<std::string>());
+            if (!asked.has_value() || *asked <= Clock::now()) {
+                no = wrong("expTime is not a time to come", "OPTIONAL_IE_INCORRECT");
+                return std::nullopt;
+            }
+        }
+        auto served = ees::serve(wanted, registrations->all());
+        if (!served.any) {
+            no = problem_response(404,
+                                  "Not Found",
+                                  "no server here serves one of the application clients",
+                                  "RESOURCE_NOT_FOUND"); // 5.2.2.2.2
+            return std::nullopt;
+        }
+        client.content = wanted;
+        // What the EES decides is not the phone's to say.
+        for (const char* name : {"discoveredEas", "unfulfillAcProfs", "unfulfilledAcProfs"}) {
+            client.content.erase(name);
+        }
+        client.expires = granted(asked);
+        return served;
+    };
+    const auto update_client = [&](const Request& req, ees::Client client, const json& wanted) {
+        for (const char* name : {"eecId", "ueId"}) {
+            if (wanted.value(name, "") != client.content.value(name, "")) {
+                return wrong(std::string(name) + " cannot change", "MANDATORY_IE_INCORRECT");
+            }
+        }
+        Response no;
+        const auto served = take(client, wanted, no);
+        if (!served.has_value()) {
+            return no;
+        }
+        return clients->replace(req.path_params.at("registrationId"), ees::to_json(client))
+                   ? Response::json(200, representation(client, *served).dump())
+                   : not_there();
+    };
+    server.add_route("POST", kClients, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::EECRegistration>(req, no);
+        if (!body.has_value()) {
+            return counted("register client", no);
+        }
+        ees::Client client{.owner = req.token_sub,
+                           .context_id = sbi_core::generate_uuid_v4(),
+                           .expires = std::nullopt,
+                           .content = {}};
+        const auto served = take(client, json(*body), no);
+        if (!served.has_value()) {
+            return counted("register client", no);
+        }
+        const auto id = clients->add(ees::to_json(client));
+        if (!id.has_value()) {
+            return counted("register client",
+                           problem_response(500,
+                                            "Internal Server Error",
+                                            "too many registrations",
+                                            "INSUFFICIENT_RESOURCES"));
+        }
+        auto resp = Response::json(201, representation(client, *served).dump());
+        resp.headers.emplace("location", self_base + kClients + "/" + *id);
+        return counted("register client", std::move(resp));
+    });
+    const auto one_client = std::string(kClients) + "/{registrationId}";
+    server.add_route("PUT", one_client, [&](const Request& req) {
+        Response no;
+        const auto found = client_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("update client", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::EECRegistration>(req, no);
+        return counted("update client",
+                       body.has_value() ? update_client(req, *found, json(*body)) : no);
+    });
+    server.add_route("PATCH", one_client, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("update client", std::move(*resp));
+        }
+        Response no;
+        const auto found = client_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("update client", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::EECRegistrationPatch>(req, no);
+        if (!body.has_value()) {
+            return counted("update client", no);
+        }
+        auto wanted = found->content;
+        wanted.merge_patch(json(*body)); // only what EECRegistrationPatch has
+        if (!body->expTime.has_value() && found->expires.has_value()) {
+            // Nothing asked: the time it has. It is renewed with a new one.
+            wanted["expTime"] = sbi_core::format_rfc3339(*found->expires);
+        }
+        return counted("update client", update_client(req, *found, wanted));
+    });
+    server.add_route("DELETE", one_client, [&](const Request& req) {
+        Response resp;
+        if (client_of_caller(req, resp).has_value()) {
+            if (clients->remove(req.path_params.at("registrationId"))) {
+                resp.status = 204;
+            } else {
+                resp = not_there();
+            }
+        }
+        return counted("deregister client", std::move(resp));
+    });
+    // Whether this client has a registration of this caller.
+    const auto is_registered = [&](const std::string& owner, const std::string& eec_id) {
+        return std::ranges::any_of(clients->all(), [&](const auto& entry) {
+            const auto client = ees::client_of(entry.second);
+            return client.owner == owner && !client.over(Clock::now()) &&
+                   client.content.at("eecId") == eec_id;
+        });
+    };
+    // What the ECS tells the phones of this EES (EESProfile), so it is also what holds here.
+    const bool registration_required = ecs_settings->profile.value("eecRegConf", false);
+
     // Eees_EASDiscovery_EasDiscRequest, TS 24.558 5.3.2.2.2.
     server.add_route("POST", kDiscovery, [&](const Request& req) {
         Response err;
@@ -430,6 +600,13 @@ int main() {
             return counted("discover",
                            wrong("requestorId needs exactly one of eesId, easId and eecId",
                                  "MANDATORY_IE_INCORRECT"));
+        }
+        if (const auto client = request.at("requestorId").value("eecId", "");
+            registration_required && !client.empty() && !is_registered(req.token_sub, client)) {
+            return counted(
+                "discover",
+                problem_response(
+                    403, "Forbidden", "the client has to register first", "REGISTRATION_REQUIRED"));
         }
         if (const auto filter = ees::filter_error(request)) {
             return counted("discover",
@@ -480,15 +657,22 @@ int main() {
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", 30},
         {"nfServices",
-         json::array({sbi_core::nrf::service_entry(
-                          "eees-easregistration", "v1", "1.2.0", profile_ipv4, port),
-                      sbi_core::nrf::service_entry(
-                          "eees-easdiscovery", "v1", "1.2.0", profile_ipv4, port)})},
+         json::array(
+             {sbi_core::nrf::service_entry(
+                  "eees-easregistration", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-easdiscovery", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry(
+                  "eees-eecregistration", "v1", "1.2.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     const std::jthread sweep([&](const std::stop_token& stop) {
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(10))) {
             registrations->expire();
+            for (const auto& [id, stored] : clients->all()) {
+                if (ees::client_of(stored).over(Clock::now())) {
+                    clients->remove(id);
+                }
+            }
         }
     });
     std::optional<ees::EcsLink> ecs_link;

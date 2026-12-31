@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "charging.hpp"
+#include "clients.hpp"
 #include "discovery.hpp"
 #include "registrations.hpp"
 #include "scripted_bss.hpp"
@@ -184,9 +185,57 @@ TEST(EesCharging, SettingsThatCannotWorkAreRefused) {
     }
 }
 
+// ADR-1052: which of a phone's applications the registered servers can serve.
+TEST(EesClients, AnApplicationIsServedWhenAServerSufficesItsNeeds) {
+    auto profile = kGame;
+    profile["svcKpi"] = {
+        {"connBand", "1 Gbps"}, {"maxRespTime", 900}, {"avail", 99}, {"avlMem", 16}};
+    const std::vector<ees::Registrations::Registration> servers{
+        {.id = "1", .owner = "a", .profile = profile, .expires = std::nullopt}};
+    const auto reason = [&](const json& needs, const json& client = json::object()) {
+        json wanted{
+            {"acId", "game-client"},
+            {"eass", json::array({{{"easId", "game.example.com"}, {"minimumReqSvcKPIs", needs}}})}};
+        wanted.update(client);
+        const auto served = ees::serve(
+            {{"eecId", "e"}, {"eecSvcContSupp", {"EEC_INITIATED"}}, {"acProfs", {wanted}}},
+            servers);
+        EXPECT_EQ(served.any, served.unfulfilled.empty());
+        return served.unfulfilled.empty() ? ""
+                                          : served.unfulfilled[0].at("reason").get<std::string>();
+    };
+    EXPECT_EQ(reason(json::object()), "");
+    EXPECT_EQ(reason({{"connBand", "500 Mbps"}, {"respTime", 1}, {"avail", 99}, {"reqMem", "16"}}),
+              "");
+    for (const json& needs : {json{{"connBand", "2 Gbps"}},
+                              json{{"respTime", 0}},
+                              json{{"avail", 100}},
+                              json{{"reqMem", "17"}},
+                              json{{"reqMem", "much"}},
+                              json{{"reqStrg", "1"}}}) {
+        EXPECT_EQ(reason(needs), "REQ_UNFULFILLED") << needs;
+    }
+    const auto none = json::object();
+    EXPECT_EQ(reason(none, {{"acId", "map-client"}}), "EAS_NOT_AVAILABLE");
+    EXPECT_EQ(reason(none, {{"acSvcContSupp", {"EEC_INITIATED"}}}), "");
+    EXPECT_EQ(reason(none, {{"acSvcContSupp", {"SOURCE_EAS_DECIDED"}}}), "REQ_UNFULFILLED");
+    EXPECT_TRUE(ees::serve({{"eecId", "e"}}, {}).any) << "it asks for nothing yet";
+}
+
+TEST(EesClients, AnOldContextNeedsTheServerItIsAt) {
+    EXPECT_FALSE(ees::client_error({{"eecId", "e"}}));
+    EXPECT_TRUE(ees::client_error({{"eecId", ""}}));
+    EXPECT_TRUE(ees::client_error({{"eecId", "e"}, {"eecCntxId", "1"}}));
+    EXPECT_FALSE(ees::client_error({{"eecId", "e"},
+                                    {"eecCntxId", "1"},
+                                    {"srcEesId", "other"},
+                                    {"endPt", {{"fqdn", "other.example.com"}}}}));
+}
+
 constexpr double kOne = 0.10;
 constexpr const char* kBase = "https://127.0.0.1:7845";
 constexpr const char* kRegistrations = "/eees-easregistration/v1/registrations";
+constexpr const char* kClients = "/eees-eecregistration/v1/registrations";
 
 class Ees : public ::testing::Test {
 protected:
@@ -283,7 +332,8 @@ protected:
         req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
         req.headers.emplace("content-type", "application/x-www-form-urlencoded");
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
-                   "&scope=eees-easregistration%20eees-easdiscovery&targetNfType=AF";
+                   "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration&"
+                   "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
                    ? json::parse(resp->body).at("access_token").get<std::string>()
@@ -368,6 +418,62 @@ TEST_F(Ees, AServerRegistersAPhoneFindsItAndTheProviderPaysForBoth) {
     EXPECT_EQ(call("DELETE", path_of(created)).status, 204);
     EXPECT_EQ(discover(request).status, 204);
     EXPECT_TRUE(settles_at(2)) << "nothing found, nothing to pay";
+}
+
+TEST_F(Ees, AClientRegistersBeforeItMayLookForServers) {
+    start([](json& cfg) { cfg["ecs"]["profile"]["eecRegConf"] = true; });
+    ASSERT_EQ(add(kGame).status, 201);
+    ASSERT_TRUE(settles_at(1));
+    const auto refused = discover(asking());
+    EXPECT_EQ(refused.status, 403);
+    EXPECT_EQ(json::parse(refused.body).at("cause"), "REGISTRATION_REQUIRED");
+
+    json phone{{"eecId", "phone-1"},
+               {"ueId", "msisdn-99970000101"},
+               {"easSelReqInd", true},
+               {"ueMobilityReq", true},
+               {"acProfs", json::array({{{"acId", "map-client"}}})}};
+    const auto nothing = call("POST", kClients, phone);
+    EXPECT_EQ(nothing.status, 404) << "no server for any of its applications";
+    EXPECT_EQ(json::parse(nothing.body).at("cause"), "RESOURCE_NOT_FOUND");
+    phone["acProfs"].push_back({{"acId", "game-client"}});
+    const auto created = call("POST", kClients, phone);
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto got = json::parse(created.body);
+    EXPECT_EQ(got.at("unfulfillAcProfs"),
+              json::array({{{"acId", "map-client"}, {"reason", "EAS_NOT_AVAILABLE"}}}));
+    EXPECT_EQ(got.at("discoveredEas").at(0).at("eas"), kGame);
+    EXPECT_TRUE(got.contains("expTime"));
+    EXPECT_FALSE(got.at("eecCntxId").get<std::string>().empty());
+    EXPECT_FALSE(got.contains("ueMobilityReq")) << "nobody follows it";
+    EXPECT_TRUE(settles_at(1)) << "the registration of a client costs nothing";
+    EXPECT_EQ(discover(asking()).status, 200);
+    EXPECT_TRUE(settles_at(2));
+
+    const auto path = path_of(created);
+    const auto patch = [&](const json& body, const char* type = "application/merge-patch+json") {
+        return call("PATCH", path, body, std::nullopt, type);
+    };
+    const json only_games{{"acProfs", json::array({{{"acId", "game-client"}}})}};
+    EXPECT_EQ(patch(only_games, "application/json").status, 415);
+    const auto patched = patch(only_games);
+    ASSERT_EQ(patched.status, 200) << patched.body;
+    EXPECT_FALSE(json::parse(patched.body).contains("unfulfillAcProfs"));
+    EXPECT_EQ(json::parse(patched.body).at("eecCntxId"), got.at("eecCntxId"));
+    auto renamed = phone;
+    renamed["eecId"] = "phone-2";
+    EXPECT_EQ(call("PUT", path, renamed).status, 400);
+    EXPECT_EQ(call("PUT", path, phone, other).status, 403);
+    ees_restart();
+    EXPECT_EQ(call("PUT", path, phone).status, 200) << "it is known after a restart";
+    const auto soon = sbi_core::format_rfc3339(std::chrono::system_clock::now() + 2s);
+    ASSERT_EQ(patch({{"expTime", soon}}).status, 200);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return discover(asking()).status == 403; }, 10s));
+    EXPECT_EQ(call("DELETE", path).status, 404) << "it was not renewed";
+    const auto again = call("POST", kClients, phone);
+    ASSERT_EQ(again.status, 201);
+    EXPECT_EQ(call("DELETE", path_of(again)).status, 204);
+    EXPECT_EQ(discover(asking()).status, 403);
 }
 
 TEST_F(Ees, AProviderWithoutCreditIsNotServed) {

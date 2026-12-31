@@ -49,7 +49,7 @@
 #include <thread>
 #include <utility>
 
-#include "TS24558_Eecs_ServiceProvisioning.hpp"
+#include "TS24558_Eecs_ServiceProvisioning_grp.hpp"
 #include "TS29558_Eecs_EASInfoManagement.hpp"
 #include "TS29558_Eecs_ECSDiscovery.hpp"
 #include "TS29558_Eecs_ECSServiceProvisioning.hpp"

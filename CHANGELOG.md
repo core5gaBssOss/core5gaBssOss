@@ -11,6 +11,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 ### Added
 
 - **Prices by what the radio says:** why a phone connects, its cell or why a connection ends; any parameter of the readable NGAP messages ([ADR-1046](docs/decisions/ADR-1046-a-price-can-ask-for-any-parameter-of-an-ngap-message.md)).
+- **The phone's edge client registers** at the edge server and learns which of its applications are served ([ADR-1052](docs/decisions/ADR-1052-a-phone-s-edge-client-registers-at-the-ees.md)).
 - **Choose instead of type:** the console offers the operations, messages and parameters that a price can use ([ADR-1051](docs/decisions/ADR-1051-the-console-offers-what-a-price-rule-can-name.md)).
 - **Prices by what the phone itself asks for:** its slice, kind of session, or any other parameter of its NAS messages ([ADR-1050](docs/decisions/ADR-1050-a-price-can-ask-for-any-parameter-of-a-nas-message.md)).
 - **Prices by what the user plane measures:** packets, quality, or any other parameter between the SMF and the UPF ([ADR-1048](docs/decisions/ADR-1048-a-price-can-ask-for-any-parameter-of-a-pfcp-message.md)).

@@ -22,7 +22,6 @@
 - Our own interfaces, such as callbacks and the `chf-admin` API, are in no YAML: their operations are offered, their contents are typed.
 - The members of a map need a key, shown as `{key}`; the operator replaces it.
 - Of a SIP header field only its value is offered; its other parameters are typed.
-- For PFCP the console offers what TS 29.244 has in a message, but the SMF still takes a rule for an element in the wrong message (ADR-1048).
 
 **Rejected alternatives.** *The running function tells its operations*: exact, but there is nothing to choose while it is down. *A picture of the whole tree*: some requests have thousands of values.
 

@@ -807,5 +807,8 @@ TEST(PfcpJson, ARuleThatCanNeverMatchIsRefused) {
     EXPECT_NE(wrong("Session-Report-Request", (report + "/Volume-Measurement/all").c_str()), "");
     EXPECT_NE(wrong("Session-Report-Request", (report + "/URR-ID/x").c_str()), "");
     EXPECT_NE(wrong("Session-Report-Request", "/Colour"), "");
+    // Known elements, but not in this message or group.
+    EXPECT_NE(wrong("Session-Report-Request", "/Create-PDR/PDR-ID"), "");
+    EXPECT_NE(wrong("Session-Report-Request", (report + "/FAR-ID").c_str()), "");
     EXPECT_NE(wrong("Session-Repeat-Request", "/Cause"), "");
 }

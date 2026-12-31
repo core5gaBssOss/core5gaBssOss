@@ -17,9 +17,9 @@
 - **Who it is** comes from the SMF's own SEID of the session. The set-up comes before the session has a customer, so it waits for that; at most 1,000 messages wait, then the oldest goes.
 - A request is told together with its answer, so one that no UPF answered says nothing.
 - Without a rule for a message it is not looked at.
+- A rule for an element that TS 29.244 does not have in that message or group (clauses 7.4 and 7.5) is refused.
 
 **Not done:**
-- That an element belongs to the message or group of the rule is not checked: such a rule is taken and never says anything.
 - Of several elements with one name in a message, such as usage reports of several rating groups, only the first counts.
 - Messages that go through another SMF (N38, N16a), and the SMF's answers to a UPF's reports, are not looked at.
 - An uplink classifier's own session has no customer here.

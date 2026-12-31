@@ -39,7 +39,7 @@ AREAS = [
     ("Ambient IoT", ["r19-aiot"], [], "ADR-0543", 
      "🕒 Already in Pipeline (first step in progress: NRF discovery of AIOTFs by `aiot-area-ids`, ADR-0797; built 2026-12-29: the ADM, ADR-0979, NGAP in the AMF, ADR-0980, the AIOTF and the way through the NEF, ADR-0981)"),
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544",
-     "✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927; the ECS with three of its APIs, ADR-1032) + 🕒 the rest Already in Pipeline"),
+     "✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927, and the registration of a phone's edge client, ADR-1052; the ECS with three of its APIs, ADR-1032) + 🕒 the rest Already in Pipeline"),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544", None),
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
     ("Network slice management (NSMF · NSSMF)", [], ["nsms", "nssms"], "ADR-0795",

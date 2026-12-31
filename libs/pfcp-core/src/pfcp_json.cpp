@@ -257,6 +257,11 @@ std::optional<std::string> unknown_parameter(const std::string& message,
         if (element == names::kElements.end()) {
             return "PFCP has no information element " + path[i];
         }
+        const auto inside = names::kContents.find(i == 0 ? message : path[i - 1]);
+        if (inside == names::kContents.end() ||
+            std::ranges::find(inside->second, path[i]) == inside->second.end()) {
+            return (i == 0 ? message : path[i - 1]) + " has no " + path[i];
+        }
         const bool last = i + 1 == path.size();
         if (element->second.grouped) {
             if (last) {

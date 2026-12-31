@@ -940,6 +940,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1049](decisions/ADR-1049-the-configuration-of-every-function-as-normalized-tables.md) The configuration of every function as normalized tables after the standard
 - [1050](decisions/ADR-1050-a-price-can-ask-for-any-parameter-of-a-nas-message.md) A price can ask for any parameter of a NAS message
 - [1051](decisions/ADR-1051-the-console-offers-what-a-price-rule-can-name.md) The console offers what a price rule can name
+- [1052](decisions/ADR-1052-a-phone-s-edge-client-registers-at-the-ees.md) A phone's edge client registers at the EES
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
