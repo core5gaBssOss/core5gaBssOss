@@ -167,7 +167,7 @@ add_executable(integration_tests
     test_cdr_billing_chain.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/billing_items.cpp
     test_udm_map_server.cpp
-    test_nef_af_traffic_influence.cpp test_nef_ue_identity.cpp
+    test_nef_af_traffic_influence.cpp test_nef_ue_identity.cpp test_nef_location.cpp
     test_influence_over_scp.cpp
     test_cdr_retention.cpp
     # ADR-0283: the retention test drives CHF's REAL CdrWriter against a real Doris, so its

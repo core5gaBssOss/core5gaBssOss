@@ -19,6 +19,7 @@ CREATE TABLE udm.setting (
     udr_base_url text NOT NULL,
     self_base_url text NOT NULL,
     smf_base_urls_set boolean NOT NULL DEFAULT false,
+    amf_base_urls_set boolean NOT NULL DEFAULT false,
     amf_deregistration_notice_set boolean NOT NULL DEFAULT false,
     vlr_peer_address text NOT NULL,
     vlr_peer_port bigint NOT NULL,
@@ -135,6 +136,13 @@ CREATE TABLE udm.alternatives (
     UNIQUE (parent_id, position)
 );
 CREATE TABLE udm.smf_base_urls (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.amf_base_urls (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES udm.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,

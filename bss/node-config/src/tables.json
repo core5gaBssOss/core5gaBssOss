@@ -33043,6 +33043,7 @@
 "udr_base_url":"text",
 "self_base_url":"text",
 "smf_base_urls_set":"boolean",
+"amf_base_urls_set":"boolean",
 "amf_deregistration_notice_set":"boolean",
 "vlr_peer_address":"text",
 "vlr_peer_port":"bigint",
@@ -33124,6 +33125,10 @@
 "smf_base_urls":{
 "table":"smf_base_urls",
 "set":"smf_base_urls_set"
+},
+"amf_base_urls":{
+"table":"amf_base_urls",
+"set":"amf_base_urls_set"
 },
 "amf_deregistration_notice":{
 "table":"amf_deregistration_notice",
@@ -33426,6 +33431,16 @@
 }
 },
 "smf_base_urls":{
+"how":"list",
+"columns":{
+"value":"text"
+},
+"value":{
+"column":"value",
+"type":"text"
+}
+},
+"amf_base_urls":{
 "how":"list",
 "columns":{
 "value":"text"

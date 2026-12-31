@@ -137,6 +137,8 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 **Edge near you, new in v0.6.0** (ADR-1032): `ecs_tests`. A phone asks for its edge site by place and by application, is told of the next site when it moves, and hears
 nothing when nothing changes for it. The ECS is not charged; the discovery at the site it names is one of the edge services cases above.
 
+**A name for each application, new in v0.6.0** (ADR-1063): `integration_tests` `NefUeIdentity.*`. With a phone: two applications ask for the phone at the same address and get two names; the location service accepts the name.
+
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.
 
 **Follow my customer, new in v0.6.0** (ADR-1061): `ees_tests`. A server asks for a place, subscribes and is told of a move; a provider that is not allowed gets nothing; the charges are checked to the cent.

@@ -10,7 +10,7 @@
 // bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for an
 // EES.
 //
-// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has eleven. It
+// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has twelve. It
 // moves an application when a phone or a server asks, not when it sees a phone leave (ADR-1059). It
 // registers itself at an Edge Configuration Server (nfs/ecs) when `ecs` is on. A phone is followed
 // at the NEF when it has subscribed to changes; for one discovery its place is only known when the

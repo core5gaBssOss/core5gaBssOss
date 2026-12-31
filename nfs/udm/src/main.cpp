@@ -603,15 +603,15 @@ void run_udr_subscription(const std::stop_token& stop,
     }
 }
 
-// ADR-0901: ends the SMF subscriptions of an ee-subscription.
-void end_at_smfs(sbi_core::http2::Client& client, const std::vector<std::string>& subscriptions) {
+// ADR-0901, ADR-1064: ends the subscriptions of an ee-subscription at the SMFs and the AMFs.
+void end_at_nfs(sbi_core::http2::Client& client, const std::vector<std::string>& subscriptions) {
     for (const auto& url : subscriptions) {
         sbi_core::http2::ClientRequest req;
         req.method = "DELETE";
         req.url = url;
         if (const auto resp = client.send(req);
             !resp || (resp->status >= 300 && resp->status != 404)) {
-            spdlog::warn("udm: event subscription {} not ended at the SMF", url);
+            spdlog::warn("udm: event subscription {} not ended", url);
         }
     }
 }
@@ -828,6 +828,9 @@ int main() {
     };
     // ADR-0901: the SMFs that report the status of PDU sessions.
     const auto smf_base_urls = config.value("smf_base_urls", std::vector<std::string>{});
+    // ADR-1064: the AMFs that report where a phone is. All of them are asked: the phone may move
+    // from one to the other, and register later.
+    const auto amf_base_urls = config.value("amf_base_urls", std::vector<std::string>{});
 
     // ADR-0842: Nudm_EE notifications (TS 29.503 eventOccurrenceNotification: a POST of an array
     // of MonitoringReport to the subscription's callbackReference) for UE_REACHABILITY_FOR_SMS
@@ -3853,6 +3856,7 @@ int main() {
          &resolve_supi,
          &notify_client,
          &smf_base_urls,
+         &amf_base_urls,
          &udm_instance_id,
          subscription_max_lifetime](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
@@ -3929,6 +3933,66 @@ int main() {
             } catch (const std::invalid_argument& e) {
                 return expiry_problem(e, ee_expiry_at());
             }
+            // ADR-1064: TS 29.503 5.5.2.2, where the phone is; the AMF detects it.
+            std::vector<std::string> at_nfs;
+            if (auto wanted = udm::amf_subscription(j, "", udm_instance_id);
+                wanted.has_value() && amf_base_urls.empty()) {
+                spdlog::warn("udm: nobody reports where {} is: amf_base_urls is empty",
+                             ue_identity);
+            } else if (wanted.has_value()) {
+                const auto supi = resolve_supi(ue_identity);
+                if (!supi) {
+                    return sbi_core::http2::problem_response(404,
+                                                             "Not Found",
+                                                             "no SUPI is associated with " +
+                                                                 ue_identity,
+                                                             "USER_NOT_FOUND");
+                }
+                (*wanted)["subscription"]["supi"] = *supi;
+                bool taken = false;
+                auto places = json::array();
+                for (const auto& amf : amf_base_urls) {
+                    const std::string root = amf + "/namf-evts/v1/subscriptions";
+                    sbi_core::http2::ClientRequest ask;
+                    ask.method = "POST";
+                    ask.url = root;
+                    ask.headers.emplace("content-type", "application/json");
+                    ask.body = wanted->dump();
+                    const auto answer = notify_client.send(ask);
+                    if (!answer.has_value() || answer->status != 201) {
+                        spdlog::warn("udm: the AMF {} did not take an event subscription ({})",
+                                     amf,
+                                     answer ? std::to_string(answer->status) : answer.error());
+                        continue;
+                    }
+                    taken = true;
+                    if (const auto location = answer->headers.find("location");
+                        location != answer->headers.end()) {
+                        at_nfs.push_back(root +
+                                         location->second.substr(location->second.rfind('/')));
+                    }
+                    for (auto& place : udm::location_reports(
+                             j, json::parse(answer->body, nullptr, /*allow_exceptions=*/false))) {
+                        if (!is_supi_shaped(ue_identity)) {
+                            place["gpsi"] = ue_identity;
+                        }
+                        places.push_back(std::move(place));
+                    }
+                }
+                if (!taken) {
+                    return sbi_core::http2::problem_response(502,
+                                                             "Bad Gateway",
+                                                             "no AMF took the subscription to the "
+                                                             "location",
+                                                             "INBOUND_SERVER_ERROR");
+                }
+                if (!places.empty() && j.contains("reportingOptions") &&
+                    j.at("reportingOptions").value("maxNumOfReports", 0) == 1) {
+                    end_at_nfs(notify_client, at_nfs); // it has been said once
+                    at_nfs.clear();
+                }
+                reports.insert(reports.end(), places.begin(), places.end());
+            }
             // ADR-0535: TS 29.503 6.4.6.2.6 -- maxNumOfReports 1 and the event report in this
             // response: "the value of the expiry included in the response shall be an immediate
             // timestamp".
@@ -3937,7 +4001,7 @@ int main() {
                 j["reportingOptions"]["expiry"] = sbi_core::format_rfc3339(expires_at);
             }
             // ADR-0901: TS 29.503 5.5.2.2, events that the SMF detects.
-            std::vector<std::string> at_smfs;
+            const auto at_amfs = at_nfs.size();
             if (auto wanted = udm::smf_subscription(j, "", udm_instance_id)) {
                 const auto supi = resolve_supi(ue_identity);
                 if (!supi) {
@@ -3959,14 +4023,15 @@ int main() {
                     if (answer.has_value() && answer->status == 201 &&
                         answer->headers.contains("location")) {
                         const auto& location = answer->headers.find("location")->second;
-                        at_smfs.push_back(root + location.substr(location.rfind('/')));
+                        at_nfs.push_back(root + location.substr(location.rfind('/')));
                     } else {
                         spdlog::warn("udm: the SMF {} did not take an event subscription ({})",
                                      smf,
                                      answer ? std::to_string(answer->status) : answer.error());
                     }
                 }
-                if (at_smfs.empty()) {
+                if (at_nfs.size() == at_amfs) {
+                    end_at_nfs(notify_client, at_nfs);
                     return sbi_core::http2::problem_response(
                         502,
                         "Bad Gateway",
@@ -3979,10 +4044,10 @@ int main() {
                                                                  .data = j,
                                                                  .expires_at = expires_at,
                                                                  .resolved_supi = resolved_supi,
-                                                                 .at_smfs = at_smfs},
+                                                                 .at_nfs = at_nfs},
                                         req.token_sub);
             if (!id) {
-                end_at_smfs(notify_client, at_smfs);
+                end_at_nfs(notify_client, at_nfs);
                 return store_full("EE subscriptions");
             }
             ee_subscribe_counter->Add(1);
@@ -4018,7 +4083,7 @@ int main() {
                                                                       "SUBSCRIPTION_NOT_FOUND");
                          }
                          ee_subscriptions.remove(subscription_id);
-                         end_at_smfs(notify_client, existing->at_smfs);
+                         end_at_nfs(notify_client, existing->at_nfs);
                          ee_delete_counter->Add(1);
                          sbi_core::http2::Response resp;
                          resp.status = 204;
