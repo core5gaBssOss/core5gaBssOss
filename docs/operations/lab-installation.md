@@ -179,6 +179,15 @@ One laptop, 24 threads, 30 GB memory, a fresh clone, two test customers, 19 char
 
 The amount of data was tiny. A big database takes longer to back up, and the lab is down meanwhile.
 
+For v0.5.0 (2026-12-31, the same laptop, two customers, 17 charging records; ADR-1033):
+
+| Step | Check after it |
+|---|---|
+| Upgrade from v0.4.0 | all registered; prices, top-ups and records kept; phone charged for the exact octets |
+| Way back to v0.4.0, 2 min 38 s | the same, and a change in the subscriber database is made |
+| Upgrade again | the same, and that change is there |
+| A new, empty lab | all registered; two phone sessions charged for the exact octets |
+
 ## Record of the second person
 
 The gap is closed when somebody else has done this on another machine from this page alone.
