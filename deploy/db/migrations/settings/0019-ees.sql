@@ -157,6 +157,7 @@ CREATE TABLE ees.edge_charging (
     relocation_status_rating_group bigint,
     relocation_events_rating_group bigint,
     location_rating_group bigint,
+    session_with_qos_rating_group bigint,
     timeout_ms bigint,
     retry_interval_ms bigint,
     workers bigint,

@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **An application server orders the quality of a connection** at its edge site; each order can have a price
+  ([ADR-1062](docs/decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md)).
 - **An application server learns where a phone is**, if the operator allows its provider; each answer can have a price
   ([ADR-1061](docs/decisions/ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md)).
 - **An application moves to another edge site while it is used**: the server is told to hand over, the phone gets

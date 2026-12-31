@@ -953,6 +953,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1059](decisions/ADR-1059-an-application-moves-to-another-edge-site-while-it-is-used.md) An application moves to another edge site while it is used
 - [1060](decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md) Every program may open as many files as the system allows
 - [1061](decisions/ADR-1061-an-application-server-may-ask-where-a-phone-is-when-the.md) An application server may ask where a phone is, when the operator allows its provider
+- [1062](decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md) An application server orders the quality of a phone's connection at the edge site
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

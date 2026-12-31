@@ -10,7 +10,7 @@
 // bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for an
 // EES.
 //
-// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has ten. It
+// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has eleven. It
 // moves an application when a phone or a server asks, not when it sees a phone leave (ADR-1059). It
 // registers itself at an Edge Configuration Server (nfs/ecs) when `ecs` is on. A phone is followed
 // at the NEF when it has subscribed to changes; for one discovery its place is only known when the
@@ -59,6 +59,7 @@
 #include "TS29558_Eees_ACRManagementEvent.hpp"
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
+#include "TS29558_Eees_SessionWithQoS.hpp"
 #include "TS29558_Eees_UELocation.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
@@ -71,6 +72,7 @@
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "places.hpp"
+#include "qos_sessions.hpp"
 #include "registrations.hpp"
 #include "ue_tracking/resources.hpp"
 #include "watches.hpp"
@@ -100,6 +102,8 @@ constexpr const char* kDeclare = "/eees-easinfoprov/v1/declare";
 constexpr const char* kContexts = "/eees-eeccontextreloc/v1/eec-contexts";
 constexpr const char* kLocate = "/eees-uelocation/v1/fetch";
 constexpr const char* kPlaces = "/eees-uelocation/v1/subscriptions";
+constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
+constexpr const char* kQosCallback = "/ees-callback/v1/qos";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
 constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
 constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
@@ -297,6 +301,8 @@ int main() {
     std::unique_ptr<ees::Moves> moves;
     std::unique_ptr<ue_tracking::Resources> place_watches;
     std::unique_ptr<ees::Places> places;
+    std::unique_ptr<ue_tracking::Resources> kept_qos;
+    std::unique_ptr<ees::QosSessions> qos;
     std::unique_ptr<ue_tracking::Resources> bindings;
     std::unique_ptr<ees::CommonServers> common_servers; // none without an ECS
     try {
@@ -327,6 +333,14 @@ int main() {
         place_watches =
             std::make_unique<ue_tracking::Resources>(*state.map("places"), most_watches);
         places = std::make_unique<ees::Places>(*place_watches);
+        kept_qos = std::make_unique<ue_tracking::Resources>(*state.map("qos"), most_watches);
+        qos = std::make_unique<ees::QosSessions>(
+            ees::QosSessions::Settings{.nef_base = nef_base,
+                                       .nrf_base = nrf_base,
+                                       .instance_id = instance_id,
+                                       .callback_base = self_base + kQosCallback},
+            *kept_qos,
+            ees_tls());
         moves = std::make_unique<ees::Moves>(*phone_events, *server_events, ees_tls());
         watches = std::make_unique<ees::Watches>(
             ees::Watches::Settings{.nef_base = nef_base,
@@ -1679,6 +1693,166 @@ int main() {
         return counted("unsubscribe server from moves", unsubscribe(*server_events, req));
     });
 
+    // Eees_SessionWithQoS, TS 29.558 5.6: a server orders the quality of a phone's connection.
+    const auto no_quality = [](const ees::QosSessions::Refusal& refusal) {
+        const auto cause = refusal.cause.empty() ? std::nullopt : std::optional(refusal.cause);
+        switch (refusal.status) {
+            case 403:
+                return problem_response(
+                    403, "Forbidden", "the core does not give this quality", cause);
+            case 404:
+                return not_there("session");
+            case 500:
+                return problem_response(500, "Internal Server Error", "too many sessions", cause);
+            default:
+                return problem_response(
+                    503, "Service Unavailable", "the core does not answer", std::nullopt);
+        }
+    };
+    // What the EES says itself, and features that are not negotiated.
+    const auto plain_qos = [](json session) {
+        for (const char* name :
+             {"self", "suppFeat", "requestTestNotification", "websockNotifConfig"}) {
+            session.erase(name);
+        }
+        return session;
+    };
+    // Checks it, charges for it and lets `order` get it from the core.
+    const auto take_qos = [&](const Request& req,
+                              const json& wanted,
+                              const std::function<Response(const json&)>& order) {
+        const auto own = server_of(req.token_sub, wanted.at("easId"));
+        if (own.empty()) {
+            return not_theirs("the caller has no such server here");
+        }
+        if (const auto error = ees::qos_error(wanted)) {
+            return wrong(*error, "OPTIONAL_IE_INCORRECT");
+        }
+        const auto event = event_for(ees::kSessionWithQos, req.token_sub, own.front().profile);
+        if (const auto answer = charging.before(event); answer != ees::Charging::Answer::Granted) {
+            return answer == ees::Charging::Answer::Refused ? not_covered() : not_charged();
+        }
+        auto resp = order(plain_qos(wanted));
+        charging.after(event, resp.status);
+        return resp;
+    };
+    const auto qos_of_caller = [&](const Request& req, Response& no) -> std::optional<json> {
+        const auto stored = kept_qos->get(req.path_params.at("sessionId"));
+        if (!stored.has_value()) {
+            no = not_there("session");
+        } else if (stored->at("owner") != req.token_sub) {
+            no = not_theirs("the session is of another caller");
+        } else {
+            return std::optional<json>(std::in_place, stored->at("content"));
+        }
+        return std::nullopt;
+    };
+    server.add_route("POST", kQos, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SessionWithQoS>(req, no);
+        if (!body.has_value()) {
+            return counted("order quality", no);
+        }
+        const json wanted = *body;
+        return counted("order quality", take_qos(req, wanted, [&](const json& session) {
+                           const auto id = qos->add(req.token_sub, session);
+                           if (!id.has_value()) {
+                               return no_quality(id.error());
+                           }
+                           auto out = session;
+                           if (wanted.contains("suppFeat")) {
+                               out["suppFeat"] = "0";
+                           }
+                           auto resp = Response::json(201, out.dump());
+                           resp.headers.emplace("location", self_base + kQos + "/" + *id);
+                           return resp;
+                       }));
+    });
+    server.add_route("GET", kQos, [&](const Request& req) {
+        const auto [first, last] = req.query_params.equal_range("eas-id");
+        auto out = json::array();
+        for (const auto& [id, stored] : kept_qos->all()) {
+            auto one = stored.at("content");
+            if (stored.at("owner") != req.token_sub ||
+                (first != last && first->second != one.at("easId").get<std::string>())) {
+                continue;
+            }
+            one["self"] = self_base + kQos + "/" + id;
+            out.push_back(std::move(one));
+        }
+        return counted("read quality", Response::json(200, out.dump()));
+    });
+    const auto one_qos = std::string(kQos) + "/{sessionId}";
+    server.add_route("GET", one_qos, [&](const Request& req) {
+        Response no;
+        const auto found = qos_of_caller(req, no);
+        return counted("read quality", found.has_value() ? Response::json(200, found->dump()) : no);
+    });
+    const auto update_qos = [&](const Request& req, const json& before, const json& wanted) {
+        if (const auto name = ees::qos_fixed(before, wanted)) {
+            return wrong(*name + " cannot change", "MANDATORY_IE_INCORRECT");
+        }
+        return take_qos(req, wanted, [&](const json& session) {
+            const auto refused = qos->change(req.path_params.at("sessionId"), session);
+            return refused.has_value() ? no_quality(*refused) : Response::json(200, session.dump());
+        });
+    };
+    server.add_route("PUT", one_qos, [&](const Request& req) {
+        Response no;
+        const auto found = qos_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("order quality", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SessionWithQoS>(req, no);
+        return counted("order quality",
+                       body.has_value() ? update_qos(req, *found, json(*body)) : no);
+    });
+    server.add_route("PATCH", one_qos, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("order quality", std::move(*resp));
+        }
+        Response no;
+        const auto found = qos_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("order quality", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SessionWithQoSPatch>(req, no);
+        if (!body.has_value()) {
+            return counted("order quality", no);
+        }
+        auto wanted = *found;
+        wanted.merge_patch(json(*body)); // only what SessionWithQoSPatch has
+        return counted("order quality", update_qos(req, *found, wanted));
+    });
+    server.add_route("DELETE", one_qos, [&](const Request& req) {
+        Response resp;
+        if (qos_of_caller(req, resp).has_value()) {
+            if (qos->end(req.path_params.at("sessionId"))) {
+                resp.status = 204;
+            } else {
+                resp = not_there("session");
+            }
+        }
+        return counted("end quality", std::move(resp));
+    });
+    server.add_route(
+        "POST",
+        std::string(kQosCallback) + "/{sessionId}",
+        [&](const Request& req) {
+            Response no;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::UserPlaneNotificationData>(req, no);
+            if (!body.has_value()) {
+                return counted("news of quality", no);
+            }
+            if (!qos->notified(req.path_params.at("sessionId"), json(*body))) {
+                return counted("news of quality", not_there("session"));
+            }
+            Response done;
+            done.status = 204;
+            return counted("news of quality", std::move(done));
+        },
+        sbi_core::http2::RouteAuth::None);
     // Eees_UELocation, TS 29.558 5.3: where a phone is, for the servers of the providers that the
     // operator has named. Whether the customer agrees is not asked at the UDM.
     const auto place_event = [&](const Registration& asking, const std::string& gpsi) {
@@ -2069,7 +2243,9 @@ int main() {
               sbi_core::nrf::service_entry("eees-acrmgntevent", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
                   "eees-acrstatus-update", "v1", "1.2.0", profile_ipv4, port),
-              sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port)})},
+              sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry(
+                  "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     const std::jthread sweep([&](const std::stop_token& stop) {
@@ -2085,6 +2261,11 @@ int main() {
             for (const auto& [id, stored] : server_events->all()) {
                 if (server_of(stored.at("owner"), stored.at("content").at("easId")).empty()) {
                     server_events->remove(id);
+                }
+            }
+            for (const auto& [id, stored] : kept_qos->all()) {
+                if (server_of(stored.at("owner"), stored.at("content").at("easId")).empty()) {
+                    qos->end(id);
                 }
             }
             if (common_servers) {
@@ -2129,6 +2310,7 @@ int main() {
                  : charging_settings->ask_first ? "before the service (IEC)"
                                                 : "after the service (PEC)");
     sbi_core::run_multi_threaded(ioc);
+    qos->stop();
     moves->stop();
     watches->stop();
     return 0;

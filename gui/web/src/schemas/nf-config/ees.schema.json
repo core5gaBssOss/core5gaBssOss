@@ -454,6 +454,12 @@
           "maximum": 4294967295,
           "title": "Rating group of each answer to a server where a phone is; 0: recorded without a price"
         },
+        "session_with_qos_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of a connection with quality that a server orders or changes; 0: recorded without a price"
+        },
         "timeout_ms": {
           "type": "integer",
           "title": "Wait for the CHF's answer, ms",

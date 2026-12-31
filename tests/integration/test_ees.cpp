@@ -31,6 +31,7 @@
 #include "discovery.hpp"
 #include "moves.hpp"
 #include "places.hpp"
+#include "qos_sessions.hpp"
 #include "registrations.hpp"
 #include "scripted_bss.hpp"
 #include "spawn_guard.hpp"
@@ -405,6 +406,43 @@ TEST(EesPlaces, WhatItCannotDoIsRefused) {
     EXPECT_TRUE(ees::place_events_error(events));
 }
 
+json quality() {
+    return {{"easId", "game.example.com"},
+            {"ueIpv4Addr", "10.45.0.7"},
+            {"ipFlows", {"permit out ip from 198.51.100.7 to assigned"}},
+            {"qosReference", "gaming"}};
+}
+
+TEST(EesQos, WhatItCannotDoIsRefusedAndTheRestGoesToTheCore) {
+    EXPECT_FALSE(ees::qos_error(quality()));
+    for (const auto& [name, value] :
+         std::map<std::string, json>{{"ueId", "msisdn-1"},
+                                     {"extGrpId", "team@example.com"},
+                                     {"ueIpv6Addr", "2001:db8::1"},
+                                     {"maxbrUl", "1 Mbps"},
+                                     {"qosReference", ""},
+                                     {"events", {"SESSION_TERMINATION"}},
+                                     {"notificationDestination", "http://game.test"}}) {
+        auto other = quality();
+        other[name] = value;
+        EXPECT_TRUE(ees::qos_error(other)) << name;
+    }
+    auto wanted = quality();
+    wanted["altQosReference"] = {"video"};
+    wanted["snssai"] = {{"sst", 1}};
+    const auto core = ees::qos_for_core(wanted, "https://ees.test/1");
+    EXPECT_EQ(core,
+              (json{{"notificationDestination", "https://ees.test/1"},
+                    {"ueIpv4Addr", "10.45.0.7"},
+                    {"qosReference", "gaming"},
+                    {"altQoSReferences", {"video"}},
+                    {"snssai", {{"sst", 1}}},
+                    {"flowInfo",
+                     {{{"flowId", 1},
+                       {"flowDescriptions", {"permit out ip from 198.51.100.7 to assigned"}}}}}}));
+    EXPECT_EQ(ees::qos_fixed(quality(), wanted), "snssai");
+}
+
 TEST(EesMoves, WhoIsTold) {
     ees::Listener listener{.owner = "af",
                            .ue_id = "msisdn-1",
@@ -529,6 +567,7 @@ protected:
         charging["relocation_status_rating_group"] = 7;
         charging["relocation_events_rating_group"] = 7;
         charging["location_rating_group"] = 7;
+        charging["session_with_qos_rating_group"] = 7;
         change(cfg);
         std::ofstream(config) << cfg.dump(2);
         if (!nrf_.has_value()) {
@@ -581,7 +620,7 @@ protected:
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
                    "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
-                   "20eees-uelocation&"
+                   "20eees-uelocation%20eees-session-with-qos&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -647,6 +686,27 @@ protected:
                                   http2::Response resp;
                                   resp.status =
                                       open_.erase(req.path_params.at("id")) != 0 ? 204 : 404;
+                                  return resp;
+                              });
+        const auto order = [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            if (!refuse_quality_.empty()) {
+                return http2::Response::json(403, json{{"cause", refuse_quality_}}.dump());
+            }
+            ordered_ = json::parse(req.body);
+            auto resp = http2::Response::json(req.method == "POST" ? 201 : 200, req.body);
+            resp.headers.emplace("location", "/3gpp-as-session-with-qos/v1/af/subscriptions/q1");
+            return resp;
+        };
+        bss_server_.add_route("POST", "/3gpp-as-session-with-qos/v1/{af}/subscriptions", order);
+        bss_server_.add_route("PUT", "/3gpp-as-session-with-qos/v1/af/subscriptions/q1", order);
+        bss_server_.add_route("DELETE",
+                              "/3gpp-as-session-with-qos/v1/af/subscriptions/q1",
+                              [this](const http2::Request&) {
+                                  const std::lock_guard lock(mutex_);
+                                  ordered_ = nullptr;
+                                  http2::Response resp;
+                                  resp.status = 204;
                                   return resp;
                               });
         // Another EES, which knows one phone.
@@ -760,6 +820,12 @@ protected:
     std::string asked_context_;
     json pushed_; // EECContextPush
     std::string asked_sites_;
+    json ordered_; // AsSessionWithQoSSubscription
+    std::string refuse_quality_;
+    json ordered() {
+        const std::lock_guard lock(mutex_);
+        return ordered_;
+    }
     json far_server_; // EASProfile
     std::vector<json> told_server_;
     std::vector<json> told_server() {
@@ -1364,6 +1430,64 @@ TEST_F(Ees, AnApplicationServerLearnsWhereAPhoneIs) {
     EXPECT_EQ(call("DELETE", path).status, 204);
     EXPECT_EQ(call("GET", path).status, 404);
     EXPECT_TRUE(settles_at(5)) << "two servers, a request, a subscription and a report";
+}
+
+TEST_F(Ees, AnApplicationServerOrdersTheQualityOfAConnection) {
+    constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
+    start([this](json& cfg) { cfg["nef_base_url"] = outside(); });
+    ASSERT_EQ(add(kGame).status, 201);
+    auto wanted = quality();
+    wanted["events"] = {"SUCCESSFUL_RESOURCES_ALLOCATION"};
+    wanted["notificationDestination"] = outside() + "/server";
+    EXPECT_EQ(call("POST", kQos, wanted, other).status, 403) << "not its server";
+    const auto created = call("POST", kQos, wanted);
+    ASSERT_EQ(created.status, 201) << created.body;
+    EXPECT_EQ(json::parse(created.body), wanted);
+    const auto path = path_of(created);
+    EXPECT_EQ(ordered()["qosReference"], "gaming");
+    EXPECT_EQ(call("GET", path, nullptr, other).status, 403);
+    EXPECT_EQ(json::parse(call("GET", std::string(kQos) + "?eas-id=game.example.com").body).size(),
+              1);
+    EXPECT_EQ(json::parse(call("GET", std::string(kQos) + "?eas-id=other").body).size(), 0);
+
+    // The core has news of it.
+    http2::ClientRequest news;
+    news.method = "POST";
+    news.url = ordered()["notificationDestination"];
+    news.headers.emplace("content-type", "application/json");
+    news.body = json{{"transaction", "x"},
+                     {"eventReports", {{{"event", "SUCCESSFUL_RESOURCES_ALLOCATION"}}}}}
+                    .dump();
+    const auto taken = client.send(news);
+    ASSERT_TRUE(taken.has_value());
+    EXPECT_EQ(taken->status, 204) << taken->body;
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 1; }, 10s));
+    EXPECT_EQ(told_server()[0],
+              (json{{"sessionId", path.substr(path.rfind('/') + 1)},
+                    {"eventReports", {{{"event", "SUCCESSFUL_RESOURCES_ALLOCATION"}}}}}));
+
+    // Better, and another phone is not the same session.
+    const auto patch = [&](const json& body) {
+        return call("PATCH", path, body, std::nullopt, "application/merge-patch+json");
+    };
+    ASSERT_EQ(patch({{"qosReference", "tournament"}}).status, 200);
+    EXPECT_EQ(ordered()["qosReference"], "tournament");
+    wanted["ueIpv4Addr"] = "10.45.0.8";
+    EXPECT_EQ(call("PUT", path, wanted).status, 400);
+
+    // The core refuses: what was ordered before stays.
+    {
+        const std::lock_guard lock(mutex_);
+        refuse_quality_ = "REQUESTED_SERVICE_NOT_AUTHORIZED";
+    }
+    const auto refused = patch({{"qosReference", "impossible"}});
+    EXPECT_EQ(refused.status, 403);
+    EXPECT_EQ(json::parse(refused.body)["cause"], "REQUESTED_SERVICE_NOT_AUTHORIZED");
+    EXPECT_EQ(json::parse(call("GET", path).body)["qosReference"], "tournament");
+
+    EXPECT_EQ(call("DELETE", path).status, 204);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return ordered().is_null(); }, 10s));
+    EXPECT_EQ(call("GET", path).status, 404);
 }
 
 } // namespace

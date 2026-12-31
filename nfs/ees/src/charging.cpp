@@ -25,6 +25,7 @@ tl::expected<ChargingSettings, std::string> parse_charging(const json& setting) 
                                               "relocation_status_rating_group",
                                               "relocation_events_rating_group",
                                               "location_rating_group",
+                                              "session_with_qos_rating_group",
                                               "timeout_ms",
                                               "retry_interval_ms",
                                               "workers",
@@ -66,6 +67,7 @@ tl::expected<ChargingSettings, std::string> parse_charging(const json& setting) 
         out.relocation_status_rating_group = rating_group("relocation_status_rating_group");
         out.relocation_events_rating_group = rating_group("relocation_events_rating_group");
         out.location_rating_group = rating_group("location_rating_group");
+        out.session_with_qos_rating_group = rating_group("session_with_qos_rating_group");
         out.sending.timeout = std::chrono::milliseconds(positive("timeout_ms", 3000));
         out.sending.retry_interval = std::chrono::milliseconds(positive("retry_interval_ms", 2000));
         out.sending.workers = static_cast<std::size_t>(positive("workers", 2));

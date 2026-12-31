@@ -43,6 +43,7 @@
     "relocation_status_rating_group": 0,
     "relocation_events_rating_group": 0,
     "location_rating_group": 0,
+    "session_with_qos_rating_group": 0,
     "timeout_ms": 3000,
     "retry_interval_ms": 2000,
     "workers": 2,
