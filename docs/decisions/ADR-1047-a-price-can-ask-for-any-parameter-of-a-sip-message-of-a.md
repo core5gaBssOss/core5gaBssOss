@@ -23,7 +23,7 @@
 - Of several values of a header field, or several media of one kind, only the first counts. Other bodies than SDP are not read.
 - SIP between the CSCFs, and SIP of a visiting subscriber's home network, are not looked at.
 - A fact stays until it changes or is forgotten (`forget_after_minutes`): the video codec of the last video call is still there in a later voice call. A price for the kind of a call therefore needs a fact that every call sets.
-- NAS and PFCP come next in the same way.
+- PFCP is ADR-1048, NAS ADR-1050.
 
 **Rejected alternatives.** *At the S-CSCF*: it sees each request several times, past the application servers, and trusts what the P-CSCF says about the sender. *Only the header fields of 3GPP*: the rule says any parameter.
 

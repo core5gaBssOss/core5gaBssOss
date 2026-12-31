@@ -742,3 +742,38 @@ TEST(SmfCongested, ASessionAboveTheLimitIsRefusedWithABackOffTime) {
     EXPECT_EQ(parts->at(1).body, std::string("\x2E\x05\x01\xC3\x1A\x37\x01\x83", 8));
     EXPECT_EQ(lab.chf.creates().size(), creates) << "nothing was opened at the CHF";
 }
+
+// ADR-1048: parameters of the messages between the SMF and the UPF become facts of the customer.
+// The set-up comes before the session has a customer, the report after it.
+TEST(SmfToldMessages, ThePriceLearnsWhatTheUserPlaneSays) {
+    std::ifstream in(CONFIG_DIR "/smf.json");
+    auto config = json::parse(in);
+    const auto rule = [](const char* message, const char* pointer, const char* fact) {
+        return json{{"operation", std::string("PFCP ") + message},
+                    {"subject", "ue"},
+                    {"parameter", std::string("message:") + pointer},
+                    {"fact", fact}};
+    };
+    config["told_parameters"]["rules"] = json::array(
+        {rule("Session-Report-Request",
+              "/Usage-Report-Session-Report-Request/Volume-Measurement/total",
+              "octets-reported"),
+         rule("Session-Establishment-Request", "/Create-URR/Volume-Quota/total", "first-quota"),
+         rule("Session-Establishment-Response", "/Cause", "answer-of-the-upf")});
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("smf-told-" + std::to_string(::getpid()) + ".json");
+    std::ofstream(file) << config.dump();
+    ::setenv("SMF_CONFIG_FILE", file.c_str(), 1);
+    Lab lab({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    lab.start();
+    ::unsetenv("SMF_CONFIG_FILE");
+    std::filesystem::remove(file);
+    ASSERT_FALSE(HasFatalFailure());
+    lab.chf.next({{"grantedUnit", {{"totalVolume", 10'000}}}});
+    ASSERT_TRUE(lab.report(9'000).has_value());
+    const json expected{
+        {"octets-reported", 9'000}, {"first-quota", 10'000}, {"answer-of-the-upf", 1}};
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return lab.chf.facts("imsi-999700000000826") == expected; }, 10s))
+        << lab.chf.facts("imsi-999700000000826");
+}

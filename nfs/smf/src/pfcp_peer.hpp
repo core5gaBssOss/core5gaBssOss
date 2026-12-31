@@ -89,6 +89,14 @@ public:
         const boost::asio::ip::address& target, const std::vector<std::uint8_t>& request_pdu)>;
     void set_elsewhere(Elsewhere send);
 
+    // ADR-1048: sees each request to a UPF with its answer, once the answer is there, and each
+    // report of a UPF. `cp_seid` is this SMF's SEID of the session, from the answer or the report;
+    // nullopt for a message about no session. Set it before the first message.
+    using Observer = std::function<void(pfcp_core::MessageType type,
+                                        const std::vector<std::uint8_t>& ies,
+                                        std::optional<std::uint64_t> cp_seid)>;
+    void set_observer(Observer observer);
+
     // What the answer to a UPF's Heartbeat Request says (TS 29.244 6.2.2): the same time as the
     // SMF's own requests. Until it is set, the time this peer was made.
     void set_recovery_time_stamp(std::time_t started_at) { started_at_ = started_at; }
@@ -128,6 +136,9 @@ public:
 
 private:
     void receive_loop();
+    void observe(pfcp_core::MessageType type,
+                 const std::vector<std::uint8_t>& ies,
+                 std::optional<std::uint64_t> cp_seid);
     void answer_heartbeat(const pfcp_core::Header& request,
                           const boost::asio::ip::udp::endpoint& sender);
 
@@ -137,6 +148,7 @@ private:
     SessionReportHandler on_session_report_request_;
     NodeReportHandler on_node_report_request_;
     Elsewhere elsewhere_;
+    Observer observer_;
     std::thread receive_thread_;
     std::atomic<bool> stop_{false};
     std::atomic<std::time_t> started_at_{std::time(nullptr)};
@@ -148,6 +160,7 @@ private:
     struct PendingResponse {
         pfcp_core::MessageType message_type{};
         std::vector<std::uint8_t> ie_bytes;
+        std::optional<std::uint64_t> seid; // of the header
     };
     std::unordered_map<std::uint32_t, PendingResponse> pending_responses_;
     // ADR-0758: sequence numbers a caller is waiting on; only their responses are kept.

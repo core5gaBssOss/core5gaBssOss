@@ -88,6 +88,16 @@ public:
                 r.status = lose_answers_ ? 504 : 204;
                 return r;
             });
+        server_.add_route("PUT",
+                          "/chf-admin/v1/facts/{subject}/{fact}",
+                          [this](const sbi_core::http2::Request& req) {
+                              const std::scoped_lock lock(mutex_);
+                              facts_[req.path_params.at("subject")][req.path_params.at("fact")] =
+                                  nlohmann::json::parse(req.body).at("value");
+                              sbi_core::http2::Response r;
+                              r.status = 204;
+                              return r;
+                          });
         server_.start();
         thread_.emplace(ioc_);
     }
@@ -108,6 +118,11 @@ public:
     std::vector<std::string> keys() {
         const std::scoped_lock lock(mutex_);
         return keys_;
+    }
+    // What was told about a customer (ADR-1004): the last value of each fact.
+    nlohmann::json facts(const std::string& subject) {
+        const std::scoped_lock lock(mutex_);
+        return facts_.value(subject, nlohmann::json::object());
     }
     std::vector<nlohmann::json> creates() {
         const std::scoped_lock lock(mutex_);
@@ -146,6 +161,7 @@ private:
     bool out_of_order_ = false;
     bool lose_answers_ = false;
     std::vector<std::string> keys_;
+    nlohmann::json facts_ = nlohmann::json::object();
     std::vector<nlohmann::json> creates_;
     std::vector<nlohmann::json> updates_;
     std::vector<nlohmann::json> releases_;

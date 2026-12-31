@@ -95,8 +95,13 @@ AmfAnswer classify_amf_answer(int status, const std::string& body) {
 }
 
 void SessionRefBySeid::put(std::uint64_t cp_seid, std::string sm_context_ref) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    refs_[cp_seid] = std::move(sm_context_ref);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        refs_[cp_seid] = std::move(sm_context_ref);
+    }
+    if (then_) {
+        then_(cp_seid);
+    }
 }
 
 std::optional<std::string> SessionRefBySeid::get(std::uint64_t cp_seid) {

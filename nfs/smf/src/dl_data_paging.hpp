@@ -69,8 +69,11 @@ public:
     void put(std::uint64_t cp_seid, std::string sm_context_ref);
     std::optional<std::string> get(std::uint64_t cp_seid);
     void remove(std::uint64_t cp_seid);
+    // Called after each put, by the thread that puts. Set it before there are sessions.
+    void on_put(std::function<void(std::uint64_t cp_seid)> then) { then_ = std::move(then); }
 
 private:
+    std::function<void(std::uint64_t)> then_;
     std::mutex mutex_;
     std::unordered_map<std::uint64_t, std::string> refs_;
 };

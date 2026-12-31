@@ -2,11 +2,14 @@
 // spec PDF (see pfcp_core/header.hpp's own comment for the version-gap disclosure and
 // docs/DECISIONS.md ADR-0039).
 
+#include <nlohmann/json.hpp>
+
 #include <optional>
 
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
+#include "pfcp_core/pfcp_json.hpp"
 #include "pfcp_core/pfd_ies.hpp"
 #include "pfcp_core/session_ies.hpp"
 
@@ -741,4 +744,68 @@ TEST(PfcpTimeMeasurement, SecondsAreUnsigned32) {
     // Octets 9 to (n+4) "present only if explicitly specified": the first four still decode.
     EXPECT_EQ(pfcp_core::decode_seconds({0, 0, 0, 60, 0xAA}), std::optional<std::uint32_t>(60));
     EXPECT_FALSE(pfcp_core::decode_seconds({0, 0, 60}).has_value());
+}
+
+// ADR-1048: every parameter of a message by its name in TS 29.244, for a price.
+TEST(PfcpJson, NamesGroupsAndValues) {
+    const auto put = [](std::vector<std::uint8_t>& to,
+                        std::uint16_t type,
+                        const std::vector<std::uint8_t>& value) {
+        pfcp_core::encode_ie(to, type, value);
+    };
+    std::vector<std::uint8_t> report;
+    put(report, 81, pfcp_core::encode_urr_id(7));
+    put(report, 66, {0x0b, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 9});
+    put(report, 67, pfcp_core::encode_seconds(60));
+    std::vector<std::uint8_t> second;
+    put(second, 81, pfcp_core::encode_urr_id(8));
+    std::vector<std::uint8_t> ies;
+    put(ies, 80, report);                         // Usage Report (Session Report Request)
+    put(ies, 80, second);                         // the first counts
+    put(ies, 26, {0, 0, 0, 1, 0, 0, 0, 0, 2, 0}); // MBR, kbit/s
+    put(ies, 257, {1, 0, 0, 0x0a});
+    put(ies, 22, {'i', 'm', 's'});
+    put(ies, 124, {0x05});
+    put(ies, 39, {0x02});     // Report Type: flags
+    put(ies, 0x7ffe, {0x01}); // not of this specification
+    const auto known = pfcp_core::message_json(ies);
+    EXPECT_EQ(known.at("Usage-Report-Session-Report-Request").at("URR-ID"), 7);
+    EXPECT_EQ(known.at("Usage-Report-Session-Report-Request").at("Duration-Measurement"), 60);
+    EXPECT_EQ(known.at("MBR"), (nlohmann::json{{"uplink", 256}, {"downlink", 512}}));
+    EXPECT_EQ(known.at("S-NSSAI"), (nlohmann::json{{"sst", 1}, {"sd", "00000a"}}));
+    EXPECT_EQ(known.at("Network-Instance"), "ims");
+    EXPECT_EQ(known.at("QFI"), 5);
+    EXPECT_EQ(known.at("Report-Type"), "02");
+    EXPECT_EQ(known.size(), 6u);
+    // Truncated and foreign bytes do no harm.
+    EXPECT_TRUE(pfcp_core::message_json({0, 66, 0, 9, 1}).empty());
+    std::vector<std::uint8_t> cut;
+    put(cut, 66, {0x01, 0, 0});
+    EXPECT_TRUE(pfcp_core::message_json(cut).empty());
+}
+
+TEST(PfcpJson, AVolumeHasTheNumbersItsFlagsSay) {
+    std::vector<std::uint8_t> ies;
+    pfcp_core::encode_ie(ies, 66, pfcp_core::encode_volume_measurement(5'000'000'000, 2, 3));
+    const auto volume = pfcp_core::message_json(ies).at("Volume-Measurement");
+    EXPECT_EQ(volume.at("total"), 5'000'000'000);
+    EXPECT_EQ(volume.at("uplink"), 2);
+    EXPECT_EQ(volume.at("downlink"), 3);
+}
+
+TEST(PfcpJson, ARuleThatCanNeverMatchIsRefused) {
+    EXPECT_EQ(pfcp_core::message_name(pfcp_core::MessageType::SessionReportRequest),
+              "Session-Report-Request");
+    const auto wrong = [](const char* message, const char* pointer) {
+        return pfcp_core::unknown_parameter(message, pointer).value_or("");
+    };
+    const std::string report = "/Usage-Report-Session-Report-Request";
+    EXPECT_EQ(wrong("Session-Report-Request", (report + "/Volume-Measurement/total").c_str()), "");
+    EXPECT_EQ(wrong("Session-Report-Request", (report + "/URR-ID").c_str()), "");
+    EXPECT_NE(wrong("Session-Report-Request", report.c_str()), "") << "a group has no value";
+    EXPECT_NE(wrong("Session-Report-Request", (report + "/Volume-Measurement").c_str()), "");
+    EXPECT_NE(wrong("Session-Report-Request", (report + "/Volume-Measurement/all").c_str()), "");
+    EXPECT_NE(wrong("Session-Report-Request", (report + "/URR-ID/x").c_str()), "");
+    EXPECT_NE(wrong("Session-Report-Request", "/Colour"), "");
+    EXPECT_NE(wrong("Session-Repeat-Request", "/Cause"), "");
 }

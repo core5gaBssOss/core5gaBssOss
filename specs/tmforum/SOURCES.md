@@ -35,7 +35,7 @@ Each of those repositories also holds a `TMFnnn_<Name>_API_v4.x.x_swagger.json` 
 `definitions` are identical to the file vendored here (compared 2026-11-21, ADR-0611), so they are
 not vendored.
 
-Added on 2026-12-31 for the data model (`tools/nrm/config_model.py`, ADR-1048); no code is generated from them
+Added on 2026-12-31 for the data model (`tools/nrm/config_model.py`, ADR-1049); no code is generated from them
 and no server of ours answers these APIs because of them. Each is the newest `*swagger.json` at the root
 of its repository, fetched from the head of its default branch, whose licence GitHub reports as Apache-2.0.
 Among the 97 repositories of `tmforum-apis` there is none for TMF723 and TMF727 (looked at that day). TMF727

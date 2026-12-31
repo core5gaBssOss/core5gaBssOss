@@ -121,6 +121,7 @@
 #include "sbi_core/problem_details.hpp"
 #include "sbi_core/rate_limit.hpp"
 #include "sbi_core/sbi_headers.hpp"
+#include "sbi_core/told_parameters.hpp"
 #include "sbi_core/uri.hpp"
 #include "sbi_core/uuid.hpp"
 
@@ -177,6 +178,7 @@
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
 #include "pfcp_core/ie.hpp"
+#include "pfcp_core/pfcp_json.hpp"
 #include "pfcp_core/session_ies.hpp"
 #include "pfcp_peer.hpp"
 #include "policy_during_setup.hpp"
@@ -186,6 +188,7 @@
 #include "session_subscription.hpp"
 #include "slice_places.hpp"
 #include "sm_context_store.hpp"
+#include "told_messages.hpp"
 #include "turns.hpp"
 #include "ue_ip_pool.hpp"
 #include "upf_pool.hpp"
@@ -6473,6 +6476,7 @@ int main() {
     // itself must be constructed first regardless, since the handler needs to capture it by
     // reference (see PfcpPeer's own two-phase-construction comment for why this can't be a
     // constructor parameter).
+    smf::ToldMessages told_messages; // ADR-1048
     smf::PfcpPeer pfcp_peer(boost::asio::ip::udp::endpoint(pfcp_bind_ip, pfcp_bind_port));
     pfcp_peer.set_recovery_time_stamp(g_started_at);
     spdlog::info("smf: PFCP Node ID and CP F-SEID address {}", smf_node_address());
@@ -6587,6 +6591,12 @@ int main() {
     smf::SmContextStore sm_contexts(state.map("contexts"), state.first_id());
     // ADR-0873: the sessions of the run before.
     const auto restored_sessions = sm_contexts.snapshot_with_refs();
+    dl_refs.on_put([&told_messages](std::uint64_t cp_seid) { told_messages.is(cp_seid); });
+    pfcp_peer.set_observer([&told_messages](pfcp_core::MessageType type,
+                                            const std::vector<std::uint8_t>& ies,
+                                            std::optional<std::uint64_t> cp_seid) {
+        told_messages.message(type, ies, cp_seid);
+    });
     smf::SlicePlaces slice_places(
         [&](const json& request) {
             return give_places_back_to_nsacf(nsacf_client, nsacf_oauth, nsacf_base_url, request);
@@ -7765,6 +7775,14 @@ int main() {
     boost::asio::io_context ioc;
     // 0.0.0.0: same Docker-reachability reasoning as NRF's bind -- see docs/DECISIONS.md ADR-0014.
     sbi_core::http2::Server server(ioc, sbi_bind_address, port, server_tls);
+    server.add_told_protocol({"PFCP", pfcp_core::unknown_parameter});
+    told_messages.start(
+        [&server] { return server.told_parameters(); },
+        [&dl_refs, &sm_contexts](std::uint64_t cp_seid) {
+            const auto ref = dl_refs.get(cp_seid);
+            const auto context = ref.has_value() ? sm_contexts.get(*ref) : std::nullopt;
+            return context.has_value() ? context->value("supi", std::string{}) : std::string{};
+        });
     // ADR-0499 phase 4: every route needs an access token for this NF (aud) and its service (the
     // nsmf-* apiName of the route) unless `oauth2_required` is false; the PCF's SM policy
     // notification route is exempt (below).

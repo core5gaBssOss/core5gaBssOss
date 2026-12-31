@@ -4,6 +4,8 @@
 # NFs using this library talk UDP themselves rather than needing a dedicated wrapper class here.
 # See docs/DECISIONS.md ADR-0039.
 
+find_package(nlohmann_json CONFIG REQUIRED)
+
 add_library(pfcp_core STATIC
     src/header.cpp
     src/ie.cpp
@@ -12,6 +14,8 @@ add_library(pfcp_core STATIC
     src/pfd_ies.cpp
     src/sdf_filter.cpp
     src/gtpu.cpp
+    src/pfcp_json.cpp
+    src/pfcp_names.cpp
 )
 
 target_include_directories(pfcp_core PUBLIC
@@ -20,6 +24,7 @@ target_include_directories(pfcp_core PUBLIC
 
 target_link_libraries(pfcp_core PUBLIC
     5gc_project_options
+    nlohmann_json::nlohmann_json
 )
 
 target_compile_features(pfcp_core PUBLIC cxx_std_23)

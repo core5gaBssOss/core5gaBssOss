@@ -132,6 +132,24 @@ void PfcpPeer::answer_heartbeat(const pfcp_core::Header& request,
     send_fire_and_forget(sender, pdu);
 }
 
+void PfcpPeer::set_observer(Observer observer) {
+    const std::lock_guard<std::mutex> lock(handler_mutex_);
+    observer_ = std::move(observer);
+}
+
+void PfcpPeer::observe(pfcp_core::MessageType type,
+                       const std::vector<std::uint8_t>& ies,
+                       std::optional<std::uint64_t> cp_seid) {
+    Observer observer;
+    {
+        const std::lock_guard<std::mutex> lock(handler_mutex_);
+        observer = observer_;
+    }
+    if (observer) {
+        observer(type, ies, cp_seid);
+    }
+}
+
 void PfcpPeer::receive_loop() {
     while (!stop_) {
         std::vector<std::uint8_t> recv_buf(2048);
@@ -159,7 +177,10 @@ void PfcpPeer::receive_loop() {
                                            datagram.begin() +
                                                static_cast<std::ptrdiff_t>(offset + ies_length));
 
+        const auto seid = header->has_seid ? std::optional(header->seid) : std::nullopt;
+
         if (header->message_type == pfcp_core::MessageType::SessionReportRequest) {
+            observe(header->message_type, ie_bytes, seid);
             SessionReportHandler handler;
             {
                 std::lock_guard<std::mutex> lock(handler_mutex_);
@@ -175,6 +196,7 @@ void PfcpPeer::receive_loop() {
         }
 
         if (header->message_type == pfcp_core::MessageType::NodeReportRequest) {
+            observe(header->message_type, ie_bytes, seid);
             NodeReportHandler handler;
             {
                 std::lock_guard<std::mutex> lock(handler_mutex_);
@@ -215,7 +237,7 @@ void PfcpPeer::receive_loop() {
                 continue;
             }
             pending_responses_[header->sequence_number] =
-                PendingResponse{header->message_type, std::move(ie_bytes)};
+                PendingResponse{header->message_type, std::move(ie_bytes), seid};
         }
         response_cv_.notify_all();
     }
@@ -288,6 +310,14 @@ PfcpPeer::send_request_and_await_response(const boost::asio::ip::udp::endpoint& 
                          procedure_name);
             return std::nullopt;
         }
+        std::size_t offset = 0;
+        std::uint16_t ies_length = 0;
+        if (const auto request = pfcp_core::decode_header(request_pdu, offset, ies_length)) {
+            observe(request->message_type,
+                    {request_pdu.begin() + static_cast<std::ptrdiff_t>(offset), request_pdu.end()},
+                    pending.seid);
+        }
+        observe(pending.message_type, pending.ie_bytes, pending.seid);
         return pending.ie_bytes;
     }
     spdlog::warn("smf: PFCP {} exhausted {} retries", procedure_name, kN1Retries);
