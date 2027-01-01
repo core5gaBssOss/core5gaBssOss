@@ -62,3 +62,76 @@ Words on the screens, in plain language. Numbers in brackets are the documents o
 | **Transaction** | Several changes of a database that happen all or not at all |
 | **Vacuum** | The cleaning of dead rows |
 | **Version of the settings** | Each approved change makes one. You can go back to any of them |
+
+## All functions in full
+
+The same names and specifications are on the page of each function. Source: `gui/schema-gen/function-names.txt`.
+
+| Short | Full name | Specified in |
+|---|---|---|
+| AANF | AKMA Anchor Function | TS 33.535, TS 29.535 |
+| ADM | AIoT Data Management | TS 23.369, TS 29.369 |
+| ADRF | Analytics Data Repository Function | TS 23.288, TS 29.575 |
+| AIOTF | Ambient IoT Function | TS 23.369, TS 29.569 |
+| AKMA-AF | AKMA Application Function | TS 33.535, TS 29.535 |
+| AMF | Access and Mobility Management Function | TS 23.501, TS 29.518 |
+| AUSF | Authentication Server Function | TS 33.501, TS 29.509 |
+| The balances of every product are kept here. | Prepay Balance Management | TMF654 |
+| BSF | Binding Support Function | TS 23.501, TS 29.521 |
+| CAPIF | Common API Framework | TS 23.222, TS 29.222 |
+| CBCF | Cell Broadcast Centre Function | TS 23.041, TS 29.518 |
+| The CHF works out the price of every product. | Charging Function | TS 32.290, TS 32.291 |
+| DCCF | Data Collection Coordination Function | TS 23.288, TS 29.574 |
+| DCSF | Data Channel Signalling Function | TS 23.228, TS 29.175 |
+| 5G DDNMF | 5G Direct Discovery Name Management Function | TS 23.304, TS 24.554 |
+| EASDF | Edge Application Server Discovery Function | TS 23.548, TS 29.556 |
+| EES | Edge Enabler Server | TS 23.558, TS 29.558 |
+| 5G-EIR | 5G-Equipment Identity Register | TS 23.501, TS 29.511 |
+| BSF (GBA) | Bootstrapping Server Function | TS 33.220, TS 29.309 |
+| GMLC | Gateway Mobile Location Centre | TS 23.273, TS 29.515 |
+| Example NF | Example Network Function | TS 29.510 |
+| HSS | Home Subscriber Server | TS 23.632, TS 29.562 |
+| I-CSCF | Interrogating Call Session Control Function | TS 23.228, TS 24.229 |
+| IMS AS | IMS Application Server | TS 23.228, TS 24.229 |
+| IMS-GWF | IMS Gateway Function | TS 32.260, TS 32.299 |
+| LI-ADMF | LI Administration Function | TS 33.127, TS 33.128 |
+| LI-MDF | Mediation and Delivery Function 2 | TS 33.127, TS 33.128 |
+| LI-MDF3 | Mediation and Delivery Function 3 | TS 33.127, TS 33.128 |
+| LMF | Location Management Function | TS 38.305, TS 29.572 |
+| MCP server | Model Context Protocol server | MCP |
+| MFAF | Messaging Framework Adaptor Function | TS 23.288, TS 29.576 |
+| MMSC | Multimedia Messaging Service Centre | TS 32.270 |
+| N3IWF | Non-3GPP InterWorking Function | TS 23.501, TS 24.502 |
+| NEF | Network Exposure Function | TS 23.501, TS 29.522 |
+| Node configuration | Node configuration service | our own, no standard |
+| NRF | Network Repository Function | TS 23.501, TS 29.510 |
+| NSACF | Network Slice Admission Control Function | TS 23.501, TS 29.536 |
+| NSMS | Network slice management | TS 28.531, TS 28.541 |
+| NSSAAF | Network Slice-specific and SNPN Authentication and Authorization Function | TS 23.501, TS 29.526 |
+| NSSF | Network Slice Selection Function | TS 23.501, TS 29.531 |
+| NSSMS | Network slice subnet management | TS 28.531, TS 28.541 |
+| NSWOF | Non-Seamless WLAN Offload Function | TS 33.501, TS 29.509 |
+| NWDAF | Network Data Analytics Function | TS 23.288, TS 29.520 |
+| Operator console | Operator console | our own, no standard |
+| Performance | Performance measurements | TS 28.532, TS 28.550 |
+| PCF | Policy Control Function | TS 23.503, TS 29.512 |
+| P-CSCF | Proxy Call Session Control Function | TS 23.228, TS 24.229 |
+| The catalog keeps every product and its prices. | Product Catalog Management | TMF620 |
+| Every sale of a product goes through here. | Product ordering and activation | TMF622 |
+| Roaming agreements | Roaming and interconnect agreements | TMF651 |
+| SCP | Service Communication Proxy | TS 23.501, TS 29.500 |
+| S-CSCF | Serving Call Session Control Function | TS 23.228, TS 24.229 |
+| SEPP | Security Edge Protection Proxy | TS 33.501, TS 29.573 |
+| SMF | Session Management Function | TS 23.501, TS 29.502 |
+| SMSC | Short Message Service Centre | TS 23.040, TS 23.540 |
+| SMSF | Short Message Service Function | TS 23.540, TS 29.540 |
+| Subscriber management | Party and customer management | TMF632 |
+| TNGF | Trusted Non-3GPP Gateway Function | TS 23.501, TS 24.502 |
+| TSCTSF | Time Sensitive Communication and Time Synchronization Function | TS 23.501, TS 29.565 |
+| UAE | UAS Application Enabler server | TS 23.255, TS 29.257 |
+| UCMF | UE radio Capability Management Function | TS 23.501, TS 29.673 |
+| UDM | Unified Data Management | TS 23.501, TS 29.503 |
+| UDR | Unified Data Repository | TS 23.501, TS 29.504 |
+| UDSF | Unstructured Data Storage Function | TS 23.501, TS 29.598 |
+| UPF | User Plane Function | TS 23.501, TS 29.244 |
+| VAE | V2X Application Enabler server | TS 23.286, TS 29.486 |
