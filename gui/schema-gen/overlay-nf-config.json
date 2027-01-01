@@ -6482,6 +6482,19 @@
     "title": "Name of the kept state; must begin with \"ees\""
    }
   },
+  "client_info_providers": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Providers whose application servers may know which phones have an application for them (empty: nobody)",
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Provider ID (provId)"
+    }
+   }
+  },
   "influence_providers": {
    "source": "nfs/ees/src/main.cpp",
    "schema": {
@@ -6677,6 +6690,12 @@
       "minimum": 0,
       "maximum": 4294967295,
       "title": "Rating group of a connection with quality that a server orders or changes; 0: recorded without a price"
+     },
+     "client_information_rating_group": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "title": "Rating group of a server's subscription to phones' applications and of each message about them; 0: recorded without a price"
      },
      "timeout_ms": {
       "type": "integer",

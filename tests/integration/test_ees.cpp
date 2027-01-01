@@ -27,6 +27,7 @@
 
 #include "TS26510_CommonData_grp.hpp"
 #include "charging.hpp"
+#include "client_news.hpp"
 #include "clients.hpp"
 #include "contexts.hpp"
 #include "declarations.hpp"
@@ -446,6 +447,42 @@ TEST(EesQos, WhatItCannotDoIsRefusedAndTheRestGoesToTheCore) {
     EXPECT_EQ(ees::qos_fixed(quality(), wanted), "snssai");
 }
 
+TEST(EesClientNews, AServerLearnsOnlyOfClientsForItThatItAsksFor) {
+    const json game{{"acId", "game-client"}, {"acType", "games"}, {"prefEcsps", {"operator"}}};
+    const json registration{
+        {"eecId", "phone-1"}, {"ueId", "msisdn-1"}, {"acProfs", {game, {{"acId", "bank-client"}}}}};
+    const auto seen = [&](const json& filter) {
+        json subscription = json::object();
+        if (!filter.is_null()) {
+            subscription["acFltrs"] = {{{"acIdsList", {"nobody"}}}, filter};
+        }
+        const auto out = ees::clients_for(subscription, kGame, registration);
+        EXPECT_TRUE(out.empty() || out == json::array({game})) << out;
+        return !out.empty();
+    };
+    EXPECT_TRUE(seen(nullptr)) << "the bank is not its business";
+    EXPECT_TRUE(seen({{"acIdsList", {"game-client"}},
+                      {"acTypesList", {"games"}},
+                      {"ecspIdsList", {"operator"}},
+                      {"ueIds", {"msisdn-1"}}}));
+    EXPECT_FALSE(seen({{"acIdsList", {"bank-client"}}}));
+    EXPECT_FALSE(seen({{"acTypesList", {"films"}}}));
+    EXPECT_FALSE(seen({{"ecspIdsList", {"another"}}}));
+    EXPECT_FALSE(seen({{"acIdsList", {"game-client"}}, {"ueIds", {"msisdn-2"}}}));
+
+    json wanted{{"easId", "game.example.com"}, {"notificationDestination", "https://game.test"}};
+    EXPECT_FALSE(ees::client_news_error(wanted));
+    for (const auto& [name, value] :
+         std::map<std::string, json>{{"notificationDestination", "http://game.test"},
+                                     {"acFltrs", {{{"locInfs", json::object()}}}},
+                                     {"trigCondParams", {"ANALYTICS_INFO"}},
+                                     {"eventReq", {{"notifMethod", "PERIODIC"}}}}) {
+        auto other = wanted;
+        other[name] = value;
+        EXPECT_TRUE(ees::client_news_error(other)) << name;
+    }
+}
+
 // kGame with an address and the way to it.
 json game_at(const char* address) {
     auto out = kGame;
@@ -647,6 +684,7 @@ protected:
         charging["relocation_events_rating_group"] = 7;
         charging["location_rating_group"] = 7;
         charging["session_with_qos_rating_group"] = 7;
+        charging["client_information_rating_group"] = 7;
         change(cfg);
         std::ofstream(config) << cfg.dump(2);
         if (!nrf_.has_value()) {
@@ -699,7 +737,8 @@ protected:
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
                    "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
-                   "20eees-uelocation%20eees-tie%20eees-session-with-qos%20eees-ueidentifier&"
+                   "20eees-uelocation%20eees-tie%20eees-appclientinformation%20eees-session-with-"
+                   "qos%20eees-ueidentifier&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -1702,6 +1741,77 @@ TEST_F(Ees, AnApplicationServerHasPhonesLedToIt) {
     EXPECT_EQ(led().size(), 1);
     start_it(json::array());
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return led().empty(); }, 25s));
+}
+
+TEST_F(Ees, AnApplicationServerLearnsWhichPhonesHaveAClientForIt) {
+    constexpr const char* kNews = "/eees-appclientinformation/v1/subscriptions";
+    start([](json& cfg) { cfg["client_info_providers"] = {"asp-games"}; });
+    const auto phone_with = [&](const char* eec, const char* gpsi, const json& profiles) {
+        return call("POST", kClients, {{"eecId", eec}, {"ueId", gpsi}, {"acProfs", profiles}});
+    };
+    const json game{{"acId", "game-client"}};
+    json wanted{{"easId", "game.example.com"},
+                {"notificationDestination", outside() + "/server"},
+                {"eventReq", {{"immRep", true}}}};
+    const auto early = call("POST", kNews, wanted);
+    EXPECT_EQ(early.status, 403);
+    EXPECT_EQ(json::parse(early.body)["cause"], "REGISTRATION_REQUIRED");
+    auto stranger = kGame;
+    stranger["provId"] = "asp-other";
+    ASSERT_EQ(add(stranger, other).status, 201);
+    EXPECT_EQ(call("POST", kNews, wanted, other).status, 403)
+        << "the operator has not named its provider";
+    ASSERT_EQ(add(kGame).status, 201);
+    const auto first = phone_with("phone-1", "msisdn-99970000101", json::array({game}));
+    ASSERT_EQ(first.status, 201) << first.body;
+
+    // Who is here already.
+    const auto created = call("POST", kNews, wanted);
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto path = path_of(created);
+    const auto told_of = [&](std::size_t times, const char* gpsi, const json& profile) {
+        ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() >= times; }, 10s))
+            << gpsi;
+        ASSERT_EQ(told_server().size(), times);
+        EXPECT_EQ(told_server().back(),
+                  (json{{"subId", path.substr(path.rfind('/') + 1)},
+                        {"acInfs", {{{"acProfs", {profile}}, {"ueIds", {gpsi}}}}}}));
+    };
+    told_of(1, "msisdn-99970000101", game);
+
+    // Who comes, and whose application changes; not who only renews.
+    const auto second = phone_with("phone-2", "msisdn-99970000102", json::array({game}));
+    ASSERT_EQ(second.status, 201);
+    told_of(2, "msisdn-99970000102", game);
+    json again{{"eecId", "phone-2"}, {"ueId", "msisdn-99970000102"}, {"acProfs", {game}}};
+    ASSERT_EQ(call("PUT", path_of(second), again).status, 200);
+    again["acProfs"][0]["acType"] = "games";
+    ASSERT_EQ(call("PUT", path_of(second), again).status, 200);
+    told_of(3, "msisdn-99970000102", again["acProfs"][0]);
+
+    // Only one phone, and only one message more.
+    EXPECT_EQ(call("GET", path, nullptr, other).status, 403);
+    const auto patched = call(
+        "PATCH",
+        path,
+        {{"acFltrs", {{{"ueIds", {"msisdn-99970000104"}}}}}, {"eventReq", {{"maxReportNbr", 4}}}},
+        std::nullopt,
+        "application/merge-patch+json");
+    ASSERT_EQ(patched.status, 200) << patched.body;
+    ASSERT_EQ(phone_with("phone-3", "msisdn-99970000103", json::array({game})).status, 201);
+    ASSERT_EQ(phone_with("phone-4", "msisdn-99970000104", json::array({game})).status, 201);
+    told_of(4, "msisdn-99970000104", game);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return call("GET", path).status == 404; }, 5s))
+        << "it wanted four";
+    EXPECT_TRUE(settles_at(8)) << "two servers, a subscription, its change and four messages";
+
+    wanted.erase("eventReq");
+    const auto last = call("POST", kNews, wanted);
+    ASSERT_EQ(last.status, 201);
+    wanted["easId"] = "other";
+    EXPECT_EQ(call("PUT", path_of(last), wanted).status, 400);
+    EXPECT_EQ(call("DELETE", path_of(last)).status, 204);
+    EXPECT_EQ(call("GET", path_of(last)).status, 404);
 }
 
 TEST_F(Ees, AnApplicationServerLearnsItsOwnNameForAPhone) {

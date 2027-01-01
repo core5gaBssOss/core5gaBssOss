@@ -19,6 +19,8 @@ namespace ees {
 // What a LocationRequest or LocationSubscription asks for that cannot be done. Nothing: it can.
 std::optional<std::string> place_error(const nlohmann::json& request);
 std::optional<std::string> place_events_error(const nlohmann::json& subscription);
+// The same for its `eventReq` (ReportingInformation), which other subscriptions have too.
+std::optional<std::string> event_request_error(const nlohmann::json& subscription);
 
 // What is kept of a LocationSubscription.
 struct PlaceWatch {

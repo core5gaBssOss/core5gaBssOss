@@ -26,6 +26,7 @@ CREATE TABLE ees.setting (
     max_registrations bigint NOT NULL,
     peer_ees_set boolean NOT NULL DEFAULT false,
     location_providers_set boolean NOT NULL DEFAULT false,
+    client_info_providers_set boolean NOT NULL DEFAULT false,
     influence_providers_set boolean NOT NULL DEFAULT false,
     max_influenced_phones bigint NOT NULL,
     registration_max_lifetime_seconds bigint NOT NULL,
@@ -133,6 +134,13 @@ CREATE TABLE ees.location_providers (
     value text NOT NULL,
     UNIQUE (parent_id, position)
 );
+CREATE TABLE ees.client_info_providers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
 CREATE TABLE ees.influence_providers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
@@ -167,6 +175,7 @@ CREATE TABLE ees.edge_charging (
     relocation_events_rating_group bigint,
     location_rating_group bigint,
     session_with_qos_rating_group bigint,
+    client_information_rating_group bigint,
     timeout_ms bigint,
     retry_interval_ms bigint,
     workers bigint,

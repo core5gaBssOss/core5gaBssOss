@@ -7447,6 +7447,7 @@
 "max_registrations":"bigint",
 "peer_ees_set":"boolean",
 "location_providers_set":"boolean",
+"client_info_providers_set":"boolean",
 "influence_providers_set":"boolean",
 "max_influenced_phones":"bigint",
 "registration_max_lifetime_seconds":"bigint",
@@ -7548,6 +7549,10 @@
 "location_providers":{
 "table":"location_providers",
 "set":"location_providers_set"
+},
+"client_info_providers":{
+"table":"client_info_providers",
+"set":"client_info_providers_set"
 },
 "influence_providers":{
 "table":"influence_providers",
@@ -7816,6 +7821,16 @@
 "type":"text"
 }
 },
+"client_info_providers":{
+"how":"list",
+"columns":{
+"value":"text"
+},
+"value":{
+"column":"value",
+"type":"text"
+}
+},
 "influence_providers":{
 "how":"list",
 "columns":{
@@ -7859,6 +7874,7 @@
 "relocation_events_rating_group":"bigint",
 "location_rating_group":"bigint",
 "session_with_qos_rating_group":"bigint",
+"client_information_rating_group":"bigint",
 "timeout_ms":"bigint",
 "retry_interval_ms":"bigint",
 "workers":"bigint",
@@ -7903,6 +7919,10 @@
 },
 "session_with_qos_rating_group":{
 "column":"session_with_qos_rating_group",
+"type":"bigint"
+},
+"client_information_rating_group":{
+"column":"client_information_rating_group",
 "type":"bigint"
 },
 "timeout_ms":{

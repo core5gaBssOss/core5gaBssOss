@@ -197,10 +197,11 @@ Edge configuration server. 28 settings.
 
 ## EES
 
-Edge enabler server. 30 settings.
+Edge enabler server. 31 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `client_info_providers` | Providers whose application servers may know which phones have an application for them (empty: nobody) | Behaviour | list | `[]` |
 | `influence_providers` | Providers whose application servers may have phones' traffic led to them at this edge site (empty: nobody) | Behaviour | list | `[]` |
 | `location_providers` | Providers whose application servers may ask where a phone is (empty: nobody) | Behaviour | list | `[]` |
 | `max_discovered` | Most servers in one answer to a phone | Capacity and timers | whole number, 1 to any | `10` |

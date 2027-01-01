@@ -365,6 +365,17 @@
       },
       "x-parsed-by": "nfs/ees/src/main.cpp"
     },
+    "client_info_providers": {
+      "type": "array",
+      "title": "Providers whose application servers may know which phones have an application for them (empty: nobody)",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "title": "Provider ID (provId)"
+      },
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
     "influence_providers": {
       "type": "array",
       "title": "Providers whose application servers may have phones' traffic led to them at this edge site (empty: nobody)",
@@ -484,6 +495,12 @@
           "minimum": 0,
           "maximum": 4294967295,
           "title": "Rating group of a connection with quality that a server orders or changes; 0: recorded without a price"
+        },
+        "client_information_rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "title": "Rating group of a server's subscription to phones' applications and of each message about them; 0: recorded without a price"
         },
         "timeout_ms": {
           "type": "integer",

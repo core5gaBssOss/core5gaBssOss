@@ -31,6 +31,10 @@ std::optional<std::string> place_events_error(const json& subscription) {
     if (!subscription.value("notificationDestination", "").starts_with("https://")) {
         return "notificationDestination: an https URI is needed";
     }
+    return event_request_error(subscription);
+}
+
+std::optional<std::string> event_request_error(const json& subscription) {
     for (const auto& [name, value] : subscription.value("eventReq", json::object()).items()) {
         if (name == "immRep" || name == "monDur" || name == "maxReportNbr" ||
             (name == "notifMethod" && value == "ON_EVENT_DETECTION")) {

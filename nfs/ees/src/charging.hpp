@@ -28,9 +28,10 @@ struct ChargingSettings {
     std::int64_t discovery_rating_group = 0;
     std::int64_t relocation_rating_group = 0; // a move of an application
     std::int64_t relocation_status_rating_group = 0;
-    std::int64_t relocation_events_rating_group = 0; // a subscription to them
-    std::int64_t location_rating_group = 0;          // a request, subscription or notification
-    std::int64_t session_with_qos_rating_group = 0;  // ordered or changed
+    std::int64_t relocation_events_rating_group = 0;  // a subscription to them
+    std::int64_t location_rating_group = 0;           // a request, subscription or notification
+    std::int64_t session_with_qos_rating_group = 0;   // ordered or changed
+    std::int64_t client_information_rating_group = 0; // a subscription or notification
     sbi_core::ChargingEventSettings sending;
 };
 tl::expected<ChargingSettings, std::string> parse_charging(const nlohmann::json& setting);
@@ -53,6 +54,9 @@ inline constexpr Service kLocation{
     "Eees_UELocation", &ChargingSettings::location_rating_group, true};
 inline constexpr Service kSessionWithQos{
     "Eees_SessionWithQoS", &ChargingSettings::session_with_qos_rating_group, true};
+
+inline constexpr Service kClientInformation{"Eees_AppClientInformation",
+                                            &ChargingSettings::client_information_rating_group};
 
 struct ServiceEvent {
     Service service = kRegistration;

@@ -58,6 +58,7 @@
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "TS29558_Eees_ACRManagementEvent.hpp"
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
+#include "TS29558_Eees_AppClientInformation.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
 #include "TS29558_Eees_SessionWithQoS.hpp"
 #include "TS29558_Eees_TrafficInfluenceEAS.hpp"
@@ -65,6 +66,7 @@
 #include "TS29558_Eees_UELocation.hpp"
 #include "capif_aef/exposer.hpp"
 #include "charging.hpp"
+#include "client_news.hpp"
 #include "clients.hpp"
 #include "contexts.hpp"
 #include "declarations.hpp"
@@ -110,6 +112,7 @@ constexpr const char* kIdentity = "/eees-ueidentifier/v1/get";
 constexpr const char* kIdentityOld = "/eees-ueidentifier/v1/fetch";
 constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
 constexpr const char* kQosCallback = "/ees-callback/v1/qos";
+constexpr const char* kClientNews = "/eees-appclientinformation/v1/subscriptions";
 constexpr const char* kInfluences = "/eees-tie/v1/instances";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
 constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
@@ -248,6 +251,8 @@ int main() {
         nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
     const auto location_providers =
         nf_config::require<std::set<std::string>>(config, "location_providers");
+    const auto client_info_providers =
+        nf_config::require<std::set<std::string>>(config, "client_info_providers");
     const auto influence_providers =
         nf_config::require<std::set<std::string>>(config, "influence_providers");
     const auto most_influenced =
@@ -314,6 +319,7 @@ int main() {
     std::unique_ptr<ees::Places> places;
     std::unique_ptr<ue_tracking::Resources> kept_qos;
     std::unique_ptr<ees::QosSessions> qos;
+    std::unique_ptr<ue_tracking::Resources> client_watches;
     std::unique_ptr<ue_tracking::Resources> kept_influences;
     std::unique_ptr<ees::NefApi> influence_at_nef;
     std::unique_ptr<ees::Influences> influences;
@@ -355,6 +361,8 @@ int main() {
                                        .callback_base = self_base + kQosCallback},
             *kept_qos,
             ees_tls());
+        client_watches =
+            std::make_unique<ue_tracking::Resources>(*state.map("client-watches"), most_watches);
         kept_influences =
             std::make_unique<ue_tracking::Resources>(*state.map("influences"), most_watches);
         influence_at_nef = std::make_unique<ees::NefApi>(
@@ -586,6 +594,33 @@ int main() {
         }
         return found;
     };
+    // The caller's server with this ID, when its provider may know which phones have an application
+    // for it.
+    const auto knows_clients = [&](const std::string& owner, const std::string& eas_id) {
+        std::optional<Registration> out;
+        for (auto& one : registrations->all()) {
+            if (one.owner == owner && one.profile.at("easId") == eas_id &&
+                client_info_providers.contains(one.profile.value("provId", ""))) {
+                out = std::move(one);
+            }
+        }
+        return out;
+    };
+    ees::ClientNews client_news(
+        *client_watches,
+        [&](const ees::PlaceWatch& watch) -> std::optional<json> {
+            const auto asking = knows_clients(watch.owner, watch.content.at("easId"));
+            return asking.has_value() ? std::optional<json>(std::in_place, asking->profile)
+                                      : std::nullopt;
+        },
+        [&](const ees::PlaceWatch& watch, const std::string& gpsi) {
+            if (const auto asking = knows_clients(watch.owner, watch.content.at("easId"))) {
+                auto event = event_for(ees::kClientInformation, asking->owner, asking->profile);
+                event.ue = gpsi;
+                charging.report(event, 204);
+            }
+        },
+        ees_tls());
     // Checks a new content, puts it into `client` and says which applications are served.
     const auto take =
         [&](ees::Client& client, const json& wanted, Response& no) -> std::optional<ees::Served> {
@@ -624,13 +659,16 @@ int main() {
             }
         }
         Response no;
+        const auto before = client.content;
         const auto served = take(client, wanted, no);
         if (!served.has_value()) {
             return no;
         }
-        return clients->replace(req.path_params.at("registrationId"), ees::to_json(client))
-                   ? Response::json(200, representation(client, *served).dump())
-                   : not_there();
+        if (!clients->replace(req.path_params.at("registrationId"), ees::to_json(client))) {
+            return not_there();
+        }
+        client_news.came(client.content, before);
+        return Response::json(200, representation(client, *served).dump());
     };
     server.add_route("POST", kClients, [&](const Request& req) {
         Response no;
@@ -669,6 +707,7 @@ int main() {
                                             "too many registrations",
                                             "INSUFFICIENT_RESOURCES"));
         }
+        client_news.came(client.content, nullptr);
         auto resp = Response::json(201, representation(client, *served).dump());
         resp.headers.emplace("location", self_base + kClients + "/" + *id);
         return counted("register client", std::move(resp));
@@ -927,12 +966,16 @@ int main() {
         if (found.has_value()) {
             client = found->second;
         }
+        const auto before = client.content; // null: it is new here
         ees::take_context(client, context);
         client.expires = granted(std::nullopt);
         auto id =
             found.has_value() ? std::optional(found->first) : clients->add(ees::to_json(client));
         if (found.has_value() && !clients->replace(*id, ees::to_json(client))) {
             id = clients->add(ees::to_json(client)); // it ended this moment
+        }
+        if (id.has_value()) {
+            client_news.came(client.content, before);
         }
         return std::pair{id, client};
     };
@@ -2139,18 +2182,11 @@ int main() {
         }
         return out;
     };
-    // Checks it, charges for it and lets `keep` store it.
-    const auto take_place = [&](const Request& req,
-                                const json& wanted,
-                                std::int64_t reports,
-                                const std::function<Response(const ees::PlaceWatch&)>& keep) {
-        const auto asking = may_locate(req.token_sub, wanted.at("easId"));
-        if (!asking.has_value()) {
-            return may_not_locate();
-        }
-        if (const auto error = ees::place_events_error(wanted)) {
-            return wrong(*error, "OPTIONAL_IE_INCORRECT");
-        }
+    // What is kept of a subscription: how long, and without what the EES says itself.
+    const auto watch_for = [&](const Request& req,
+                               const json& wanted,
+                               std::int64_t reports,
+                               Response& no) -> std::optional<ees::PlaceWatch> {
         auto until = Clock::now() + watch_longest;
         const auto events = wanted.value("eventReq", json::object());
         for (const auto& asked :
@@ -2160,7 +2196,8 @@ int main() {
             }
             const auto end = sbi_core::parse_rfc3339(asked);
             if (!end.has_value() || *end <= Clock::now()) {
-                return wrong(asked + " is not a time to come", "OPTIONAL_IE_INCORRECT");
+                no = wrong(asked + " is not a time to come", "OPTIONAL_IE_INCORRECT");
+                return std::nullopt;
             }
             until = std::min(until, *end);
         }
@@ -2173,12 +2210,32 @@ int main() {
                                  "revocationNotifUri"}) {
             watch.content.erase(name);
         }
+        return watch;
+    };
+    // Checks it, charges for it and lets `keep` store it.
+    const auto take_place = [&](const Request& req,
+                                const json& wanted,
+                                std::int64_t reports,
+                                const std::function<Response(const ees::PlaceWatch&)>& keep) {
+        const auto asking = may_locate(req.token_sub, wanted.at("easId"));
+        if (!asking.has_value()) {
+            return may_not_locate();
+        }
+        if (const auto error = ees::place_events_error(wanted)) {
+            return wrong(*error, "OPTIONAL_IE_INCORRECT");
+        }
+        Response no;
+        auto taken = watch_for(req, wanted, reports, no);
+        if (!taken.has_value()) {
+            return no;
+        }
+        auto& watch = *taken;
         const auto gpsi = wanted.at("ueId").get<std::string>();
         const auto event = place_event(*asking, gpsi);
         if (const auto answer = charging.before(event); answer != ees::Charging::Answer::Granted) {
             return answer == ees::Charging::Answer::Refused ? not_covered() : not_charged();
         }
-        if (!events.value("immRep", false)) {
+        if (!wanted.value("/eventReq/immRep"_json_pointer, false)) {
             watch.told = watches->locate(gpsi); // only what comes later is told
         }
         auto resp = keep(watch);
@@ -2285,6 +2342,176 @@ int main() {
             }
         }
         return counted("unsubscribe from location", std::move(resp));
+    });
+
+    // Eees_AppClientInformation, TS 29.558 5.5: a server hears which phones have an application for
+    // it.
+    const auto may_not_know_clients = [&](const Request& req, const std::string& eas_id) {
+        return server_of(req.token_sub, eas_id).empty()
+                   ? problem_response(403,
+                                      "Forbidden",
+                                      "the caller has no such server here",
+                                      "REGISTRATION_REQUIRED") // 5.5.2.2.2
+                   : not_theirs("the server's provider may not know phones' applications");
+    };
+    // `now`: the request itself asks for a report at once.
+    const auto take_client_watch =
+        [&](const Request& req,
+            const json& wanted,
+            std::int64_t reports,
+            bool now,
+            const std::function<std::optional<std::string>(const ees::PlaceWatch&)>& keep,
+            const std::function<Response(const std::string&, const ees::PlaceWatch&)>& answer) {
+            const auto eas_id = wanted.at("easId").get<std::string>();
+            const auto asking = knows_clients(req.token_sub, eas_id);
+            if (!asking.has_value()) {
+                return may_not_know_clients(req, eas_id);
+            }
+            if (const auto error = ees::client_news_error(wanted)) {
+                return wrong(*error, "OPTIONAL_IE_INCORRECT");
+            }
+            Response no;
+            const auto watch = watch_for(req, wanted, reports, no);
+            if (!watch.has_value()) {
+                return no;
+            }
+            const auto event = event_for(ees::kClientInformation, asking->owner, asking->profile);
+            if (const auto granted_ = charging.before(event);
+                granted_ != ees::Charging::Answer::Granted) {
+                return granted_ == ees::Charging::Answer::Refused ? not_covered() : not_charged();
+            }
+            const auto id = keep(*watch);
+            auto resp = id.has_value() ? answer(*id, *watch) : too_many();
+            charging.after(event, resp.status);
+            if (id.has_value() && now) {
+                std::vector<json> here;
+                for (const auto& [client_id, stored] : clients->all()) {
+                    if (auto client = ees::client_of(stored); !client.over(Clock::now())) {
+                        here.push_back(std::move(client.content));
+                    }
+                }
+                client_news.tell_all(*id, here);
+            }
+            return resp;
+        };
+    const auto at_once = [](const json& request) {
+        return request.value("/eventReq/immRep"_json_pointer, false);
+    };
+    server.add_route("POST", kClientNews, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ACInfoSubscription>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe to clients", no);
+        }
+        const json wanted = *body;
+        return counted("subscribe to clients",
+                       take_client_watch(
+                           req,
+                           wanted,
+                           0,
+                           at_once(wanted),
+                           [&](const ees::PlaceWatch& watch) {
+                               return client_watches->add(ees::to_json(watch));
+                           },
+                           [&](const std::string& id, const ees::PlaceWatch& watch) {
+                               auto out = shown_place(watch);
+                               if (wanted.contains("suppFeat")) {
+                                   out["suppFeat"] = "0";
+                               }
+                               auto resp = Response::json(201, out.dump());
+                               resp.headers.emplace("location", self_base + kClientNews + "/" + id);
+                               return resp;
+                           }));
+    });
+    const auto one_client_watch = std::string(kClientNews) + "/{subscriptionId}";
+    const auto client_watch_of_caller = [&](const Request& req,
+                                            Response& no) -> std::optional<ees::PlaceWatch> {
+        const auto stored = client_watches->get(req.path_params.at("subscriptionId"));
+        auto found =
+            stored.has_value() ? std::optional(ees::place_watch_of(*stored)) : std::nullopt;
+        if (!found.has_value() || found->over(Clock::now())) {
+            no = not_there("subscription");
+            found.reset();
+        } else if (found->owner != req.token_sub) {
+            no = not_theirs("the subscription is of another caller");
+            found.reset();
+        }
+        return found;
+    };
+    const auto update_client_watch =
+        [&](const Request& req, const ees::PlaceWatch& before, const json& wanted, bool now) {
+            if (wanted.at("easId") != before.content.at("easId")) { // 5.5.2.4.2
+                return wrong("easId cannot change", "MANDATORY_IE_INCORRECT");
+            }
+            const auto id = req.path_params.at("subscriptionId");
+            bool there = true;
+            auto resp = take_client_watch(
+                req,
+                wanted,
+                before.reports,
+                now,
+                [&](const ees::PlaceWatch& watch) {
+                    there = client_watches->replace(id, ees::to_json(watch));
+                    return there ? std::optional(id) : std::nullopt;
+                },
+                [&](const std::string&, const ees::PlaceWatch& watch) {
+                    return Response::json(200, shown_place(watch).dump());
+                });
+            return there ? resp : not_there("subscription");
+        };
+    server.add_route("GET", one_client_watch, [&](const Request& req) {
+        Response no;
+        const auto found = client_watch_of_caller(req, no);
+        return counted("read client subscription",
+                       found.has_value() ? Response::json(200, shown_place(*found).dump()) : no);
+    });
+    server.add_route("PUT", one_client_watch, [&](const Request& req) {
+        Response no;
+        const auto found = client_watch_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("subscribe to clients", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ACInfoSubscription>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe to clients", no);
+        }
+        json wanted = *body;
+        if (!wanted.contains("notificationDestination")) { // table 8.4.5.2.2-1: "maybe present"
+            wanted["notificationDestination"] = found->content.at("notificationDestination");
+        }
+        return counted("subscribe to clients",
+                       update_client_watch(req, *found, wanted, at_once(wanted)));
+    });
+    server.add_route("PATCH", one_client_watch, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("subscribe to clients", std::move(*resp));
+        }
+        Response no;
+        const auto found = client_watch_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("subscribe to clients", no);
+        }
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::ACInfoSubscriptionPatch>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe to clients", no);
+        }
+        const json patch = *body; // only what ACInfoSubscriptionPatch has
+        auto wanted = shown_place(*found);
+        wanted.merge_patch(patch);
+        return counted("subscribe to clients",
+                       update_client_watch(req, *found, wanted, at_once(patch)));
+    });
+    server.add_route("DELETE", one_client_watch, [&](const Request& req) {
+        Response resp;
+        if (client_watch_of_caller(req, resp).has_value()) {
+            if (client_watches->remove(req.path_params.at("subscriptionId"))) {
+                resp.status = 204;
+            } else {
+                resp = not_there("subscription");
+            }
+        }
+        return counted("unsubscribe from clients", std::move(resp));
     });
 
     // Eees_EASDiscovery_Subscribe, _UpdateSubscription and _Unsubscribe, TS 24.558 5.3.2.3, 5.3.2.5
@@ -2468,6 +2695,8 @@ int main() {
               sbi_core::nrf::service_entry("eees-ueidentifier", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
                   "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port),
+              sbi_core::nrf::service_entry(
+                  "eees-appclientinformation", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-tie", "v1", "1.0.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
@@ -2489,6 +2718,12 @@ int main() {
             for (const auto& [id, stored] : kept_qos->all()) {
                 if (server_of(stored.at("owner"), stored.at("content").at("easId")).empty()) {
                     qos->end(id);
+                }
+            }
+            client_news.expire();
+            for (const auto& [id, stored] : client_watches->all()) {
+                if (server_of(stored.at("owner"), stored.at("content").at("easId")).empty()) {
+                    client_watches->remove(id);
                 }
             }
             // The core follows a server to its new address, and forgets one that is gone.
@@ -2546,6 +2781,7 @@ int main() {
                  : charging_settings->ask_first ? "before the service (IEC)"
                                                 : "after the service (PEC)");
     sbi_core::run_multi_threaded(ioc);
+    client_news.stop();
     qos->stop();
     moves->stop();
     watches->stop();
