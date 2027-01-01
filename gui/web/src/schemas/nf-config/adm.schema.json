@@ -4,6 +4,8 @@
   "title": "adm",
   "description": "Ambient IoT device keys",
   "x-group": "Exposure and verticals",
+  "x-name": "AIoT Data Management",
+  "x-spec": "TS 23.369, TS 29.369",
   "type": "object",
   "additionalProperties": false,
   "properties": {

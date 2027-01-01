@@ -4,6 +4,8 @@
   "title": "li-mdf3",
   "description": "Mediation and delivery 3",
   "x-group": "Lawful interception",
+  "x-name": "Mediation and Delivery Function 3",
+  "x-spec": "TS 33.127, TS 33.128",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "li-mdf",
   "description": "Mediation and delivery 2",
   "x-group": "Lawful interception",
+  "x-name": "Mediation and Delivery Function 2",
+  "x-spec": "TS 33.127, TS 33.128",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "udr",
   "description": "Subscriber data store",
   "x-group": "Core network",
+  "x-name": "Unified Data Repository",
+  "x-spec": "TS 23.501, TS 29.504",
   "type": "object",
   "additionalProperties": false,
   "properties": {

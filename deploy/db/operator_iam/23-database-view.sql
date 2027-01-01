@@ -9,3 +9,11 @@ BEGIN
         EXECUTE format('GRANT CONNECT ON DATABASE %I TO oam_gui_bff', d);
     END LOOP;
 END $$;
+-- ADR-1069: the statements that cost the most. It counts once the server has the library in shared_preload_libraries;
+-- until then the console says that it does not. Without the extension on the server nothing else is missing.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_stat_statements') THEN
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public;
+    END IF;
+END $$;

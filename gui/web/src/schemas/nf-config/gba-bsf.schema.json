@@ -4,6 +4,8 @@
   "title": "gba-bsf",
   "description": "Bootstrapping server",
   "x-group": "Core network",
+  "x-name": "Bootstrapping Server Function",
+  "x-spec": "TS 33.220, TS 29.309",
   "type": "object",
   "additionalProperties": false,
   "properties": {

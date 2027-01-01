@@ -4,6 +4,8 @@
   "title": "imsas",
   "description": "Voice application server",
   "x-group": "Voice and messages",
+  "x-name": "IMS Application Server",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {

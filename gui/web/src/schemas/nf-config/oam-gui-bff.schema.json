@@ -4,6 +4,8 @@
   "title": "oam-gui-bff",
   "description": "This console",
   "x-group": "Management",
+  "x-name": "Operator console",
+  "x-spec": "",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "lmf",
   "description": "Location management",
   "x-group": "Core network",
+  "x-name": "Location Management Function",
+  "x-spec": "TS 38.305, TS 29.572",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "nef",
   "description": "Network exposure",
   "x-group": "Exposure and verticals",
+  "x-name": "Network Exposure Function",
+  "x-spec": "TS 23.501, TS 29.522",
   "type": "object",
   "additionalProperties": false,
   "properties": {

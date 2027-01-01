@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { call, type ApiResult } from './api';
 import { DatabaseAdministration } from './database';
+import { EventBus } from './load';
 
 interface Instance {
   instance: string;
@@ -222,7 +223,7 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
               <tr key={d.setting}>
                 <td title={d.setting}>{d.kind}</td>
                 <td>
-                  {d.host.includes(',') ? d.host : `${d.host}:${d.port}`}
+                  {d.host.includes(',') || d.kind === 'Kafka' ? d.host : `${d.host}:${d.port}`}
                 </td>
                 <td>{d.name}</td>
                 <td>{d.user || '-'}</td>
@@ -230,10 +231,10 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
                 <td>
                   {d.kind !== 'Valkey' && (
                     <button aria-expanded={open?.setting === d.setting} onClick={() => setOpen(open?.setting === d.setting ? null : d)}>
-                      {open?.setting === d.setting ? 'Close' : 'Tables and server'}
+                      {open?.setting === d.setting ? 'Close' : d.kind === 'Kafka' ? 'Topics and load' : 'Tables and load'}
                     </button>
                   )}
-                  {editable && canChange && <button onClick={() => setEdit({ ...d, password: '' })}>Change address</button>}
+                  {editable && canChange && d.kind !== 'Kafka' && <button onClick={() => setEdit({ ...d, password: '' })}>Change address</button>}
                 </td>
               </tr>
             ))}
@@ -243,7 +244,10 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
       {list?.some((d) => d.kind === 'Valkey') && (
         <p className="note">Valkey holds the state of the function in memory, under names. It has no tables.</p>
       )}
-      {open && <DatabaseAdministration key={open.setting} node={node.node} setting={open.setting} name={open.name} login={open.user} />}
+      {open && open.kind === 'Kafka' && <EventBus key={open.setting} node={node.node} setting={open.setting} />}
+      {open && open.kind !== 'Kafka' && (
+        <DatabaseAdministration key={open.setting} node={node.node} setting={open.setting} name={open.name} login={open.user} />
+      )}
       {edit && (
         <fieldset className="object-control">
           <legend>

@@ -4,6 +4,8 @@
   "title": "dcsf",
   "description": "Data channel signalling",
   "x-group": "Voice and messages",
+  "x-name": "Data Channel Signalling Function",
+  "x-spec": "TS 23.228, TS 29.175",
   "type": "object",
   "additionalProperties": false,
   "properties": {

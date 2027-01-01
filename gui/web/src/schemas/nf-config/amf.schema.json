@@ -4,6 +4,8 @@
   "title": "amf",
   "description": "Access and mobility",
   "x-group": "Core network",
+  "x-name": "Access and Mobility Management Function",
+  "x-spec": "TS 23.501, TS 29.518",
   "type": "object",
   "additionalProperties": false,
   "properties": {

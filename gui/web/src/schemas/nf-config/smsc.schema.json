@@ -4,6 +4,8 @@
   "title": "smsc",
   "description": "SMS centre",
   "x-group": "Voice and messages",
+  "x-name": "Short Message Service Centre",
+  "x-spec": "TS 23.040, TS 23.540",
   "type": "object",
   "additionalProperties": false,
   "properties": {

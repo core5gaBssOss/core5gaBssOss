@@ -4,6 +4,8 @@
   "title": "upf",
   "description": "User plane: carries the data",
   "x-group": "Core network",
+  "x-name": "User Plane Function",
+  "x-spec": "TS 23.501, TS 29.244",
   "type": "object",
   "additionalProperties": false,
   "properties": {

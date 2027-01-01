@@ -4,6 +4,8 @@
   "title": "dccf",
   "description": "Data collection",
   "x-group": "Analytics and data",
+  "x-name": "Data Collection Coordination Function",
+  "x-spec": "TS 23.288, TS 29.574",
   "type": "object",
   "additionalProperties": false,
   "properties": {

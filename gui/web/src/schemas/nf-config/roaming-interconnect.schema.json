@@ -4,6 +4,8 @@
   "title": "roaming-interconnect",
   "description": "Roaming agreements",
   "x-group": "Charging and business",
+  "x-name": "Roaming and interconnect agreements",
+  "x-spec": "TMF651",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -62,7 +62,9 @@ postgresql:
     ssl_key_file: /certs/key.pem
     ssl_ca_file: /certs/ca.crt
     # ADR-0392: the partitions of the event tables.
-    shared_preload_libraries: pg_partman_bgw
+    # ADR-1069: and the count of the statements, for the operator console.
+    shared_preload_libraries: pg_partman_bgw,pg_stat_statements
+    track_io_timing: "on"
     pg_partman_bgw.interval: 3600
     pg_partman_bgw.role: postgres
     pg_partman_bgw.dbname: charging

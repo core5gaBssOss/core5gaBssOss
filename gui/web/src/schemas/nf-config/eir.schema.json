@@ -4,6 +4,8 @@
   "title": "eir",
   "description": "Equipment register",
   "x-group": "Core network",
+  "x-name": "5G-Equipment Identity Register",
+  "x-spec": "TS 23.501, TS 29.511",
   "type": "object",
   "additionalProperties": false,
   "properties": {

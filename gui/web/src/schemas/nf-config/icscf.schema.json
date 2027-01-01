@@ -4,6 +4,8 @@
   "title": "icscf",
   "description": "Interrogating call control",
   "x-group": "Voice and messages",
+  "x-name": "Interrogating Call Session Control Function",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {

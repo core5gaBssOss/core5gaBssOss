@@ -4,6 +4,8 @@
   "title": "capif",
   "description": "API gateway for partners",
   "x-group": "Exposure and verticals",
+  "x-name": "Common API Framework",
+  "x-spec": "TS 23.222, TS 29.222",
   "type": "object",
   "additionalProperties": false,
   "properties": {

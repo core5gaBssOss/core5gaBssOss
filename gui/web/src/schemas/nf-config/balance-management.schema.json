@@ -4,6 +4,8 @@
   "title": "balance-management",
   "description": "Balances",
   "x-group": "Charging and business",
+  "x-name": "Prepay Balance Management",
+  "x-spec": "TMF654",
   "type": "object",
   "additionalProperties": false,
   "properties": {

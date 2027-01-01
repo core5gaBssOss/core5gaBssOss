@@ -4,6 +4,8 @@
   "title": "hello-nf",
   "description": "Example network function",
   "x-group": "Core network",
+  "x-name": "Example Network Function",
+  "x-spec": "TS 29.510",
   "type": "object",
   "additionalProperties": false,
   "properties": {

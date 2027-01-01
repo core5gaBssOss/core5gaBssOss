@@ -4,6 +4,8 @@
   "title": "subscriber-management",
   "description": "Customers",
   "x-group": "Charging and business",
+  "x-name": "Party and customer management",
+  "x-spec": "TMF632",
   "type": "object",
   "additionalProperties": false,
   "properties": {

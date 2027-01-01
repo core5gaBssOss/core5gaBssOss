@@ -4,6 +4,8 @@
   "title": "udm",
   "description": "Subscriber data management",
   "x-group": "Core network",
+  "x-name": "Unified Data Management",
+  "x-spec": "TS 23.501, TS 29.503",
   "type": "object",
   "additionalProperties": false,
   "properties": {

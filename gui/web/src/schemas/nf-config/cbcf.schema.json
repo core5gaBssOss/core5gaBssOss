@@ -4,6 +4,8 @@
   "title": "cbcf",
   "description": "Cell broadcast",
   "x-group": "Core network",
+  "x-name": "Cell Broadcast Centre Function",
+  "x-spec": "TS 23.041, TS 29.518",
   "type": "object",
   "additionalProperties": false,
   "properties": {

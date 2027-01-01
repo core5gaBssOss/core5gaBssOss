@@ -4,6 +4,8 @@
   "title": "uae",
   "description": "Drones",
   "x-group": "Exposure and verticals",
+  "x-name": "UAS Application Enabler server",
+  "x-spec": "TS 23.255, TS 29.257",
   "type": "object",
   "additionalProperties": false,
   "properties": {

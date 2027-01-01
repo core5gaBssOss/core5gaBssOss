@@ -4,6 +4,8 @@
   "title": "adrf",
   "description": "Data and model store",
   "x-group": "Analytics and data",
+  "x-name": "Analytics Data Repository Function",
+  "x-spec": "TS 23.288, TS 29.575",
   "type": "object",
   "additionalProperties": false,
   "properties": {

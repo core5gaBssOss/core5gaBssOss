@@ -4,6 +4,8 @@
   "title": "oam-pm",
   "description": "Performance measurements",
   "x-group": "Management",
+  "x-name": "Performance measurements",
+  "x-spec": "TS 28.532, TS 28.550",
   "type": "object",
   "additionalProperties": false,
   "properties": {

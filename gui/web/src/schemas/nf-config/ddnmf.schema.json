@@ -4,6 +4,8 @@
   "title": "ddnmf",
   "description": "Nearby discovery",
   "x-group": "Exposure and verticals",
+  "x-name": "5G Direct Discovery Name Management Function",
+  "x-spec": "TS 23.304, TS 24.554",
   "type": "object",
   "additionalProperties": false,
   "properties": {

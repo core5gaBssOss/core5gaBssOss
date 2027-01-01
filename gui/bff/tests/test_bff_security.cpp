@@ -1388,6 +1388,40 @@ TEST_F(Console, ShowsADatabaseAsItsAdministratorSeesItButNoRowOfIt) {
     EXPECT_EQ(other.dump().find("s3cr3t"), std::string::npos);
 }
 
+TEST_F(Console, ShowsHowHardADatabaseWorksAndWhatWouldMakeItBetter) {
+    begin("smsc", "s-1", {{"database_url", db.bff_url()}});
+    const std::string path = "/api/nodes/smsc/databases/database_url";
+    const auto first = get(path + "/pulse", eng_);
+    const auto second = get(path + "/pulse", eng_);
+    for (const auto& [name, count] : first.at("counters").items())
+        EXPECT_GE(second.at("counters").at(name).get<double>(), count.get<double>()) << name;
+    EXPECT_GE(second.at("at").get<std::int64_t>(), first.at("at").get<std::int64_t>());
+    EXPECT_GT(second.at("now").at("connections").get<int>(), 0);
+
+    const auto load = get(path + "/load", eng_);
+    EXPECT_TRUE(load.at("server").at("leads").get<bool>());
+    const auto& tables = load.at("tables");
+    EXPECT_TRUE(std::ranges::any_of(
+                    tables, [](const json& t) { return t.at("name") == "iam.audit_event"; }) ||
+                tables.size() > 5);
+    for (const auto* list : {"unused", "double", "broken", "missing"})
+        EXPECT_TRUE(load.at("indexes").at(list).is_array()) << list;
+    EXPECT_TRUE(load.at("statements").at("list").is_array());
+    for (const auto& i : load.at("improvements"))
+        EXPECT_FALSE(i.at("how").get<std::string>().empty());
+    get(path + "/load", li_, 403);
+
+    const auto all = get("/api/databases", eng_).at("databases");
+    EXPECT_TRUE(std::ranges::any_of(
+        all, [](const json& d) { return std::ranges::count(d.at("usedBy"), json("smsc")) == 1; }));
+    EXPECT_TRUE(std::ranges::none_of(all, [](const json& d) {
+        return std::ranges::any_of(
+            d.at("usedBy"), [](const json& n) { return n.get<std::string>().starts_with("li-"); });
+    }));
+    EXPECT_EQ(all.dump().find("s3cr3t"), std::string::npos);
+    get("/api/databases", session_for("sub-agent-a", "terminal-shop-a"), 403);
+}
+
 TEST_F(Console, ShowsWhatRunsAndLawfulInterceptionOnlyToItsOwnEngineers) {
     const auto row = [](const json& view, const std::string& node) {
         for (const auto& n : view.at("nodes")) {

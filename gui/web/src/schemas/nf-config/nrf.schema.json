@@ -4,6 +4,8 @@
   "title": "nrf",
   "description": "Repository: knows every network function",
   "x-group": "Core network",
+  "x-name": "Network Repository Function",
+  "x-spec": "TS 23.501, TS 29.510",
   "type": "object",
   "additionalProperties": false,
   "properties": {

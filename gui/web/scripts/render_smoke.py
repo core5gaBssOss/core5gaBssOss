@@ -98,6 +98,21 @@ API = {
                       "from": "default", "takesEffect": "at once", "waitsForRestart": False}],
         "sessions": [{"login": "udr", "program": "udr-1", "from": "172.30.0.9", "state": "idle", "since": "2026-12-30T08:00:00+00:00",
                       "transactionSince": None, "waitsFor": "Client", "blockedBy": 0}]},
+    "/api/databases": {"databases": [  # ADR-1069
+        {"node": "udr", "setting": "database_url", "kind": "PostgreSQL", "host": "postgres-udr", "port": 5432, "name": "udr", "user": "udr",
+         "usedBy": ["udr"]},
+        {"node": "chf", "setting": "cdr_event_bus_brokers", "kind": "Kafka", "host": "kafka-1:29092", "port": 0, "name": "chf.cdr", "user": "",
+         "usedBy": ["chf"]}]},
+    "/api/nodes/udr/databases/database_url/load": {
+        "kind": "PostgreSQL", "waits": [], "indexes": {},
+        "blocked": [{"login": "udr", "program": "udr-1", "seconds": 4.2, "by": "udr-2"}],
+        "tables": [{"name": "udr.am_data", "bytes": 41943040, "rows": 100000, "fullReads": 2, "rowsReadInFull": 200000, "readByIndex": 900,
+                    "written": 18, "changed": 6, "changedInPlace": 3, "deadRows": 12, "fromMemoryPercent": 99.1}],
+        "statements": {"on": True, "list": [
+            {"text": "SELECT * FROM udr.am_data WHERE ue_id = $1", "login": "udr", "calls": 900, "totalMs": 450, "meanMs": 0.5, "mostMs": 3,
+             "rows": 900, "fromMemoryPercent": 99, "temporaryBytes": 0, "sharePercent": 90}]},
+        "improvements": [{"level": "medium", "what": "Table udr.am_data has many dead rows", "why": "They take space.", "how": "Clean it up.",
+                          "statement": "VACUUM (ANALYZE) udr.am_data;"}]},
     "/api/nodes/udr/databases/database_url/tables/udr.am_data": {
         "about": "Access data", "columns": [{"name": "ue_id", "type": "text", "required": True, "default": None, "about": "The SUPI", "key": True}],
         "indexes": [{"name": "am_data_pkey", "definition": "CREATE UNIQUE INDEX ...", "unique": True, "valid": True, "bytes": 1048576, "used": 900}],
@@ -121,6 +136,29 @@ API = {
         {"product": "Family Circle", "productOfferingId": "p", "name": "data", "unit": "octets", "left": 12.5e9,
          "held": 512e6, "until": "2027-01-29T12:00:00Z", "leftForThisMember": 2e9}],
 }
+
+
+PULSES = [0]
+
+
+def pulse(path):
+    """Counters that grow by 100 in each five seconds, as the server tells them (ADR-1069)."""
+    PULSES[0] += 1
+    n = PULSES[0]
+    at = 1798780000000 + 5000 * n
+    if "event_bus" in path:
+        return {"kind": "Kafka", "at": at, "counters": {"written": 100 * n, "read": 50 * n}, "now": {"behind": 50 * n, "answerMs": 4.0},
+                "brokers": [{"id": 1, "name": "kafka-1:29092", "controls": True, "leads": 6}],
+                "topics": [{"name": "chf.cdr", "own": True, "partitions": 6, "copies": 3, "withoutLeader": 0, "copiesMissing": 2,
+                            "written": 100 * n, "held": 100 * n, "settings": {"retention.ms": "604800000", "min.insync.replicas": "2"}}],
+                "groups": [{"name": "analytics", "state": "Stable", "readers": 2, "behind": 4321, "partitions": 6,
+                            "topics": [{"name": "chf.cdr", "behind": 4321}], "members": [{"program": "reader-1", "from": "/172.30.0.7"}]}],
+                "improvements": [{"level": "high", "what": "Topic chf.cdr: 2 of 6 partitions miss a copy", "why": "w", "how": "h"}]}
+    return {"at": at, "counters": {k: 100 * n for k in (
+                "transactions", "rolledBack", "rowsRead", "rowsAdded", "rowsChanged", "rowsDeleted", "blocksFromMemory", "blocksFromDisk",
+                "temporaryBytes", "deadlocks", "busyMs", "logBytes")},
+            "now": {"connections": 41, "connectionsMost": 200, "active": 2, "waiting": 1, "idleInTransaction": 0,
+                    "longestStatementSeconds": 4.2, "longestTransactionSeconds": 5}}
 
 
 TEMPLATES = json.loads((Path(__file__).parents[1] / "src/schemas/product-templates.json").read_text())["templates"]
@@ -373,6 +411,8 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
                     return route.fulfill(status=202, content_type="application/json", body="{}")
                 if path == "/api/nodes":
                     next_report()
+                if path.endswith("/pulse"):
+                    return route.fulfill(status=200, content_type="application/json", body=json.dumps(pulse(path)))
                 body = shipped(path.rsplit("/", 1)[1]) if path.startswith("/api/config/") else API.get(path)
                 if body is None and path.startswith("/api/nodes/"):  # a function without anything of its own
                     body = {"databases": [], "editable": True, "history": []}
@@ -396,14 +436,27 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
         page.wait_for_selector("text=connections answer")
         for state, count in (("Running", len(SCHEMAS) - 4), ("Needs attention", 2), ("Down", 1), ("Not started", 1)):
             page.locator("a.tile", has_text=state).get_by_text(str(count), exact=True).wait_for()
+        for block in ("Access and sessions", "Policy, 2 of 2 running", "Databases and event bus"):  # the block diagram
+            page.locator(f".blocks a[aria-label*='{block}']").first.wait_for()
         page.locator("a.tile", has_text="Down").click()
         page.locator("a.card", has_text="SMSC").wait_for()
         page.goto("https://oam.test/#/nf/udr")
         page.wait_for_selector("text=Changed settings take effect with a restart.")
+        page.wait_for_selector(".full-name:has-text('Unified Data Repository')")
+        page.wait_for_selector(".full-name:has-text('TS 29.504')")
+        page.locator(".blocks a[aria-label*='UDM']").wait_for()
         page.goto("https://oam.test/#/nf/udr/databases")
         page.wait_for_selector("td:has-text('postgres-udr:5432')")
         page.wait_for_selector("td:has-text('Answers in 0.8 ms')")
-        page.get_by_role("button", name="Tables and server").click()
+        page.get_by_role("button", name="Tables and load").click()
+        page.locator(".tile", has_text="Connections").get_by_text("41 / 200").wait_for()
+        page.locator(".tile", has_text="Transactions").get_by_text("20.0").wait_for(timeout=12_000)  # 100 in five seconds
+        page.wait_for_selector("td:has-text('udr-2')")
+        page.get_by_role("tab", name="Statements").click()
+        page.wait_for_selector("text=WHERE ue_id = $1")
+        page.get_by_role("tab", name="Improvements").click()
+        page.wait_for_selector("text=VACUUM (ANALYZE) udr.am_data;")
+        page.get_by_role("tab", name="Tables").click()
         page.get_by_role("button", name="Open table udr.am_data").click()
         for text in ("The SUPI", "PRIMARY KEY (ue_id)", "40.0 MB", "select, insert"):
             page.wait_for_selector(f"td:has-text('{text}')")
@@ -419,6 +472,16 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
             problems.append("a setting that nobody changed is shown at first")
         page.get_by_role("button", name="Change address", exact=True).click()
         page.wait_for_selector("text=New password (empty: it stays)")
+        go(page, "Databases and event bus")
+        page.get_by_role("row", name="chf.cdr").get_by_role("link", name="Open").click()
+        page.locator(".tile", has_text="Missing copies").get_by_text("2", exact=True).wait_for()
+        page.get_by_role("tab", name="Topics").click()
+        page.wait_for_selector("td:has-text('7.0 days')")
+        page.get_by_role("tab", name="Readers").click()
+        page.wait_for_selector("td:has-text('chf.cdr: 4,321')")
+        page.get_by_role("tab", name="Improvements").click()
+        page.wait_for_selector("text=2 of 6 partitions miss a copy")
+        page.goto("https://oam.test/#/nf/udr")
         menu(page, problems)
         change(page, posted, problems)
         page.goto("https://oam.test/#/overview")

@@ -4,6 +4,8 @@
   "title": "mmsc",
   "description": "Multimedia messages",
   "x-group": "Voice and messages",
+  "x-name": "Multimedia Messaging Service Centre",
+  "x-spec": "TS 32.270",
   "type": "object",
   "additionalProperties": false,
   "properties": {

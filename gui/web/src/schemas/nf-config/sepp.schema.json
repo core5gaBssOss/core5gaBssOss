@@ -4,6 +4,8 @@
   "title": "sepp",
   "description": "Roaming security edge",
   "x-group": "Core network",
+  "x-name": "Security Edge Protection Proxy",
+  "x-spec": "TS 33.501, TS 29.573",
   "type": "object",
   "additionalProperties": false,
   "properties": {

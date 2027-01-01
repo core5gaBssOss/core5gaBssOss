@@ -4,6 +4,8 @@
   "title": "easdf",
   "description": "Edge DNS",
   "x-group": "Core network",
+  "x-name": "Edge Application Server Discovery Function",
+  "x-spec": "TS 23.548, TS 29.556",
   "type": "object",
   "additionalProperties": false,
   "properties": {

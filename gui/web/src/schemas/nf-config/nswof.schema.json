@@ -4,6 +4,8 @@
   "title": "nswof",
   "description": "Wi-Fi offload",
   "x-group": "Wi-Fi and fixed access",
+  "x-name": "Non-Seamless WLAN Offload Function",
+  "x-spec": "TS 33.501, TS 29.509",
   "type": "object",
   "additionalProperties": false,
   "properties": {

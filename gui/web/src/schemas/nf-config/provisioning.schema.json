@@ -4,6 +4,8 @@
   "title": "provisioning",
   "description": "Orders and activation",
   "x-group": "Charging and business",
+  "x-name": "Product ordering and activation",
+  "x-spec": "TMF622",
   "type": "object",
   "additionalProperties": false,
   "properties": {

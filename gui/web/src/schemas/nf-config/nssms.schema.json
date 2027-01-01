@@ -4,6 +4,8 @@
   "title": "nssms",
   "description": "Slice subnet management",
   "x-group": "Management",
+  "x-name": "Network slice subnet management",
+  "x-spec": "TS 28.531, TS 28.541",
   "type": "object",
   "additionalProperties": false,
   "properties": {

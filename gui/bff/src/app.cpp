@@ -22,7 +22,9 @@
 #include <vector>
 
 #include "bff.hpp"
+#include "database_load.hpp"
 #include "database_view.hpp"
+#include "event_bus_view.hpp"
 #include "nf_config/databases.hpp"
 #include "nf_config/node_agent.hpp"
 #include "products.hpp"
@@ -269,6 +271,20 @@ const Collection kCatalog[] = {
 // permissions of their own.
 bool is_li(const std::string& node) {
     return node.starts_with("li-");
+}
+// What a function keeps its data in, and the event bus that it uses.
+std::vector<nf_config::Database> stores_of(const json& settings) {
+    auto all = nf_config::databases_of(settings);
+    std::ranges::move(event_buses_of(settings), std::back_inserter(all));
+    return all;
+}
+json shown(const nf_config::Database& db) {
+    return {{"setting", db.setting},
+            {"kind", db.kind},
+            {"host", db.host},
+            {"port", db.port},
+            {"name", db.name},
+            {"user", db.user}};
 }
 const char* read_permission(const std::string& node) {
     return is_li(node) ? "li_config:read" : "nf_config:read";
@@ -1417,14 +1433,8 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                          if (!now)
                              return c.deny(perm, 404, "unknown component");
                          json out = json::array();
-                         for (const auto& db : nf_config::databases_of(now->content)) {
-                             out.push_back({{"setting", db.setting},
-                                            {"kind", db.kind},
-                                            {"host", db.host},
-                                            {"port", db.port},
-                                            {"name", db.name},
-                                            {"user", db.user}});
-                         }
+                         for (const auto& db : stores_of(now->content))
+                             out.push_back(shown(db));
                          c.audit(perm, "ALLOWED", 200, {}, "databases/" + node);
                          return json_resp(
                              200,
@@ -1435,45 +1445,90 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                                   {"databases", out}});
                      }));
 
-    // ADR-1068: a database as its administrator sees it. Read only, and never a row of a table.
-    const auto look = [](Ctx& c, const std::string& table) {
+    // ADR-1069: each database and event bus once, with the functions that use it.
+    server.add_route(
+        "GET", "/api/databases", api(d, "/api/databases", "nf_config:read", [](Ctx& c) {
+            constexpr const char* kPerm = "nf_config:read";
+            if (!c.d.iam.allowed_anywhere(c.who.user_id, kPerm))
+                return c.deny(kPerm, 403, "missing permission", "databases");
+            const bool li = c.d.iam.allowed_anywhere(c.who.user_id, "li_config:read");
+            std::map<std::string, json> found;
+            for (const auto& node : c.d.configs.components()) {
+                if (is_li(node) && !li)
+                    continue;
+                const auto now = c.d.configs.current(node);
+                if (!now)
+                    continue;
+                for (const auto& db : stores_of(now->content)) {
+                    auto& one = found[db.kind + " " + db.host + " " + std::to_string(db.port) +
+                                      " " + (db.kind == "Kafka" ? "" : db.name)];
+                    if (one.is_null()) {
+                        one = shown(db);
+                        one["node"] = node;
+                        one["usedBy"] = json::array();
+                    }
+                    if (one["usedBy"].empty() || one["usedBy"].back() != node)
+                        one["usedBy"].push_back(node);
+                }
+            }
+            json out = json::array();
+            for (auto& [_, one] : found)
+                out.push_back(std::move(one));
+            c.audit(kPerm, "ALLOWED", 200, {}, "databases");
+            return json_resp(200, json{{"databases", std::move(out)}});
+        }));
+
+    // ADR-1068: a database as its administrator sees it, and ADR-1069: how hard it works. Read
+    // only, and never a row of a table nor a message.
+    const auto look = [](Ctx& c, const std::string& part, const std::string& table) {
         const auto& node = c.req.path_params.at("node");
         const auto& setting = c.req.path_params.at("setting");
-        const auto what = "database/" + node + "/" + setting + (table.empty() ? "" : "/" + table);
+        const auto what = "database/" + node + "/" + setting + (part.empty() ? "" : "/" + part) +
+                          (table.empty() ? "" : "/" + table);
         const auto* const perm = read_permission(node);
         if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
             return c.deny(perm, 403, "missing permission", what);
         const auto now = c.d.configs.current(node);
-        const auto all =
-            now ? nf_config::databases_of(now->content) : std::vector<nf_config::Database>{};
+        const auto all = now ? stores_of(now->content) : std::vector<nf_config::Database>{};
         const auto it = std::ranges::find(all, setting, &nf_config::Database::setting);
         if (it == all.end())
             return c.deny(perm, 404, "no such database", what);
+        const auto& own = c.d.config.own_database_url;
         try {
-            auto out = table.empty()
-                           ? database_overview(*it, now->content, c.d.config.own_database_url)
-                           : database_table(*it, now->content, c.d.config.own_database_url, table);
+            json out;
+            if (it->kind == "Kafka") {
+                if (part != "tables")
+                    out = event_bus_overview(*it);
+            } else if (part == "pulse") {
+                out = database_pulse(*it, now->content, own);
+            } else if (part == "load") {
+                out = database_load(*it, now->content, own);
+            } else if (part == "tables") {
+                out = database_table(*it, now->content, own, table);
+            } else {
+                out = database_overview(*it, now->content, own);
+            }
             if (out.is_null())
                 return c.deny(perm, 404, "no such table", what);
-            c.audit(perm, "ALLOWED", 200, {}, what);
+            // An open chart asks every few seconds; that is in the access log only.
+            if (part != "pulse")
+                c.audit(perm, "ALLOWED", 200, {}, what);
             return json_resp(200, out);
         } catch (const DatabaseUnavailable& e) {
             c.audit(perm, "ERROR", 502, e.what(), what);
             return problem(502, "Bad Gateway", e.what());
         }
     };
-    server.add_route(
-        "GET",
-        "/api/nodes/{node}/databases/{setting}",
-        api(d, "/api/nodes/{node}/databases/{setting}", "nf_config:read", [look](Ctx& c) {
-            return look(c, "");
-        }));
-    server.add_route("GET",
-                     "/api/nodes/{node}/databases/{setting}/tables/{table}",
-                     api(d,
-                         "/api/nodes/{node}/databases/{setting}/tables/{table}",
-                         "nf_config:read",
-                         [look](Ctx& c) { return look(c, c.req.path_params.at("table")); }));
+    const auto add_look = [&](const char* path, const char* part) {
+        server.add_route(
+            "GET", path, api(d, path, "nf_config:read", [look, part = std::string(part)](Ctx& c) {
+                return look(c, part, part == "tables" ? c.req.path_params.at("table") : "");
+            }));
+    };
+    add_look("/api/nodes/{node}/databases/{setting}", "");
+    add_look("/api/nodes/{node}/databases/{setting}/pulse", "pulse");
+    add_look("/api/nodes/{node}/databases/{setting}/load", "load");
+    add_look("/api/nodes/{node}/databases/{setting}/tables/{table}", "tables");
 
     // Another address, database, user or password of one database of a node.
     server.add_route("POST",

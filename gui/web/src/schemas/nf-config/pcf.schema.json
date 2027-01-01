@@ -4,6 +4,8 @@
   "title": "pcf",
   "description": "Policy",
   "x-group": "Core network",
+  "x-name": "Policy Control Function",
+  "x-spec": "TS 23.503, TS 29.512",
   "type": "object",
   "additionalProperties": false,
   "properties": {

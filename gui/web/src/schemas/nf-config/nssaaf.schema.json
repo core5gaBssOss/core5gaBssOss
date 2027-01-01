@@ -4,6 +4,8 @@
   "title": "nssaaf",
   "description": "Slice-specific authentication",
   "x-group": "Core network",
+  "x-name": "Network Slice-specific and SNPN Authentication and Authorization Function",
+  "x-spec": "TS 23.501, TS 29.526",
   "type": "object",
   "additionalProperties": false,
   "properties": {

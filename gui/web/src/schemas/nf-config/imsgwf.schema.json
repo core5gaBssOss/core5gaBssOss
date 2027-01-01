@@ -4,6 +4,8 @@
   "title": "imsgwf",
   "description": "Voice charging gateway",
   "x-group": "Voice and messages",
+  "x-name": "IMS Gateway Function",
+  "x-spec": "TS 32.260, TS 32.299",
   "type": "object",
   "additionalProperties": false,
   "properties": {

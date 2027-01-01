@@ -4,6 +4,8 @@
   "title": "udsf",
   "description": "Unstructured data store",
   "x-group": "Core network",
+  "x-name": "Unstructured Data Storage Function",
+  "x-spec": "TS 23.501, TS 29.598",
   "type": "object",
   "additionalProperties": false,
   "properties": {

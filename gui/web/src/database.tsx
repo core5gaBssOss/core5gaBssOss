@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 
 import { call } from './api';
+import { Improvements, Performance, Statements, useLoad, usePulse } from './load';
 
 interface Table {
   schema: string;
@@ -58,7 +59,7 @@ interface Detail {
   partitions: { name: string; holds: string | null; rows: number | null; bytes: number | null }[];
 }
 
-const number = (n: unknown) => (typeof n === 'number' ? n.toLocaleString('en') : '-');
+export const number = (n: unknown) => (typeof n === 'number' ? n.toLocaleString('en') : '-');
 export const size = (n: unknown): string => {
   if (typeof n !== 'number') return '-';
   const units = ['B', 'kB', 'MB', 'GB', 'TB'];
@@ -70,11 +71,11 @@ export const size = (n: unknown): string => {
   }
   return `${i === 0 || v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 };
-const when = (t: unknown) => (typeof t === 'string' ? new Date(t).toLocaleString() : '-');
-const problem = (body: unknown, status: number) => String((body as { detail?: string } | null)?.detail ?? `HTTP ${status}`);
+export const when = (t: unknown) => (typeof t === 'string' ? new Date(t).toLocaleString() : '-');
+export const problem = (body: unknown, status: number) => String((body as { detail?: string } | null)?.detail ?? `HTTP ${status}`);
 
 /** A technical name that may go to the next line after an underscore or a dot, and nowhere else. */
-const Name = ({ of }: { of: string }) => (
+export const Name = ({ of }: { of: string }) => (
   <>
     {of.split(/(?<=[_.])/).map((part, i) => (
       <Fragment key={i}>
@@ -85,7 +86,7 @@ const Name = ({ of }: { of: string }) => (
   </>
 );
 
-function Grid({ heads, children }: { heads: string[]; children: ReactNode }) {
+export function Grid({ heads, children }: { heads: string[]; children: ReactNode }) {
   return (
     <div className="scroll">
       <table>
@@ -104,12 +105,12 @@ function Grid({ heads, children }: { heads: string[]; children: ReactNode }) {
   );
 }
 
-const TABS = ['Tables', 'Server', 'Sessions', 'Server settings'] as const;
+const TABS = ['Performance', 'Statements', 'Improvements', 'Tables', 'Sessions', 'Server', 'Server settings'] as const;
 
 export function DatabaseAdministration({ node, setting, name, login }: { node: string; setting: string; name: string; login: string }) {
   const [view, setView] = useState<View | null>(null);
   const [failed, setFailed] = useState('');
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Tables');
+  const [tab, setTab] = useState<(typeof TABS)[number]>('Performance');
   const [asked, setAsked] = useState(0);
   const path = `/api/nodes/${node}/databases/${setting}`;
   useEffect(() => {
@@ -124,6 +125,9 @@ export function DatabaseAdministration({ node, setting, name, login }: { node: s
       wanted = false;
     };
   }, [path, asked]);
+  const pulse = usePulse(path);
+  const load = useLoad(path, asked);
+  const urgent = load.view?.improvements.filter((i) => i.level !== 'low').length ?? 0;
   return (
     <section className="database" aria-label={`Database ${name}`}>
       <h3>Database {name}</h3>
@@ -136,11 +140,15 @@ export function DatabaseAdministration({ node, setting, name, login }: { node: s
               {TABS.filter((t) => t !== 'Sessions' || view.sessions.length > 0).map((t) => (
                 <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'primary' : ''} onClick={() => setTab(t)}>
                   {t}
+                  {t === 'Improvements' && urgent > 0 && <b className="bad">{urgent}</b>}
                 </button>
               ))}
             </span>
             <button onClick={() => setAsked((n) => n + 1)}>Refresh</button>
           </div>
+          {tab === 'Performance' && <Performance kind={view.kind} pulse={pulse} load={load} />}
+          {tab === 'Statements' && <Statements load={load} />}
+          {tab === 'Improvements' && <Improvements load={load} />}
           {tab === 'Tables' && <Tables view={view} path={path} login={login} />}
           {tab === 'Server' && <Server view={view} />}
           {tab === 'Sessions' && <Sessions rows={view.sessions} />}

@@ -4,6 +4,8 @@
   "title": "smsf",
   "description": "SMS over NAS",
   "x-group": "Voice and messages",
+  "x-name": "Short Message Service Function",
+  "x-spec": "TS 23.540, TS 29.540",
   "type": "object",
   "additionalProperties": false,
   "properties": {

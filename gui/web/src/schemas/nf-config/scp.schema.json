@@ -4,6 +4,8 @@
   "title": "scp",
   "description": "Service communication proxy",
   "x-group": "Core network",
+  "x-name": "Service Communication Proxy",
+  "x-spec": "TS 23.501, TS 29.500",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "nssf",
   "description": "Network slice selection",
   "x-group": "Core network",
+  "x-name": "Network Slice Selection Function",
+  "x-spec": "TS 23.501, TS 29.531",
   "type": "object",
   "additionalProperties": false,
   "properties": {

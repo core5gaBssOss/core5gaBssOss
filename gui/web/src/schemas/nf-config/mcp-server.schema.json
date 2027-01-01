@@ -4,6 +4,8 @@
   "title": "mcp-server",
   "description": "Assistant access",
   "x-group": "Management",
+  "x-name": "Model Context Protocol server",
+  "x-spec": "MCP",
   "type": "object",
   "additionalProperties": false,
   "properties": {

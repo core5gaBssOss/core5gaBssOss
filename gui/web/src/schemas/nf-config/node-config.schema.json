@@ -4,6 +4,8 @@
   "title": "node-config",
   "description": "Settings of all nodes",
   "x-group": "Management",
+  "x-name": "Node configuration service",
+  "x-spec": "",
   "type": "object",
   "additionalProperties": false,
   "properties": {

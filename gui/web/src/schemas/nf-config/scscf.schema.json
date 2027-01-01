@@ -4,6 +4,8 @@
   "title": "scscf",
   "description": "Serving call control",
   "x-group": "Voice and messages",
+  "x-name": "Serving Call Session Control Function",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {

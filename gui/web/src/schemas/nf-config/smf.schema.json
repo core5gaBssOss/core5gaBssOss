@@ -4,6 +4,8 @@
   "title": "smf",
   "description": "Session management",
   "x-group": "Core network",
+  "x-name": "Session Management Function",
+  "x-spec": "TS 23.501, TS 29.502",
   "type": "object",
   "additionalProperties": false,
   "properties": {

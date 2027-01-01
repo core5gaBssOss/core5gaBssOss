@@ -4,6 +4,8 @@
   "title": "bsf",
   "description": "Session binding",
   "x-group": "Core network",
+  "x-name": "Binding Support Function",
+  "x-spec": "TS 23.501, TS 29.521",
   "type": "object",
   "additionalProperties": false,
   "properties": {

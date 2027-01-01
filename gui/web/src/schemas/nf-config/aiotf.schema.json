@@ -4,6 +4,8 @@
   "title": "aiotf",
   "description": "Ambient IoT function",
   "x-group": "Exposure and verticals",
+  "x-name": "Ambient IoT Function",
+  "x-spec": "TS 23.369, TS 29.569",
   "type": "object",
   "additionalProperties": false,
   "properties": {

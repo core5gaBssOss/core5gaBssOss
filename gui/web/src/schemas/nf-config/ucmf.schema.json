@@ -4,6 +4,8 @@
   "title": "ucmf",
   "description": "Radio capability store",
   "x-group": "Core network",
+  "x-name": "UE radio Capability Management Function",
+  "x-spec": "TS 23.501, TS 29.673",
   "type": "object",
   "additionalProperties": false,
   "properties": {

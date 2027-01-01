@@ -4,6 +4,8 @@
   "title": "aanf",
   "description": "AKMA anchor",
   "x-group": "Core network",
+  "x-name": "AKMA Anchor Function",
+  "x-spec": "TS 33.535, TS 29.535",
   "type": "object",
   "additionalProperties": false,
   "properties": {

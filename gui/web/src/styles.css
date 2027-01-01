@@ -231,3 +231,38 @@ main.login h1 { margin: 24px 0 4px; font-size: 1.3rem; }
 
 /* A narrow screen: the bar may take two lines. */
 @media (max-width: 700px) { .topbar { flex-wrap: wrap; justify-content: flex-end; } }
+
+/* ---- databases and event bus (ADR-1069) ---- */
+.database .columns.three { margin-bottom: 18px; }
+.database .panel h3 { font-size: 0.95rem; }
+.database [role='tab'] .bad { margin-left: 7px; }
+.statement summary { cursor: pointer; font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
+.statement pre { white-space: pre-wrap; max-width: 760px; }
+.one-database .database > h3 { display: none; }
+.database .tile > span { font-size: 0.92rem; }
+.share .bar { display: block; background: var(--raised); width: 84px; height: 6px; margin: 4px 0 0 auto; }
+.improvement { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); }
+.improvement p { margin: 4px 0; }
+.improvement pre { margin: 8px 0 0; white-space: pre-wrap; }
+@media (max-width: 700px) { .improvement { grid-template-columns: 1fr; } }
+
+/* ---- block diagrams ---- */
+.system { margin-top: 16px; }
+.blocks { display: block; width: 100%; min-width: 760px; max-width: 1180px; height: auto; margin: 0 auto; }
+.blocks rect { fill: var(--raised); stroke: var(--field); stroke-width: 1; }
+.blocks .outside rect { fill: none; stroke-dasharray: 5 4; }
+.blocks text { fill: var(--muted); font-size: 12px; }
+.blocks .name { fill: var(--text); font-size: 13px; font-weight: 600; }
+.blocks .wire { fill: none; stroke: var(--silver, var(--muted)); stroke-width: 1.5; }
+.blocks .point { font-size: 11px; }
+.blocks a { text-decoration: none; }
+.blocks a:hover rect:first-of-type, .blocks a:focus-visible rect:first-of-type { stroke: var(--accent); stroke-width: 2; }
+.blocks rect.edge { stroke: none; }
+.blocks .edge.running { fill: var(--good-mark); }
+.blocks .edge.attention { fill: var(--warn-mark); }
+.blocks .edge.down { fill: var(--bad-mark); }
+.blocks .edge.never { fill: var(--idle-mark); }
+.blocks .centre rect { fill: var(--fill); stroke: none; }
+.blocks .centre .name { fill: var(--on-accent); font-size: 15px; }
+.heading .full-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--text); font-size: 1.05rem; }
+.card em { color: var(--muted); font-size: 0.8rem; font-style: normal; }

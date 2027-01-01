@@ -4,6 +4,8 @@
   "title": "akma-af",
   "description": "AKMA application",
   "x-group": "Exposure and verticals",
+  "x-name": "AKMA Application Function",
+  "x-spec": "TS 33.535, TS 29.535",
   "type": "object",
   "additionalProperties": false,
   "properties": {

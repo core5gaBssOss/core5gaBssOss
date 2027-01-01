@@ -4,6 +4,8 @@
   "title": "product-catalog",
   "description": "Products and prices",
   "x-group": "Charging and business",
+  "x-name": "Product Catalog Management",
+  "x-spec": "TMF620",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -4,6 +4,8 @@
   "title": "gmlc",
   "description": "Location gateway",
   "x-group": "Core network",
+  "x-name": "Gateway Mobile Location Centre",
+  "x-spec": "TS 23.273, TS 29.515",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -152,6 +152,7 @@ def value_schema(value, path: str, review: list[str]) -> dict:
 
 
 OVERLAY = Path(__file__).with_name("overlay-nf-config.json")
+HERE = Path(__file__).resolve().parent
 HELP = Path(__file__).with_name("setting-help.txt")  # what a setting does, where the overlay has no title
 
 
@@ -253,10 +254,28 @@ NODES = {
 }
 
 
+def specified(name: str) -> dict:
+    """The full name and the specifications of a function. None is from memory: each is in hand."""
+    lines = (HERE / "function-names.txt").read_text().splitlines()
+    rest = dict(line.split(" = ", 1) for line in lines if " = " in line and line[0] != "#").get(name)
+    if rest is None:
+        raise SystemExit(f"{name}: give its full name in function-names.txt")
+    full, _, specs = rest.partition(" | ")
+    root = HERE.parents[1]
+    in_hand = (root / "specs/3gpp/MANIFEST.tsv").read_text() + " ".join(p.name for p in (root / "specs/5G_APIs-REL-19").glob("TS*.yaml"))
+    for spec in specs.split(", "):
+        number = re.fullmatch(r"TS (\d\d)\.(\d{3})", spec)
+        if not number or f"{number[1]}.{number[2]}" in in_hand or f"TS{number[1]}{number[2]}_" in in_hand:
+            continue
+        if not any(spec in p.read_text(errors="replace") for p in (root / "nfs" / name).rglob("*.cpp")):
+            raise SystemExit(f"{name}: {spec} is neither in specs/ nor in its sources")
+    return {"x-name": full, "x-spec": "" if specs == "own" else specs}
+
+
 def described(name: str) -> dict:
     for group, nodes in NODES.items():
         if name in nodes:
-            return {"description": nodes[name], "x-group": group}
+            return {"description": nodes[name], "x-group": group, **specified(name)}
     raise SystemExit(f"{name}: give it a name in NODES of {Path(__file__).name}")
 
 

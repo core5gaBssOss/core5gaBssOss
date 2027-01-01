@@ -4,6 +4,8 @@
   "title": "vae",
   "description": "Vehicles",
   "x-group": "Exposure and verticals",
+  "x-name": "V2X Application Enabler server",
+  "x-spec": "TS 23.286, TS 29.486",
   "type": "object",
   "additionalProperties": false,
   "properties": {

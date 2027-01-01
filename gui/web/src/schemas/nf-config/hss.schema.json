@@ -4,6 +4,8 @@
   "title": "hss",
   "description": "Voice subscribers",
   "x-group": "Voice and messages",
+  "x-name": "Home Subscriber Server",
+  "x-spec": "TS 23.632, TS 29.562",
   "type": "object",
   "additionalProperties": false,
   "properties": {

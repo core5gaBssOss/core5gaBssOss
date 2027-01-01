@@ -4,6 +4,8 @@
   "title": "ausf",
   "description": "Authentication server",
   "x-group": "Core network",
+  "x-name": "Authentication Server Function",
+  "x-spec": "TS 33.501, TS 29.509",
   "type": "object",
   "additionalProperties": false,
   "properties": {

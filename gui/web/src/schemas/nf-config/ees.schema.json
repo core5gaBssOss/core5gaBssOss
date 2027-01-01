@@ -4,6 +4,8 @@
   "title": "ees",
   "description": "Edge enabler server",
   "x-group": "Exposure and verticals",
+  "x-name": "Edge Enabler Server",
+  "x-spec": "TS 23.558, TS 29.558",
   "type": "object",
   "additionalProperties": false,
   "properties": {

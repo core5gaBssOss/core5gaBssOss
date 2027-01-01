@@ -4,6 +4,8 @@
   "title": "nsacf",
   "description": "Network slice admission",
   "x-group": "Core network",
+  "x-name": "Network Slice Admission Control Function",
+  "x-spec": "TS 23.501, TS 29.536",
   "type": "object",
   "additionalProperties": false,
   "properties": {

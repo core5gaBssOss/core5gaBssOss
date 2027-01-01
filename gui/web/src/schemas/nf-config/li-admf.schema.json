@@ -4,6 +4,8 @@
   "title": "li-admf",
   "description": "Administration",
   "x-group": "Lawful interception",
+  "x-name": "LI Administration Function",
+  "x-spec": "TS 33.127, TS 33.128",
   "type": "object",
   "additionalProperties": false,
   "properties": {

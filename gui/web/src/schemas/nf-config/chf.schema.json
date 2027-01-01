@@ -4,6 +4,8 @@
   "title": "chf",
   "description": "Charging",
   "x-group": "Charging and business",
+  "x-name": "Charging Function",
+  "x-spec": "TS 32.290, TS 32.291",
   "type": "object",
   "additionalProperties": false,
   "properties": {
