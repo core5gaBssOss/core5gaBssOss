@@ -932,6 +932,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1069](decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md) The console shows the load of databases and of the event bus, the system as blocks, and full names
 - [1070](decisions/ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md) The scope of version 0.7.0: the business side as a product of its own
 - [1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md) A shared balance also pays for a postpaid member, and the bill leaves that out
+- [1072](decisions/ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md) Packages that end at the same moment are renewed together
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

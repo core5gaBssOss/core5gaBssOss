@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <memory>
 #include <nf_config/pg_pool.hpp>
 #include <optional>
@@ -70,8 +71,8 @@ public:
     nlohmann::json included(const std::string& supi);
 
     // ADR-0986: the products whose time is over. The UDR is written, so the SMF ends the open
-    // sessions and the next ones have the price of what is left. Returns how many are done; the
-    // others are tried again at the next call.
+    // sessions and the next ones have the price of what is left. Returns how many steps are done;
+    // the others are tried again at the next call. ADR-1072: renewals first.
     std::size_t end_expired_products();
 
     // ADR-0987: how much of a company's shared balance a department or an employee may spend. Our
@@ -137,8 +138,20 @@ private:
                     const std::string& action,
                     const std::string& offering,
                     const nlohmann::json& sharing);
-    // ADR-1006: ends a product, and buys it again when that was wanted and can be paid.
-    void end_or_renew(const std::string& purchase);
+    struct Ended {
+        std::string product;
+        bool overdue = false; // for a day
+        ProvisionResult who;
+    };
+    // TellOfRenewal: renewed, and the UDR has not heard of it (`networkToTell`).
+    enum class Step { Renew, TellOfRenewal, End };
+    std::vector<Ended> products_to(Step step, std::size_t most);
+    bool with_the_customer(const Ended& one, const std::function<void()>& work);
+    // ADR-1006: buys a product again. Refused: it cannot be paid, or is not sold any more.
+    enum class Renewal { Done, Refused, TryAgain };
+    Renewal renew(const std::string& purchase);
+    void do_not_renew(const std::string& purchase);
+    std::size_t ending_workers_; // half of the connections; the orders have the others
     tl::expected<nlohmann::json, std::string> change_udr(const ProvisionResult& r,
                                                          const std::string& action);
     bool task_done(const std::string& task_id);

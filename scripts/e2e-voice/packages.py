@@ -320,7 +320,7 @@ class Play(ip.Play):
     def next_month(self, before):
         """Paid and filled again, and free again."""
         self.money["owner"] -= 0 if self.postpaid else self.package["eur"]
-        end = time.time() + 90
+        end = time.time() + 300  # all packages of a round end at the same moment (ADR-1072)
         while not [x for x in json.loads(self.call("GET", INCLUDED + self.who["owner"], None, "200")[1]) if x["until"] != before]:
             if time.time() > end:  # between the end and the renewal there is no package for some seconds
                 raise ip.Wrong("the package was not renewed")

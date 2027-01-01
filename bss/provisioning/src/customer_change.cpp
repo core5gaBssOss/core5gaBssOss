@@ -4,10 +4,16 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <atomic>
+#include <exception>
 #include <map>
+#include <mutex>
 #include <pqxx/pqxx>
 #include <regex>
 #include <set>
+#include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include "included_amounts.hpp"
@@ -52,6 +58,11 @@ std::string event_reason(const std::string& order_id) {
     return "order " + order_id;
 }
 
+// Why a product cannot be bought again. Anything else that fails is no reason to end it.
+struct NotRenewable : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 // ADR-0986: the price from the balance (prepaid) and the product, in one transaction. What was paid
 // stands with the product; the bill takes it from there.
 template <typename Product>
@@ -63,7 +74,7 @@ void pay_and_add(pqxx::work& t,
                  const json& sharing,
                  const std::string& after = "") { // the product that this one follows
     if (!product.has_value()) {
-        throw std::runtime_error("the product is not sold for a time any more");
+        throw NotRenewable("the product is not sold for a time any more");
     }
     const bool prepaid =
         t.exec("SELECT charging_mode = 'PREPAID' FROM subscriber_mgmt.subscriber WHERE id = $1",
@@ -77,7 +88,7 @@ void pay_and_add(pqxx::work& t,
                    "(remaining_value_amount >= $2::numeric AND remaining_value_unit = $3))",
                    pqxx::params{r.supi, product->price, product->unit});
         if (paid.affected_rows() != 1) {
-            throw std::runtime_error("the balance does not cover the price of the product");
+            throw NotRenewable("the balance does not cover the price of the product");
         }
         t.exec(
             "INSERT INTO balance_mgmt.adjust_balance (id, description, bucket_id, "
@@ -105,6 +116,12 @@ void pay_and_add(pqxx::work& t,
                      (sharing.empty() ? json::object() : json{{"sharing", sharing}}).dump(),
                      after});
     add_included(t, "ps-" + r.order_id, offering, sharing);
+}
+
+void end_purchase(pqxx::work& t, const std::string& purchase) {
+    t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE (id = $1 OR "
+           "characteristics->>'includedOf' = $1) AND status = 'active'",
+           pqxx::params{purchase});
 }
 
 } // namespace
@@ -274,97 +291,203 @@ tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionRes
     return answer(udr_.provision_network(r.supi, now->msisdn, profile, suspended, suspended));
 }
 
-std::size_t ProvisioningStore::end_expired_products() {
-    struct Ended {
-        std::string product;
-        bool overdue = false; // for a day
-        ProvisionResult who;
-    };
-    std::vector<Ended> ended;
+// ADR-1072: `work` for each of `items`, several at a time; an error is the caller's first one.
+template <typename T, typename F>
+static void at_the_same_time(const std::vector<T>& items, std::size_t workers, const F& work) {
+    std::atomic<std::size_t> next{0};
+    std::mutex mutex;
+    std::exception_ptr error;
+    {
+        std::vector<std::jthread> running;
+        for (std::size_t n = 0; n < std::min(workers, items.size()); ++n) {
+            running.emplace_back([&] {
+                try {
+                    for (auto at = next++; at < items.size(); at = next++) {
+                        work(items[at]);
+                    }
+                } catch (...) {
+                    const std::lock_guard lock(mutex);
+                    if (!error) {
+                        error = std::current_exception();
+                    }
+                }
+            });
+        }
+    }
+    if (error) {
+        std::rethrow_exception(error);
+    }
+}
+
+std::vector<ProvisioningStore::Ended> ProvisioningStore::products_to(Step step, std::size_t most) {
+    // ADR-1072: the steps that ask the UDR take customers in any order, so that those it does not
+    // take cannot keep the others waiting.
+    static const std::map<Step, std::string> kWhich{
+        {Step::Renew,
+         "p.end_date < now() - interval '1 day' FROM %s AND p.end_date <= now() AND "
+         "p.characteristics ? 'oneTimePrice' AND coalesce(p.characteristics->'sharing'->'renew' = "
+         "'true'::jsonb, false) ORDER BY p.end_date"},
+        {Step::TellOfRenewal,
+         "p.start_date < now() - interval '1 day' FROM %s AND p.characteristics ? 'networkToTell' "
+         "ORDER BY random()"},
+        {Step::End,
+         "p.end_date < now() - interval '1 day' FROM %s AND p.end_date <= now() AND "
+         "p.characteristics ? 'oneTimePrice' AND NOT coalesce(p.characteristics->'sharing'->"
+         "'renew' = 'true'::jsonb, false) ORDER BY random()"}};
+    std::string which = kWhich.at(step);
+    which.replace(which.find("%s"),
+                  2,
+                  "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.resource r ON "
+                  "r.subscriber_id = p.subscriber_id AND r.resource_type = 'SUPI' AND r.status = "
+                  "'active' WHERE p.status = 'active'");
+    auto lease = charging_->acquire();
+    pqxx::nontransaction n(lease.conn());
+    std::vector<Ended> out;
+    for (const auto& row :
+         n.exec("SELECT p.id, p.subscriber_id, r.resource_value, " + which + " LIMIT $1",
+                pqxx::params{most})) {
+        Ended one{.product = row[0].as<std::string>(), .overdue = row[3].as<bool>(), .who = {}};
+        one.who.subscriber_id = row[1].as<std::string>();
+        one.who.supi = row[2].as<std::string>();
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+// One order of a customer runs after the other. False: another instance did it, or the customer
+// left.
+bool ProvisioningStore::with_the_customer(const Ended& one, const std::function<void()>& work) {
+    auto lock = locks_->acquire();
+    pqxx::work one_at_a_time(lock.conn());
+    one_at_a_time.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                       pqxx::params{one.who.supi});
     {
         auto lease = charging_->acquire();
         pqxx::nontransaction n(lease.conn());
-        for (const auto& row :
-             n.exec("SELECT p.id, p.subscriber_id, r.resource_value, p.end_date < now() - interval "
-                    "'1 day' FROM subscriber_mgmt.product_subscription p JOIN "
-                    "subscriber_mgmt.resource r ON r.subscriber_id = p.subscriber_id AND "
-                    "r.resource_type = 'SUPI' AND r.status = 'active' WHERE p.status = 'active' "
-                    "AND p.end_date <= now() AND p.characteristics ? 'oneTimePrice' ORDER BY "
-                    "p.end_date LIMIT 500")) {
-            Ended one{.product = row[0].as<std::string>(), .overdue = row[3].as<bool>(), .who = {}};
-            one.who.subscriber_id = row[1].as<std::string>();
-            one.who.supi = row[2].as<std::string>();
-            ended.push_back(std::move(one));
+        if (n.exec("SELECT 1 FROM subscriber_mgmt.product_subscription WHERE id = $1 AND status = "
+                   "'active'",
+                   pqxx::params{one.product})
+                .empty()) {
+            return false;
         }
     }
-    std::size_t done = 0;
-    for (const auto& [product, overdue, r] : ended) {
-        auto lock = locks_->acquire();
-        pqxx::work one_at_a_time(lock.conn());
-        one_at_a_time.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                           pqxx::params{r.supi});
-        const auto still_active = [&, &id = product] {
-            auto lease = charging_->acquire();
-            pqxx::nontransaction n(lease.conn());
-            return !n.exec("SELECT 1 FROM subscriber_mgmt.product_subscription WHERE id = $1 AND "
-                           "status = 'active'",
-                           pqxx::params{id})
-                        .empty();
-        };
-        if (!still_active()) {
-            continue; // another instance did it, or the customer left
-        }
-        if (const auto outcome = change_udr(r, "buy"); !outcome.has_value()) {
-            // The CHF grants nothing from it any more. After a day it is closed all the same, so
-            // that customers the UDR does not take cannot fill the list.
-            spdlog::warn("provisioning: the network did not hear of the end of product {} of {}, "
-                         "{}: {}",
-                         product,
-                         r.supi,
-                         overdue ? "given up" : "tried again",
-                         outcome.error());
-            if (!overdue) {
-                continue;
+    work();
+    return true;
+}
+
+std::size_t ProvisioningStore::end_expired_products() {
+    constexpr std::size_t kRenewAtOnce = 1000;
+    constexpr std::size_t kTellAtOnce = 100; // the UDR takes most of the time
+    std::atomic<std::size_t> done{0};
+
+    // ADR-1072: all renewals first, in the database only. Until then a customer has no package and
+    // pays the price of their own product.
+    const auto to_renew = products_to(Step::Renew, kRenewAtOnce);
+    at_the_same_time(to_renew, ending_workers_, [&](const Ended& one) {
+        with_the_customer(one, [&] {
+            switch (renew(one.product)) {
+                case Renewal::Done:
+                    ++done;
+                    break;
+                case Renewal::Refused:
+                    do_not_renew(one.product); // it is ended below
+                    break;
+                case Renewal::TryAgain:
+                    if (one.overdue) {
+                        do_not_renew(one.product);
+                    }
+                    break;
             }
-        }
-        end_or_renew(product);
-        ++done;
+        });
+    });
+    if (to_renew.size() == kRenewAtOnce && done > 0) {
+        return done; // there are more; the network can wait for them
     }
+
+    // Writes the UDR, so that the SMF ends the open sessions. False: to be tried again.
+    const auto told = [this](const Ended& one, const char* what) {
+        const auto outcome = change_udr(one.who, "buy");
+        if (!outcome.has_value()) {
+            spdlog::warn("provisioning: the network did not hear of the {} of product {} of {}, "
+                         "{}: {}",
+                         what,
+                         one.product,
+                         one.who.supi,
+                         one.overdue ? "given up" : "tried again",
+                         outcome.error());
+        }
+        return outcome.has_value() || one.overdue;
+    };
+
+    // Sessions that began between the end and the renewal go on at the price they have until the
+    // SMF ends them. The package is there whether the UDR hears of it or not.
+    at_the_same_time(
+        products_to(Step::TellOfRenewal, kTellAtOnce), ending_workers_, [&](const Ended& one) {
+            with_the_customer(one, [&] {
+                if (told(one, "renewal")) {
+                    auto lease = charging_->acquire();
+                    pqxx::work t(lease.conn());
+                    t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = "
+                           "characteristics - 'networkToTell' WHERE id = $1",
+                           pqxx::params{one.product});
+                    t.commit();
+                    ++done;
+                }
+            });
+        });
+
+    // The CHF grants nothing from an ended product any more. After a day it is closed even if the
+    // UDR did not hear of it.
+    at_the_same_time(products_to(Step::End, kTellAtOnce), ending_workers_, [&](const Ended& one) {
+        with_the_customer(one, [&] {
+            if (told(one, "end")) {
+                auto lease = charging_->acquire();
+                pqxx::work t(lease.conn());
+                end_purchase(t, one.product);
+                t.commit();
+                ++done;
+            }
+        });
+    });
     return done;
 }
 
-void ProvisioningStore::end_or_renew(const std::string& purchase) {
-    const auto end = [&purchase](pqxx::work& t) {
-        t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE (id = $1 "
-               "OR characteristics->>'includedOf' = $1) AND status = 'active'",
-               pqxx::params{purchase});
-    };
-    std::string offering;
-    json sharing;
-    ProvisionResult r;
-    std::string account;
-    {
-        auto lease = charging_->acquire();
-        pqxx::nontransaction n(lease.conn());
-        const auto row =
-            n.exec("SELECT p.product_offering_id, coalesce(p.characteristics->'sharing', "
-                   "'{}')::text, p.subscriber_id, p.account_id, s.status, (SELECT resource_value "
-                   "FROM subscriber_mgmt.resource WHERE subscriber_id = s.id AND resource_type = "
-                   "'SUPI' AND status = 'active' LIMIT 1) FROM "
-                   "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.subscriber s ON "
-                   "s.id = p.subscriber_id WHERE p.id = $1",
-                   pqxx::params{purchase})
-                .one_row();
-        offering = row[0].as<std::string>();
-        sharing = json::parse(row[1].as<std::string>());
-        r.subscriber_id = row[2].as<std::string>();
-        account = row[3].as<std::string>();
-        r.supi = row[5].as<std::string>("");
-        if (row[4].as<std::string>() != "active") {
-            sharing["renew"] = false;
+void ProvisioningStore::do_not_renew(const std::string& purchase) {
+    auto lease = charging_->acquire();
+    pqxx::work t(lease.conn());
+    t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = "
+           "jsonb_set(characteristics, '{sharing,renew}', 'false') WHERE id = $1",
+           pqxx::params{purchase});
+    t.commit();
+}
+
+ProvisioningStore::Renewal ProvisioningStore::renew(const std::string& purchase) {
+    try {
+        ProvisionResult r;
+        std::string offering;
+        std::string account;
+        json sharing;
+        {
+            auto lease = charging_->acquire();
+            pqxx::nontransaction n(lease.conn());
+            const auto row =
+                n.exec("SELECT p.product_offering_id, coalesce(p.characteristics->'sharing', "
+                       "'{}')::text, p.subscriber_id, p.account_id, s.status, (SELECT "
+                       "resource_value FROM subscriber_mgmt.resource WHERE subscriber_id = s.id "
+                       "AND resource_type = 'SUPI' AND status = 'active' LIMIT 1) FROM "
+                       "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.subscriber s "
+                       "ON s.id = p.subscriber_id WHERE p.id = $1",
+                       pqxx::params{purchase})
+                    .one_row();
+            offering = row[0].as<std::string>();
+            sharing = json::parse(row[1].as<std::string>());
+            r.subscriber_id = row[2].as<std::string>();
+            account = row[3].as<std::string>();
+            r.supi = row[5].as<std::string>("");
+            if (row[4].as<std::string>() != "active" || r.supi.empty()) {
+                return Renewal::Refused;
+            }
         }
-    }
-    if (sharing.value("renew", false) && !r.supi.empty()) {
         // ps-ord-<key>, ps-ord-<key>.r2, ps-ord-<key>.r3, ...
         const int number = sharing.value("number", 1) + 1;
         const auto first = sharing.value("first", purchase.substr(3));
@@ -372,21 +495,22 @@ void ProvisioningStore::end_or_renew(const std::string& purchase) {
         sharing["number"] = number;
         sharing["first"] = first;
         const auto product = timed_product(offering);
-        try {
-            auto lease = charging_->acquire();
-            pqxx::work t(lease.conn());
-            pay_and_add(t, r, account, offering, product, sharing, purchase);
-            end(t);
-            t.commit();
-            return;
-        } catch (const std::exception& e) {
-            spdlog::warn("provisioning: the product {} is not renewed: {}", purchase, e.what());
-        }
+        auto lease = charging_->acquire();
+        pqxx::work t(lease.conn());
+        pay_and_add(t, r, account, offering, product, sharing, purchase);
+        end_purchase(t, purchase);
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = characteristics "
+               "|| '{\"networkToTell\": true}' WHERE id = $1",
+               pqxx::params{"ps-" + r.order_id});
+        t.commit();
+        return Renewal::Done;
+    } catch (const NotRenewable& e) {
+        spdlog::warn("provisioning: the product {} is not renewed: {}", purchase, e.what());
+        return Renewal::Refused;
+    } catch (const std::exception& e) { // the database or its connections, not the customer
+        spdlog::warn("provisioning: the renewal of {} is tried again: {}", purchase, e.what());
+        return Renewal::TryAgain;
     }
-    auto lease = charging_->acquire();
-    pqxx::work t(lease.conn());
-    end(t);
-    t.commit();
 }
 
 ProvisionResult ProvisioningStore::change_customer(const json& request) {
