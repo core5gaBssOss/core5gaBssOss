@@ -7,6 +7,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
 
 #include <chrono>
 #include <condition_variable>
@@ -90,6 +91,9 @@ private:
 class CustomerOrders : public ::testing::Test {
 protected:
     void SetUp() override {
+        // spdlog comes from vcpkg without -fsanitize=thread, so TSan does not see that its registry
+        // is made once. Make it before the store's threads log (the program does it in main()).
+        spdlog::default_logger();
         try {
             pqxx::connection c(charging_);
             pqxx::work t(c);

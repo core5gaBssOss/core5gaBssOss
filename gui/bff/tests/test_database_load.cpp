@@ -7,6 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__SANITIZE_THREAD__)
+#define EVENT_BUS_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define EVENT_BUS_TSAN 1
+#endif
+#endif
+
 using namespace oam_gui_bff;
 using nlohmann::json;
 
@@ -98,6 +106,11 @@ TEST(EventBus, IsFoundInTheSettingsOnlyWhenItIsUsed) {
 }
 
 TEST(EventBus, SaysWhenItDoesNotAnswer) {
+#ifdef EVENT_BUS_TSAN
+    // librdkafka's broker threads are C11 thrd_create threads, which TSan does not see: the first
+    // allocation in one crashes (ADR-0364). Skipped, not passed, as the MFAF tests.
+    GTEST_SKIP() << "librdkafka's threads are invisible to ThreadSanitizer";
+#endif
     nf_config::Database bus;
     bus.host = "127.0.0.1:1";
     EXPECT_THROW(event_bus_overview(bus), DatabaseUnavailable);
@@ -106,6 +119,9 @@ TEST(EventBus, SaysWhenItDoesNotAnswer) {
 // With TEST_KAFKA_BROKERS only: the topic "console.test" has 3 messages in 2 partitions, and the
 // group "console-group" has read 1 of them.
 TEST(EventBus, CountsMessagesAndHowFarAReaderIsBehind) {
+#ifdef EVENT_BUS_TSAN
+    GTEST_SKIP() << "librdkafka's threads are invisible to ThreadSanitizer";
+#endif
     const auto* const brokers = std::getenv("TEST_KAFKA_BROKERS");
     if (brokers == nullptr)
         GTEST_SKIP() << "TEST_KAFKA_BROKERS not set";
