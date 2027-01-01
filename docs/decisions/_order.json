@@ -967,7 +967,8 @@
   "ADR-1074-an-application-server-hears-which-phones-have-an.md",
   "ADR-1075-the-installed-version-is-in-the-database-and-on-every-screen.md",
   "ADR-1076-edge-sites-tell-each-other-the-common-server-of-a-group.md",
-  "ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md"
+  "ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md",
+  "ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md"
  ],
  "split_commit": "0530e4f"
 }

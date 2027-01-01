@@ -163,6 +163,8 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **Details of a move, new in v0.6.0** (ADR-1077): `ees_tests` `Ees.TheNextServerHearsTheDetailsOfAMove`, `Ees.TheServerInTheCloudHearsWhichEesAPhoneHad` and `EesCloud.*`. With two edge servers: a phone starts a move with an expected time, and the next server hears it.
 
+**A full site sheds load, new in v0.6.0** (ADR-1078): `adaes_tests`. With two edge servers, an ECS and an ADAES: set `max_connections` of the data network, put more phones on the site, and the share above the limit moves to the other site; the analytics show the new load. Below the limit nothing moves.
+
 **Know your players, new in v0.6.0** (ADR-1074): `ees_tests` `EesClientNews.*` and `Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt`. A server hears of phones with its application and of no other application; a provider that is not allowed gets nothing; the charges are checked to the cent.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.

@@ -47,13 +47,13 @@ fi
 # postgres-chf: the databases chart (ADR-1030), with the etcd of node-config.
 # capif: these publish their APIs there and get their credential from it, installed or not (ADR-0994).
 also=()
-for nf in "${NFS[@]}"; do case "${nf}" in nef | uae | vae | ees | ecs) also=(capif) ;; esac; done
+for nf in "${NFS[@]}"; do case "${nf}" in nef | uae | vae | ees | ecs | adaes) also=(capif) ;; esac; done
 "${REPO_ROOT}/scripts/gen-lab-pki.sh" nrf node-config postgres-chf "${also[@]}" "${NFS[@]}" >&2
 
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
 # The NFs on the lab Valkey; must match VALKEY_NFS in scripts/gen-lab-pki.sh.
-is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf | ucmf | cbcf | ees | ecs | uae | vae | ddnmf | nssms | nsms) return 0 ;; esac; return 1; }
+is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf | ucmf | cbcf | ees | ecs | adaes | uae | vae | ddnmf | nssms | nsms) return 0 ;; esac; return 1; }
 
 for nf in "${NFS[@]}"; do
     cat <<EOF
@@ -139,7 +139,7 @@ EOF
         echo "  capif-token-private.pem: $(b64 "${CERTS_DIR}/capif-token/private.pem")"
     fi
     # ADR-0994: what an API provider domain of CAPIF is given by the operator of the CCF.
-    case "${nf}" in nef | uae | vae | ees | ecs)
+    case "${nf}" in nef | uae | vae | ees | ecs | adaes)
         for f in ccf-ca.crt trust-bundle.pem token-public.pem credential.jwt; do
             need "${CERTS_DIR}/capif-provider/${f}"
             echo "  capif-provider-${f}: $(b64 "${CERTS_DIR}/capif-provider/${f}")"

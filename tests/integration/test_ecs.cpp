@@ -23,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include "overload.hpp"
 #include "partners.hpp"
 #include "provisioning.hpp"
 #include "spawn_guard.hpp"
@@ -646,6 +647,19 @@ TEST_F(Ecs, AGroupHasOneServerWhoeverChoosesFirst) {
 // ADR-1045. The partner's server is played by `other`.
 constexpr const char* kPartner = "6c9e5f3a-1d2b-4c8e-9a10-000000001032";
 constexpr const char* kPartnerSubscriptions = "/eecs-esp/v1/subscriptions";
+
+// ADR-1078
+TEST(EcsOverload, TheShareThatHasToMove) {
+    EXPECT_EQ(ecs::relocation_ratio(10, 0), 0) << "no limit";
+    EXPECT_EQ(ecs::relocation_ratio(10, 10), 0);
+    EXPECT_EQ(ecs::relocation_ratio(4, 2), 50);
+    EXPECT_EQ(ecs::relocation_ratio(3, 2), 34) << "33 percent would leave too many";
+    const auto edn = [](int most) { return json{{"dnn", "edge1"}, {"max_connections", most}}; };
+    EXPECT_TRUE(ecs::parse_edns(json::array({edn(5)})).has_value());
+    EXPECT_FALSE(ecs::parse_edns(json::array({edn(-1)})).has_value());
+    EXPECT_FALSE(ecs::parse_edns(json::array({edn(5), edn(6)})).has_value())
+        << "which of them counts?";
+}
 
 TEST(EcsPartners, WhatAnAgreementSays) {
     const auto parsed = ecs::parse_partners(json::parse(R"([

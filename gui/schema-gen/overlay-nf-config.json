@@ -6564,6 +6564,40 @@
     }
    }
   },
+  "overload": {
+   "source": "nfs/ees/src/overload.cpp",
+   "schema": {
+    "type": "object",
+    "title": "When the data network of this site has too many applications",
+    "additionalProperties": false,
+    "required": [
+     "enabled",
+     "dnn"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Move applications to other sites when the ECS says so"
+     },
+     "dnn": {
+      "type": "string",
+      "title": "Name of this site's data network, as at the ECS"
+     }
+    }
+   }
+  },
+  "load_consumers": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Who may hear how many phones and applications are here (NF instance IDs); empty: everybody with a token",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
   "peer_ees": {
    "source": "nfs/ees/src/contexts.cpp",
    "schema": {
@@ -6997,6 +7031,11 @@
          }
         }
        }
+      },
+      "max_connections": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "Most applications in use at the same time; above it, some move to other sites (0: no limit)"
       }
      }
     }
@@ -7140,12 +7179,173 @@
     }
    }
   },
+  "edge_load": {
+   "source": "nfs/ecs/src/overload.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Load of the data networks with edge servers",
+    "additionalProperties": false,
+    "required": [
+     "adaes_base_url",
+     "report_seconds",
+     "pause_seconds"
+    ],
+    "properties": {
+     "adaes_base_url": {
+      "type": "string",
+      "pattern": "^$|^https://[^/ ]+(/[^ ]*)?$",
+      "title": "Address of the analytics server (ADAES); empty: the load is not followed"
+     },
+     "report_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Seconds between two looks at the load"
+     },
+     "pause_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Seconds without another warning, so that the moves show in the load; longer than the window of the analytics server"
+     }
+    }
+   }
+  },
   "max_common_servers": {
    "source": "nfs/ecs/src/main.cpp",
    "schema": {
     "type": "integer",
     "minimum": 1,
     "title": "Most common servers of application groups"
+   }
+  }
+ },
+ "adaes": {
+  "self_base_url": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that application servers, edge servers and the ECS reach this ADAES at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the subscriptions and the collected data"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"adaes\""
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription (s)"
+   }
+  },
+  "consumers": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "NF instance IDs that may use this server; empty: every one with a token",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "collection_period_seconds": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Seconds between two reports of an edge site"
+   }
+  },
+  "statistics_window_seconds": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Seconds that the statistics are of; not less than one report"
+   }
+  },
+  "edge_sites": {
+   "source": "nfs/adaes/src/edge_load.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Edge sites whose load is collected",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "ees_id",
+      "base_url",
+      "dnn"
+     ],
+     "properties": {
+      "ees_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "EES ID of its server"
+      },
+      "base_url": {
+       "type": "string",
+       "pattern": "^https://[^/ ]+(/[^ ]*)?$",
+       "title": "Address of its server"
+      },
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network name"
+      },
+      "dnais": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Access points (DNAI) of the site",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    }
    }
   }
  },

@@ -3,7 +3,7 @@
   "pc3a_port": 7846,
   "pc3a_threads": 16,
   "pc3a_max_connections": 1000,
-  "advertised_ipv4": "172.30.0.25",
+  "advertised_ipv4": "172.30.0.26",
   "metrics_bind_address": "0.0.0.0:9556",
   "nrf_base_url": "https://nrf:7777",
   "advertised_fqdn": "ddnmf.5gc.mnc070.mcc999.3gppnetwork.org",

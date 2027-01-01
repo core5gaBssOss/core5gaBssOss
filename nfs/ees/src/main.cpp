@@ -55,6 +55,8 @@
 #include "TS24558_Eees_ACREvents.hpp"
 #include "TS24558_Eees_AppContextRelocation.hpp"
 #include "TS24558_Eees_EASInformationProvisioning.hpp"
+#include "TS29549_SS_ADCCF_DataCollection.hpp"
+#include "TS29558_Eecs_ACREvents.hpp"
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "TS29558_Eees_ACRManagementEvent.hpp"
 #include "TS29558_Eees_ACRParameterInformation.hpp"
@@ -78,9 +80,11 @@
 #include "group_servers.hpp"
 #include "identities.hpp"
 #include "influences.hpp"
+#include "load_reports.hpp"
 #include "moves.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "overload.hpp"
 #include "places.hpp"
 #include "qos_sessions.hpp"
 #include "registrations.hpp"
@@ -125,6 +129,8 @@ constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
 constexpr const char* kMoveStatus = "/eees-acrstatus-update/v1/request-acrupdate";
 constexpr const char* kMoveDetails = "/eees-acr-param/v1/send-acrparamsinfo";
 constexpr const char* kWatches = "/eees-easdiscovery/v1/subscriptions";
+constexpr const char* kLoad = "/ss-adccf-dc/v1/subscriptions";
+constexpr const char* kOverloadCallback = "/ees-callback/v1/overload";
 constexpr const char* kCallback = "/ees-callback/v1/monitoring";
 
 sbi_core::http2::TlsConfig ees_tls() {
@@ -285,6 +291,14 @@ int main() {
     if (const char* url = std::getenv("EES_ECS_BASE_URL"); url != nullptr) {
         ecs_settings->base_url = url;
     }
+    const auto overload = ees::parse_overload(nf_config::require<json>(config, "overload"));
+    if (!overload.has_value() || (overload->enabled && !ecs_settings->enabled)) { // ADR-1078
+        spdlog::critical("ees: the setting overload cannot be used: {}",
+                         overload.has_value() ? "it needs the ECS" : overload.error());
+        return 1;
+    }
+    // Who may hear how many phones and applications are here. Empty: everybody with a token.
+    const auto load_consumers = nf_config::require<std::set<std::string>>(config, "load_consumers");
     auto peers = ees::parse_peers(nf_config::require<json>(config, "peer_ees"));
     if (!peers.has_value()) {
         spdlog::critical("ees: the setting peer_ees cannot be used: {}", peers.error());
@@ -341,6 +355,7 @@ int main() {
     std::unique_ptr<ees::Influences> influences;
     std::unique_ptr<ue_tracking::Resources> bindings;
     std::unique_ptr<ees::CommonServers> common_servers; // none without an ECS
+    std::unique_ptr<ue_tracking::Resources> load_listeners;
     std::unique_ptr<ue_tracking::Resources> group_places;
     std::unique_ptr<ees::GroupServers> group_servers; // without an ECS, when there are peers
     try {
@@ -386,6 +401,7 @@ int main() {
         phone_events =
             std::make_unique<ue_tracking::Resources>(*state.map("phone-events"), most_watches);
         server_events = std::make_unique<ue_tracking::Resources>(*state.map("server-events"), most);
+        load_listeners = std::make_unique<ue_tracking::Resources>(*state.map("load"), most);
         place_watches =
             std::make_unique<ue_tracking::Resources>(*state.map("places"), most_watches);
         places = std::make_unique<ees::Places>(*place_watches);
@@ -1233,6 +1249,34 @@ int main() {
         }
     };
 
+    // Moves an application to the next site. `request`: ueId, and acId when it is known.
+    const auto move_to_next = [&](const std::string& id,
+                                  const ees::Client& moving,
+                                  const Registration& source,
+                                  const json& request) {
+        const auto ue_id = request.at("ueId").get<std::string>();
+        const auto eas_id = source.profile.at("easId").get<std::string>();
+        const auto next = contexts->next_server(ecs_settings->base_url, eas_id, ue_id);
+        ees::PhoneNews news{
+            .ue_id = ue_id,
+            .eas_id = eas_id,
+            .ac_id = request.value("acId", ""),
+            .event = "ACR_COMPLETE",
+            .content = {{"acrStatus", {{"acrRes", false}, {"failReason", "OTHER"}}}}};
+        if (!next.has_value()) {
+            moves->tell_phone(std::move(news)); // it stays where it is
+            return;
+        }
+        news.event = "TARGET_INFORMATION";
+        news.content = {{"trgtInfo", {{"trgetEASInfo", {{"eas", next->server}}}}}};
+        moves->tell_phone(std::move(news));
+        auto start = request;
+        start["tEasEndpoint"] = next->server.at("endPt");
+        moves->tell_server(
+            source.owner, eas_id, started_or_stopped(start, "tEasEndpoint", "ACT_START"));
+        give_context(next->ees_id, id, moving, ue_id, next->server.at("endPt"));
+    };
+
     // Eees_AppContextRelocation_Determine, TS 24.558 5.5.2.2.2: this EES finds the next server and
     // moves the application (TS 23.558 8.8.2.5).
     server.add_route("POST", std::string(kMoves) + "/determine", [&](const Request& req) {
@@ -1284,27 +1328,7 @@ int main() {
                                                                     : not_charged());
         }
         moves->later([&, id = client_id, moving = *client, source = *source, request] {
-            const auto ue_id = request.at("ueId").get<std::string>();
-            const auto eas_id = source.profile.at("easId").get<std::string>();
-            const auto next = contexts->next_server(ecs_settings->base_url, eas_id, ue_id);
-            ees::PhoneNews news{
-                .ue_id = ue_id,
-                .eas_id = eas_id,
-                .ac_id = request.value("acId", ""),
-                .event = "ACR_COMPLETE",
-                .content = {{"acrStatus", {{"acrRes", false}, {"failReason", "OTHER"}}}}};
-            if (!next.has_value()) {
-                moves->tell_phone(std::move(news)); // it stays where it is
-                return;
-            }
-            news.event = "TARGET_INFORMATION";
-            news.content = {{"trgtInfo", {{"trgetEASInfo", {{"eas", next->server}}}}}};
-            moves->tell_phone(std::move(news));
-            auto start = request;
-            start["tEasEndpoint"] = next->server.at("endPt");
-            moves->tell_server(
-                source.owner, eas_id, started_or_stopped(start, "tEasEndpoint", "ACT_START"));
-            give_context(next->ees_id, id, moving, ue_id, next->server.at("endPt"));
+            move_to_next(id, moving, source, request);
         });
         charging.after(event, 204);
         Response done;
@@ -2836,6 +2860,163 @@ int main() {
         }
         return counted("unsubscribe", std::move(resp));
     });
+    // SS_ADCCF_DataCollection, TS 29.549 7.10.13: an ADAES hears how much this EES has to do.
+    const auto load_representation = [](const json& kept) { return kept.at("content"); };
+    const auto check_load = [&](const Request& req,
+                                const json& wanted) -> tl::expected<json, Response> {
+        if (!load_consumers.empty() && !load_consumers.contains(req.token_sub)) {
+            return tl::make_unexpected(not_theirs("the caller may not hear the load"));
+        }
+        if (const auto error = ees::load_subscription_error(wanted)) {
+            return tl::make_unexpected(wrong(*error, "MANDATORY_IE_INCORRECT"));
+        }
+        auto content = wanted;
+        content.erase("imReport");
+        const auto granted_time = std::min(
+            std::chrono::seconds(content.value("duration", watch_longest.count())), watch_longest);
+        if (granted_time.count() < 1) {
+            return tl::make_unexpected(wrong("duration is too short", "OPTIONAL_IE_INCORRECT"));
+        }
+        content["duration"] = granted_time.count();
+        if (content.contains("suppFeat")) {
+            content["suppFeat"] = "0";
+        }
+        return json{{"owner", req.token_sub},
+                    {"content", content},
+                    {"expires",
+                     std::chrono::duration_cast<std::chrono::milliseconds>(
+                         (Clock::now() + granted_time).time_since_epoch())
+                         .count()}};
+    };
+    const auto my_load = [&](const Request& req, Response& no) -> std::optional<json> {
+        auto kept = load_listeners->get(req.path_params.at("subscriptionId"));
+        if (!kept.has_value()) {
+            no = not_there("subscription");
+        } else if (kept->at("owner") != req.token_sub) {
+            no = not_theirs("the subscription is of another caller");
+            kept.reset();
+        }
+        return kept;
+    };
+    server.add_route("POST", kLoad, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::DataCollectionSub>(req, no);
+        if (!body.has_value()) {
+            return counted("subscribe load", no);
+        }
+        const auto kept = check_load(req, json(*body));
+        if (!kept.has_value()) {
+            return counted("subscribe load", kept.error());
+        }
+        const auto id = load_listeners->add(*kept);
+        if (!id.has_value()) {
+            return counted("subscribe load",
+                           problem_response(500,
+                                            "Internal Server Error",
+                                            "too many subscriptions",
+                                            "INSUFFICIENT_RESOURCES"));
+        }
+        auto resp = Response::json(201, load_representation(*kept).dump());
+        resp.headers.emplace("location", self_base + kLoad + "/" + *id);
+        return counted("subscribe load", std::move(resp));
+    });
+    const auto one_load = std::string(kLoad) + "/{subscriptionId}";
+    const auto update_load = [&](const Request& req, const json& wanted) {
+        const auto kept = check_load(req, wanted);
+        if (!kept.has_value()) {
+            return kept.error();
+        }
+        return load_listeners->replace(req.path_params.at("subscriptionId"), *kept)
+                   ? Response::json(200, load_representation(*kept).dump())
+                   : not_there("subscription");
+    };
+    server.add_route("GET", one_load, [&](const Request& req) {
+        Response no;
+        const auto kept = my_load(req, no);
+        return counted("read load subscription",
+                       kept.has_value() ? Response::json(200, load_representation(*kept).dump())
+                                        : no);
+    });
+    server.add_route("PUT", one_load, [&](const Request& req) {
+        Response no;
+        if (!my_load(req, no).has_value()) {
+            return counted("update load subscription", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::DataCollectionSub>(req, no);
+        return counted("update load subscription",
+                       body.has_value() ? update_load(req, json(*body)) : no);
+    });
+    server.add_route("PATCH", one_load, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("update load subscription", std::move(*resp));
+        }
+        Response no;
+        const auto kept = my_load(req, no);
+        if (!kept.has_value()) {
+            return counted("update load subscription", no);
+        }
+        const auto patch =
+            sbi_core::http2::parse_json_body<sbi_gen::DataCollectionSubPatch>(req, no);
+        if (!patch.has_value()) {
+            return counted("update load subscription", no);
+        }
+        auto wanted = kept->at("content");
+        wanted.merge_patch(json(*patch));
+        return counted("update load subscription", update_load(req, wanted));
+    });
+    server.add_route("DELETE", one_load, [&](const Request& req) {
+        Response no;
+        if (!my_load(req, no).has_value() ||
+            !load_listeners->remove(req.path_params.at("subscriptionId"))) {
+            return counted("unsubscribe load", no);
+        }
+        Response done;
+        done.status = 204;
+        return counted("unsubscribe load", std::move(done));
+    });
+
+    // Eecs_ACREvents_Notify, TS 23.558 8.8.3.11, steps 5 and 6. It is the operator's own wish and
+    // no service to a provider: it is not charged.
+    const auto overload_key = sbi_core::generate_uuid_v4();
+    server.add_route(
+        "POST",
+        std::string(kOverloadCallback) + "/{key}",
+        [&](const Request& req) {
+            if (!overload->enabled || req.path_params.at("key") != overload_key) {
+                return counted("overload", not_there("subscription"));
+            }
+            Response no;
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::AcrEventsNotif>(req, no);
+            if (!body.has_value()) {
+                return counted("overload", no);
+            }
+            const auto movers = ees::choose_movers(clients->all(),
+                                                   registrations->all(),
+                                                   ecs_settings->profile,
+                                                   json(*body).value("relocRatio", 0),
+                                                   Clock::now());
+            spdlog::info("ees: the data network is overloaded, {} applications move",
+                         movers.size());
+            for (const auto& mover : movers) {
+                moves->later([&, mover] {
+                    const auto stored = clients->get(mover.client_id);
+                    const auto source = registrations->get(mover.server_id);
+                    if (!stored.has_value() || !source.has_value()) {
+                        return; // it has left by itself
+                    }
+                    const auto client = ees::client_of(*stored);
+                    move_to_next(mover.client_id,
+                                 client,
+                                 *source,
+                                 {{"ueId", client.content.at("ueId")}, {"acId", mover.ac_id}});
+                });
+            }
+            Response taken;
+            taken.status = 204;
+            return counted("overload", std::move(taken));
+        },
+        sbi_core::http2::RouteAuth::None);
+
     // The reports of the NEF about the phones that are followed.
     server.add_route(
         "POST",
@@ -2888,6 +3069,7 @@ int main() {
               sbi_core::nrf::service_entry(
                   "eees-appclientinformation", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-cea", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("ss-adccf-dc", "v1", "1.0.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-tie", "v1", "1.0.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
@@ -2947,6 +3129,9 @@ int main() {
             }
         }
     });
+    const ees::LoadReports load_reports(*load_listeners, ees_tls(), [&] {
+        return ees::load_of(registrations->all(), clients->all(), Clock::now());
+    });
     std::optional<ees::EcsLink> ecs_link;
     if (ecs_settings->enabled) {
         ecs_link.emplace(*ecs_settings, self_base, nrf_base, instance_id, ees_tls(), [&] {
@@ -2959,6 +3144,19 @@ int main() {
             }
             return json(ids);
         });
+    }
+    std::optional<ees::OverloadWatch> overload_watch;
+    if (overload->enabled) {
+        overload_watch.emplace(
+            ees::OverloadWatch::Settings{
+                .ecs_base = ecs_settings->base_url,
+                .nrf_base = nrf_base,
+                .instance_id = instance_id,
+                .ees_id = ecs_settings->profile.at("eesId").get<std::string>(),
+                .dnn = overload->dnn,
+                .callback = self_base + kOverloadCallback + "/" + overload_key,
+                .lifetime = ecs_settings->lifetime},
+            ees_tls());
     }
     if (capif_exposer) {
         capif_exposer->start(server);

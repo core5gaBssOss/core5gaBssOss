@@ -37,6 +37,10 @@ CREATE TABLE ees.setting (
     providers_set boolean NOT NULL DEFAULT false,
     edge_charging_set boolean NOT NULL DEFAULT false,
     ecs_set boolean NOT NULL DEFAULT false,
+    overload_set boolean NOT NULL DEFAULT false,
+    overload_enabled boolean,
+    overload_dnn text,
+    load_consumers_set boolean NOT NULL DEFAULT false,
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
@@ -214,6 +218,13 @@ CREATE TABLE ees.profile (
 CREATE TABLE ees.app_locs (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES ees.profile(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.load_consumers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)

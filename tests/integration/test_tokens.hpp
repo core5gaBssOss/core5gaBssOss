@@ -18,6 +18,9 @@
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/oauth2_client.hpp"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -82,9 +85,39 @@ send_token_request(const sbi_core::http2::ClientRequest& req) {
     return resp;
 }
 
+// The NRF lists an instance of `nf_type` that offers `service`.
+inline bool is_discovered(const std::string& nf_type, const std::string& service) {
+    sbi_core::http2::ClientRequest ask;
+    ask.method = "POST";
+    ask.url = std::string(kTestNrfBase) + "/oauth2/token";
+    ask.headers.emplace("content-type", "application/x-www-form-urlencoded");
+    ask.body = "grant_type=client_credentials&nfInstanceId=" + std::string(kTestAfInstanceId) +
+               "&scope=nnrf-disc&targetNfType=NRF";
+    const auto token = send_token_request(ask);
+    if (!token.has_value() || token->status != 200) {
+        return false;
+    }
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = std::string(kTestNrfBase) + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type +
+              "&requester-nf-type=AF&service-names=" + service;
+    req.headers.emplace(
+        "authorization",
+        "Bearer " + nlohmann::json::parse(token->body).at("access_token").get<std::string>());
+    const auto resp = test_af_client().send(req);
+    if (!resp.has_value() || resp->status != 200) {
+        return false;
+    }
+    const auto found = nlohmann::json::parse(resp->body).value("nfInstances", nlohmann::json());
+    return std::ranges::any_of(found, [&](const auto& one) {
+        return one.contains("nfServices") || one.contains("nfServiceList");
+    });
+}
+
 // ADR-0499: until an NF's own NFRegister lands the NRF gives nobody a token for its services, so a
 // request that needs it fails although it already listens. True once the NRF issues a token for
-// `scope` of an `nf_type`.
+// `scope` of an `nf_type`. The AFs that tests register give a token for any AF, so of an AF the
+// service itself has to be there.
 inline bool wait_registered(const std::string& nf_type, const std::string& scope) {
     sbi_core::http2::ClientRequest req;
     req.method = "POST";
@@ -95,7 +128,8 @@ inline bool wait_registered(const std::string& nf_type, const std::string& scope
     return wait_until_ready(
         [&] {
             const auto resp = send_token_request(req);
-            return resp.has_value() && resp->status == 200;
+            return resp.has_value() && resp->status == 200 &&
+                   (nf_type != "AF" || is_discovered(nf_type, scope));
         },
         std::chrono::seconds(15));
 }

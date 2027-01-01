@@ -433,6 +433,11 @@
                 }
               }
             }
+          },
+          "max_connections": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Most applications in use at the same time; above it, some move to other sites (0: no limit)"
           }
         }
       },
@@ -559,6 +564,34 @@
         }
       },
       "x-parsed-by": "nfs/ecs/src/partners.cpp"
+    },
+    "edge_load": {
+      "type": "object",
+      "title": "Load of the data networks with edge servers",
+      "additionalProperties": false,
+      "required": [
+        "adaes_base_url",
+        "report_seconds",
+        "pause_seconds"
+      ],
+      "properties": {
+        "adaes_base_url": {
+          "type": "string",
+          "pattern": "^$|^https://[^/ ]+(/[^ ]*)?$",
+          "title": "Address of the analytics server (ADAES); empty: the load is not followed"
+        },
+        "report_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Seconds between two looks at the load"
+        },
+        "pause_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Seconds without another warning, so that the moves show in the load; longer than the window of the analytics server"
+        }
+      },
+      "x-parsed-by": "nfs/ecs/src/overload.cpp"
     },
     "max_common_servers": {
       "type": "integer",
@@ -700,6 +733,7 @@
     "advertised_ipv4",
     "answer_lifetime_seconds",
     "edge_data_networks",
+    "edge_load",
     "max_common_servers",
     "max_registrations",
     "max_subscriptions",

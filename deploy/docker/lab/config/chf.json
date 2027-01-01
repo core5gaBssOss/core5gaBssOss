@@ -1,7 +1,7 @@
 {
   "port": 7784,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.21",
+  "advertised_ipv4": "172.30.0.22",
   "metrics_bind_address": "0.0.0.0:9472",
   "home_plmns": [
     {

@@ -40,6 +40,36 @@ Nearby discovery. 29 settings.
 | `plmn_id` | Network of this function | Identity and addresses | group | `{"mcc": "999", "mnc": "70"}` |
 | `applications` | Apps that may discover, and what | its own entry in the menu | list | `[]` |
 
+## ADAES
+
+Application analytics. 23 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `consumers` | NF instance IDs that may use this server; empty: every one with a token | Behaviour | list | `[]` |
+| `collection_period_seconds` | Seconds between two reports of an edge site | Capacity and timers | whole number, 1 to any | `60` |
+| `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `statistics_window_seconds` | Seconds that the statistics are of; not less than one report | Capacity and timers | whole number, 1 to any | `600` |
+| `subscription_max_lifetime_seconds` | Longest time of a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `self_base_url` | Address that application servers, edge servers and the ECS reach this ADAES at | Connections to other functions | text | `"https://127.0.0.1:7860"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the subscriptions and the collected data | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "adaes" | Databases and state | text | `"adaes"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9566"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7860` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `edge_sites` | Edge sites whose load is collected | its own entry in the menu | list | `[]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## ADM
 
 Ambient IoT device keys. 16 settings.
@@ -162,7 +192,7 @@ API gateway for partners. 28 settings.
 
 ## ECS
 
-Edge configuration server. 28 settings.
+Edge configuration server. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -191,18 +221,20 @@ Edge configuration server. 28 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `edge_data_networks` | Data networks with edge servers, and how a phone connects to them | its own entry in the menu | list | `[]` |
+| `edge_load` | Load of the data networks with edge servers | its own entry in the menu | group | see the screen |
 | `partners` | Edge configuration servers of other providers with an agreement | its own entry in the menu | list | `[]` |
 | `providers` | Which API callers may register the edge servers of a provider; empty: not checked | its own entry in the menu | group | `{}` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## EES
 
-Edge enabler server. 32 settings.
+Edge enabler server. 34 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `client_info_providers` | Providers whose application servers may know which phones have an application for them (empty: nobody) | Behaviour | list | `[]` |
 | `influence_providers` | Providers whose application servers may have phones' traffic led to them at this edge site (empty: nobody) | Behaviour | list | `[]` |
+| `load_consumers` | Who may hear how many phones and applications are here (NF instance IDs); empty: everybody with a token | Behaviour | list | `[]` |
 | `location_providers` | Providers whose application servers may ask where a phone is (empty: nobody) | Behaviour | list | `[]` |
 | `max_discovered` | Most servers in one answer to a phone | Capacity and timers | whole number, 1 to any | `10` |
 | `max_influenced_phones` | Most phones and groups whose traffic one request of a server may lead | Capacity and timers | whole number, 1 to any | `100` |
@@ -230,6 +262,7 @@ Edge enabler server. 32 settings.
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `cloud_servers` | Servers in the cloud that applications go to when no edge site has one | its own entry in the menu | list | `[]` |
 | `ecs` | Register this EES at an Edge Configuration Server, so that phones find it | its own entry in the menu | group | see the screen |
+| `overload` | When the data network of this site has too many applications | its own entry in the menu | group | `{"enabled": false, "dnn": ""}` |
 | `peer_ees` | Other edge sites that phones come from and go to | its own entry in the menu | list | `[]` |
 | `providers` | Which API callers may register the servers of a provider; empty: not checked | its own entry in the menu | group | `{}` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |

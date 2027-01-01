@@ -642,6 +642,21 @@ target_compile_definitions(ecs_tests PRIVATE
 )
 gtest_discover_tests(ecs_tests PROPERTIES TIMEOUT 300)
 
+# ADR-1078: the ADAES with the real nrf, ecs and ees; its state is in Valkey (ADAES_REDIS_URL) or the
+# last tests skip.
+add_executable(adaes_tests test_adaes.cpp)
+target_link_libraries(adaes_tests PRIVATE adaes_core GTest::gtest_main)
+add_dependencies(adaes_tests nrf adaes ecs ees)
+target_compile_definitions(adaes_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    ADAES_PATH="$<TARGET_FILE:adaes>"
+    ECS_PATH="$<TARGET_FILE:ecs>"
+    EES_PATH="$<TARGET_FILE:ees>"
+)
+gtest_discover_tests(adaes_tests PROPERTIES TIMEOUT 300)
+
 # ADR-0972: the UAE server for drones through the real nrf, nef and uae; its subscriptions are in
 # Valkey (UAE_REDIS_URL) or the last tests skip.
 add_executable(uae_tests test_uae.cpp)

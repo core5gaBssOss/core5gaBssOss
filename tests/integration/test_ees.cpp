@@ -36,7 +36,9 @@
 #include "discovery.hpp"
 #include "group_servers.hpp"
 #include "influences.hpp"
+#include "load_reports.hpp"
 #include "moves.hpp"
+#include "overload.hpp"
 #include "places.hpp"
 #include "qos_sessions.hpp"
 #include "registrations.hpp"
@@ -600,6 +602,47 @@ json declaring(const char* type = nullptr) {
         out["reqType"] = type;
     }
     return out;
+}
+
+// ADR-1078
+TEST(EesOverload, OnlyApplicationsThatAnEesMayMoveLeave) {
+    const auto now = ees::Registrations::Clock::now();
+    auto server = kGame;
+    server["svcContSupp"] = {"SOURCE_EES_EXECUTED"};
+    const std::vector<ees::Registrations::Registration> servers{
+        {.id = "s", .owner = "asp", .profile = server, .expires = std::nullopt}};
+    const json here{{"eesId", "here"}, {"svcContSupp", {"SOURCE_EES_EXECUTED"}}};
+    std::map<std::string, json> clients;
+    const auto add = [&](const char* id, bool movable, bool over = false) {
+        ees::Client client{.owner = "phone",
+                           .context_id = id,
+                           .expires = now + std::chrono::seconds(over ? -1 : 60),
+                           .content = {{"eecId", id}, {"ueId", "msisdn-1"}}};
+        if (movable) {
+            client.content["eecSvcContSupp"] = {"SOURCE_EES_EXECUTED"};
+        }
+        client.used["game"] = {{"easId", server["easId"]}, {"endPt", server["endPt"]}};
+        clients[id] = ees::to_json(client);
+    };
+    add("a", false);
+    add("b", true);
+    add("c", true);
+    add("d", true);
+    add("e", true, true);
+    const auto moving = [&](int ratio) {
+        std::string out;
+        for (const auto& one : ees::choose_movers(clients, servers, here, ratio, now)) {
+            out += one.client_id;
+        }
+        return out;
+    };
+    EXPECT_EQ(moving(0), "");
+    EXPECT_EQ(moving(25), "b") << "a quarter of the four that are there";
+    EXPECT_EQ(moving(26), "bc");
+    EXPECT_EQ(moving(100), "bcd") << "the first cannot be moved by this server";
+    EXPECT_EQ(json::parse(ees::load_of(servers, clients, now)),
+              (json{{"eesConn", 4},
+                    {"eas", {{server["easId"], {{"easConn", 4}, {"available", true}}}}}}));
 }
 
 TEST(EesDeclarations, WhatMayBeTogether) {

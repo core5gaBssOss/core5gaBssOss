@@ -64,6 +64,11 @@
       "eecRegConf": false
     }
   },
+  "overload": {
+    "enabled": false,
+    "dnn": ""
+  },
+  "load_consumers": [],
   "capif": {
     "enabled": false,
     "ccf_base_url": "https://capif:7826",

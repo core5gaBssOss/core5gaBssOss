@@ -33,6 +33,11 @@
   "edge_data_networks": [],
   "providers": {},
   "partners": [],
+  "edge_load": {
+    "adaes_base_url": "",
+    "report_seconds": 60,
+    "pause_seconds": 900
+  },
   "max_common_servers": 10000,
   "consumers": [],
   "capif": {

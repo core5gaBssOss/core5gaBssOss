@@ -1,0 +1,9 @@
+apiVersion: v2
+name: adaes
+description: >
+  ADAES (application data analytics enablement server) -- TS 29.549 SS_ADAE_EdgeLoadAnalytics
+  (ADR-1078). Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml
+  (ADR-0513). The subscriptions are in Valkey, which the chart does not provision.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:adaes) use.
+  name: {{ .Values.service.name | default "adaes" }}
+  labels:
+    app.kubernetes.io/name: adaes
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: adaes
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7860
+      targetPort: sbi
+      protocol: TCP
+    - name: metrics
+      port: 9566
+      targetPort: metrics
+      protocol: TCP

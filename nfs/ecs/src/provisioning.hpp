@@ -3,7 +3,9 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <tl/expected.hpp>
 #include <vector>
@@ -24,8 +26,11 @@ struct Edn {
     nlohmann::json snssai;                          // null: none
     nlohmann::json dnais = nlohmann::json::array(); // its EESs are found by them
     nlohmann::json tais = nlohmann::json::array();  // where a phone can reach it; empty: not told
+    std::int64_t most_connections = 0; // of applications; more is an overload; 0: no limit
 };
 tl::expected<std::vector<Edn>, std::string> parse_edns(const nlohmann::json& setting);
+// The data network the server says it is in, else the one that has a DNAI of it, else the first.
+const Edn* network_of(const nlohmann::json& profile, const std::vector<Edn>& edns);
 
 // Where a phone is, as far as it is known.
 struct Place {
@@ -46,7 +51,8 @@ struct Wanted {
     nlohmann::json providers = nlohmann::json::array();   // ecspIds
     std::string satellite;
     std::string dnai;
-    std::string not_ees; // the source server, when a target is looked for
+    std::string not_ees;            // the source server, when a target is looked for
+    std::set<std::string> not_dnns; // data networks that are overloaded, for the same
     Place place;
     nlohmann::json user_location = nlohmann::json::object(); // UserLocation, for a partner
 };

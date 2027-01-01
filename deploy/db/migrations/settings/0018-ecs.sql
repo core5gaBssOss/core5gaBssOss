@@ -31,6 +31,10 @@ CREATE TABLE ecs.setting (
     edge_data_networks_set boolean NOT NULL DEFAULT false,
     providers_set boolean NOT NULL DEFAULT false,
     partners_set boolean NOT NULL DEFAULT false,
+    edge_load_set boolean NOT NULL DEFAULT false,
+    edge_load_adaes_base_url text,
+    edge_load_report_seconds bigint,
+    edge_load_pause_seconds bigint,
     max_common_servers bigint NOT NULL,
     consumers_set boolean NOT NULL DEFAULT false,
     capif_set boolean NOT NULL DEFAULT false,
@@ -125,6 +129,7 @@ CREATE TABLE ecs.edge_data_networks (
     snssai_sd text,
     dnais_set boolean NOT NULL DEFAULT false,
     tais_set boolean NOT NULL DEFAULT false,
+    max_connections bigint,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE ecs.dnais (

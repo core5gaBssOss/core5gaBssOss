@@ -619,6 +619,36 @@
       },
       "x-parsed-by": "nfs/ees/src/ecs_link.cpp"
     },
+    "overload": {
+      "type": "object",
+      "title": "When the data network of this site has too many applications",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "dnn"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Move applications to other sites when the ECS says so"
+        },
+        "dnn": {
+          "type": "string",
+          "title": "Name of this site's data network, as at the ECS"
+        }
+      },
+      "x-parsed-by": "nfs/ees/src/overload.cpp"
+    },
+    "load_consumers": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "Who may hear how many phones and applications are here (NF instance IDs); empty: everybody with a token",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/ees/src/main.cpp"
+    },
     "capif": {
       "type": "object",
       "additionalProperties": false,
@@ -752,6 +782,7 @@
     "nef_base_url",
     "nrf_base_url",
     "oauth2_required",
+    "overload",
     "peer_ees",
     "port",
     "registration_max_lifetime_seconds",

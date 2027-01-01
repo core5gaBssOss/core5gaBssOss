@@ -22,7 +22,7 @@ GC, EDGE, GEN = "TS28541_5GcNrm.yaml", "TS28538_EdgeNrm.yaml", "TS28623_GenericN
 CLASSES = {
     "aanf": "AanfFunction", "adm": "AdmFunction", "aiotf": "AiotfFunction", "amf": "AmfFunction",
     "ausf": "AusfFunction", "bsf": "BsfFunction", "chf": "ChfFunction", "dccf": "DccfFunction",
-    "ddnmf": "DDNMFFunction", "easdf": "EASDFFunction", "ecs": "ECSFunction", "ees": "EESFunction",
+    "ddnmf": "DDNMFFunction", "easdf": "EASDFFunction", "ecs": "ECSFunction", "adaes": "ADAESFunction", "ees": "EESFunction",
     "eir": "NgeirFunction", "gmlc": "GmlcFunction", "lmf": "LmfFunction", "mfaf": "MfafFunction",
     "n3iwf": "N3iwfFunction", "nef": "NefFunction", "nrf": "NrfFunction", "nsacf": "NsacfFunction",
     "nssaaf": "NssaafFunction", "nssf": "NssfFunction", "nwdaf": "NwdafFunction",

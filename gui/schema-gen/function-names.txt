@@ -2,6 +2,7 @@
 # The screens show both. derive_nf_config_schemas.py refuses a function that is not here, and a specification
 # that neither the API files in specs/ nor the sources of the function name.
 aanf = AKMA Anchor Function | TS 33.535, TS 29.535
+adaes = Application Data Analytics Enablement Server | TS 23.436, TS 29.549
 adm = AIoT Data Management | TS 23.369, TS 29.369
 adrf = Analytics Data Repository Function | TS 23.288, TS 29.575
 aiotf = Ambient IoT Function | TS 23.369, TS 29.569

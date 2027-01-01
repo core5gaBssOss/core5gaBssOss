@@ -1,7 +1,7 @@
 {
   "port": 7833,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.14",
+  "advertised_ipv4": "172.30.0.15",
   "metrics_bind_address": "0.0.0.0:9532",
   "nrf_base_url": "https://nrf:7777",
   "advertised_fqdn": "akma-af.5gc.mnc070.mcc999.3gppnetwork.org",

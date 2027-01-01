@@ -28,7 +28,7 @@ const eitherWay = (s: Schema) => new Set((s.oneOf ?? []).map((o) => (o as Schema
 export const isUntyped = (s: Schema): boolean => s.type === undefined && !s.enum && (!s.oneOf || eitherWay(s));
 
 const ACRONYMS = new Set(
-  ('nrf amf smf upf pcf udm udr ausf nssf nef scp sepp chf bsf nwdaf udsf easdf eir nsacf nssaaf lmf gmlc hss ucmf tsctsf aanf ees ecs adrf dccf mfaf ' +
+  ('nrf amf smf upf pcf udm udr ausf nssf nef scp sepp chf bsf nwdaf udsf easdf eir nsacf nssaaf lmf gmlc hss ucmf tsctsf aanf ees ecs adaes adrf dccf mfaf ' +
     'url urls uri tls sbi ngap nas pfcp sip gtp ims plmn plmns tac tacs sst sd dnn dnns id ids ip ipv4 ipv6 tps ttl cdr cdrs li sms smsf mms ai cap db ue ues ' +
     'api af afs aiot uss uas qos sqn suci supi gpsi imei msisdn opc fqdn http n3 n4 n6 n26 mtu dns ma pdu iam oidc poi ne nf nfs supis gpsis').split(' '),
 );

@@ -1,7 +1,7 @@
 {
   "port": 7845,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.30",
+  "advertised_ipv4": "172.30.0.31",
   "metrics_bind_address": "0.0.0.0:9555",
   "nrf_base_url": "https://nrf:7777",
   "advertised_fqdn": "ees.5gc.mnc070.mcc999.3gppnetwork.org",
@@ -64,6 +64,11 @@
       "eecRegConf": false
     }
   },
+  "overload": {
+    "enabled": false,
+    "dnn": ""
+  },
+  "load_consumers": [],
   "capif": {
     "enabled": false,
     "ccf_base_url": "https://capif:7826",

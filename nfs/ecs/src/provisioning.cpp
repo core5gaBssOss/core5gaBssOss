@@ -132,7 +132,8 @@ json info_of(const json& profile, const Wanted& wanted) {
     return out;
 }
 
-// The data network the server says it is in, else the one that has a DNAI of it, else the first.
+} // namespace
+
 const Edn* network_of(const json& profile, const std::vector<Edn>& edns) {
     const auto dnn = profile.value("/ednInfoSets/dnn"_json_pointer, "");
     const auto found = std::ranges::find_if(edns, [&](const Edn& edn) {
@@ -143,8 +144,6 @@ const Edn* network_of(const json& profile, const std::vector<Edn>& edns) {
     }
     return dnn.empty() && !edns.empty() ? &edns.front() : nullptr;
 }
-
-} // namespace
 
 std::optional<std::string> profile_error(const json& profile) {
     if (profile.at("eesId").get<std::string>().empty()) {
@@ -181,14 +180,23 @@ tl::expected<std::vector<Edn>, std::string> parse_edns(const json& setting) {
     try {
         for (const auto& one : setting) {
             for (const auto& [name, unused] : one.items()) {
-                if (name != "dnn" && name != "snssai" && name != "dnais" && name != "tais") {
+                if (name != "dnn" && name != "snssai" && name != "dnais" && name != "tais" &&
+                    name != "max_connections") {
                     return tl::make_unexpected(name + " is not known");
                 }
             }
             Edn edn{.dnn = one.at("dnn").get<std::string>(),
                     .snssai = one.value("snssai", json()),
                     .dnais = one.value("dnais", json::array()),
-                    .tais = one.value("tais", json::array())};
+                    .tais = one.value("tais", json::array()),
+                    .most_connections = one.value("max_connections", std::int64_t{0})};
+            // The ADAES is asked for the load of a DNN as a whole.
+            if (edn.most_connections < 0 ||
+                (edn.most_connections > 0 && std::ranges::any_of(out, [&](const Edn& other) {
+                     return other.dnn == edn.dnn && other.most_connections > 0;
+                 }))) {
+                return tl::make_unexpected(edn.dnn + ": one max_connections, 0 or more");
+            }
             if (edn.dnn.empty() || !edn.dnais.is_array() || !edn.tais.is_array()) {
                 return tl::make_unexpected("a data network needs a dnn, and lists of dnais, tais");
             }
@@ -300,10 +308,14 @@ json edn_configuration(const std::vector<Server>& servers,
                        const std::vector<Edn>& edns,
                        Clock::time_point now,
                        std::chrono::seconds valid) {
+    const auto is_full = [&](const json& profile) {
+        const auto* edn = wanted.not_dnns.empty() ? nullptr : network_of(profile, edns);
+        return edn != nullptr && wanted.not_dnns.contains(edn->dnn);
+    };
     std::vector<const Server*> found;
     for (const auto& server : servers) {
         if ((!server.expires.has_value() || *server.expires > now) &&
-            serves(server.profile, wanted)) {
+            serves(server.profile, wanted) && !is_full(server.profile)) {
             found.push_back(&server);
         }
     }

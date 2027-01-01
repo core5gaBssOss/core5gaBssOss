@@ -970,6 +970,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1075](decisions/ADR-1075-the-installed-version-is-in-the-database-and-on-every-screen.md) The installed version is in the database and on every screen
 - [1076](decisions/ADR-1076-edge-sites-tell-each-other-the-common-server-of-a-group.md) Edge sites tell each other the common server of a group
 - [1077](decisions/ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md) The next server of an application hears the details of its move
+- [1078](decisions/ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md) Edge sites tell their load, and applications leave a site that has too many
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -50,6 +51,7 @@
 #include <utility>
 
 #include "TS24558_Eecs_ServiceProvisioning_grp.hpp"
+#include "TS29558_Eecs_ACREvents.hpp"
 #include "TS29558_Eecs_EASInfoManagement.hpp"
 #include "TS29558_Eecs_ECSDiscovery.hpp"
 #include "TS29558_Eecs_ECSServiceProvisioning.hpp"
@@ -57,6 +59,7 @@
 #include "capif_aef/exposer.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "overload.hpp"
 #include "provisioning.hpp"
 #include "subscriptions.hpp"
 
@@ -86,6 +89,8 @@ constexpr const char* kPartnerRequest = "/eecs-esp/v1/request";
 constexpr const char* kPartnerSubscriptions = "/eecs-esp/v1/subscriptions";
 constexpr const char* kBindings = "/eecs-eim/v1/bindings";
 constexpr const char* kDiscover = "/eecs-ecsdiscovery/v1/ecs-info/discover";
+constexpr const char* kAcrEvents = "/eecs-ae/v1/subscriptions";
+constexpr const char* kLoadCallback = "/ecs-callback/v1/edge-load";
 constexpr const char* kCallback = "/ecs-callback/v1/monitoring";
 constexpr const char* kMergePatch = "application/merge-patch+json";
 
@@ -292,6 +297,14 @@ int main() {
         spdlog::critical("ecs: the settings cannot be used: partners: {}", partners.error());
         return 1;
     }
+    auto edge_load = ecs::parse_overload(nf_config::require<json>(config, "edge_load")); // ADR-1078
+    if (!edge_load.has_value()) {
+        spdlog::critical("ecs: the settings cannot be used: edge_load: {}", edge_load.error());
+        return 1;
+    }
+    if (const char* url = std::getenv("ECS_ADAES_BASE_URL"); url != nullptr) {
+        edge_load->adaes_base = url;
+    }
     if (!edns.has_value() || most_servers < 1 || most_phones < 1 || most_bindings < 1 ||
         servers_longest.count() < 0 || phones_longest.count() < 0 || valid.count() < 0) {
         spdlog::critical("ecs: the settings cannot be used: {}",
@@ -322,12 +335,22 @@ int main() {
     std::optional<ue_tracking::Resources> subscriptions;
     std::optional<ue_tracking::Resources> of_partners;
     std::optional<ue_tracking::Resources> bindings;
+    std::optional<ue_tracking::Resources> acr_events;
+    std::optional<ecs::Overload> overload;
     std::optional<ecs::Provisioning> provisioning;
     try {
         servers.emplace(*state.map("servers"), most_servers);
         subscriptions.emplace(*state.map("subscriptions"), most_phones);
         bindings.emplace(*state.map("common-servers"), most_bindings);
         of_partners.emplace(*state.map("partner-subscriptions"), most_phones);
+        acr_events.emplace(*state.map("acr-events"), most_servers);
+        overload.emplace(std::move(*edge_load),
+                         *edns,
+                         nrf_base,
+                         instance_id,
+                         self_base + kLoadCallback,
+                         *acr_events,
+                         ecs_tls());
         provisioning.emplace(ecs::Settings{.edns = *edns,
                                            .valid = valid,
                                            .nef_base = nef_base,
@@ -686,10 +709,145 @@ int main() {
         if (const auto refused = read_query(req, wanted, gpsi)) {
             return *refused;
         }
+        wanted.not_dnns = overload->overloaded(); // an application is not moved into the next one
         const auto found = provisioning->answer(std::move(wanted), gpsi);
         return found.empty() ? not_there("target server")
                              : Response::json(200, json{{"ednCnfgInfo", found}}.dump());
     });
+
+    // Eecs_ACREvents, TS 29.558 6.7: a server here hears that its data network is overloaded.
+    constexpr const char* kAcrEvent = "ACR events subscription";
+    const auto check_acr_events = [&](const Request& req,
+                                      const json& wanted) -> tl::expected<Kept, Response> {
+        if (!overload->enabled()) {
+            return tl::make_unexpected(forbidden("the load of data networks is not followed"));
+        }
+        std::optional<json> profile;
+        for (const auto& [id, stored] : servers->all()) {
+            const auto one = ecs::kept_of(stored);
+            if (one.owner == req.token_sub && !one.over(Clock::now()) &&
+                one.content.at("eesId") == wanted.at("requestorId")) {
+                profile.emplace(one.content);
+            }
+        }
+        if (!profile.has_value()) { // TS 23.558 8.8.3.11, pre-condition
+            return tl::make_unexpected(forbidden("the caller has no such server registered here"));
+        }
+        if (const auto error = ecs::acr_events_error(wanted, *profile, *edns)) {
+            return tl::make_unexpected(wrong(*error, "MANDATORY_IE_INCORRECT"));
+        }
+        std::optional<Clock::time_point> asked;
+        if (!read_time(wanted, asked)) {
+            return tl::make_unexpected(
+                wrong("it is not a time to come", "OPTIONAL_IE_INCORRECT", "/expTime"));
+        }
+        Kept kept;
+        kept.owner = req.token_sub;
+        kept.expires = granted(asked, phones_longest);
+        kept.content = wanted;
+        kept.content.erase("expTime");
+        return kept;
+    };
+    route("POST", kAcrEvents, "subscribe_overload", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AcrEventsSubsc>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const auto kept = check_acr_events(req, json(*body));
+        if (!kept.has_value()) {
+            return kept.error();
+        }
+        const auto id = acr_events->add(ecs::to_json(*kept));
+        if (!id.has_value()) {
+            return too_many("subscriptions");
+        }
+        overload->keep_up();
+        auto resp = Response::json(201, subscription_of(*kept).dump());
+        resp.headers.emplace("location", self_base + kAcrEvents + "/" + *id);
+        return resp;
+    });
+    const auto one_acr_events = std::string(kAcrEvents) + "/{id}";
+    const auto update_acr_events = [&](const Request& req, const Kept& before, const json& wanted) {
+        auto kept = check_acr_events(req, wanted);
+        if (!kept.has_value()) {
+            return kept.error();
+        }
+        kept->told = before.told; // a renewal is no reason to move applications again
+        if (!acr_events->replace(req.path_params.at("id"), ecs::to_json(*kept))) {
+            return not_there(kAcrEvent);
+        }
+        overload->keep_up();
+        return Response::json(200, subscription_of(*kept).dump());
+    };
+    route("GET", one_acr_events, "read_overload", [&](const Request& req) {
+        Response no;
+        const auto kept = of_caller(req, *acr_events, kAcrEvent, no);
+        return kept.has_value() ? Response::json(200, subscription_of(*kept).dump()) : no;
+    });
+    route("PUT", one_acr_events, "update_overload", [&](const Request& req) {
+        Response no;
+        const auto kept = of_caller(req, *acr_events, kAcrEvent, no);
+        if (!kept.has_value()) {
+            return no;
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AcrEventsSubsc>(req, no);
+        return body.has_value() ? update_acr_events(req, *kept, json(*body)) : no;
+    });
+    route("PATCH", one_acr_events, "update_overload", [&](const Request& req) {
+        if (const auto no = wrong_patch_type(req)) {
+            return *no;
+        }
+        Response no;
+        const auto kept = of_caller(req, *acr_events, kAcrEvent, no);
+        if (!kept.has_value() ||
+            !sbi_core::http2::parse_json_body<sbi_gen::AcrEventsSubscPatch>(req, no).has_value()) {
+            return no;
+        }
+        const auto sent = json::parse(req.body);
+        auto wanted = subscription_of(*kept);
+        for (const char* name : {"events", "ednInfo", "notifUri", "expTime"}) {
+            if (sent.contains(name)) { // null removes expTime, a DateTimeRm
+                wanted.merge_patch({{name, sent.at(name)}});
+            }
+        }
+        try {
+            wanted = json(wanted.get<sbi_gen::AcrEventsSubsc>());
+        } catch (const json::exception& e) {
+            return wrong(e.what(), "MANDATORY_IE_INCORRECT");
+        }
+        return update_acr_events(req, *kept, wanted);
+    });
+    route("DELETE", one_acr_events, "unsubscribe_overload", [&](const Request& req) {
+        Response no;
+        if (!of_caller(req, *acr_events, kAcrEvent, no).has_value()) {
+            return no;
+        }
+        if (!acr_events->remove(req.path_params.at("id"))) {
+            return not_there(kAcrEvent);
+        }
+        overload->keep_up();
+        return no_content();
+    });
+    // The load of a data network, from the ADAES.
+    server.add_route(
+        "POST",
+        std::string(kLoadCallback) + "/{key}",
+        [&](const Request& req) {
+            const auto body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+            if (!body.is_object()) {
+                return problem_response(
+                    400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
+            }
+            try {
+                return overload->reported(req.path_params.at("key"), body)
+                           ? no_content()
+                           : not_there(kSubscription);
+            } catch (const json::exception& e) {
+                return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
+            }
+        },
+        sbi_core::http2::RouteAuth::None);
 
     // Eecs_ECSServiceProvisioning, TS 29.558 6.5: another provider's server asks.
     const auto partner = [&](const Request& req, const json& body, Response& no) {
@@ -1030,6 +1188,7 @@ int main() {
                                         std::pair{"eecs-serviceprovisioning", "1.2.0"},
                                         std::pair{"eecs-targeteesdiscovery", "1.2.0"},
                                         std::pair{"eecs-esp", "1.1.0"},
+                                        std::pair{"eecs-ae", "1.0.0"},
                                         std::pair{"eecs-eim", "1.1.0"},
                                         std::pair{"eecs-ecsdiscovery", "1.1.0"}}) {
         services.push_back(sbi_core::nrf::service_entry(name, "v1", version, profile_ipv4, port));
@@ -1047,6 +1206,7 @@ int main() {
              ++round) {
             provisioning->expire();
             drop_bindings();
+            overload->keep_up();
             if (round % 12 == 0) { // what the NEF or a phone did not take is tried again
                 provisioning->follow_soon();
                 provisioning->changed();
@@ -1063,6 +1223,7 @@ int main() {
     server.start();
     spdlog::info("ecs: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);
+    overload->stop();
     provisioning->stop();
     return 0;
 }

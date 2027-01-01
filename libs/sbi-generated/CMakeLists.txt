@@ -194,6 +194,9 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29558_Eecs_TargetEESDiscovery.yaml
     TS29558_Eecs_ECSServiceProvisioning.yaml
     TS29558_Eecs_ECSDiscovery.yaml
+    TS29558_Eecs_ACREvents.yaml
+    TS29549_SS_ADAE_EdgeLoadAnalytics.yaml
+    TS29549_SS_ADCCF_DataCollection.yaml
     TS29558_Eecs_EASInfoManagement.yaml
     TS24558_Eecs_ServiceProvisioning.yaml
     TS29257_UAE_C2OperationModeManagement.yaml
@@ -452,6 +455,9 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_TargetEESDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSServiceProvisioning.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSDiscovery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ACREvents.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_EdgeLoadAnalytics.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADCCF_DataCollection.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EASInfoManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eecs_ServiceProvisioning.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_C2OperationModeManagement.yaml
