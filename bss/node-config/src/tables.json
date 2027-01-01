@@ -5166,6 +5166,7 @@
 "policy_counter_id":"text",
 "base_status":"text",
 "period":"text",
+"counts_idle_sessions":"boolean",
 "limits_set":"boolean"
 },
 "members":{
@@ -5180,6 +5181,10 @@
 "period":{
 "column":"period",
 "type":"text"
+},
+"countsIdleSessions":{
+"column":"counts_idle_sessions",
+"type":"boolean"
 },
 "limits":{
 "table":"limits",

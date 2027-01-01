@@ -31,9 +31,9 @@ RefusalObserver& refusal_observer() {
     return observer;
 }
 
-void report_spending(const std::string& supi, double amount) {
+void report_spending(const std::string& supi, double amount, double in_use) {
     if (spending_observer()) {
-        spending_observer()(supi, amount);
+        spending_observer()(supi, amount, in_use);
     }
 }
 
@@ -951,14 +951,14 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
-                                 double counted,
+                                 const Counted& counted,
                                  const std::vector<Share>& shares) {
     if (total_reserved <= 0.0) {
         return;
     }
     amount_to_debit = std::clamp(amount_to_debit, 0.0, total_reserved);
     if (postpaid) { // ADR-0850: nothing was held; the Release CDR puts the cost on the bill
-        report_spending(supi, amount_to_debit - counted);
+        report_spending(supi, amount_to_debit - counted.all, amount_to_debit - counted.in_use());
         if (shares.empty()) {
             return;
         }
@@ -1198,8 +1198,9 @@ static bool settle_use(sbi_core::http2::Client& balance_client, const Settlement
     }
     if (!unreserved->replayed && !included) {
         // From what was counted during the session to what it cost.
-        report_spending(settlement.supi,
-                        settlement.debit - settlement.counted.value_or(settlement.reserved));
+        const auto counted = settlement.counted.value_or(Counted{settlement.reserved});
+        report_spending(
+            settlement.supi, settlement.debit - counted.all, settlement.debit - counted.in_use());
     }
 
     // ADR-0297: the reservation was released in FULL above; only the consumed part is debited.
@@ -1463,7 +1464,8 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  const nlohmann::json& attributes,
                  chf::CatalogSnapshot* catalog_snapshot,
                  std::optional<std::uint64_t> exact_service_units,
-                 bool used_is_interval) {
+                 bool used_is_interval,
+                 bool reports_use) {
     ChargeUsageResult result;
     // ADR-0850: rate from what this customer bought.
     const bool by_customer = customer_products() != nullptr && !supi.empty();
@@ -1710,6 +1712,7 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                 }
             }
             grant.used_is_interval = used_is_interval;
+            grant.reports_use = reports_use;
             grant.upf = usage.uPFID.value_or("");
             if (!result.rating.share_to.empty()) { // ADR-1001
                 grant.share = result.rating.share;
@@ -1721,7 +1724,7 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
             }
             const auto added = charging_data_store.add_grant(ref, reservation, grant);
             if (added.spent.has_value()) {
-                report_spending(supi, *added.spent);
+                report_spending(supi, *added.spent, added.in_use);
             }
             if (added.undone) { // ADR-0958: this took so long that the money went back
                 spdlog::warn("chf: the reservation of {} for {} was undone before it was counted",

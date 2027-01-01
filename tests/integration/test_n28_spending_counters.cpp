@@ -406,12 +406,19 @@ TEST(N28SpendingCounters, AThrottledBundleStepsDownThroughTheShippedSpeedLevels)
     const auto run = std::to_string(::getpid());
     const std::string supi = "imsi-99974" + std::string(10 - run.size(), '0') + run;
     const auto full_speed = ambr(session.sm_policy(supi));
+    // ADR-1067: two sessions that hold 1.0 each and have used nothing. The first limit is 1.0.
+    const auto idle = session.charge(kCharging, supi, 1);
     const auto ref = session.charge(kCharging, supi, 1);
+    session.charge(kCharging + "/" + ref + "/update", supi, 2, 0); // still nothing
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_TRUE(peers.received("/smf/update").empty()) << "slowed down by money that waits";
     const std::vector<std::string> speeds{"100 Mbps", "10 Mbps", "1 Mbps"};
     for (std::size_t step = 0; step < speeds.size(); ++step) {
-        if (step > 0) {
-            session.charge(kCharging + "/" + ref + "/update", supi, static_cast<int>(step) + 1);
-        }
+        // 0.1, 1.1 and 2.1 used, and the grant in use.
+        session.charge(kCharging + "/" + ref + "/update",
+                       supi,
+                       static_cast<int>(step) + 3,
+                       100'000 + 1'000'000 * static_cast<int>(step));
         ASSERT_TRUE(peers.wait_for("/smf/update", step + 1)) << speeds[step];
         const auto now = ambr(peers.received("/smf/update").at(step).at("smPolicyDecision"));
         EXPECT_EQ(now.at("downlink"), speeds[step]);
@@ -419,6 +426,18 @@ TEST(N28SpendingCounters, AThrottledBundleStepsDownThroughTheShippedSpeedLevels)
         EXPECT_NE(now, full_speed);
     }
     EXPECT_EQ(ambr(session.sm_policy(supi)).at("downlink"), "1 Mbps");
+
+    // The idle one takes nothing off when it ends; the other one ends at what it used, 2.1.
+    session.charge(kCharging + "/" + idle + "/release", supi, 2, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(peers.received("/smf/update").size(), 3U);
+    session.charge(kCharging + "/" + ref + "/release", supi, 6, 2'100'000);
+    ASSERT_TRUE(peers.wait_for("/smf/update", 4));
+    EXPECT_EQ(ambr(session.sm_policy(supi)).at("downlink"), "10 Mbps");
+    // A session that is never used and ends leaves the counter where it was.
+    const auto unused = session.charge(kCharging, supi, 1);
+    session.charge(kCharging + "/" + unused + "/release", supi, 2);
+    EXPECT_EQ(ambr(session.sm_policy(supi)).at("downlink"), "10 Mbps");
 }
 
 // ADR-0950, found in the v0.4.0 pilot: the SMF asks again when 80 % of a grant is used, and the

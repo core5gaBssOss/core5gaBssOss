@@ -648,7 +648,10 @@ void CapServer::handle_connection(ss7_core::SctpSocket socket) {
                                                    nullptr,
                                                    std::nullopt,
                                                    call.attributes,
-                                                   &catalog_snapshot_);
+                                                   &catalog_snapshot_,
+                                                   std::nullopt,
+                                                   /*used_is_interval=*/false,
+                                                   /*reports_use=*/false);
 
         std::int32_t max_call_period_duration = 0; // 100ms units, real ApplyChargingArg field
         if (charged.reserved && charged.rating.grant.has_value() &&

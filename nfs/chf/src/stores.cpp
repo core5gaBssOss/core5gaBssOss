@@ -248,6 +248,14 @@ if ARGV[10] ~= '' and before[1] and tonumber(before[2]) > 0 then
 end
 local spent = string.format('%.6f', tonumber(ARGV[2]) - rest * tonumber(before[1] or '0'))
 redis.call('HINCRBYFLOAT', KEYS[1], 'counted', spent)
+local in_use = '0'
+if ARGV[14] == '0' or used > 0 then redis.call('HSET', KEYS[1], 'in_use', '1') end
+if redis.call('HEXISTS', KEYS[1], 'in_use') == 1 then
+  in_use = string.format('%.6f', tonumber(spent) + tonumber(redis.call('HGET', KEYS[1], 'idle') or '0'))
+  redis.call('HDEL', KEYS[1], 'idle')
+else
+  redis.call('HINCRBYFLOAT', KEYS[1], 'idle', spent)
+end
 redis.call('HSET', KEYS[1], last .. 'amount', ARGV[2], last .. 'units', tostring(units),
            last .. 'until', string.format('%.0f', used + units), last .. 'used', string.format('%.0f', used))
 if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], 'reserved_currency', ARGV[3]) end
@@ -262,7 +270,7 @@ end
 if ARGV[13] ~= '' then
   redis.call('HSET', KEYS[1], 'hold:' .. redis.call('HINCRBY', KEYS[1], 'holds', 1), ARGV[13])
 end
-return spent)";
+return spent .. ' ' .. in_use)";
     const auto number = [](double v) { return fmt::format("{}", v); }; // shortest exact form
     const std::vector<std::string> keys{charging_data_content_key(redis_, ref)};
     const std::vector<std::string> args{reservation_key,
@@ -283,7 +291,8 @@ return spent)";
                                                    {"unit", grant.included_unit},
                                                    {"bucket", grant.included_bucket}}
                                                   .dump()
-                                            : ""};
+                                            : "",
+                                        grant.reports_use ? "1" : "0"};
     const auto spent = redis_.with([&](auto& r) {
         return r.template eval<sw::redis::OptionalString>(
             kScript, keys.begin(), keys.end(), args.begin(), args.end());
@@ -294,13 +303,17 @@ return spent)";
     if (*spent == "undone") {
         return {.undone = true, .spent = std::nullopt};
     }
-    return {.undone = false, .spent = std::stod(*spent)};
+    std::size_t first = 0;
+    const double all = std::stod(*spent, &first);
+    return {.undone = false, .spent = all, .in_use = std::stod(spent->substr(first))};
 }
 
-double ChargingDataStore::get_counted(const std::string& ref) {
+Counted ChargingDataStore::get_counted(const std::string& ref) {
     const auto key = charging_data_content_key(redis_, ref);
     const auto value = redis_.with([&](auto& r) { return r.hget(key, "counted"); });
-    return value ? std::stod(*value) : get_reserved_total(ref);
+    const auto idle = redis_.with([&](auto& r) { return r.hget(key, "idle"); });
+    return {.all = value ? std::stod(*value) : get_reserved_total(ref),
+            .idle = idle ? std::stod(*idle) : 0.0};
 }
 
 std::string ChargingDataStore::reservation_key(const std::string& ref, const std::string& which) {

@@ -10,6 +10,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Speed steps come when they should:** a session that uses nothing, such as an idle voice session, no longer slows a customer
+  down early. Limits on money count as before ([ADR-1067](docs/decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md)).
 - **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with
   `location_consent` switched on, no application learns the place of a customer who has not agreed, and a consent that
   is taken back stops the next report ([ADR-1065](docs/decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md)).

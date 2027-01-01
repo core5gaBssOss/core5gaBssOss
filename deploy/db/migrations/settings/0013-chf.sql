@@ -227,6 +227,7 @@ CREATE TABLE chf.policy_counters (
     policy_counter_id text NOT NULL,
     base_status text NOT NULL,
     period text NOT NULL,
+    counts_idle_sessions boolean,
     limits_set boolean NOT NULL DEFAULT false,
     UNIQUE (parent_id, position)
 );

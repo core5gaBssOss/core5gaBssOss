@@ -298,7 +298,7 @@ void finalize_subscriber_balance(sbi_core::http2::Client& balance_client,
                                  const std::string& description,
                                  const std::string& charging_data_ref,
                                  bool postpaid,
-                                 double counted,
+                                 const Counted& counted,
                                  // ADR-1001: from `amount_to_debit`, for another person.
                                  const std::vector<Share>& shares = {});
 // ADR-1006: the same for the included amounts that the session holds: what was used of them is
@@ -480,13 +480,16 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
                  std::optional<std::uint64_t> exact_service_units = std::nullopt,
                  // ADR-0950: the usage in the request is what came since the last report, not the
                  // session's running total.
-                 bool used_is_interval = false);
+                 bool used_is_interval = false,
+                 // ADR-1067: false when this protocol reports use only at the end.
+                 bool reports_use = true);
 
 // ADR-0833: told of every change in what a subscriber has committed -- plus a reservation's cost,
 // minus the unused part when the session ends -- for all protocols, because all of them charge
 // through the two functions above. Set once, before the NF starts serving; it runs on the charging
 // threads, so it must be quick and must not throw.
-using SpendingObserver = std::function<void(const std::string& supi, double amount)>;
+// `in_use` is the same without what sessions hold that have used nothing yet (ADR-1067).
+using SpendingObserver = std::function<void(const std::string& supi, double amount, double in_use)>;
 void set_spending_observer(SpendingObserver observer);
 
 // ADR-1011: a charge was refused by `refuseIf` with a `message` for the customer. As above.

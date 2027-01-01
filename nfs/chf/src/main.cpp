@@ -828,10 +828,10 @@ int main() {
         notify_client_tls, spending_limit_store, policy_counter_config_store);
     sbi_core::http2::Client notify_client(std::move(notify_client_tls));
     if (spending_counters.enabled()) {
-        chf::set_spending_observer([&](const std::string& supi, double amount) {
+        chf::set_spending_observer([&](const std::string& supi, double amount, double in_use) {
             // A counter that cannot be written must not fail the charging request.
             try {
-                if (spending_counters.add(supi, amount)) {
+                if (spending_counters.add(supi, amount, in_use)) {
                     spending_limit_notifier.status_changed(supi);
                     // ADR-1004: a price can depend on it, as "counter.<policyCounterId>".
                     for (const auto& counter : spending_counters.counters()) {

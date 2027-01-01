@@ -160,3 +160,5 @@ phone without a site here gets the partner's; a second common server for a group
 | 5,000,000 | 200 consumer, 200 enterprise | 10,000 |
 | 10,000,000 | 200 consumer, 200 enterprise | 20,000 |
 | 20,000,000 | 200 consumer, 200 enterprise | 40,000 |
+
+**Speed steps with an idle session, v0.6.0** (ADR-1067): a phone with an IMS session that is not used and a data session; the steps come at 0.96, 1.92 and 2.96 GB with grants of 1 EUR at 10 EUR per GB, as with the data session alone. A second counter with `countsIdleSessions` true counts both.

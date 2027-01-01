@@ -82,6 +82,7 @@
       "policyCounterId": "speed-limit",
       "baseStatus": "full-speed",
       "period": "month",
+      "countsIdleSessions": false,
       "limits": [
         {
           "spend": 10,

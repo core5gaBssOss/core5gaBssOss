@@ -27,7 +27,9 @@
 //
 // A counter holds what is COMMITTED: each successful reservation adds its cost, and the end of the
 // session takes back the part that was not used. So a status can change during a session, and can
-// change back when the session ends having used less than it reserved.
+// change back when the session ends having used less than it reserved. A counter with
+// countsIdleSessions false gets the reservations of a session only once that reports use
+// (ADR-1067).
 namespace chf {
 
 class SpendingLimitSubscriptionStore;
@@ -43,8 +45,9 @@ public:
 
     // Adds `amount` (negative: gives it back). True when a status changed. Each increment is one
     // atomic Valkey operation in whole micro-units, so of two concurrent ones exactly one sees the
-    // limit crossed.
-    bool add(const std::string& supi, double amount);
+    // limit crossed. `in_use`: the same without what sessions hold that have used nothing yet, for
+    // the counters that leave it out (ADR-1067).
+    bool add(const std::string& supi, double amount, double in_use);
 
     // std::nullopt when this counter is not one of the configured ones.
     std::optional<std::string> status(const std::string& supi,

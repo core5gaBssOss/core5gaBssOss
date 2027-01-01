@@ -59,6 +59,7 @@ std::optional<std::vector<PolicyCounter>> parse_policy_counters(const nlohmann::
                 return std::nullopt;
             }
             counter.monthly = period == "month";
+            counter.counts_idle_sessions = entry.value("countsIdleSessions", true);
             for (const auto& limit : entry.at("limits")) {
                 const auto spend = limit.at("spend").get<double>();
                 if (!std::isfinite(spend) || spend <= 0.0 || spend > 1e12) {

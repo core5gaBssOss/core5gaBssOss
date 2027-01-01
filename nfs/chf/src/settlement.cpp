@@ -102,20 +102,22 @@ void SettlementOutbox::write(const std::string& field,
     for (const auto& share : settlement.shares) {
         shares.push_back({{"to", share.person}, {"amount", share.amount}});
     }
-    const nlohmann::json entry{{"ref", settlement.charging_data_ref},
-                               {"undo_in_bucket", settlement.undo_in_bucket},
-                               {"unit", settlement.unit},
-                               {"supi", settlement.supi},
-                               {"reserved", settlement.reserved},
-                               {"debit", settlement.debit},
-                               {"counted", settlement.counted.value_or(settlement.reserved)},
-                               {"description", settlement.description},
-                               {"key", settlement.key},
-                               {"part", settlement.part},
-                               {"bucket", settlement.bucket},
-                               {"up_to", settlement.up_to},
-                               {"shares", std::move(shares)},
-                               {"since_ms", now_ms() + before.count()}};
+    const nlohmann::json entry{
+        {"ref", settlement.charging_data_ref},
+        {"undo_in_bucket", settlement.undo_in_bucket},
+        {"unit", settlement.unit},
+        {"supi", settlement.supi},
+        {"reserved", settlement.reserved},
+        {"debit", settlement.debit},
+        {"counted", settlement.counted.value_or(Counted{settlement.reserved}).all},
+        {"idle", settlement.counted.value_or(Counted{}).idle},
+        {"description", settlement.description},
+        {"key", settlement.key},
+        {"part", settlement.part},
+        {"bucket", settlement.bucket},
+        {"up_to", settlement.up_to},
+        {"shares", std::move(shares)},
+        {"since_ms", now_ms() + before.count()}};
     redis_.with([&](auto& r) { r.hset(kOpen, field, entry.dump()); });
 }
 
@@ -164,20 +166,21 @@ void SettlementOutbox::retry_open() {
                 shares.push_back(
                     {.person = share.value("to", ""), .amount = share.value("amount", 0.0)});
             }
-            const Settlement settlement{.charging_data_ref = entry.value("ref", ""),
-                                        .supi = entry.value("supi", ""),
-                                        .reserved = entry.value("reserved", 0.0),
-                                        .debit = entry.value("debit", 0.0),
-                                        .description = entry.value("description", ""),
-                                        .key = entry.value("key", ""),
-                                        .undo_in_bucket = entry.value("undo_in_bucket", ""),
-                                        .unit = entry.value("unit", ""),
-                                        .shares = std::move(shares),
-                                        .counted =
-                                            entry.value("counted", entry.value("reserved", 0.0)),
-                                        .part = entry.value("part", ""),
-                                        .bucket = entry.value("bucket", ""),
-                                        .up_to = entry.value("up_to", false)};
+            const Settlement settlement{
+                .charging_data_ref = entry.value("ref", ""),
+                .supi = entry.value("supi", ""),
+                .reserved = entry.value("reserved", 0.0),
+                .debit = entry.value("debit", 0.0),
+                .description = entry.value("description", ""),
+                .key = entry.value("key", ""),
+                .undo_in_bucket = entry.value("undo_in_bucket", ""),
+                .unit = entry.value("unit", ""),
+                .shares = std::move(shares),
+                .counted = Counted{entry.value("counted", entry.value("reserved", 0.0)),
+                                   entry.value("idle", 0.0)},
+                .part = entry.value("part", ""),
+                .bucket = entry.value("bucket", ""),
+                .up_to = entry.value("up_to", false)};
             const bool undo = !settlement.undo_in_bucket.empty();
             const bool counted = undo && !claim_undo(settlement);
             if (!counted && !send_(settlement)) {

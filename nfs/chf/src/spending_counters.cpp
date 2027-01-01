@@ -33,14 +33,17 @@ std::string SpendingCounters::key(const std::string& supi,
     return "chf:spend:" + redis_.tag(supi) + ":" + counter.id + ":" + counter_period(counter, now);
 }
 
-bool SpendingCounters::add(const std::string& supi, double amount) {
-    const auto delta = to_micro(amount);
-    if (counters_.empty() || supi.empty() || delta == 0) {
+bool SpendingCounters::add(const std::string& supi, double amount, double in_use) {
+    if (counters_.empty() || supi.empty()) {
         return false;
     }
     const auto now = std::time(nullptr);
     bool changed = false;
     for (const auto& counter : counters_) {
+        const auto delta = to_micro(counter.counts_idle_sessions ? amount : in_use);
+        if (delta == 0) {
+            continue;
+        }
         const auto counter_key = key(supi, counter, now);
         const std::int64_t spent = redis_.with([&](auto& r) {
             const std::int64_t value = r.incrby(counter_key, delta);

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "nf_config/redis_router.hpp"
+#include "policy_counter.hpp"
 
 namespace chf {
 
@@ -35,7 +36,7 @@ struct Settlement {
     // ADR-1001: who gets a part of the debit, and how much.
     std::vector<Share> shares = {};
     // ADR-0950: what the subscriber's spending counters had for the session. nullopt: `reserved`.
-    std::optional<double> counted = std::nullopt;
+    std::optional<Counted> counted = std::nullopt;
     // ADR-1006: units of an included amount instead of money: which part of the session this is,
     // and the balance of that amount. `up_to`: the reservation took no more than was left.
     std::string part = {};

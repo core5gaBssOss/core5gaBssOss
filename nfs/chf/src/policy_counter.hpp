@@ -22,8 +22,18 @@ struct PolicyCounter {
     std::string base_status;           // below the first limit
     bool monthly = false;              // restarts each calendar month (UTC); otherwise never
     std::vector<SpendingLimit> limits; // ascending
+    // ADR-1067: false: what a session holds counts only from its first reported use on.
+    bool counts_idle_sessions = true;
 
     const std::string& status_at(std::int64_t spent_micro) const;
+};
+
+// What the counters have for one session (ADR-0950); `idle` of it waits for its first reported use
+// and is not in the counters that leave idle sessions out (ADR-1067).
+struct Counted {
+    double all = 0.0;
+    double idle = 0.0;
+    double in_use() const { return all - idle; }
 };
 
 // config/chf.json `policy_counters`. An unusable entry is an error, not something to skip: an
