@@ -23,4 +23,4 @@
 
 **Rejected alternative.** *To take every address that is not at an edge site for one in the cloud*: an address of an unknown edge site would look the same.
 
-**Verified** (2027-01-01): @@
+**Verified** (2027-01-01): `EesCloud.*`; with the real EES, a real CHF and Valkey, and a scripted partner site and cloud server: `Ees.TheNextServerHearsTheDetailsOfAMove` (who may send details, both directions, two servers at one site) and `Ees.TheServerInTheCloudHearsWhichEesAPhoneHad`. All 42 tests of `ees_tests` pass. Not tried with two real EESs, a real cloud server or a phone.
