@@ -10,6 +10,8 @@ leaves no trace. Commands:
   up       [--store S] [--to V]    apply pending migrations in order (stops at V)
   up --adopt                       the same, but a database with tables and no records is first
                                    baselined up to the store's `initdb_through` (ADR-0874)
+                                   An `up` of every store also records the version of the product
+                                   (deploy/db/product.json) for the operator screens (ADR-1075)
   baseline --store S --to V        record 1..V as applied WITHOUT running them, for a database that
                                    was created from the same files before this tool existed
                                    (compose initdb, init-domain-dbs.sh)
@@ -35,6 +37,8 @@ from typing import Callable, Optional, Sequence
 
 REPO = Path(__file__).resolve().parents[2]
 MANIFEST = REPO / "deploy" / "db" / "migrations.json"
+PRODUCT = REPO / "deploy" / "db" / "product.json"  # ADR-1075
+PRODUCT_STORE = "operator_iam"
 TRACKING_DDL = (
     "CREATE TABLE IF NOT EXISTS public.schema_migrations ("
     " version TEXT PRIMARY KEY,"
@@ -66,6 +70,14 @@ class Migration:
 
 class UsageError(Exception):
     pass
+
+
+def load_product(path: Path = PRODUCT) -> tuple[str, str]:
+    product = json.loads(path.read_text())
+    version, state = product.get("version", ""), product.get("state", "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or state not in ("released", "in development"):
+        raise UsageError(f"{path.name}: expected a version X.Y.Z that is released or in development")
+    return version, state
 
 
 def load_store(manifest: dict, name: str, root: Path = REPO) -> tuple[dict, list[Migration]]:
@@ -111,6 +123,9 @@ class Executor:
         raise NotImplementedError
 
     def record_baseline(self, migration: Migration) -> None:
+        raise NotImplementedError
+
+    def record_product(self, version: str, state: str) -> None:  # only when it is not the newest
         raise NotImplementedError
 
 
@@ -161,6 +176,13 @@ class PsqlExecutor(Executor):
 
     def record_baseline(self, m: Migration) -> None:
         self._run(["-c", self._record_sql(m, True)])
+
+    def record_product(self, version: str, state: str) -> None:
+        self._run(["-c",
+                   f"INSERT INTO iam.product_version (version, state) SELECT '{version}', '{state}' "
+                   f"WHERE NOT EXISTS (SELECT 1 FROM (SELECT version, state FROM iam.product_version "
+                   f"ORDER BY id DESC LIMIT 1) newest "
+                   f"WHERE version = '{version}' AND state = '{state}')"])
 
 
 # --- commands ------------------------------------------------------------------------------------
@@ -240,7 +262,7 @@ def cmd_baseline(name, migrations, ex: Executor, to: str, out=print) -> int:
 
 def main(argv: Optional[Sequence[str]] = None,
          executor_factory: Optional[Callable[[str, dict, Optional[str]], Executor]] = None,
-         manifest_path: Path = MANIFEST, root: Path = REPO) -> int:
+         manifest_path: Path = MANIFEST, root: Path = REPO, product_path: Path = PRODUCT) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["status", "up", "baseline"])
     ap.add_argument("--store", help="one store from the manifest (default: every store; required for baseline)")
@@ -259,6 +281,7 @@ def main(argv: Optional[Sequence[str]] = None,
         if args.url and not args.store:
             raise UsageError("--url needs --store")
         rc = 0
+        product = None
         for name in names:
             spec, migrations = load_store(manifest, name, root)
             if executor_factory:
@@ -278,8 +301,14 @@ def main(argv: Optional[Sequence[str]] = None,
                 rc = max(rc, cmd_up(name, migrations, ex, args.to))
                 if rc == 1:
                     return 1
+                if name == PRODUCT_STORE and rc == 0 and not args.store and not args.to:
+                    product = ex
             else:
                 rc = max(rc, cmd_baseline(name, migrations, ex, args.to))
+        if product and rc == 0:  # every store is at this version
+            version, state = load_product(product_path)
+            product.record_product(version, state)
+            print(f"product: version {version}, {state}")
         return rc
     except UsageError as err:
         print(f"migrate: {err}", file=sys.stderr)

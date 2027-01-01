@@ -474,6 +474,23 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
         return r;
     });
 
+    // ADR-1075: before the sign-in too. Only a terminal with an operator certificate gets here.
+    server.add_route("GET", "/api/version", [&d](const Request& req) {
+        const auto start = std::chrono::steady_clock::now();
+        Response r;
+        try {
+            const auto installed = d.iam.product_version();
+            r = installed ? json_resp(200, *installed)
+                          : problem(404, "Not Found", "no installation has recorded its version");
+        } catch (const std::exception&) {
+            spdlog::error("oam-gui-bff: the installed version cannot be read (details withheld)");
+            r = problem(503, "Service Unavailable", "the version cannot be read");
+        }
+        harden(r);
+        access_log(req, "", "/api/version", r.status, start);
+        return r;
+    });
+
     server.add_route("GET", "/auth/callback", [&d](const Request& req) {
         const auto start = std::chrono::steady_clock::now();
         Response r;

@@ -966,6 +966,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md) A shared balance also pays for a postpaid member, and the bill leaves that out
 - [1072](decisions/ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md) Packages that end at the same moment are renewed together
 - [1073](decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md) An application server has phones led to it at its edge site
+- [1074](decisions/ADR-1074-an-application-server-hears-which-phones-have-an.md) An application server hears which phones have an application for it
+- [1075](decisions/ADR-1075-the-installed-version-is-in-the-database-and-on-every-screen.md) The installed version is in the database and on every screen
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

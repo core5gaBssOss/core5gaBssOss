@@ -80,6 +80,7 @@ def shipped(name):
 
 API = {
     "/api/me": ME,
+    "/api/version": {"version": "9.8.7", "state": "in development", "installedAt": "2027-01-01T08:00:00Z"},
     "/api/nodes": NODES,
     "/api/nodes/udr/databases": {"node": "udr", "editable": True, "databases": [
         {"setting": "database_url", "kind": "PostgreSQL", "host": "postgres-udr", "port": 5432, "name": "udr",
@@ -453,6 +454,13 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
             pages = functions(page, WANTED[part - 1::PARTS], problems)
             browser.close()
             return problems, pages
+        page.locator(".topbar").get_by_text("Version 9.8.7 (in development)").wait_for()  # ADR-1075
+        me = API.pop("/api/me")
+        page.reload()
+        page.locator(".login").get_by_text("Version 9.8.7 (in development)").wait_for()  # before the sign-in
+        API["/api/me"] = me
+        problems[:] = [p for p in problems if "404" not in p]  # the sign-in page asked who is there
+        page.reload()
         # ADR-1022: what the functions say about themselves.
         page.wait_for_selector("text=connections answer")
         for state, count in (("Running", len(SCHEMAS) - 4), ("Needs attention", 2), ("Down", 1), ("Not started", 1)):

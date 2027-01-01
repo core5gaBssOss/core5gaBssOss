@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/db/migrate.py (ADR-0762), with an in-memory executor in place of psql."""
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,10 @@ class FakeExecutor(migrate.Executor):
         self.ran = []
         self.fail_on = fail_on
         self.tables = False
+        self.products = []
+
+    def record_product(self, version, state):
+        self.products.append((version, state))
 
     def has_tables(self):
         return self.tables or bool(self.ran)
@@ -135,6 +140,36 @@ class MigrateTest(unittest.TestCase):
     def test_baseline_refuses_a_database_with_recorded_migrations(self):
         self.run_cli("up", "--to", "1")
         self.assertEqual(self.run_cli("baseline", "--store", "s", "--to", "2"), 2)
+
+    def test_the_version_is_recorded_once_every_store_is_ready(self):
+        stores = json.loads(self.manifest.read_text())["stores"]
+        self.manifest.write_text(json.dumps({"stores": {"operator_iam": stores["s"], "z": stores["s"]}}))
+        made = {"operator_iam": FakeExecutor(), "z": FakeExecutor(fail_on="0003")}
+        product = self.root / "product.json"
+        product.write_text('{"version": "1.2.3", "state": "released"}')
+
+        def up(*more):
+            return migrate.main(["up", *more], executor_factory=lambda n, s, u: made[n],
+                                manifest_path=self.manifest, root=self.root, product_path=product)
+        self.assertEqual(up(), 1)
+        self.assertEqual(made["operator_iam"].products, [], "one store is not at this version")
+        made["z"].fail_on = None
+        self.assertEqual(up("--store", "operator_iam"), 0)
+        self.assertEqual(made["operator_iam"].products, [])
+        self.assertEqual(up(), 0)
+        self.assertEqual(made["operator_iam"].products, [("1.2.3", "released")])
+        product.write_text('{"version": "1.2\'; --", "state": "released"}')
+        self.assertEqual(up(), 2)
+
+    def test_the_shipped_version_agrees_with_the_build(self):
+        version, state = migrate.load_product()
+        built = re.search(r"^project\([^)]*?VERSION ([0-9.]+)",
+                          (migrate.REPO / "CMakeLists.txt").read_text(), re.M).group(1)
+        number = [tuple(map(int, v.split("."))) for v in (version, built)]
+        if state == "released":
+            self.assertEqual(version, built, "docs/RELEASING.md, step 1")
+        else:
+            self.assertGreater(*number, "the next version is the one in development")
 
     def test_an_unknown_store_is_a_usage_error(self):
         self.assertEqual(self.run_cli("status", "--store", "nope"), 2)

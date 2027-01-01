@@ -963,7 +963,9 @@
   "ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md",
   "ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md",
   "ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md",
-  "ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md"
+  "ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md",
+  "ADR-1074-an-application-server-hears-which-phones-have-an.md",
+  "ADR-1075-the-installed-version-is-in-the-database-and-on-every-screen.md"
  ],
  "split_commit": "0530e4f"
 }

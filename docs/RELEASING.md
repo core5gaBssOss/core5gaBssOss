@@ -8,6 +8,8 @@ Releases are cut by the maintainer (ADR-0467, ADR-0509).
   release may break configuration or APIs; a patch release never does.
 - The 3GPP release is not part of the version number. The release a version targets is stated in
   its `CHANGELOG.md` entry.
+- The console shows the version in `deploy/db/product.json` (ADR-1075). While a version is made it has that number and
+  `"state": "in development"`; at the release `"state": "released"`.
 - The version lives in three places, which must agree: the `project(... VERSION ...)` line in
   `CMakeLists.txt`, `"version"` in `vcpkg.json`, and the tag `vX.Y.Z`. Changing `vcpkg.json`
   invalidates the CI vcpkg cache (its key hashes that file), so the first CI run after a version
@@ -15,7 +17,8 @@ Releases are cut by the maintainer (ADR-0467, ADR-0509).
 
 ## Cutting a release
 
-1. On a branch, bump the version in `CMakeLists.txt` and `vcpkg.json`. In `CHANGELOG.md`, move the
+1. On a branch, bump the version in `CMakeLists.txt` and `vcpkg.json`, and set `deploy/db/product.json` to it with
+   `"state": "released"`. After the tag, the next version goes there as `"in development"`. In `CHANGELOG.md`, move the
    *Unreleased* entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading and update the compare links
    at the bottom. Open a PR, wait for CI, and merge it.
    Before it, with the images of the release (ADR-1033): `scripts/lab/upgrade-test.sh` from the last release. It starts the

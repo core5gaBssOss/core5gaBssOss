@@ -989,6 +989,28 @@ TEST_F(BffSecurity, OnlyTheBackOfficeSetsWhatAPriceDependsOn) {
 // ================================== maker-checker ===============================================
 
 // ADR-1043: a product with its prices and rules is one request, and one other person decides.
+// ADR-1075: the sign-in page shows it too, so it needs no session.
+TEST_F(BffSecurity, EveryScreenCanSayWhichVersionIsInstalled) {
+    const auto none = call("GET", "/api/version");
+    ASSERT_TRUE(none.has_value());
+    EXPECT_EQ(none->status, 404);
+    for (const std::string version : {"9.8.6", "9.8.7"}) {
+        {
+            pqxx::connection admin(db.admin_url());
+            pqxx::nontransaction t(admin);
+            t.exec("INSERT INTO iam.product_version (version, state) VALUES ($1, 'released')",
+                   pqxx::params{version});
+        }
+        const auto shown = call("GET", "/api/version");
+        ASSERT_TRUE(shown.has_value());
+        ASSERT_EQ(shown->status, 200) << shown->body;
+        const auto body = json::parse(shown->body);
+        EXPECT_EQ(body.at("version"), version);
+        EXPECT_EQ(body.at("state"), "released");
+        EXPECT_EQ(body.at("installedAt").get<std::string>().size(), 20U);
+    }
+}
+
 TEST_F(BffSecurity, AWholeProductIsProposedOnceAndMadeAfterApproval) {
     const auto maker = session_for("sub-both", "terminal-shop-a");
     const auto checker = session_for("sub-appr", "terminal-shop-a");

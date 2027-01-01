@@ -66,6 +66,8 @@ a { color: var(--accent); }
 .bad { min-width: 20px; padding: 0 6px; border-radius: 10px; background: #b42331; color: #fff; font-size: 0.78rem; text-align: center; }
 .topbar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, var(--red), var(--gold) 35%, var(--silver) 65%, var(--green)); }
 .topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 8px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.version { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.login .version { display: block; margin-top: 16px; }
 .topbar .who { margin-left: auto; text-align: right; line-height: 1.25; }
 .topbar .who small { display: block; color: var(--muted); }
 .open-menu { display: none; }

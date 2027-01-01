@@ -55,6 +55,8 @@ CHF is down and has no second instance, no new grant is given, and a phone stops
 
 ## A new version
 
+The top of every screen shows the version that is installed. The job `db-migrate` records it at each start of the lab; if the screen says "Version unknown", look at its log with `make lab-logs S=db-migrate`.
+
 Follow [Upgrade](../operations/lab-installation.md#upgrade). In short: read the changelog, keep the old version in a second folder, `make lab-upgrade` (it makes the backup itself),
 `make lab-registered`, `make lab-phone`. There is no service for about two minutes, and phones register again. The way back is `make lab-rollback`.
 

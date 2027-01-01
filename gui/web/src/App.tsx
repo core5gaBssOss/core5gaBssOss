@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { call, type Me } from './api';
-import { Brand, Icon, ThemeChoice } from './brand';
+import { Brand, Icon, ThemeChoice, Version } from './brand';
 import { ChargingScreen } from './charging';
 import { FunctionScreen } from './functions';
 import { FUNCTIONS, GROUPS, isLi, nameOf } from './menus';
@@ -48,6 +48,7 @@ export function App() {
           <a className="button primary" href="/auth/login">
             Sign in
           </a>
+          <Version />
         </div>
       </main>
     );
@@ -198,6 +199,7 @@ function Console({ me }: { me: Me }) {
           <button className="open-menu" aria-label="Menu" onClick={() => setMenu(!menu)}>
             <Icon name="menu" />
           </button>
+          <Version />
           <span className="who">
             <strong>{me.displayName}</strong>
             <small>

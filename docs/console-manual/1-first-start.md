@@ -51,6 +51,7 @@ You are signed out after 15 minutes without a click, and after 8 hours in any ca
   to jump to a function or a screen.
 - **The dot** before a function shows its state: green runs, amber needs attention, red is down, grey was not started.
 - **The address** in the browser belongs to the screen. Back and forward work, and you can send the link of one setting to a colleague.
+- **Version:** at the top of every screen and on the sign-in page. Hold the pointer on it to see when it was installed. "Version unknown" means that the database does not answer or the version was never recorded: see [Running the network](10-running-the-network.md#a-new-version).
 - **Colours:** top right. "Brand colours" is normal, "High contrast" is easier to read.
 - You only see what your roles allow. A screen that is missing is a role that you do not have.
 

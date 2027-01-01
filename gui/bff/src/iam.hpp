@@ -149,6 +149,10 @@ public:
     void mark_executed(const std::string& id, bool ok, const nlohmann::json& result);
     std::vector<ApprovalRequest> approvals(const std::string& status, int limit);
 
+    // ---- the installed product (ADR-1075) ----
+    // {"version", "state", "installedAt"}, or nothing when no installation has said it.
+    std::optional<nlohmann::json> product_version();
+
     // ---- NF configuration versions ----
     int add_config_version(const std::string& nf,
                            const nlohmann::json& content,

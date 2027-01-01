@@ -297,6 +297,22 @@ std::vector<std::string> IamStore::permissions(const std::string& user_id) {
     return out;
 }
 
+std::optional<nlohmann::json> IamStore::product_version() {
+    auto l = pool_.acquire();
+    pqxx::nontransaction t(l.conn());
+    const auto rows = t.exec("SELECT version, state, to_char(installed_at AT TIME ZONE 'UTC', "
+                             "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') "
+                             "FROM iam.product_version ORDER BY id DESC LIMIT 1");
+    if (rows.empty()) {
+        return std::nullopt;
+    }
+    return std::optional<nlohmann::json>(
+        std::in_place,
+        nlohmann::json{{"version", rows[0][0].as<std::string>()},
+                       {"state", rows[0][1].as<std::string>()},
+                       {"installedAt", rows[0][2].as<std::string>()}});
+}
+
 std::vector<FieldRule> IamStore::field_rules(const std::string& resource) {
     auto l = pool_.acquire();
     pqxx::nontransaction t(l.conn());

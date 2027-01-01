@@ -1,7 +1,29 @@
 // The product's own look (ADR-1066): its mark, its name, its icons and its colour themes.
 import { useEffect, useState } from 'react';
 
+import { call } from './api';
 import logo from './assets/logo.svg';
+
+// ADR-1075: the installation records its version in the database; nothing here knows it.
+interface Installed {
+  version: string;
+  state: string;
+  installedAt: string;
+}
+export function Version() {
+  const [is, setIs] = useState<Installed | null | 'unknown'>(null);
+  useEffect(() => {
+    void call('GET', '/api/version').then((r) => setIs(r.ok ? (r.body as Installed) : 'unknown'));
+  }, []);
+  if (is === null) return null;
+  if (is === 'unknown') return <span className="version">Version unknown</span>;
+  return (
+    <span className="version" title={`Installed ${new Date(is.installedAt).toLocaleString()}`}>
+      Version {is.version}
+      {is.state !== 'released' && ` (${is.state})`}
+    </span>
+  );
+}
 
 export function Brand({ large }: { large?: boolean }) {
   return (

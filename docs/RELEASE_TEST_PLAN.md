@@ -157,6 +157,10 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **The short way to the server, new in v0.6.0** (ADR-1073): `ees_tests` `EesInfluences.*` and `Ees.AnApplicationServerHasPhonesLedToIt`. A server has phones led to it, changes them, moves to another address and ends it; a provider that is not allowed gets nothing. With a phone: its packets to the server leave at the edge site.
 
+**Which version runs, new in v0.6.0** (ADR-1075): sign in to the console; the sign-in page and each screen show the version of the release. After `make lab-upgrade` and `make lab-rollback` they show the version that runs.
+
+**Know your players, new in v0.6.0** (ADR-1074): `ees_tests` `EesClientNews.*` and `Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt`. A server hears of phones with its application and of no other application; a provider that is not allowed gets nothing; the charges are checked to the cent.
+
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.
 
 **Follow my customer, new in v0.6.0** (ADR-1061): `ees_tests`. A server asks for a place, subscribes and is told of a move; a provider that is not allowed gets nothing; the charges are checked to the cent.
