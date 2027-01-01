@@ -142,12 +142,17 @@ TEST_F(Purse, ItWaitsForTheSessionsThatRunAndTakesNoNewOnes) {
     EXPECT_EQ(state().at("state"), "closing");
     EXPECT_EQ(has(sender_), 60.0);
     EXPECT_FALSE(hold(driver_, "-call", 1)) << "the call gets no more";
-    EXPECT_FALSE(hold(drone_, "-flight", 1));
+    // A new session is the member's own, although the purse still waits for the call.
+    EXPECT_FALSE(hold(drone_, "-flight", 1)) << "it has no balance of its own";
+    EXPECT_TRUE(hold(driver_, "-second", 1)) << "the driver has 5";
+    settle(driver_, "-second", 1, 1);
+    EXPECT_EQ(has(driver_), 4.0);
+    EXPECT_EQ(has(purse_), 40.0);
     EXPECT_EQ(provisioning_.end_purses(), 0U);
     settle(driver_, "-call", 4, 3);
     EXPECT_EQ(provisioning_.end_purses(), 1U);
     EXPECT_EQ(has(sender_), 97.0);
-    EXPECT_EQ(has(driver_), 5.0);
+    EXPECT_EQ(has(driver_), 4.0);
 }
 
 TEST_F(Purse, ItEndsByItself) {
@@ -156,7 +161,10 @@ TEST_F(Purse, ItEndsByItself) {
     EXPECT_EQ(state().at("until"), "2998-12-31T20:00:00Z");
     EXPECT_EQ(provisioning_.end_purses(), 0U);
     sql("UPDATE balance_mgmt.purse SET ends_at = now() WHERE bucket_id = '" + purse_ + "'");
-    EXPECT_FALSE(hold(driver_, "-late", 1)) << "before anybody has closed it";
+    EXPECT_TRUE(hold(driver_, "-late", 1)) << "nobody has closed it, and the driver has money";
+    settle(driver_, "-late", 1, 1);
+    EXPECT_EQ(has(driver_), 4.0);
+    EXPECT_EQ(has(purse_), 40.0);
     EXPECT_EQ(provisioning_.end_purses(), 1U);
     EXPECT_EQ(has(sender_), 100.0);
 }

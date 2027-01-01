@@ -271,6 +271,10 @@ std::optional<bss_sid::Bucket> BalanceStore::find_shared_bucket_for(const std::s
         txn,
         "WHERE b.is_shared AND (b.status IS NULL OR b.status = 'active') AND EXISTS (SELECT 1 FROM "
         "balance_mgmt.bucket_related_party rp WHERE rp.bucket_id = b.id AND rp.party_id = $1) "
+        // ADR-1002: a purse that has ended pays nothing new, and its money goes back only at the
+        // next check. Until then its members have their own balance. Sessions stay: reserve().
+        "AND NOT EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id AND "
+        "(p.closing OR p.ends_at <= now())) "
         "ORDER BY EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id) DESC, b.id "
         "LIMIT 1", // ADR-1002: a purse before the company's balance
         pqxx::params{party_id});
