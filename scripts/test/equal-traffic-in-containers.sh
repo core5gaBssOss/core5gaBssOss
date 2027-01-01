@@ -17,6 +17,7 @@ size=(--total "${TOTAL:-52750}" --customers "${CUSTOMERS:-1080}" --first-imsi "$
 
 equal shared-balances "${size[@]}" > "$out/shared.sql"
 docker exec -i "$id-pg-chf" psql -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p 5434 -d charging < "$out/shared.sql"
+start=$(date -u -d '-1 minute' '+%F %T')
 equal run "${size[@]}" --first-msisdn $((99971000000000 + now)) --state /out/state.json --wait 4 | tee "$out/run.txt"
 planned=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["requests"])' "$out/state.json")
 for _ in $(seq 150); do
@@ -30,4 +31,6 @@ done
 db -d charging -tAF$'\t' -c 'SELECT id, remaining_value_amount, reserved_value_amount FROM balance_mgmt.bucket' > "$out/balances.tsv"
 python3 "$tools/equal_traffic.py" check --state "$out/state.json" --cdrs "$out/cdrs.tsv" --balances "$out/balances.tsv" |
     tee "$out/result.txt"
+equal bills --state /out/state.json --period-start "$start" --period-end "$(date -u -d '+1 hour' '+%F %T')" --bills "${BILLS:-1}" |
+    tee -a "$out/result.txt"
 echo "PASS  logs: $out"

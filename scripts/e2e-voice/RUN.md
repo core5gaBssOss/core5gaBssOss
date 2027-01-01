@@ -278,6 +278,13 @@ python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances bal
 
 It names every case with a missing CDR or a wrong charge, and ends with an error if there is one.
 
+Half of the customers of each case are prepaid and half are postpaid, consumers and enterprises alike; in the shared cases and those with a limit all pay from a balance. `check` ends with a line for each of the four
+kinds, and a postpaid customer's balance must be untouched. Then the bills of postpaid customers, 5 of each case and segment, for the time of the run in UTC:
+
+```sh
+python3 equal_traffic.py bills --state state.json --period-start "2027-01-02 03:00:00" --period-end "2027-01-02 15:00:00" --bills 5
+```
+
 ## Runs one after the other, without a person (ADR-1020)
 
 `run_queue.py` does the steps of this page for each run in a list: traffic, checks, evidence, cleaning, next run. It needs no approval in between.

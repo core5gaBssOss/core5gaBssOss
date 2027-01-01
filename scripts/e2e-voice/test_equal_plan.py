@@ -73,6 +73,29 @@ class Traffic(unittest.TestCase):
         for c in self.customers:
             self.assertGreaterEqual(c["start"], c["visits"] * c["eur"] + (0 if c["limited"] else 100))
 
+    def test_half_of_each_case_and_segment_is_prepaid_and_half_postpaid(self):
+        kinds = {}
+        for c in self.customers:
+            if c["shared"] or c["limited"]:
+                self.assertTrue(c["prepaid"])
+            else:
+                kinds.setdefault((c["case"], c["segment"]), []).append(c["prepaid"])
+        self.assertEqual({segment for _, segment in kinds}, set(pr.SEGMENTS))
+        for kind in kinds.values():
+            self.assertLessEqual(abs(2 * sum(kind) - len(kind)), 1)
+
+    def test_a_bill_for_a_postpaid_customer_of_each_case_and_segment(self):
+        want, who = et.billed(self.customers, 1)
+        self.assertEqual(set(want), set(who))
+        billed = [c for c in self.customers if "acc-" + c["supi"] in want]
+        self.assertFalse(any(c["prepaid"] for c in billed))
+        open_cases = {(c["case"], c["segment"]) for c in self.customers if not c["prepaid"] and c["eur"]}
+        self.assertEqual({(c["case"], c["segment"]) for c in billed}, open_cases)
+        self.assertEqual(len(billed), len(open_cases))
+        c = billed[0]
+        self.assertEqual(want["acc-" + c["supi"]], (c["visits"] * c["eur"] + c["once"], c["visits"] + (c["once"] > 0)))
+        self.assertNotIn("acc-" + c["supi"], et.billed(self.customers, 1, [c["supi"]])[0])
+
     def test_a_session_that_reports_once_more_uses_the_same(self):
         for case, _, act, _ in pr.CASES:
             if act[0] == "session":
@@ -101,6 +124,12 @@ class Traffic(unittest.TestCase):
         self.assertEqual(bad({**cdrs, first: (rows - 1, finals, cost)}, balances), (1, 0, 0))
         self.assertEqual(bad({**cdrs, first: (rows, finals, cost + 0.01)}, balances), (0, 1, 0))
         self.assertEqual(bad(cdrs, {**balances, first: (balances[first][0], 0.5)}), (0, 0, 1))
+
+        # A postpaid customer's balance is there with nothing on it, or not there at all.
+        later = next(c["supi"] for c in self.customers if not c["prepaid"])
+        self.assertEqual(bad(cdrs, {**balances, later: (0.0, 0.0)}), (0, 0, 0))
+        self.assertEqual(bad(cdrs, {**balances, later: (-0.01, 0.0)}), (0, 0, 1))
+        self.assertEqual(bad(cdrs, {**balances, later: (0.0, 0.5)}), (0, 0, 1))
 
         # A customer set aside: fewer CDRs are right, but only when the balance lost what they say.
         def aside(cost, left):

@@ -4,6 +4,10 @@ product_round.py has the cases and sends what a customer does.
 
     run     order the customers, then send every visit: round after round, one visit of each customer who has one left
     check   the CDRs of every case, the charge of every customer and what is left on every balance
+    bills   the bill of postpaid customers, --bills of each case and segment, against what they used
+
+Half of the customers of each case are prepaid and half are postpaid, of both segments, except in the shared cases and those
+with a limit: there all pay from a balance. A postpaid customer's balance must stay untouched.
 
 A stopped run goes on with the same command: the state file has the rounds that are finished. The round that was cut is sent
 again in full, so its CDRs are more than planned, and `check` says so.
@@ -14,6 +18,7 @@ A wrong answer ends the run at once, and so does a broken Diameter or CAP connec
     equal_traffic.py run --total 2000000 --customers 100000 --first-imsi 999700800000001 --first-msisdn 99970800000001 \\
         --state state.json [--rate 300]
     equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
+    equal_traffic.py bills --state state.json --period-start S --period-end S [--bills 1]
 cdrs.tsv: subscriber_identifier, rows, rows of operation Release or Event, sum of their reserved_cost, by subscriber.
 balances.tsv: id, remaining_value_amount, reserved_value_amount of balance_mgmt.bucket."""
 import argparse
@@ -39,7 +44,7 @@ def customers_of(cells, first_imsi):
             limited = cell["case"] in pr.LIMIT_CASES
             name = "family" if cell["segment"] == pr.CONSUMER else "department"
             out.append({"supi": supi, "case": cell["case"], "segment": cell["segment"], "visits": visits, "more": 0, "eur": eur,
-                        "shared": shared, "prepaid": shared or limited or cell["segment"] == pr.CONSUMER,
+                        "shared": shared, "prepaid": shared or limited or k % 2 == 0,
                         "bucket": ("limited-" + supi if limited else
                                    "equal-%s-%015d-%d" % (name + pr.SHARED_CASES[cell["case"]], first_imsi, k) if shared else supi),
                         "once": pr.PASSES.get(pr.CASES[cell["case"]][1], (0, 0.0))[1] * pr.FACTOR[cell["segment"]],
@@ -160,7 +165,7 @@ def check(customers, cdrs, balances, failed=()):
             spent[c["bucket"]] += (cost if c["supi"] in aside else c["visits"] * c["eur"]) + c.get("once", 0.0)
             start[c["bucket"]] += c["start"]
             shared |= {c["bucket"]} if c["shared"] else set()
-    wrong = 0
+    wrong = sum(any(abs(v) > pr.TOLERANCE for v in balances.get(c["bucket"], (0.0, 0.0))) for c in customers if not c["prepaid"])
     for bucket, amount in spent.items():
         left, held = balances.get(bucket, (-1.0, 0.0))
         wrong += abs(left - (start[bucket] - amount)) > 1e-3 or abs(held) > pr.TOLERANCE
@@ -189,7 +194,38 @@ def cmd_check(args):
               % (len(state["failed"]), 100 * len(state["failed"]) / state["requests"]))
     print("%d cases and segments, %d customers, %d of %d CDRs; %d cases wrong, %d balances wrong"
           % (len(cells), len(state["customers"]), sum(c[4] for c in cells), sum(c[3] for c in cells), bad, balances_wrong))
+    for segment in pr.SEGMENTS:
+        for name, prepaid in (("prepaid", True), ("postpaid", False)):
+            kind = [c for c in state["customers"] if c["segment"] == segment and c["prepaid"] == prepaid]
+            print("%s, %s: %d customers, %d cases wrong, %d balances wrong" % (
+                (segment.lower(), name, len(kind)) + wrong_of(check(kind, cdrs, balances, state.get("failed", ())))))
     return 1 if bad or balances_wrong else 0
+
+
+def wrong_of(result):
+    cells, balances_wrong = result
+    return sum(c[4] != c[3] or c[5] > 0 for c in cells), balances_wrong
+
+
+def billed(customers, count, failed=()):
+    """{account: (EUR, number of lines)} and who it is, for the first postpaid customers of each case and segment."""
+    aside, seen, want, who = set(failed), collections.Counter(), {}, {}
+    for c in customers:
+        key = c["case"], c["segment"]
+        if c["prepaid"] or c["supi"] in aside or not c["eur"] or seen[key] >= count:
+            continue
+        seen[key] += 1
+        account = "acc-" + c["supi"]
+        want[account] = c["visits"] * c["eur"] + c["once"], c["visits"] + (c["once"] > 0)
+        who[account] = {"subscriberIdentifier": c["supi"]}
+    return want, who
+
+
+def cmd_bills(args):
+    with open(args.state) as f:
+        state = json.load(f)
+    want, who = billed(state["customers"], args.bills, state.get("failed", ()))
+    return 1 if pr.compare_bills(pr.billing_api(args, who), want) or not want else 0
 
 
 def main():
@@ -212,6 +248,11 @@ def main():
     c.set_defaults(run=cmd_check)
     for name in ("--state", "--cdrs", "--balances"):
         c.add_argument(name, required=True)
+    c = commands.add_parser("bills")
+    c.set_defaults(run=cmd_bills)
+    for name in ("--state", "--period-start", "--period-end"):
+        c.add_argument(name, required=True)
+    c.add_argument("--bills", type=int, default=1, help="postpaid customers of each case and segment")
     args = parser.parse_args()
     return args.run(args)
 
