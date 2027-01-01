@@ -41,7 +41,7 @@ Untrusted Wi-Fi. 28 settings.
 
 ## NSWOF
 
-Wi-Fi offload. 16 settings.
+Wi-Fi offload. 18 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -56,8 +56,10 @@ Wi-Fi offload. 16 settings.
 | `ausf_base_url` | AUSF that checks the phones (N60) | Connections to other functions | text | `"https://127.0.0.1:7782"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `wlan_peers` | WLAN access networks and AAA proxies that may connect: their Origin-Host, which with TLS is also a name in their certificate | Connections to other functions | list | `[]` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `home_plmns` | Networks whose subscribers may log in here | Identity and addresses | list | `[{"mcc": "999", "mnc": "70"}]` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9537"` |
 | `swa_bind_address` | Address for the WLAN access networks (SWa') | Identity and addresses | text | `"0.0.0.0"` |
 | `swa_port` | Port for the WLAN access networks (SWa', Diameter over TCP) | Identity and addresses | whole number, 1 to 65535 | `5658` |

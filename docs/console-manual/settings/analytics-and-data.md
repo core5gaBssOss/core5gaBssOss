@@ -6,13 +6,15 @@
 
 ## ADRF
 
-Data and model store. 19 settings.
+Data and model store. 24 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `ml_model_access_policy` | Who may fetch a model: "enforced" checks each request, "not-enforced" lets all in | Behaviour | text | `"enforced"` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `ml_model_download_max_bytes` | Largest model that is stored, in bytes | Capacity and timers | whole number | `268435456` |
 | `nrf_heartbeat_seconds` | Seconds between two signs of life to the NRF | Capacity and timers | whole number | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `dccf_base_url` | Address of the DCCF, which collects data once for all | Connections to other functions | text | `"https://127.0.0.1:7803"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `nwdaf_base_url` | Address of the NWDAF | Connections to other functions | text | `"https://127.0.0.1:7798"` |
@@ -22,21 +24,26 @@ Data and model store. 19 settings.
 | `ml_model_store_database_url` | Address of the database with the models | Databases and state | text | a secret, never shown |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
 | `storage_policy` | How long stored data is kept: normally, and at most | Databases and state | group | see the screen |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9490"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7804` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `data_store` | Data store: the server that keeps the collected data | its own entry in the menu | group | see the screen |
 | `retrieval` | Fetching of stored data: how long an answer waits | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## DCCF
 
-Data collection. 15 settings.
+Data collection. 20 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_heartbeat_seconds` | Seconds between two signs of life to the NRF | Capacity and timers | whole number | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `amf_base_url` | Address of the AMF | Connections to other functions | text | `"https://127.0.0.1:7778"` |
 | `mfaf_base_url` | Address of the MFAF, which passes collected data on | Connections to other functions | text | `"https://127.0.0.1:7800"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
@@ -45,16 +52,19 @@ Data collection. 15 settings.
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9489"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7803` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `user_consent_policy` | Requests about one customer: "consumer-checked" refuses them unless the function that asks says that it has checked the consent, "not-enforced" takes all | Security and access | text | `"consumer-checked"` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## MFAF
 
-Data messaging. 17 settings.
+Data messaging. 22 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -63,22 +73,27 @@ Data messaging. 17 settings.
 | `event_bus_flush_timeout_ms` | Milliseconds that the last messages have to reach the event bus when the function stops | Capacity and timers | whole number | `10000` |
 | `event_bus_poll_timeout_ms` | Milliseconds that one look at the event bus waits for messages | Capacity and timers | whole number | `500` |
 | `fetch_buffer_ttl_seconds` | Seconds for which collected data waits to be fetched | Capacity and timers | whole number | `300` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_heartbeat_seconds` | Seconds between two signs of life to the NRF | Capacity and timers | whole number | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `""` |
 | `event_bus_brokers` | Addresses of the event bus | Databases and state | text | `"127.0.0.1:9092"` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9487"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7800` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## NWDAF
 
-Network analytics. 51 settings.
+Network analytics. 56 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -93,8 +108,10 @@ Network analytics. 51 settings.
 | `role` | Task of this analytics function: "anlf" analyses, "mtlf" trains models | Behaviour | text | `"anlf"` |
 | `abnormal_max_exception_level` | Highest level of an unusual behaviour that is reported | Capacity and timers | whole number | `10` |
 | `fetch_buffer_ttl_seconds` | Seconds for which collected data waits to be fetched | Capacity and timers | whole number | `300` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `notification_interval_seconds` | Seconds between two looks for analytics that somebody waits for | Capacity and timers | whole number | `30` |
 | `nrf_heartbeat_seconds` | Seconds between two signs of life to the NRF | Capacity and timers | whole number | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `charging_facts` | Facts for prices: what this function tells the CHF, so that a price can depend on it | Charging and prices | group | see the screen |
 | `strange_use` | Strange use: switched on or off, and how long a use that looks strange is stopped | Charging and prices | group | see the screen |
 | `adrf_base_url` | Address of the ADRF, which stores analytics data and models | Connections to other functions | text | `"https://127.0.0.1:7804"` |
@@ -113,7 +130,9 @@ Network analytics. 51 settings.
 | `feature_store_port` | Port of the database with the usage figures | Databases and state | whole number | `9030` |
 | `feature_store_user` | Login for the usage figures | Databases and state | text | `"root"` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9485"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7798` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -130,6 +149,7 @@ Network analytics. 51 settings.
 | `oam_pm` | Radio measurements: which of them the analytics function collects | its own entry in the menu | group | see the screen |
 | `signalling_storm` | Signalling storm: when phones send an AMF too many requests | its own entry in the menu | group | see the screen |
 | `sm_congestion` | Congestion experience: when a phone counts as kept waiting much, some or little | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `training` | Training of models: the program that does it and when it runs | its own entry in the menu | group | see the screen |
 | `usage_model` | From charging records to abnormal usage (N23) | its own entry in the menu | group | see the screen |
 | `user_data_congestion` | Congestion: which speed in a cell counts as which level | its own entry in the menu | group | see the screen |

@@ -962,7 +962,8 @@
   "ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md",
   "ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md",
   "ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md",
-  "ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md"
+  "ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md",
+  "ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md"
  ],
  "split_commit": "0530e4f"
 }

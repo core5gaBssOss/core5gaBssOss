@@ -6,11 +6,13 @@
 
 ## Balance management
 
-Balances. 6 settings.
+Balances. 8 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `32` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7786"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9474"` |
@@ -19,13 +21,15 @@ Balances. 6 settings.
 
 ## CHF
 
-Charging. 56 settings.
+Charging. 61 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `catalog_snapshot_refresh_interval_seconds` | Seconds between two looks at the product catalog; a new price works after this time at the latest | Capacity and timers | whole number | `30` |
 | `diameter_lanes_per_connection` | Diameter (Gy, Ro, Rf, Sy): sessions of one peer that are served at a time | Capacity and timers | whole number, 1 to 256 | `32` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `sms_session_timeout_seconds` | Seconds after which an SMS without a result gives back the money that it holds | Capacity and timers | whole number | `3600` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `ai_quota_latency_budget_us` | The model must answer within this many microseconds, or the grant is decided without it | Charging and prices | whole number | `50000` |
 | `ai_quota_multiplier_max` | The model may make a grant at most this many times the normal size | Charging and prices | number | `2.0` |
 | `ai_quota_multiplier_min` | The model may make a grant no smaller than this part of the normal size | Charging and prices | number | `0.5` |
@@ -67,10 +71,12 @@ Charging. 56 settings.
 | `redis_mode` | "single" for one Valkey server or a watched pair, "cluster" for a Valkey cluster | Databases and state | text | `"single"` |
 | `redis_pool_size` | Connections to Valkey that are kept open | Databases and state | whole number | `8` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `cap_port` | Port for prepaid calls and messages of 2G and 3G exchanges (CAP) | Identity and addresses | whole number | `2905` |
 | `diameter_port` | Port for Diameter charging (Gy and Ro) | Identity and addresses | whole number | `3868` |
 | `home_plmns` | This network's PLMNs | Identity and addresses | list | `[{"mcc": "999", "mnc": "70"}]` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9472"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7784` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -78,15 +84,18 @@ Charging. 56 settings.
 | `li_poi` | Interception point: switched on or off, and how the administration function reaches it | Security and access | group | see the screen |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `sepp_certificate_names` | N47: names in the certificate of this network's SEPP. Only its word is taken for the network that a request comes from | Security and access | list | `["sepp"]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `visited_networks` | N47: networks whose SMFs may charge this network's subscribers here | its own entry in the menu | list | `[]` |
 
 ## Product catalog
 
-Products and prices. 6 settings.
+Products and prices. 8 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `16` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9473"` |
@@ -95,11 +104,13 @@ Products and prices. 6 settings.
 
 ## Provisioning
 
-Orders and activation. 13 settings.
+Orders and activation. 15 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `8` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `product_end_check_seconds` | How often products bought for a time are looked for that have ended; a pass can last this much longer | Charging and prices | whole number, 1 to any | `5` |
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
 | `charging_database_url` | Address of the database with products, customers and balances | Databases and state | text | a secret, never shown |
@@ -115,10 +126,12 @@ Orders and activation. 13 settings.
 
 ## Roaming agreements
 
-Roaming agreements. 5 settings.
+Roaming agreements. 7 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7788"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9476"` |
@@ -127,10 +140,12 @@ Roaming agreements. 5 settings.
 
 ## Subscriber management
 
-Customers. 5 settings.
+Customers. 7 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7787"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9475"` |

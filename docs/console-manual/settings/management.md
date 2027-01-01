@@ -25,24 +25,29 @@ Assistant access. 12 settings.
 
 ## Node configuration
 
-Settings of all nodes. 5 settings.
+Settings of all nodes. 8 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `etcd_endpoints` | Addresses of the servers that keep the settings of all functions | Behaviour | list | `["https://127.0.0.1:2379"]` |
 | `operators` | Certificates that count as operators here | Behaviour | list | `["oam-gui-bff"]` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `settings_database_url` | Address of the database with the settings | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9563"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7857` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 
 ## NSMS
 
-Slice management. 14 settings.
+Slice management. 16 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `base_dn` | Name of the network that has the slices (DN of a SubNetwork) | Behaviour | text | `"SubNetwork=operator"` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `reapply_seconds` | Time between two looks at the slice subnets (s) | Capacity and timers | whole number, 1 to 3600 | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address that consumers reach this manager at | Connections to other functions | text | `"https://127.0.0.1:7848"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `2` |
@@ -58,13 +63,15 @@ Slice management. 14 settings.
 
 ## NSSMS
 
-Slice subnet management. 15 settings.
+Slice subnet management. 17 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `base_dn` | Name of the managed core (DN of a SubNetwork) | Behaviour | text | `"SubNetwork=core"` |
 | `max_reservation_seconds` | Longest reservation of a feasibility check (s) | Capacity and timers | whole number, 1 to 31536000 | `86400` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `reapply_seconds` | Time between two looks at the functions (s) | Capacity and timers | whole number, 1 to 3600 | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address that consumers reach this manager at | Connections to other functions | text | `"https://127.0.0.1:7847"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `2` |

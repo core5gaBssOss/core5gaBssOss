@@ -965,6 +965,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1070](decisions/ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md) The scope of version 0.7.0: the business side as a product of its own
 - [1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md) A shared balance also pays for a postpaid member, and the bill leaves that out
 - [1072](decisions/ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md) Packages that end at the same moment are renewed together
+- [1073](decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md) An application server has phones led to it at its edge site
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

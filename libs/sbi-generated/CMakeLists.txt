@@ -185,6 +185,7 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29558_Eees_UEIdentifier.yaml
     TS29558_Eees_UELocation.yaml
     TS29558_Eees_SessionWithQoS.yaml
+    TS29558_Eees_TrafficInfluenceEAS.yaml
     TS29558_Eecs_EESRegistration.yaml
     TS29558_Eecs_TargetEESDiscovery.yaml
     TS29558_Eecs_ECSServiceProvisioning.yaml
@@ -438,6 +439,7 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_UEIdentifier.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_UELocation.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_SessionWithQoS.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eees_TrafficInfluenceEAS.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EESRegistration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_TargetEESDiscovery.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_ECSServiceProvisioning.yaml

@@ -6482,6 +6482,27 @@
     "title": "Name of the kept state; must begin with \"ees\""
    }
   },
+  "influence_providers": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Providers whose application servers may have phones' traffic led to them at this edge site (empty: nobody)",
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Provider ID (provId)"
+    }
+   }
+  },
+  "max_influenced_phones": {
+   "source": "nfs/ees/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most phones and groups whose traffic one request of a server may lead"
+   }
+  },
   "location_providers": {
    "source": "nfs/ees/src/main.cpp",
    "schema": {

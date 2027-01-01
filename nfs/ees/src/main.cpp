@@ -60,6 +60,7 @@
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
 #include "TS29558_Eees_SessionWithQoS.hpp"
+#include "TS29558_Eees_TrafficInfluenceEAS.hpp"
 #include "TS29558_Eees_UEIdentifier.hpp"
 #include "TS29558_Eees_UELocation.hpp"
 #include "capif_aef/exposer.hpp"
@@ -70,6 +71,7 @@
 #include "discovery.hpp"
 #include "ecs_link.hpp"
 #include "identities.hpp"
+#include "influences.hpp"
 #include "moves.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
@@ -108,6 +110,7 @@ constexpr const char* kIdentity = "/eees-ueidentifier/v1/get";
 constexpr const char* kIdentityOld = "/eees-ueidentifier/v1/fetch";
 constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
 constexpr const char* kQosCallback = "/ees-callback/v1/qos";
+constexpr const char* kInfluences = "/eees-tie/v1/instances";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
 constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
 constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
@@ -245,13 +248,17 @@ int main() {
         nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
     const auto location_providers =
         nf_config::require<std::set<std::string>>(config, "location_providers");
+    const auto influence_providers =
+        nf_config::require<std::set<std::string>>(config, "influence_providers");
+    const auto most_influenced =
+        nf_config::require<std::size_t>(config, "max_influenced_phones"); // in one request
     auto charging_settings = ees::parse_charging(nf_config::require<json>(config, "edge_charging"));
     if (!charging_settings.has_value() || longest.count() < 0 || watch_longest.count() < 1 ||
-        most_watches < 1 || most < 1 || most_found < 1) {
+        most_watches < 1 || most < 1 || most_found < 1 || most_influenced < 1) {
         spdlog::critical("ees: the settings cannot be used: {}",
                          charging_settings.has_value()
                              ? "registration_max_lifetime_seconds, max_registrations, "
-                               "max_discovered, max_subscriptions or "
+                               "max_discovered, max_subscriptions, max_influenced_phones or "
                                "subscription_max_lifetime_seconds"
                              : "edge_charging: " + charging_settings.error());
         return 1;
@@ -307,6 +314,9 @@ int main() {
     std::unique_ptr<ees::Places> places;
     std::unique_ptr<ue_tracking::Resources> kept_qos;
     std::unique_ptr<ees::QosSessions> qos;
+    std::unique_ptr<ue_tracking::Resources> kept_influences;
+    std::unique_ptr<ees::NefApi> influence_at_nef;
+    std::unique_ptr<ees::Influences> influences;
     std::unique_ptr<ue_tracking::Resources> bindings;
     std::unique_ptr<ees::CommonServers> common_servers; // none without an ECS
     try {
@@ -345,6 +355,11 @@ int main() {
                                        .callback_base = self_base + kQosCallback},
             *kept_qos,
             ees_tls());
+        kept_influences =
+            std::make_unique<ue_tracking::Resources>(*state.map("influences"), most_watches);
+        influence_at_nef = std::make_unique<ees::NefApi>(
+            nef_base, nrf_base, instance_id, "3gpp-traffic-influence", ees_tls());
+        influences = std::make_unique<ees::Influences>(*kept_influences, *influence_at_nef);
         moves = std::make_unique<ees::Moves>(*phone_events, *server_events, ees_tls());
         watches = std::make_unique<ees::Watches>(
             ees::Watches::Settings{.nef_base = nef_base,
@@ -1698,7 +1713,7 @@ int main() {
     });
 
     // Eees_SessionWithQoS, TS 29.558 5.6: a server orders the quality of a phone's connection.
-    const auto no_quality = [](const ees::QosSessions::Refusal& refusal) {
+    const auto no_quality = [](const ees::Refusal& refusal) {
         const auto cause = refusal.cause.empty() ? std::nullopt : std::optional(refusal.cause);
         switch (refusal.status) {
             case 403:
@@ -1857,6 +1872,148 @@ int main() {
             return counted("news of quality", std::move(done));
         },
         sbi_core::http2::RouteAuth::None);
+    // Eees_TrafficInfluenceEAS, TS 29.558 5.15: a server asks the core to lead phones' traffic to
+    // it here. Not charged here: TS 32.257 names no charging for it. The NEF charges its own calls.
+    const auto not_led = [](const ees::Refusal& refusal) {
+        const auto cause = refusal.cause.empty() ? std::nullopt : std::optional(refusal.cause);
+        switch (refusal.status) {
+            case 403:
+                return problem_response(
+                    403, "Forbidden", "the core does not lead this traffic", cause);
+            case 404:
+                return not_there("instance");
+            case 500:
+                return problem_response(500, "Internal Server Error", "too many instances", cause);
+            default:
+                return problem_response(
+                    503, "Service Unavailable", "the core does not answer", std::nullopt);
+        }
+    };
+    // The caller's server with this ID, when the operator lets its provider lead traffic.
+    const auto may_influence = [&](const std::string& owner, const std::string& eas_id) {
+        std::optional<Registration> out;
+        for (auto& one : server_of(owner, eas_id)) {
+            if (influence_providers.contains(one.profile.value("provId", ""))) {
+                out = std::move(one);
+            }
+        }
+        return out;
+    };
+    const auto may_not_influence = [&] {
+        return not_theirs("the caller has no such server here whose provider may lead traffic");
+    };
+    const auto influence_of_caller = [&](const Request& req, Response& no) -> std::optional<json> {
+        const auto stored = kept_influences->get(req.path_params.at("instanceId"));
+        if (!stored.has_value()) {
+            no = not_there("instance");
+        } else if (stored->at("owner") != req.token_sub) {
+            no = not_theirs("the instance is of another caller");
+        } else {
+            return std::optional<json>(std::in_place, stored->at("content"));
+        }
+        return std::nullopt;
+    };
+    server.add_route("POST", kInfluences, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AppTrafficInfluence>(req, no);
+        if (!body.has_value()) {
+            return counted("lead traffic", no);
+        }
+        const json wanted = *body;
+        // The file does not ask for it, table 8.12.5.2.2-1 does.
+        if (wanted.value("requestorId", "").empty()) {
+            return counted("lead traffic", wrong("requestorId is needed", "MANDATORY_IE_MISSING"));
+        }
+        const auto own = may_influence(req.token_sub, wanted.at("requestorId"));
+        if (!own.has_value()) {
+            return counted("lead traffic", may_not_influence());
+        }
+        const auto content = ees::influence_after(std::nullopt, wanted);
+        if (!content.has_value()) {
+            return counted("lead traffic", wrong(content.error(), "MANDATORY_IE_INCORRECT"));
+        }
+        if (content->contains("tgtUes") && content->at("tgtUes").size() > most_influenced) {
+            return counted(
+                "lead traffic",
+                wrong("more than " + std::to_string(most_influenced) + " phones and groups",
+                      "MANDATORY_IE_INCORRECT"));
+        }
+        const auto traffic = ees::influence_traffic(own->profile);
+        if (!traffic.has_value()) {
+            return counted("lead traffic",
+                           problem_response(403, "Forbidden", traffic.error(), std::nullopt));
+        }
+        const auto id = influences->add(req.token_sub, *content, *traffic);
+        if (!id.has_value()) {
+            return counted("lead traffic", not_led(id.error()));
+        }
+        auto out = *content;
+        if (wanted.contains("suppFeat")) {
+            out["suppFeat"] = "0";
+        }
+        auto resp = Response::json(201, out.dump());
+        resp.headers.emplace("location", self_base + kInfluences + "/" + *id);
+        return counted("lead traffic", std::move(resp));
+    });
+    const auto one_influence = std::string(kInfluences) + "/{instanceId}";
+    server.add_route("GET", one_influence, [&](const Request& req) {
+        Response no;
+        const auto found = influence_of_caller(req, no);
+        return counted("read influence",
+                       found.has_value() ? Response::json(200, found->dump()) : no);
+    });
+    const auto update_influence = [&](const Request& req, const json& before, const json& wanted) {
+        const auto& eas_id = before.at("requestorId");
+        if (wanted.value("requestorId", json(eas_id)) != eas_id) {
+            return wrong("requestorId cannot change", "MANDATORY_IE_INCORRECT");
+        }
+        if (!may_influence(req.token_sub, eas_id).has_value()) {
+            return may_not_influence();
+        }
+        const auto changed =
+            influences->change(req.path_params.at("instanceId"), wanted, most_influenced);
+        if (!changed.wrong.empty()) {
+            return wrong(changed.wrong, "MANDATORY_IE_INCORRECT");
+        }
+        return changed.refused.has_value() ? not_led(*changed.refused)
+                                           : Response::json(200, changed.content.dump());
+    };
+    server.add_route("PUT", one_influence, [&](const Request& req) {
+        Response no;
+        const auto found = influence_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("lead traffic", no);
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AppTrafficInfluence>(req, no);
+        return counted("lead traffic",
+                       body.has_value() ? update_influence(req, *found, json(*body)) : no);
+    });
+    server.add_route("PATCH", one_influence, [&](const Request& req) {
+        if (auto resp = wrong_patch_type(req)) {
+            return counted("lead traffic", std::move(*resp));
+        }
+        Response no;
+        const auto found = influence_of_caller(req, no);
+        if (!found.has_value()) {
+            return counted("lead traffic", no);
+        }
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::AppTrafficInfluencePatch>(req, no);
+        return counted("lead traffic",
+                       body.has_value() ? update_influence(req, *found, json(*body)) : no);
+    });
+    server.add_route("DELETE", one_influence, [&](const Request& req) {
+        Response resp;
+        if (influence_of_caller(req, resp).has_value()) {
+            if (const auto refused = influences->end(req.path_params.at("instanceId"))) {
+                resp = not_led(*refused);
+            } else {
+                resp.status = 204;
+            }
+        }
+        return counted("end influence", std::move(resp));
+    });
+
     // Eees_UEIdentifier, TS 29.558 5.4: who the phone at an address is, for a registered server.
     // Not charged: TS 32.257 names no charging for it.
     ees::Identities identities(nef_base, nrf_base, instance_id, ees_tls());
@@ -2310,7 +2467,8 @@ int main() {
               sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-ueidentifier", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
-                  "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port)})},
+                  "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-tie", "v1", "1.0.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     const std::jthread sweep([&](const std::stop_token& stop) {
@@ -2331,6 +2489,19 @@ int main() {
             for (const auto& [id, stored] : kept_qos->all()) {
                 if (server_of(stored.at("owner"), stored.at("content").at("easId")).empty()) {
                     qos->end(id);
+                }
+            }
+            // The core follows a server to its new address, and forgets one that is gone.
+            for (const auto& [id, stored] : kept_influences->all()) {
+                const auto own =
+                    may_influence(stored.at("owner"), stored.at("content").at("requestorId"));
+                const auto traffic =
+                    own.has_value() ? ees::influence_traffic(own->profile)
+                                    : tl::expected<json, std::string>(tl::unexpect, "no server");
+                const auto refused =
+                    traffic.has_value() ? influences->refresh(id, *traffic) : influences->end(id);
+                if (refused.has_value() && refused->status == 503) {
+                    break; // the core does not answer: again in the next round
                 }
             }
             if (common_servers) {

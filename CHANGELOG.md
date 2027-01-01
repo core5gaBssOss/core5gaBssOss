@@ -21,6 +21,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **Every application knows a phone by its own name:** the core tells an allowed application who the phone at an
   address is, with a name that no other application can match
   ([ADR-1063](docs/decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md)).
+- **An application server has phones led to it** at its edge site, if the operator allows its provider
+  ([ADR-1073](docs/decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md)).
 - **An application server orders the quality of a connection** at its edge site; each order can have a price
   ([ADR-1062](docs/decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md)).
 - **An application server learns where a phone is**, if the operator allows its provider; each answer can have a price

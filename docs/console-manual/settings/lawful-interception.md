@@ -6,7 +6,7 @@
 
 ## LI-ADMF
 
-Administration. 20 settings.
+Administration. 22 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -18,9 +18,11 @@ Administration. 20 settings.
 | `x1_version` | Version of the X1 interface | Behaviour | text | `"v1.23.1"` |
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `4` |
 | `keepalive_interval_seconds` | Seconds between two checks of the connections | Capacity and timers | whole number | `30` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `maximum_list_records` | Most entries in one answer with a list | Capacity and timers | whole number | `500` |
 | `reconcile_interval_seconds` | Seconds between two looks at whether every function has the warrants that it should have | Capacity and timers | whole number | `5` |
 | `retry_interval_seconds` | Seconds until a failed order to a function is tried again | Capacity and timers | whole number | `60` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `public_base_url` | Address that the authorities are told | Connections to other functions | text | `"https://127.0.0.1:7808"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `hi1_port` | Port at which authorities hand in warrants | Identity and addresses | whole number | `7808` |

@@ -6,7 +6,7 @@
 
 ## 5G DDNMF
 
-Nearby discovery. 27 settings.
+Nearby discovery. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -31,7 +31,9 @@ Nearby discovery. 27 settings.
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `8` |
 | `redis_url` | Valkey that keeps the discovery entries | Databases and state | text | `"tcp://127.0.0.1:6379"` |
 | `state_name` | Name of the kept state; must begin with "ddnmf" | Databases and state | text | `"ddnmf"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9556"` |
 | `pc3a_bind_address` | Address for phones (PC3a) | Identity and addresses | text | `"0.0.0.0"` |
 | `pc3a_port` | Port for phones (PC3a, TLS 1.3 with a key of the SIM) | Identity and addresses | whole number, 0 to 65535 | `7846` |
@@ -40,25 +42,30 @@ Nearby discovery. 27 settings.
 
 ## ADM
 
-Ambient IoT device keys. 11 settings.
+Ambient IoT device keys. 16 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `max_authentication_vectors` | Most authentication vectors in one answer | Capacity and timers | whole number, 1 to any | `20000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | Address of the SCP that passes requests on; empty: the function asks the others itself | Connections to other functions | text | `""` |
 | `udr_base_url` | UDR that keeps the profiles of the devices | Connections to other functions | text | `"https://127.0.0.1:7781"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9561"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7852` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `device_keys_file` | File of the device keys, in the certificate folder of the ADM | Security and access | text | `"device-keys.json"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## AIOTF
 
-Ambient IoT function. 22 settings.
+Ambient IoT function. 27 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -66,8 +73,10 @@ Ambient IoT function. 22 settings.
 | `cipher_commands` | Cipher the commands to the devices | Behaviour | on or off | `true` |
 | `max_named_devices` | Most named devices in one request | Capacity and timers | whole number, 1 to any | `100` |
 | `max_operations` | Most operations at a time | Capacity and timers | whole number, 1 to any | `200` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `min_time_interval_seconds` | Shortest reporting interval that an application may ask for (seconds) | Capacity and timers | whole number, 1 to any | `1` |
 | `session_timeout_seconds` | Longest inventory at one gNB (seconds) | Capacity and timers | whole number, 1 to any | `60` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `workers` | Threads that work on operations | Capacity and timers | whole number, 1 to 64 | `4` |
 | `adm_base_url` | ADM: device data and keys (AIOT6) | Connections to other functions | text | `"https://127.0.0.1:7852"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
@@ -78,39 +87,47 @@ Ambient IoT function. 22 settings.
 | `redis_pool_size` | Connections to Valkey that are kept open | Databases and state | whole number | `8` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
 | `state_name` | Name under which the state is kept in Valkey; instances with the same name share it | Databases and state | text | `"aiotf"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9562"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7853` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `ng_ran_nodes` | gNBs with Ambient IoT readers | its own entry in the menu | list | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## AKMA-AF
 
-AKMA application. 16 settings.
+AKMA application. 21 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `fqdn` | Name of the application, in its certificate and in the keys | Behaviour | text | `"self-care.operator.test"` |
 | `realm_prefix` | Realm of the sign-in before the @ | Behaviour | one of `3GPP-bootstrapping-akma`, `3gpp-akma` | `"3GPP-bootstrapping-akma"` |
 | `context_seconds` | Keep a phone's key for this long (s) | Capacity and timers | whole number, 1 to any | `300` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `nonce_seconds` | A sign-in challenge is good for this long (s) | Capacity and timers | whole number, 1 to any | `300` |
 | `timeout_ms` | Wait for the AAnF and the BSS (ms) | Capacity and timers | whole number, 1 to any | `2000` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `aanf_base_url` | AAnF that gives the application keys (N62) | Connections to other functions | text | `"https://127.0.0.1:7824"` |
 | `balance_management_base_url` | Balance management of the BSS | Connections to other functions | text | `"https://127.0.0.1:7786"` |
 | `gba_bsf_base_url` | GBA BSF that gives the keys of phones with GBA (N66, N67); empty: only AKMA | Connections to other functions | text | `"https://127.0.0.1:7837"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9532"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7833` |
 | `push_port` | Port where messaging systems fetch key pushes (mutual TLS) | Identity and addresses | whole number, 1 to 65535 | `7839` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `push_callers` | Who may fetch a key push for a phone: names in the certificates of the operator's messaging systems | Security and access | list | `[]` |
 | `push_key_seconds` | N67: a pushed key is asked for this long (s) | Security and access | whole number, 1 to any | `86400` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## CAPIF
 
-API gateway for partners. 26 settings.
+API gateway for partners. 28 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -125,6 +142,8 @@ API gateway for partners. 26 settings.
 | `max_invocation_logs` | Most recorded calls of APIs | Capacity and timers | whole number | `100000` |
 | `max_provider_domains` | Most providers of APIs | Capacity and timers | whole number | `1000` |
 | `max_service_apis` | Most published APIs | Capacity and timers | whole number | `10000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `redis_url` | Address of Valkey, which keeps the state of the function | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9499"` |
 | `onboarding_port` | Port at which a new partner application onboards | Identity and addresses | whole number | `7827` |
@@ -141,38 +160,88 @@ API gateway for partners. 26 settings.
 | `credential_issuers` | Issuers of onboarding credentials: whose signed credential lets a partner onboard | its own entry in the menu | list | see the screen |
 | `peers` | Other CAPIF core functions (CAPIF-6) | its own entry in the menu | list | `[]` |
 
-## EES
+## ECS
 
-Edge enabler server. 17 settings.
+Edge configuration server. 28 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
-| `max_discovered` | Most servers in one answer to a phone | Capacity and timers | whole number, 1 to any | `10` |
-| `max_registrations` | Most application servers that are registered | Capacity and timers | whole number, 1 to any | `10000` |
+| `consumers` | NF instance IDs that may use this server; empty: every one with a token | Behaviour | list | `[]` |
+| `answer_lifetime_seconds` | How long a phone may keep an answer (s); 0: no limit | Capacity and timers | whole number, 0 to any | `3600` |
+| `max_common_servers` | Most common servers of application groups | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_registrations` | Most edge enabler servers that are registered | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_subscriptions` | Most subscriptions of phones | Capacity and timers | whole number, 1 to any | `100000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `registration_max_lifetime_seconds` | Longest time of a registration (s); 0: no limit | Capacity and timers | whole number, 0 to any | `86400` |
+| `subscription_max_lifetime_seconds` | Longest time of a subscription (s); 0: no limit | Capacity and timers | whole number, 0 to any | `86400` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `nef_base_url` | NEF that tells where a phone is; empty: it is not asked | Connections to other functions | text | `"https://127.0.0.1:7790"` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `self_base_url` | Address that edge servers, phones and the NEF reach this ECS at | Connections to other functions | text | `"https://127.0.0.1:7859"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the registrations and subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "ecs" | Databases and state | text | `"ecs"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9565"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7859` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `edge_data_networks` | Data networks with edge servers, and how a phone connects to them | its own entry in the menu | list | `[]` |
+| `partners` | Edge configuration servers of other providers with an agreement | its own entry in the menu | list | `[]` |
+| `providers` | Which API callers may register the edge servers of a provider; empty: not checked | its own entry in the menu | group | `{}` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
+## EES
+
+Edge enabler server. 30 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `influence_providers` | Providers whose application servers may have phones' traffic led to them at this edge site (empty: nobody) | Behaviour | list | `[]` |
+| `location_providers` | Providers whose application servers may ask where a phone is (empty: nobody) | Behaviour | list | `[]` |
+| `max_discovered` | Most servers in one answer to a phone | Capacity and timers | whole number, 1 to any | `10` |
+| `max_influenced_phones` | Most phones and groups whose traffic one request of a server may lead | Capacity and timers | whole number, 1 to any | `100` |
+| `max_registrations` | Most application servers that are registered | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_subscriptions` | Most phones that hear of changes of the servers | Capacity and timers | whole number, 1 to any | `100000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `registration_max_lifetime_seconds` | Longest time of a registration (s); 0: no limit | Capacity and timers | whole number, 0 to any | `86400` |
+| `subscription_max_lifetime_seconds` | Longest time of such a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `edge_charging` | Charge edge services at the CHF (N49); the provider of the server pays | Charging and prices | group | see the screen |
+| `nef_base_url` | NEF that tells where the phones are that subscribed (empty: nobody is asked) | Connections to other functions | text | `"https://127.0.0.1:7790"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address that application servers and phones reach this EES at | Connections to other functions | text | `"https://127.0.0.1:7845"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `8` |
 | `redis_url` | Valkey that keeps the registrations | Databases and state | text | `"tcp://127.0.0.1:6379"` |
 | `state_name` | Name of the kept state; must begin with "ees" | Databases and state | text | `"ees"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9555"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7845` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `ecs` | Register this EES at an Edge Configuration Server, so that phones find it | its own entry in the menu | group | see the screen |
+| `peer_ees` | Other edge sites that phones come from and go to | its own entry in the menu | list | `[]` |
 | `providers` | Which API callers may register the servers of a provider; empty: not checked | its own entry in the menu | group | `{}` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## NEF
 
-Network exposure. 37 settings.
+Network exposure. 44 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `background_data_at_pcf` | The PCF decides about background data transfers; off: a request is only stored | Behaviour | on or off | `false` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `subscription_max_lifetime_seconds` | Longest life of a subscription, in seconds | Capacity and timers | whole number | `86400` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `uss_response_timeout_ms` | Milliseconds that a drone traffic system has to answer | Capacity and timers | whole number | `5000` |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
 | `aanf_base_url` | Address of the AAnF, for requests of applications about AKMA; empty: they are not offered | Connections to other functions | text | `"https://127.0.0.1:7824"` |
@@ -195,30 +264,37 @@ Network exposure. 37 settings.
 | `store_max_entries` | Most subscriptions of other functions | Databases and state | whole number | `100000` |
 | `store_max_entries_per_consumer` | Most subscriptions of one other function | Databases and state | whole number | `10000` |
 | `store_sweep_interval_seconds` | Seconds between two looks for subscriptions that have ended | Databases and state | whole number | `60` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9478"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7790` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `application_functions` | AF identifiers each API caller may use, by the NF instance ID in its token; empty: not checked | Security and access | group | `{}` |
 | `li_poi` | Interception point: switched on or off, and how the administration function reaches it | Security and access | group | see the screen |
+| `location_consent` | Customer consent to being located (TS 33.501 annex V) | Security and access | group | `{"required": false, "edge_servers": []}` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `signed_location_reports` | Signed location reports: an application can show others where somebody was, and that the operator said so | Security and access | group | see the screen |
+| `ue_identity_callers` | Who may ask for the identifier of the phone at an address, by NF instance ID; empty: nobody | Security and access | list | `[]` |
 | `uss_certificate_names` | Name in the certificate of each USS, by its address (empty: the host of the address) | Security and access | group | `{}` |
 | `af_services` | Slice behind each AF service identifier, for AFs that are not told the slice | its own entry in the menu | group | `{}` |
 | `ambient_iot` | Ambient IoT for application functions | its own entry in the menu | group | see the screen |
 | `analytics_exposure` | What analytics tell an application about the network (N33) | its own entry in the menu | group | `{"hide_dnn_and_slice": true, "hide_network_area": true}` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## UAE
 
-Drones. 25 settings.
+Drones. 30 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `arrival_range_metres` | A drone has arrived when it is this close to its goal, in metres | Behaviour | whole number | `500` |
 | `consumers` | NF instance IDs that may use this server; empty: every one with a token | Behaviour | list | `[]` |
 | `max_subscriptions` | Most subscriptions of each API | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `max_uavs_per_subscription` | Most drones in one subscription | Capacity and timers | whole number, 1 to any | `100` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `charging_facts` | Facts for prices: what this function tells the CHF, so that a price can depend on it | Charging and prices | group | see the screen |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
 | `nef_base_url` | NEF that tells where the drones are | Connections to other functions | text | `"https://127.0.0.1:7790"` |
@@ -228,7 +304,9 @@ Drones. 25 settings.
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
 | `redis_url` | Valkey that keeps the subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
 | `state_name` | Name of the kept state; must begin with "uae" | Databases and state | text | `"uae"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9559"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7849` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -238,18 +316,21 @@ Drones. 25 settings.
 | `drone_link` | Link that drones and their controllers register on (U1-AE) | its own entry in the menu | group | see the screen |
 | `drone_messages` | Messages with drones: the port, how long an answer may take, and how many go out at a time | its own entry in the menu | group | see the screen |
 | `flight_routes` | Flight routes for drones | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `uas_groups` | Groups of drones: the phone identities (GPSI) of each | its own entry in the menu | group | `{}` |
 | `uav_ids` | GPSI of a drone by its CAA-level UAV ID | its own entry in the menu | group | `{}` |
 
 ## VAE
 
-Vehicles. 29 settings.
+Vehicles. 34 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `consumers` | NF instance IDs that may use this server; empty: every one with a token | Behaviour | list | `[]` |
 | `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `qos_allocation_seconds` | Seconds within which quality for a vehicle must be there | Capacity and timers | whole number | `5` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `charging_facts` | Facts for prices: what this function tells the CHF, so that a price can depend on it | Charging and prices | group | see the screen |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
 | `nef_base_url` | NEF that tells where the vehicles are | Connections to other functions | text | `"https://127.0.0.1:7790"` |
@@ -259,7 +340,9 @@ Vehicles. 29 settings.
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
 | `redis_url` | Valkey that keeps the subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
 | `state_name` | Name of the kept state; must begin with "vae" | Databases and state | text | `"vae"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9560"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7851` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -271,6 +354,7 @@ Vehicles. 29 settings.
 | `pc5_parameters` | Direct radio between vehicles (PC5), by V2X service | its own entry in the menu | group | `{}` |
 | `service_areas` | V2X services offered in each area, by its GEO ID | its own entry in the menu | group | `{}` |
 | `service_levels` | Quality for vehicles: which quality of the PCF belongs to HIGH, MEDIUM and LOW | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `v2x_groups` | Groups of vehicles: the members of each | its own entry in the menu | group | `{}` |
 | `v2x_service_addresses` | IP address of the server of each V2X service | its own entry in the menu | group | `{}` |
 | `v2x_ues` | V2X UEs: the GPSI of each by its V2X UE ID | its own entry in the menu | group | `{}` |

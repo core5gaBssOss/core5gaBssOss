@@ -28,6 +28,8 @@
   "max_registrations": 10000,
   "peer_ees": [],
   "location_providers": [],
+  "influence_providers": [],
+  "max_influenced_phones": 100,
   "registration_max_lifetime_seconds": 86400,
   "max_discovered": 10,
   "max_subscriptions": 100000,

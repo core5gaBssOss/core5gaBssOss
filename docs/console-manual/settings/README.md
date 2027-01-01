@@ -8,11 +8,11 @@ What each setting does, where it is in the menu of the function, and the value t
 
 | Area | Functions | Settings |
 |---|---|---|
-| [Core network](core-network.md) | 5G-EIR, AANF, AMF, AUSF, BSF, BSF (GBA), CBCF, EASDF, Example NF, GMLC, LMF, NRF, NSACF, NSSAAF, NSSF, PCF, SCP, SEPP, SMF, TSCTSF, UCMF, UDM, UDR, UDSF, UPF | 483 |
-| [Charging and business](charging-and-business.md) | Balance management, CHF, Product catalog, Provisioning, Roaming agreements, Subscriber management | 91 |
-| [Voice and messages](voice-and-messages.md) | DCSF, HSS, I-CSCF, IMS AS, IMS-GWF, MMSC, P-CSCF, S-CSCF, SMSC, SMSF | 195 |
-| [Analytics and data](analytics-and-data.md) | ADRF, DCCF, MFAF, NWDAF | 102 |
-| [Exposure and verticals](exposure-and-verticals.md) | 5G DDNMF, ADM, AIOTF, AKMA-AF, CAPIF, EES, NEF, UAE, VAE | 210 |
-| [Wi-Fi and fixed access](wi-fi-and-fixed-access.md) | N3IWF, NSWOF, TNGF | 73 |
-| [Lawful interception](lawful-interception.md) | LI-ADMF, LI-MDF, LI-MDF3 | 47 |
-| [Management](management.md) | MCP server, Node configuration, NSMS, NSSMS, Operator console, Performance | 82 |
+| [Core network](core-network.md) | 5G-EIR, AANF, AMF, AUSF, BSF, BSF (GBA), CBCF, EASDF, Example NF, GMLC, LMF, NRF, NSACF, NSSAAF, NSSF, PCF, SCP, SEPP, SMF, TSCTSF, UCMF, UDM, UDR, UDSF, UPF | 598 |
+| [Charging and business](charging-and-business.md) | Balance management, CHF, Product catalog, Provisioning, Roaming agreements, Subscriber management | 106 |
+| [Voice and messages](voice-and-messages.md) | DCSF, HSS, I-CSCF, IMS AS, IMS-GWF, MMSC, P-CSCF, S-CSCF, SMSC, SMSF | 236 |
+| [Analytics and data](analytics-and-data.md) | ADRF, DCCF, MFAF, NWDAF | 122 |
+| [Exposure and verticals](exposure-and-verticals.md) | 5G DDNMF, ADM, AIOTF, AKMA-AF, CAPIF, ECS, EES, NEF, UAE, VAE | 287 |
+| [Wi-Fi and fixed access](wi-fi-and-fixed-access.md) | N3IWF, NSWOF, TNGF | 75 |
+| [Lawful interception](lawful-interception.md) | LI-ADMF, LI-MDF, LI-MDF3 | 49 |
+| [Management](management.md) | MCP server, Node configuration, NSMS, NSSMS, Operator console, Performance | 89 |

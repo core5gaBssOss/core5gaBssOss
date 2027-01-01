@@ -2,7 +2,6 @@
 
 #include "sbi_core/bounded_worker.hpp"
 #include "sbi_core/http2_client.hpp"
-#include "sbi_core/oauth2_client.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -10,6 +9,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "nef_api.hpp"
 #include "ue_tracking/resources.hpp"
 
 namespace ees {
@@ -33,10 +33,6 @@ public:
         std::string instance_id;
         std::string callback_base; // its last part is the ID of the session
     };
-    struct Refusal {
-        int status = 500; // 403: the core does not give it, 503: it does not answer
-        std::string cause;
-    };
 
     QosSessions(Settings settings,
                 ue_tracking::Resources& kept,
@@ -53,14 +49,10 @@ public:
     void stop() { worker_.stop(); }
 
 private:
-    tl::expected<sbi_core::http2::ClientResponse, Refusal>
-    ask(const std::string& method, const std::string& url, const std::string& body);
-
     const Settings settings_;
     ue_tracking::Resources& kept_; // {owner, content, core: the URI at the NEF}
-    sbi_core::http2::Client core_;
     sbi_core::http2::Client servers_;
-    sbi_core::OAuth2Client token_;
+    NefApi nef_;
     sbi_core::BoundedWorker worker_{1000}; // last: its thread uses the others
 };
 

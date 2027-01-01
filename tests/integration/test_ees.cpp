@@ -19,16 +19,19 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <thread>
 #include <vector>
 
+#include "TS26510_CommonData_grp.hpp"
 #include "charging.hpp"
 #include "clients.hpp"
 #include "contexts.hpp"
 #include "declarations.hpp"
 #include "discovery.hpp"
+#include "influences.hpp"
 #include "moves.hpp"
 #include "places.hpp"
 #include "qos_sessions.hpp"
@@ -443,6 +446,82 @@ TEST(EesQos, WhatItCannotDoIsRefusedAndTheRestGoesToTheCore) {
     EXPECT_EQ(ees::qos_fixed(quality(), wanted), "snssai");
 }
 
+// kGame with an address and the way to it.
+json game_at(const char* address) {
+    auto out = kGame;
+    out["endPt"] = {{"ipv4Addrs", {address}}};
+    out["appLocs"] = {
+        {{"dnai", "harbour"}, {"routeInfo", {{"ipv4Addr", "192.0.2.1"}, {"portNumber", 2152}}}}};
+    return out;
+}
+json phone(const char* gpsi) {
+    return {{"gpsi", gpsi}};
+}
+
+TEST(EesInfluences, WhichPhonesAreLedAfterARequest) {
+    const json who{{"requestorId", "game"}};
+    const auto with = [&](json more) {
+        more.update(who);
+        return more;
+    };
+    const auto after = [](const json& before, const json& request) {
+        return ees::influence_after(std::optional<json>(std::in_place, before), request);
+    };
+    const auto one = with({{"tgtUes", {phone("msisdn-1")}}});
+    EXPECT_EQ(ees::influence_after(std::nullopt,
+                                   with({{"tgtUes", {phone("msisdn-1"), phone("msisdn-1")}}})),
+              one);
+    EXPECT_EQ(after(one, {{"addTgtUes", {phone("msisdn-2")}}, {"deleTgtUes", {phone("msisdn-1")}}}),
+              with({{"tgtUes", {phone("msisdn-2")}}}));
+    const auto all = with({{"anyUe", true}});
+    EXPECT_EQ(after(one, {{"anyUe", true}}), all) << "tgtUes goes";
+    EXPECT_EQ(after(all, {{"addTgtUes", {phone("msisdn-1")}}}), one) << "anyUe goes";
+
+    for (const auto& wrong :
+         {json::object(),
+          json{{"anyUe", false}},
+          json{{"addTgtUes", {phone("msisdn-1")}}},
+          json{{"anyUe", true}, {"tgtUes", {phone("msisdn-1")}}},
+          json{{"tgtUes", json::array()}},
+          json{{"tgtUes", {json::object()}}},
+          json{{"tgtUes", {{{"edgeUeId", "x"}}}}},
+          json{{"tgtUes", {{{"intGrpId", "x"}}}}},
+          json{{"tgtUes", {{{"gpsi", "msisdn-1"}, {"extGrpId", "a@b"}}}}},
+          json{{"tgtUes", {{{"ueIpAddr", {{"ipv6Prefix", "2001:db8::/64"}}}}}}}}) {
+        EXPECT_FALSE(ees::influence_after(std::nullopt, with(wrong)).has_value()) << wrong;
+    }
+    EXPECT_FALSE(after(one, {{"deleTgtUes", {phone("msisdn-1")}}}).has_value()) << "nobody is left";
+    EXPECT_FALSE(
+        after(one, {{"addTgtUes", {phone("msisdn-2")}}, {"deleTgtUes", {phone("msisdn-2")}}})
+            .has_value());
+}
+
+TEST(EesInfluences, WhatTheCoreIsAskedFor) {
+    EXPECT_FALSE(ees::influence_traffic(kGame).has_value()) << "no address";
+    auto nowhere = game_at("198.51.100.7");
+    nowhere.erase("appLocs");
+    EXPECT_FALSE(ees::influence_traffic(nowhere).has_value()) << "no way to it";
+    const auto game = game_at("198.51.100.7");
+    const auto traffic = ees::influence_traffic(game);
+    ASSERT_TRUE(traffic.has_value());
+    json expected{
+        {"trafficRoutes", game["appLocs"]},
+        {"trafficFilters",
+         {{{"flowId", 1}, {"flowDescriptions", {"permit out ip from 198.51.100.7 to assigned"}}}}}};
+    EXPECT_EQ(*traffic, expected);
+    const auto asked = [&](const json& target, const char* name, const json& value) {
+        auto want = expected;
+        want[name] = value;
+        EXPECT_EQ(ees::influence_for_core(*traffic, target), want);
+        // The NEF reads it with the type of the API file.
+        EXPECT_EQ(json(want.get<sbi_gen::TrafficInfluSub_TrafficInfluence>()), want);
+    };
+    asked(json::object(), "anyUeInd", true);
+    asked(phone("msisdn-1"), "gpsi", "msisdn-1");
+    asked({{"extGrpId", "team@example.com"}}, "externalGroupId", "team@example.com");
+    asked({{"ueIpAddr", {{"ipv4Addr", "10.45.0.7"}}}}, "ipv4Addr", "10.45.0.7");
+}
+
 TEST(EesMoves, WhoIsTold) {
     ees::Listener listener{.owner = "af",
                            .ue_id = "msisdn-1",
@@ -620,7 +699,7 @@ protected:
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
                    "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
-                   "20eees-uelocation%20eees-session-with-qos%20eees-ueidentifier&"
+                   "20eees-uelocation%20eees-tie%20eees-session-with-qos%20eees-ueidentifier&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
         return resp.has_value() && resp->status == 200
@@ -709,6 +788,35 @@ protected:
                                   resp.status = 204;
                                   return resp;
                               });
+        const auto lead = [this](const http2::Request& req) {
+            const auto body = json::parse(req.body);
+            const std::lock_guard lock(mutex_);
+            if (nef_is_down_) {
+                return http2::Response::json(503, "{}");
+            }
+            if (body.value("gpsi", "") == "msisdn-nobody") {
+                return http2::Response::json(404, json{{"cause", "USER_NOT_FOUND"}}.dump());
+            }
+            const auto given = req.path_params.find("id");
+            const auto id =
+                given != req.path_params.end() ? given->second : std::to_string(++asked_to_lead_);
+            led_[id] = body;
+            auto resp = http2::Response::json(given != req.path_params.end() ? 200 : 201, req.body);
+            resp.headers.emplace("location", "/3gpp-traffic-influence/v1/af/subscriptions/" + id);
+            return resp;
+        };
+        bss_server_.add_route("POST", "/3gpp-traffic-influence/v1/{af}/subscriptions", lead);
+        bss_server_.add_route("PUT", "/3gpp-traffic-influence/v1/{af}/subscriptions/{id}", lead);
+        bss_server_.add_route("DELETE",
+                              "/3gpp-traffic-influence/v1/{af}/subscriptions/{id}",
+                              [this](const http2::Request& req) {
+                                  const std::lock_guard lock(mutex_);
+                                  http2::Response resp;
+                                  resp.status = nef_is_down_                                ? 503
+                                                : led_.erase(req.path_params.at("id")) != 0 ? 204
+                                                                                            : 404;
+                                  return resp;
+                              });
         bss_server_.add_route("POST", "/3gpp-ueid/v1/retrieve", [](const http2::Request& req) {
             const auto asked = json::parse(req.body);
             if (asked["ueIpAddr"]["ipv4Addr"] != "10.45.0.7") {
@@ -785,6 +893,20 @@ protected:
     std::string outside() const {
         return "https://127.0.0.1:" + std::to_string(bss_server_.local_port());
     }
+    // What the core leads to a server: the phones, and the address it is at.
+    std::set<std::string> led() {
+        const std::lock_guard lock(mutex_);
+        std::set<std::string> out;
+        for (const auto& [id, sub] : led_) {
+            out.insert((sub.contains("anyUeInd") ? "all" : sub.value("gpsi", "?")) + " " +
+                       sub["trafficFilters"][0]["flowDescriptions"][0].get<std::string>());
+        }
+        return out;
+    }
+    void nef_is_down(bool down) {
+        const std::lock_guard lock(mutex_);
+        nef_is_down_ = down;
+    }
     std::vector<json> told() {
         const std::lock_guard lock(mutex_);
         return told_;
@@ -830,7 +952,10 @@ protected:
     std::string asked_context_;
     json pushed_; // EECContextPush
     std::string asked_sites_;
-    json ordered_; // AsSessionWithQoSSubscription
+    json ordered_;                    // AsSessionWithQoSSubscription
+    std::map<std::string, json> led_; // subscriptions to TrafficInfluence, by their ID
+    int asked_to_lead_ = 0;
+    bool nef_is_down_ = false;
     std::string refuse_quality_;
     json ordered() {
         const std::lock_guard lock(mutex_);
@@ -1498,6 +1623,85 @@ TEST_F(Ees, AnApplicationServerOrdersTheQualityOfAConnection) {
     EXPECT_EQ(call("DELETE", path).status, 204);
     EXPECT_TRUE(nf_test::wait_until_ready([&] { return ordered().is_null(); }, 10s));
     EXPECT_EQ(call("GET", path).status, 404);
+}
+
+TEST_F(Ees, AnApplicationServerHasPhonesLedToIt) {
+    constexpr const char* kLead = "/eees-tie/v1/instances";
+    const std::string here = " permit out ip from 198.51.100.7 to assigned";
+    const std::string there = " permit out ip from 198.51.100.8 to assigned";
+    const auto start_it = [&](const json& providers) {
+        start([&](json& cfg) {
+            cfg["nef_base_url"] = outside();
+            cfg["influence_providers"] = providers;
+            cfg["max_influenced_phones"] = 2;
+        });
+    };
+    start_it({"asp-games"});
+    const json wanted{{"requestorId", "game.example.com"}, {"tgtUes", {phone("msisdn-1")}}};
+    EXPECT_EQ(call("POST", kLead, wanted).status, 403) << "it has no server here";
+    auto stranger = game_at("198.51.100.9");
+    stranger["provId"] = "asp-other";
+    ASSERT_EQ(add(stranger, other).status, 201);
+    EXPECT_EQ(call("POST", kLead, wanted, other).status, 403)
+        << "the operator has not named its provider";
+    const auto registered = add(game_at("198.51.100.7"));
+    ASSERT_EQ(registered.status, 201) << registered.body;
+
+    EXPECT_EQ(call("POST", kLead, {{"tgtUes", {phone("msisdn-1")}}}).status, 400);
+    auto many = wanted;
+    many["tgtUes"] = {phone("msisdn-1"), phone("msisdn-2"), phone("msisdn-3")};
+    EXPECT_EQ(call("POST", kLead, many).status, 400) << "two at most";
+    many["tgtUes"] = {phone("msisdn-1"), phone("msisdn-nobody")};
+    const auto refused = call("POST", kLead, many);
+    EXPECT_EQ(refused.status, 403);
+    EXPECT_EQ(json::parse(refused.body)["cause"], "USER_NOT_FOUND");
+    EXPECT_TRUE(led().empty()) << "all or nothing";
+
+    const auto created = call("POST", kLead, wanted);
+    ASSERT_EQ(created.status, 201) << created.body;
+    EXPECT_EQ(json::parse(created.body), wanted);
+    EXPECT_EQ(led(), (std::set<std::string>{"msisdn-1" + here}));
+    const auto path = path_of(created);
+    EXPECT_EQ(call("GET", path, nullptr, other).status, 403);
+    EXPECT_EQ(json::parse(call("GET", path).body), wanted);
+
+    const auto patch = [&](const json& body) {
+        return call("PATCH", path, body, std::nullopt, "application/merge-patch+json");
+    };
+    EXPECT_EQ(patch({{"addTgtUes", {phone("msisdn-nobody")}}}).status, 403);
+    EXPECT_EQ(json::parse(call("GET", path).body), wanted) << "it stays as it was";
+    EXPECT_EQ(led(), (std::set<std::string>{"msisdn-1" + here}));
+    const auto changed =
+        patch({{"addTgtUes", {phone("msisdn-2")}}, {"deleTgtUes", {phone("msisdn-1")}}});
+    ASSERT_EQ(changed.status, 200) << changed.body;
+    EXPECT_EQ(json::parse(changed.body)["tgtUes"], json::array({phone("msisdn-2")}));
+    EXPECT_EQ(led(), (std::set<std::string>{"msisdn-2" + here}));
+    EXPECT_EQ(call("PUT", path, {{"requestorId", "other"}, {"anyUe", true}}).status, 400);
+    ASSERT_EQ(call("PUT", path, {{"requestorId", "game.example.com"}, {"anyUe", true}}).status,
+              200);
+    EXPECT_EQ(led(), (std::set<std::string>{"all" + here}));
+
+    // The server gets another address, and the core follows.
+    ASSERT_EQ(call("PUT", path_of(registered), {{"easProf", game_at("198.51.100.8")}}).status, 200);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return led() == std::set<std::string>{"all" + there}; }, 25s));
+
+    // The core does not answer: the influence stays, and can be ended later.
+    nef_is_down(true);
+    EXPECT_EQ(call("DELETE", path).status, 503);
+    EXPECT_EQ(call("GET", path).status, 200);
+    nef_is_down(false);
+    EXPECT_EQ(call("DELETE", path).status, 204);
+    EXPECT_EQ(call("GET", path).status, 404);
+    EXPECT_TRUE(led().empty());
+
+    // It is kept over a restart, and ends when the operator does not allow it any more.
+    ASSERT_EQ(call("POST", kLead, wanted).status, 201);
+    EXPECT_EQ(led().size(), 1);
+    ees_restart();
+    EXPECT_EQ(led().size(), 1);
+    start_it(json::array());
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return led().empty(); }, 25s));
 }
 
 TEST_F(Ees, AnApplicationServerLearnsItsOwnNameForAPhone) {

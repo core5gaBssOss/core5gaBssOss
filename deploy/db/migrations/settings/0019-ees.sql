@@ -26,6 +26,8 @@ CREATE TABLE ees.setting (
     max_registrations bigint NOT NULL,
     peer_ees_set boolean NOT NULL DEFAULT false,
     location_providers_set boolean NOT NULL DEFAULT false,
+    influence_providers_set boolean NOT NULL DEFAULT false,
+    max_influenced_phones bigint NOT NULL,
     registration_max_lifetime_seconds bigint NOT NULL,
     max_discovered bigint NOT NULL,
     max_subscriptions bigint NOT NULL,
@@ -125,6 +127,13 @@ CREATE TABLE ees.peer_ees (
     UNIQUE (parent_id, position)
 );
 CREATE TABLE ees.location_providers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.influence_providers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,

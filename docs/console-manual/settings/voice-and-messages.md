@@ -6,35 +6,44 @@
 
 ## DCSF
 
-Data channel signalling. 11 settings.
+Data channel signalling. 16 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `ims_domain_names` | IMS domains it serves, for the NRF; empty: every one | Behaviour | list | `[]` |
 | `service_indication` | Service indication of this DCSF's data at the HSS (N72) | Behaviour | text | `"data-channel"` |
 | `answer_time_ms` | Longest wait for the HSS and the IMS AS (ms) | Capacity and timers | whole number, 100 to 30000 | `1000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `hss_base_url` | HSS that keeps the users' data (N72) | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7843"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9553"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7843` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## HSS
 
-Voice subscribers. 16 settings.
+Voice subscribers. 21 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `hss_group_id` | Group of this HSS | Behaviour | text | `"hss-group-1"` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `repository_data_max_octets` | Longest repository data of one service (octets, base64) | Capacity and timers | whole number, 1 to any | `65536` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `store_max_entries` | Most subscriptions of other functions | Databases and state | whole number | `10000` |
 | `store_max_entries_per_consumer` | Most subscriptions of one other function | Databases and state | whole number | `1000` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9500"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7828` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -44,10 +53,11 @@ Voice subscribers. 16 settings.
 | `ims_subscriptions` | Call subscriptions: identities and services of each customer; for tests, customers come from orders | its own entry in the menu | list | see the screen |
 | `imsi_ranges` | SIM numbers of this HSS: the ranges that it serves | its own entry in the menu | list | `[{"start": "999700000000100", "end": "999700000000199"}]` |
 | `subscribers` | Subscribers of this HSS: for tests; customers come from orders | its own entry in the menu | list | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## I-CSCF
 
-Interrogating call control. 13 settings.
+Interrogating call control. 15 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -58,7 +68,9 @@ Interrogating call control. 13 settings.
 | `sip_max_transactions` | Most SIP transactions at a time | Capacity and timers | whole number | `100000` |
 | `hss_base_url` | Address of the HSS | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9502"` |
 | `sip_bind_address` | Address for SIP | Identity and addresses | text | `"0.0.0.0"` |
 | `sip_port` | Port for SIP | Identity and addresses | whole number | `6061` |
@@ -67,7 +79,7 @@ Interrogating call control. 13 settings.
 
 ## IMS AS
 
-Voice application server. 22 settings.
+Voice application server. 27 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -77,15 +89,19 @@ Voice application server. 22 settings.
 | `sip_worker_threads` | User registrations handled at one time | Behaviour | whole number, 1 to any | `16` |
 | `dcsf_answer_time_ms` | Longest wait for the DCSF (ms); then the call goes on without data channels | Capacity and timers | whole number, 100 to 30000 | `3000` |
 | `max_calls` | Calls watched at one time; more go on unwatched | Capacity and timers | whole number, 1 to any | `100000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `sip_max_pending_requests` | User registrations that may wait; more are refused | Capacity and timers | whole number, 1 to any | `10000` |
 | `sip_max_transactions` | SIP requests under way at one time | Capacity and timers | whole number, 1 to any | `100000` |
 | `subscription_max_lifetime_seconds` | Longest event subscription (s) | Capacity and timers | whole number, 1 to any | `604800` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `hss_base_url` | HSS where this server registers for its users (N71) | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7842"` |
 | `store_max_entries` | Event subscriptions in all (N71, N92) | Databases and state | whole number, 1 to any | `100000` |
 | `store_max_entries_per_consumer` | Event subscriptions of one HSS or NEF | Databases and state | whole number, 1 to any | `100000` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9552"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7842` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -93,10 +109,11 @@ Voice application server. 22 settings.
 | `sip_port` | Port for SIP | Identity and addresses | whole number | `6071` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `sip_trusted_networks` | Networks of the own call servers; SIP from anywhere else is not accepted | Security and access | list | `["127.0.0.0/8"]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## IMS-GWF
 
-Voice charging gateway. 27 settings.
+Voice charging gateway. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -121,8 +138,10 @@ Voice charging gateway. 27 settings.
 | `chf_base_url` | Address of the CHF | Connections to other functions | text | `"https://127.0.0.1:7784"` |
 | `hss_base_url` | Address of the HSS | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `chf_diameter_port` | Port of the CHF for Diameter | Identity and addresses | whole number | `3868` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9504"` |
 | `sip_bind_address` | Address for SIP | Identity and addresses | text | `"0.0.0.0"` |
 | `sip_port` | Port for SIP | Identity and addresses | whole number | `6070` |
@@ -130,7 +149,7 @@ Voice charging gateway. 27 settings.
 
 ## MMSC
 
-Multimedia messages. 20 settings.
+Multimedia messages. 22 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -150,14 +169,16 @@ Multimedia messages. 20 settings.
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `udm_base_url` | Address of the UDM | Connections to other functions | text | `"https://127.0.0.1:7780"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9554"` |
 | `mm1_bind_address` | Address for phones (MM1) | Identity and addresses | text | `"0.0.0.0"` |
 | `mm1_port` | Port for phones (MM1, HTTP) | Identity and addresses | whole number, 0 to 65535 | `7844` |
 
 ## P-CSCF
 
-Proxy call control. 28 settings.
+Proxy call control. 33 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -173,14 +194,18 @@ Proxy call control. 28 settings.
 | `visited_network_id` | Name of this network towards the home network of a caller | Behaviour | text | `"ims.mnc070.mcc999.3gppnetwork.org"` |
 | `icscf_response_timeout_ms` | Milliseconds that the I-CSCF has to answer | Capacity and timers | whole number | `8000` |
 | `max_dialogs` | Most calls and registrations that are followed at a time | Capacity and timers | whole number | `100000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `reg_await_auth_seconds` | Seconds that a phone has to answer the question for its identity | Capacity and timers | whole number | `240` |
 | `sip_max_transactions` | Most SIP transactions at a time | Capacity and timers | whole number | `100000` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `bsf_base_url` | Address of the BSF, which knows the PCF of each phone address | Connections to other functions | text | `"https://127.0.0.1:7789"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7831"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `gm_port` | Port for the first registration of a phone | Identity and addresses | whole number | `5060` |
 | `gm_protected_server_port` | Port for the protected connection of phones | Identity and addresses | whole number | `5062` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9503"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7831` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -189,10 +214,11 @@ Proxy call control. 28 settings.
 | `max_security_association_sets` | Most protected connections to phones | Security and access | whole number | `100000` |
 | `sip_trusted_networks` | Networks of the own call servers; SIP from anywhere else is not accepted | Security and access | list | `["127.0.0.0/8"]` |
 | `ipsec_algorithms` | Algorithms for the protection of calls, the preferred one first | its own entry in the menu | list | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## S-CSCF
 
-Serving call control. 25 settings.
+Serving call control. 30 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -205,13 +231,17 @@ Serving call control. 25 settings.
 | `max_expires_seconds` | Longest registration of a phone, in seconds | Capacity and timers | whole number | `600000` |
 | `max_reg_event_subscriptions_per_user` | Most subscriptions to the registration of one customer | Capacity and timers | whole number | `20` |
 | `max_registered_users` | Most registered customers | Capacity and timers | whole number | `1000000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `min_expires_seconds` | Shortest registration of a phone, in seconds | Capacity and timers | whole number | `600` |
 | `sip_max_pending_requests` | So many SIP requests can wait | Capacity and timers | whole number | `10000` |
 | `sip_max_transactions` | Most SIP transactions at a time | Capacity and timers | whole number | `100000` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `hss_base_url` | Address of the HSS | Connections to other functions | text | `"https://127.0.0.1:7828"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7829"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9501"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7829` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
@@ -221,36 +251,44 @@ Serving call control. 25 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `sip_trusted_networks` | Networks of the own call servers; SIP from anywhere else is not accepted | Security and access | list | `["127.0.0.0/8"]` |
 | `shared_ifc_sets` | Which requests go to which application server, by the set numbers in the HSS profiles | its own entry in the menu | list | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
 ## SMSC
 
-SMS centre. 14 settings.
+SMS centre. 19 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `sc_address` | Number of the message centre, as phones see it | Behaviour | text | `"99970000000"` |
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `4` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7832"` |
 | `smsf_base_url` | Address of the SMSF | Connections to other functions | text | `"https://127.0.0.1:7793"` |
 | `udm_base_url` | Address of the UDM | Connections to other functions | text | `"https://127.0.0.1:7780"` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9505"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7832` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `delivery` | Delivery of messages: how many at a time, how often a phone is tried again, and for how long | its own entry in the menu | group | see the screen |
 | `operator_messages` | Messages of the operator to customers: switched on or off, and the number they come from | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `validity` | Validity of messages: for how long a message is tried when it names no time, and at most | its own entry in the menu | group | `{"default_seconds": 259200, "max_seconds": 604800}` |
 
 ## SMSF
 
-SMS over NAS. 19 settings.
+SMS over NAS. 24 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `allow_without_sms_subscription_data` | Serve SMS also for a phone without SMS data in its subscription | Behaviour | on or off | `true` |
 | `udm_registration_enabled` | Register at the UDM, so that SMS find their phone. Off only for tests | Behaviour | on or off | `true` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `charging_facts` | Facts for prices: what this function tells the CHF, so that a price can depend on it | Charging and prices | group | see the screen |
 | `sms_charging` | Charging of SMS: switched on or off, and whether it is charged before or after delivery | Charging and prices | group | see the screen |
 | `amf_base_url` | Address of the AMF | Connections to other functions | text | `"https://127.0.0.1:7778"` |
@@ -259,7 +297,9 @@ SMS over NAS. 19 settings.
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7793"` |
 | `udm_base_url` | Address of the UDM | Connections to other functions | text | `"https://127.0.0.1:7780"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9481"` |
 | `plmn_id` | Network of this function | Identity and addresses | group | `{"mcc": "999", "mnc": "70"}` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7793` |
@@ -268,3 +308,4 @@ SMS over NAS. 19 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `mo_sms` | SMS from phones: the causes that a phone is told when no message centre takes its SMS | its own entry in the menu | group | `{"no_iwmsc_rp_cause": 38, "no_iwmsc_tp_failure_cause": 194}` |
 | `mt_sms` | SMS to phones: how long the phone has to answer, how many go out at a time, and from when on one counts as late | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |

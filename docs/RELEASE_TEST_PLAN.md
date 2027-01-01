@@ -155,6 +155,8 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **A name for each application, new in v0.6.0** (ADR-1063): `integration_tests` `NefUeIdentity.*`. With a phone: two applications ask for the phone at the same address and get two names; the location service accepts the name.
 
+**The short way to the server, new in v0.6.0** (ADR-1073): `ees_tests` `EesInfluences.*` and `Ees.AnApplicationServerHasPhonesLedToIt`. A server has phones led to it, changes them, moves to another address and ends it; a provider that is not allowed gets nothing. With a phone: its packets to the server leave at the edge site.
+
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.
 
 **Follow my customer, new in v0.6.0** (ADR-1061): `ees_tests`. A server asks for a place, subscribes and is told of a move; a provider that is not allowed gets nothing; the charges are checked to the cent.
