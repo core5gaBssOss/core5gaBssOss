@@ -9,46 +9,59 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "advertised_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address under which others reach this function"
     },
     "tick_interval_ms": {
       "type": "integer",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds between two steps of the simulation"
     },
     "system_dn": {
-      "type": "string"
+      "type": "string",
+      "title": "Name of the network in the management system"
     },
     "mns_root": {
-      "type": "string"
+      "type": "string",
+      "title": "First part of the path of the management services"
     },
     "mns_version": {
-      "type": "string"
+      "type": "string",
+      "title": "Version in the path of the management services"
     },
     "min_granularity_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Shortest time between two measurements, in seconds"
     },
     "file_retention_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds for which a file with measurements is kept"
     },
     "random_seed": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Start of the random numbers of the simulation; the same start gives the same figures"
     },
     "max_jobs": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most measurement jobs"
     },
     "max_subscriptions": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most subscriptions"
     },
     "measured_objects": {
       "type": "array",
@@ -99,7 +112,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Cells of the simulated radio network"
     },
     "measurements": {
       "type": "object",
@@ -201,13 +215,15 @@
             }
           }
         }
-      }
+      },
+      "title": "Measurements of the simulated radio network: their normal value and how much they vary"
     },
     "daily_profile": {
       "type": "array",
       "items": {
         "type": "number"
-      }
+      },
+      "title": "Load over the day in the simulated radio network: 24 values from 0 to 1, one for each hour"
     },
     "scenarios": {
       "type": "array",
@@ -246,7 +262,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Events in the simulated radio network, such as a full cell in the evening"
     }
   },
   "required": [

@@ -10,58 +10,70 @@
     "port": {
       "type": "integer",
       "x-env-override": "CAPIF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "onboarding_port": {
       "type": "integer",
       "x-env-override": "CAPIF_ONBOARDING_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which a new partner application onboards"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "CAPIF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "api_root": {
       "type": "string",
       "x-env-override": "CAPIF_API_ROOT",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address that applications are told for the CAPIF services"
     },
     "onboarding_api_root": {
       "type": "string",
       "x-env-override": "CAPIF_ONBOARDING_API_ROOT",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which a new partner application onboards"
     },
     "ccf_id": {
       "type": "string",
       "x-env-override": "CAPIF_CCF_ID",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this CAPIF core function"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "CAPIF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "trust_bundle_path": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the authorities that are accepted"
     },
     "ccf_ca_cert_path": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the certificate of the authority that signs the certificates of partners"
     },
     "ccf_ca_key_path": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the key of that authority"
     },
     "regsec_kek_file": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the key that encrypts the secrets of partner applications"
     },
     "credential_issuers": {
       "type": "array",
@@ -76,40 +88,50 @@
             "type": "string"
           }
         }
-      }
+      },
+      "title": "Issuers of onboarding credentials: whose signed credential lets a partner onboard"
     },
     "issued_cert_validity_hours": {
       "type": "integer",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Hours for which the certificate of a partner application is valid"
     },
     "token_private_key_path": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the key that signs the tokens of partner applications"
     },
     "token_validity_seconds": {
       "type": "integer",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds for which a token of a partner application is valid"
     },
     "supported_security_methods": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "How partner applications may sign in: with a certificate (PKI) or a token (OAUTH)"
     },
     "max_provider_domains": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most providers of APIs"
     },
     "max_api_invokers": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most partner applications"
     },
     "max_service_apis": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most published APIs"
     },
     "max_event_subscriptions": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most subscriptions to events"
     },
     "max_invocation_logs": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most recorded calls of APIs"
     },
     "resource_owner_functions": {
       "type": "array",
@@ -125,7 +147,8 @@
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Certificates that count as operators here"
     },
     "peers": {
       "type": "array",
@@ -186,7 +209,8 @@
             "type": "integer"
           }
         }
-      }
+      },
+      "title": "Calls of partner applications: how many calls, and how many in a second, each application may make to each API"
     }
   },
   "required": [

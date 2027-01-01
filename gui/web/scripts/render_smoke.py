@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import sys
+import urllib.parse
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -80,6 +81,27 @@ API = {
     "/api/nodes/udr/databases": {"node": "udr", "editable": True, "databases": [
         {"setting": "database_url", "kind": "PostgreSQL", "host": "postgres-udr", "port": 5432, "name": "udr",
          "user": "udr"}]},
+    "/api/nodes/udr/databases/database_url": {  # ADR-1068
+        "kind": "PostgreSQL",
+        "server": {"version": "18.1", "leads": True, "started": "2026-12-30T08:00:00+00:00", "bytes": 52428800, "connections": 41,
+                   "connectionsMost": 200, "committed": 10, "rolledBack": 1, "deadlocks": 0, "temporaryBytes": 0, "fromMemoryPercent": 99.5,
+                   "standbys": [{"name": "postgres-chf-2", "state": "streaming", "sync": "sync", "behindMs": 3}]},
+        "tables": [{"schema": "udr", "name": "am_data", "about": "Access data", "partitions": 0, "rows": 100000, "bytes": 41943040,
+                    "indexBytes": 1048576, "columns": 3, "deadRows": 12, "fullScans": 1, "indexScans": 900, "inserted": 5, "updated": 6,
+                    "deleted": 7, "vacuumed": None, "analyzed": None, "rights": ["SELECT", "INSERT"]},
+                   {"schema": "other", "name": "not_mine", "about": None, "partitions": 0, "rows": 1, "bytes": 1, "indexBytes": 1,
+                    "columns": 1, "deadRows": 0, "rights": []}],
+        "settings": [{"name": "max_connections", "value": "200", "unit": None, "default": "100", "category": "Connections",
+                      "about": "Sets the most connections.", "from": "configuration file", "takesEffect": "restart",
+                      "waitsForRestart": False},
+                     {"name": "work_mem", "value": "4096", "unit": "kB", "default": "4096", "category": "Memory", "about": "Memory of a sort.",
+                      "from": "default", "takesEffect": "at once", "waitsForRestart": False}],
+        "sessions": [{"login": "udr", "program": "udr-1", "from": "172.30.0.9", "state": "idle", "since": "2026-12-30T08:00:00+00:00",
+                      "transactionSince": None, "waitsFor": "Client", "blockedBy": 0}]},
+    "/api/nodes/udr/databases/database_url/tables/udr.am_data": {
+        "about": "Access data", "columns": [{"name": "ue_id", "type": "text", "required": True, "default": None, "about": "The SUPI", "key": True}],
+        "indexes": [{"name": "am_data_pkey", "definition": "CREATE UNIQUE INDEX ...", "unique": True, "valid": True, "bytes": 1048576, "used": 900}],
+        "rules": [{"name": "am_data_pkey", "kind": "primary key", "definition": "PRIMARY KEY (ue_id)"}], "partitions": []},
     "/api/nodes/udr/history": {"history": [
         {"version": 1, "at": 1767170000000, "by": "anna", "reason": "operator", "changes": [
             {"path": ["max_tps"], "old": {"value": 0}, "new": {"value": 77}},
@@ -313,7 +335,7 @@ def pictures(page, folder: Path) -> None:
     page.goto("https://oam.test/#/nf/amf")
     page.reload()  # as a person finds it: nothing is changed, and the menu is closed
     page.locator(".submenu").wait_for()
-    for theme in ("daylight", "midnight", "contrast"):
+    for theme in ("brand", "contrast"):
         page.get_by_label("Colour theme").select_option(theme)
         for name, where in (("overview", ""), ("functions", "functions"), ("amf-status", "nf/amf"), ("amf-settings", "nf/amf/settings/security"),
                             ("chf-products", "nf/chf/products"), ("uae-products", "nf/uae/products"), ("ready", "products/ready"),
@@ -344,7 +366,7 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
         posted: list = []
 
         def handle(route):
-            path = route.request.url.split("oam.test", 1)[1].split("?", 1)[0]
+            path = urllib.parse.unquote(route.request.url.split("oam.test", 1)[1].split("?", 1)[0])
             if path.startswith("/api/"):
                 if route.request.method == "POST":
                     posted.append((path, route.request.post_data_json))
@@ -381,7 +403,21 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
         page.goto("https://oam.test/#/nf/udr/databases")
         page.wait_for_selector("td:has-text('postgres-udr:5432')")
         page.wait_for_selector("td:has-text('Answers in 0.8 ms')")
-        page.get_by_role("button", name="Change", exact=True).click()
+        page.get_by_role("button", name="Tables and server").click()
+        page.get_by_role("button", name="Open table udr.am_data").click()
+        for text in ("The SUPI", "PRIMARY KEY (ue_id)", "40.0 MB", "select, insert"):
+            page.wait_for_selector(f"td:has-text('{text}')")
+        if page.locator("text=other.not_mine").count():
+            problems.append("a table that the function may not read is in its list")
+        page.get_by_role("tab", name="Server", exact=True).click()
+        page.wait_for_selector("td:has-text('41 of at most 200')")
+        page.get_by_role("tab", name="Sessions").click()
+        page.wait_for_selector("td:has-text('172.30.0.9')")
+        page.get_by_role("tab", name="Server settings").click()
+        page.wait_for_selector("td:has-text('after a restart')")
+        if page.locator("text=work_mem").count():
+            problems.append("a setting that nobody changed is shown at first")
+        page.get_by_role("button", name="Change address", exact=True).click()
         page.wait_for_selector("text=New password (empty: it stays)")
         menu(page, problems)
         change(page, posted, problems)

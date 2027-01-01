@@ -152,6 +152,7 @@ def value_schema(value, path: str, review: list[str]) -> dict:
 
 
 OVERLAY = Path(__file__).with_name("overlay-nf-config.json")
+HELP = Path(__file__).with_name("setting-help.txt")  # what a setting does, where the overlay has no title
 
 
 def resolve_yaml_ref(specs: Path, ref: str) -> dict:
@@ -259,6 +260,18 @@ def described(name: str) -> dict:
     raise SystemExit(f"{name}: give it a name in NODES of {Path(__file__).name}")
 
 
+def explain(nf: str, props: dict) -> None:
+    """The operator sees what each setting does; a new one without a word about it does not get in."""
+    texts = dict(line.split(" = ", 1) for line in HELP.read_text().splitlines() if " = " in line and line[0] != "#")
+    for key, prop in props.items():
+        if prop.get("title") or prop.get("description"):
+            continue
+        text = texts.get(f"{nf}/{key}") or texts.get(key)
+        if not text:
+            raise SystemExit(f"{nf}: the setting {key} has no explanation: add one to {HELP.name}")
+        prop["title"] = text
+
+
 def apply_overlay(repo: Path, nf: str, props: dict, review: list[str]) -> None:
     """Reviewed replacements (overlay-nf-config.json): {nf: {"key[].sub": "<yaml file>#<pointer>"}}, or, for
     a setting of our own that no YAML describes, {"schema": {...}, "source": "<the code that parses
@@ -337,6 +350,7 @@ def derive_one(repo: Path, cfg: Path) -> tuple[dict, dict]:
     if raw := [f for key, prop in props.items() for f in without_fields(prop, key)]:
         raise SystemExit(f"config/{name}.json: no fields on the operator's screens for {', '.join(raw)}: "
                          f"describe them in {OVERLAY.name}")
+    explain(name, props)
     missing = sorted(k for k in required if k not in doc)
     for k in missing:
         review.append(f"{k}: read with require<> but absent from the file (env-only?)")

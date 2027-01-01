@@ -10,32 +10,38 @@
     "port": {
       "type": "integer",
       "x-env-override": "MFAF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "MFAF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "MFAF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "MFAF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "MFAF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "MFAF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -72,53 +78,63 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "MFAF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "MFAF_NRF_HEARTBEAT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two signs of life to the NRF"
     },
     "event_bus_brokers": {
       "type": "string",
       "x-env-override": "MFAF_EVENT_BUS_BROKERS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Addresses of the event bus"
     },
     "event_bus_topic": {
       "type": "string",
       "x-env-override": "MFAF_EVENT_BUS_TOPIC",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Topic on the event bus"
     },
     "event_bus_group_id": {
       "type": "string",
       "x-env-override": "MFAF_EVENT_BUS_GROUP_ID",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of the group of readers on the event bus; instances that share the work have the same"
     },
     "event_bus_flush_timeout_ms": {
       "type": "integer",
       "x-env-override": "MFAF_EVENT_BUS_FLUSH_TIMEOUT_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds that the last messages have to reach the event bus when the function stops"
     },
     "event_bus_poll_timeout_ms": {
       "type": "integer",
       "x-env-override": "MFAF_EVENT_BUS_POLL_TIMEOUT_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds that one look at the event bus waits for messages"
     },
     "fetch_buffer_ttl_seconds": {
       "type": "integer",
       "x-env-override": "MFAF_FETCH_BUFFER_TTL_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds for which collected data waits to be fetched"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "MFAF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

@@ -9,30 +9,36 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "pfcp_bind_port": {
       "type": "integer",
       "x-env-override": "UPF_PFCP_BIND_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for N4"
     },
     "pfcp_bind_address": {
       "type": "string",
       "x-env-override": "UPF_PFCP_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for N4"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "UPF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "nf_instance_id": {
       "type": "string",
@@ -43,7 +49,8 @@
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "UPF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "priority": {
       "type": "integer",
@@ -144,7 +151,8 @@
     "usage_reporting_mode": {
       "type": "string",
       "x-env-override": "UPF_USAGE_REPORTING_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Whether a usage report counts from the start of the session (\"cumulative\") or since the last report. SMF and UPF must have the same, and the CHF must fit it"
     },
     "n6": {
       "type": "object",
@@ -272,12 +280,14 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UPF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

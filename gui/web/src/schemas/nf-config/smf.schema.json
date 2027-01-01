@@ -9,12 +9,14 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "upf_pfcp_port": {
       "type": "integer",
       "x-env-override": "SMF_UPF_PFCP_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port of the UPFs for N4"
     },
     "upf_heartbeat_seconds": {
       "type": "integer",
@@ -57,30 +59,36 @@
     "pfcp_bind_address": {
       "type": "string",
       "x-env-override": "SMF_PFCP_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for N4"
     },
     "pfcp_bind_port": {
       "type": "integer",
       "x-env-override": "SMF_PFCP_BIND_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for N4"
     },
     "pfcp_advertised_ipv4": {
       "type": "string",
       "x-env-override": "SMF_PFCP_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address that the other side of N4 is told; \"auto\" takes the one that is used towards it"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "SMF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "partner_networks": {
       "type": "array",
@@ -134,7 +142,8 @@
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SMF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -171,37 +180,44 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "SMF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "pcf_base_url": {
       "type": "string",
       "x-env-override": "SMF_PCF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the PCF"
     },
     "nsacf_base_url": {
       "type": "string",
       "x-env-override": "SMF_NSACF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NSACF, which limits the phones and sessions of a slice"
     },
     "amf_base_url": {
       "type": "string",
       "x-env-override": "SMF_AMF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the AMF"
     },
     "chf_base_url": {
       "type": "string",
       "x-env-override": "SMF_CHF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the CHF"
     },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "SMF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "session_admission": {
       "type": "string",
@@ -252,56 +268,70 @@
     "qos_mon_interval_seconds": {
       "type": "integer",
       "x-env-override": "SMF_QOS_MON_INTERVAL_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two reports about the quality of sessions"
     },
     "charging_update_workers": {
-      "type": "integer"
+      "type": "integer",
+      "title": "So many usage reports are sent at the same time"
     },
     "charging_update_queue_bound": {
-      "type": "integer"
+      "type": "integer",
+      "title": "So many usage reports can wait for the CHF"
     },
     "charging_enabled": {
       "type": "boolean",
       "x-env-override": "SMF_CHARGING_ENABLED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Sessions are charged. Off only for a network without a CHF: then nobody pays and there is no quota"
     },
     "charging_update_retries": {
-      "type": "integer"
+      "type": "integer",
+      "title": "How often a report without an answer is sent again"
     },
     "charging_retry_seconds": {
       "type": "integer",
       "x-env-override": "SMF_CHARGING_RETRY_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds until the CHF is asked again after it did not answer"
     },
     "quota_threshold_percent": {
       "type": "integer",
       "x-env-override": "SMF_QUOTA_THRESHOLD_PERCENT",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "A session asks for more when this much of its grant is used, in per cent"
     },
     "no_grant_report_octets": {
-      "type": "integer"
+      "type": "integer",
+      "title": "A session without a grant reports its use after this many octets, and asks for quota again"
     },
     "no_grant_report_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "The same for a session that is charged by time, in seconds"
     },
     "no_quota_retry_seconds": {
       "type": "integer",
       "x-env-override": "SMF_NO_QUOTA_RETRY_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds until a session that was refused quota asks again"
     },
     "usage_reporting_mode": {
       "type": "string",
       "x-env-override": "SMF_USAGE_REPORTING_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Whether a usage report counts from the start of the session (\"cumulative\") or since the last report. SMF and UPF must have the same, and the CHF must fit it"
     },
     "dl_report_workers": {
-      "type": "integer"
+      "type": "integer",
+      "title": "So many of these notices are worked on at the same time"
     },
     "dl_report_queue_bound": {
-      "type": "integer"
+      "type": "integer",
+      "title": "So many notices of waiting data for sleeping phones can queue"
     },
     "usage_inactivity_detection_time_s": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds without traffic after which time is no longer charged; 0: time runs from the first packet to the end"
     },
     "home_plmns": {
       "type": "array",
@@ -413,7 +443,8 @@
         "type": "string",
         "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/([89]|[12]\\d|30)$"
       },
-      "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp"
+      "x-parsed-by": "nfs/smf/src/ue_ip_pool.cpp",
+      "title": "IPv4 addresses for phones: one range for each data network"
     },
     "ue_ipv6_prefix_pools": {
       "type": "object",
@@ -616,7 +647,8 @@
           "maxItems": 3
         }
       },
-      "x-parsed-by": "nfs/smf/src/epco.cpp"
+      "x-parsed-by": "nfs/smf/src/epco.cpp",
+      "title": "Call servers: the data network for calls and the addresses that phones get for it"
     },
     "dns": {
       "type": "object",
@@ -853,12 +885,14 @@
           }
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "SMF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "charging_facts": {
       "type": "object",
@@ -879,7 +913,8 @@
         "max_queued": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Facts for prices: what this function tells the CHF, so that a price can depend on it"
     }
   },
   "required": [

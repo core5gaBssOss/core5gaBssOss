@@ -9,25 +9,30 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "UDM_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "UDM_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -64,17 +69,20 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "udr_base_url": {
       "type": "string",
       "x-env-override": "UDM_UDR_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDR"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "UDM_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "smf_base_urls": {
       "type": "array",
@@ -137,22 +145,26 @@
     "vlr_peer_address": {
       "type": "string",
       "x-env-override": "UDM_VLR_PEER_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the 2G and 3G exchange that gets subscriber data; empty: none"
     },
     "vlr_peer_port": {
       "type": "integer",
       "x-env-override": "UDM_VLR_PEER_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port of that exchange"
     },
     "map_server_port": {
       "type": "integer",
       "x-env-override": "UDM_MAP_SERVER_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for 2G and 3G networks that register a phone at the UDM; 0: none"
     },
     "hlr_number": {
       "type": "string",
       "x-env-override": "UDM_HLR_NUMBER",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Number (E.164) under which 2G and 3G networks reach the UDM"
     },
     "li_poi": {
       "type": "object",
@@ -198,7 +210,8 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "aaa_realms": {
       "type": "array",
@@ -277,35 +290,42 @@
         ],
         "x-yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId"
       },
-      "x-parsed-by": "nfs/udm/src/main.cpp"
+      "x-parsed-by": "nfs/udm/src/main.cpp",
+      "title": "Own networks: a phone in any other network is roaming"
     },
     "sim_key_file": {
-      "type": "string"
+      "type": "string",
+      "title": "File with the keys that encrypt the SIM keys"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UDM_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "store_max_entries": {
       "type": "integer",
       "x-env-override": "UDM_STORE_MAX_ENTRIES",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of other functions"
     },
     "store_max_entries_per_consumer": {
       "type": "integer",
       "x-env-override": "UDM_STORE_MAX_ENTRIES_PER_CONSUMER",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of one other function"
     },
     "subscription_max_lifetime_seconds": {
       "type": "integer",
       "x-env-override": "UDM_SUBSCRIPTION_MAX_LIFETIME_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Longest life of a subscription, in seconds"
     },
     "store_sweep_interval_seconds": {
       "type": "integer",
       "x-env-override": "UDM_STORE_SWEEP_INTERVAL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds between two looks for subscriptions that have ended"
     }
   },
   "required": [

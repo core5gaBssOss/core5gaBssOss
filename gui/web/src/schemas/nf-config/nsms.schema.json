@@ -9,15 +9,18 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "self_base_url": {
       "type": "string",
@@ -75,7 +78,8 @@
         "mnc"
       ],
       "x-yaml": "TS29571_CommonData.yaml#/components/schemas/PlmnId",
-      "x-parsed-by": "nfs/nsms/src/end_to_end_slices.cpp"
+      "x-parsed-by": "nfs/nsms/src/end_to_end_slices.cpp",
+      "title": "Network of this function"
     },
     "manager_certificate_names": {
       "type": "array",

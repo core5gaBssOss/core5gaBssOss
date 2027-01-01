@@ -3875,7 +3875,7 @@
    "schema": {
     "type": "integer",
     "minimum": 1,
-    "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer"
+    "title": "How often products bought for a time are looked for that have ended; a pass can last this much longer"
    }
   },
   "network_profiles": {
@@ -4727,7 +4727,7 @@
      "floor_octets",
      "max_reported"
     ],
-    "title": "From charging records to abnormal usage (N23, ADR-0885)",
+    "title": "From charging records to abnormal usage (N23)",
     "properties": {
      "enabled": {
       "type": "boolean",

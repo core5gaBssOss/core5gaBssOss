@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 
 import { call, type ApiResult } from './api';
+import { DatabaseAdministration } from './database';
 
 interface Instance {
   instance: string;
@@ -167,11 +168,13 @@ export function Sent({ r }: { r: ApiResult | null }) {
 export function Databases({ node, canChange }: { node: NodeRow; canChange: boolean }) {
   const [list, setList] = useState<Database[] | null>(null);
   const [editable, setEditable] = useState(false);
+  const [open, setOpen] = useState<Database | null>(null);
   const [edit, setEdit] = useState<(Database & { password: string }) | null>(null);
   const [reason, setReason] = useState('');
   const [answer, setAnswer] = useState<ApiResult | null>(null);
   useEffect(() => {
     setEdit(null);
+    setOpen(null);
     setAnswer(null);
     setList(null);
     void call('GET', `/api/nodes/${node.node}/databases`).then((r) => {
@@ -224,12 +227,23 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
                 <td>{d.name}</td>
                 <td>{d.user || '-'}</td>
                 <td>{reach(d.setting)}</td>
-                <td>{editable && canChange && <button onClick={() => setEdit({ ...d, password: '' })}>Change</button>}</td>
+                <td>
+                  {d.kind !== 'Valkey' && (
+                    <button aria-expanded={open?.setting === d.setting} onClick={() => setOpen(open?.setting === d.setting ? null : d)}>
+                      {open?.setting === d.setting ? 'Close' : 'Tables and server'}
+                    </button>
+                  )}
+                  {editable && canChange && <button onClick={() => setEdit({ ...d, password: '' })}>Change address</button>}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      {list?.some((d) => d.kind === 'Valkey') && (
+        <p className="note">Valkey holds the state of the function in memory, under names. It has no tables.</p>
+      )}
+      {open && <DatabaseAdministration key={open.setting} node={node.node} setting={open.setting} name={open.name} login={open.user} />}
       {edit && (
         <fieldset className="object-control">
           <legend>

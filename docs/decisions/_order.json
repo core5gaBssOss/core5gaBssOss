@@ -929,7 +929,8 @@
   "ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md",
   "ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md",
   "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md",
-  "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md"
+  "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md",
+  "ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md"
  ],
  "split_commit": "0530e4f"
 }

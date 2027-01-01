@@ -85,7 +85,8 @@ postgresql:
     - hostssl all postgres all cert map=certificate
     - hostssl charging chf,product_catalog,subscriber_management,balance_management,roaming_interconnect,provisioning all cert map=certificate
     - hostssl orchestration provisioning all cert map=certificate
-    - hostssl operator_iam oam_gui_bff all cert map=certificate
+    # The console looks at the structure and the figures of each (ADR-1068); it has no right on their tables.
+    - hostssl operator_iam,charging,orchestration,udr,adrf,smsc,mmsc oam_gui_bff all cert map=certificate
     - hostssl keycloak keycloak all cert map=certificate
     - hostssl udr udr all cert map=certificate
     - hostssl adrf adrf all cert map=certificate

@@ -10,27 +10,32 @@
     "port": {
       "type": "integer",
       "x-env-override": "NWDAF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "NWDAF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "NWDAF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "NWDAF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -67,52 +72,62 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "NWDAF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "NWDAF_NRF_HEARTBEAT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two signs of life to the NRF"
     },
     "notification_interval_seconds": {
       "type": "integer",
       "x-env-override": "NWDAF_NOTIFICATION_INTERVAL_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two looks for analytics that somebody waits for"
     },
     "nf_load_default_nf_types": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Kinds of functions whose load is watched when a request names none"
     },
     "abnormal_sigma_threshold": {
       "type": "number",
       "x-env-override": "NWDAF_ABNORMAL_SIGMA_THRESHOLD",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "A flow is unusual when it is this many standard deviations above the mean"
     },
     "abnormal_large_rate_floor_octets": {
       "type": "integer",
       "x-env-override": "NWDAF_ABNORMAL_LARGE_RATE_FLOOR_OCTETS",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "A flow below this many octets is never reported as unusually large"
     },
     "abnormal_session_count_threshold": {
       "type": "integer",
       "x-env-override": "NWDAF_ABNORMAL_SESSION_COUNT_THRESHOLD",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "More sessions of one phone than this count as unusually frequent access"
     },
     "abnormal_max_exception_level": {
       "type": "integer",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Highest level of an unusual behaviour that is reported"
     },
     "abnormal_confidence_full_at_sessions": {
       "type": "integer",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "From this many sessions on, an unusual behaviour is reported with full confidence"
     },
     "usage_model": {
       "type": "object",
@@ -135,7 +150,7 @@
         "floor_octets",
         "max_reported"
       ],
-      "title": "From charging records to abnormal usage (N23, ADR-0885)",
+      "title": "From charging records to abnormal usage (N23)",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -262,7 +277,8 @@
           "x-parsed-by": "nfs/nwdaf/src/location_facts.cpp"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Places for prices: what the analytics function tells the CHF about where a customer is"
     },
     "strange_use": {
       "type": "object",
@@ -278,58 +294,69 @@
           "type": "integer"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Strange use: switched on or off, and how long a use that looks strange is stopped"
     },
     "energy_static_watts_per_slice": {
       "type": "number",
       "x-env-override": "NWDAF_ENERGY_STATIC_WATTS_PER_SLICE",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "Power that a slice takes without traffic, for the energy figures; an assumption, not a measurement"
     },
     "energy_joules_per_gigabyte": {
       "type": "number",
       "x-env-override": "NWDAF_ENERGY_JOULES_PER_GIGABYTE",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "Energy for each gigabyte that is carried, for the energy figures; an assumption, not a measurement"
     },
     "feature_store_host": {
       "type": "string",
       "x-env-override": "NWDAF_FEATURE_STORE_HOST",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the database with the usage figures"
     },
     "feature_store_port": {
       "type": "integer",
       "x-env-override": "NWDAF_FEATURE_STORE_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port of the database with the usage figures"
     },
     "feature_store_user": {
       "type": "string",
       "x-env-override": "NWDAF_FEATURE_STORE_USER",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Login for the usage figures"
     },
     "feature_store_password": {
       "type": "string",
       "x-env-override": "NWDAF_FEATURE_STORE_PASSWORD",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Password for the usage figures"
     },
     "feature_store_database": {
       "type": "string",
       "x-env-override": "NWDAF_FEATURE_STORE_DATABASE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of the database with the usage figures for analytics"
     },
     "feature_store_max_rows": {
       "type": "integer",
       "x-env-override": "NWDAF_FEATURE_STORE_MAX_ROWS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "An analysis reads at most this many rows"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "dccf_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_DCCF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the DCCF, which collects data once for all"
     },
     "data_collection": {
       "type": "object",
@@ -411,32 +438,38 @@
         "holder_heartbeat_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Data collection: where the analytics function gets its data, and the slices it watches"
     },
     "fetch_buffer_ttl_seconds": {
       "type": "integer",
       "x-env-override": "NWDAF_FETCH_BUFFER_TTL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds for which collected data waits to be fetched"
     },
     "user_consent_policy": {
       "type": "string",
       "x-env-override": "NWDAF_USER_CONSENT_POLICY",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Requests about one customer: \"consumer-checked\" refuses them unless the function that asks says that it has checked the consent, \"not-enforced\" takes all"
     },
     "role": {
       "type": "string",
       "x-env-override": "NWDAF_ROLE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Task of this analytics function: \"anlf\" analyses, \"mtlf\" trains models"
     },
     "mtlf_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_MTLF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the analytics function that trains models"
     },
     "adrf_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_ADRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the ADRF, which stores analytics data and models"
     },
     "ml_model_provision": {
       "type": "object",
@@ -466,7 +499,8 @@
         "retry_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Models from the training function: for which analytics they are fetched"
     },
     "mtlf": {
       "type": "object",
@@ -571,7 +605,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Training: for which analytics models are trained, and with which data"
     },
     "training": {
       "type": "object",
@@ -592,7 +627,8 @@
         "timeout_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Training of models: the program that does it and when it runs"
     },
     "accuracy_monitoring": {
       "type": "object",
@@ -619,12 +655,14 @@
         "min_report_interval_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Accuracy of predictions: how far a prediction may be from what happened, and over which time it is compared"
     },
     "smf_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_SMF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the SMF"
     },
     "dispersion": {
       "type": "object",
@@ -712,7 +750,8 @@
     "oam_pm_base_url": {
       "type": "string",
       "x-env-override": "NWDAF_OAM_PM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the radio measurements; in the lab a simulator. Empty: none are collected"
     },
     "oam_pm": {
       "type": "object",
@@ -748,7 +787,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Radio measurements: which of them the analytics function collects"
     },
     "oam_cells": {
       "type": "array",
@@ -802,11 +842,13 @@
             }
           }
         }
-      }
+      },
+      "title": "Radio cells for analytics: their names in the management system and where they are"
     },
     "qos_sustainability_direction": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Direction for which the analytics function judges quality: DL is towards the phone, UL from it"
     },
     "user_data_congestion": {
       "type": "object",
@@ -830,7 +872,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Congestion: which speed in a cell counts as which level"
     },
     "li_poi": {
       "type": "object",
@@ -876,12 +919,14 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "NWDAF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "charging_facts": {
       "type": "object",
@@ -902,7 +947,8 @@
         "max_queued": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Facts for prices: what this function tells the CHF, so that a price can depend on it"
     }
   },
   "required": [

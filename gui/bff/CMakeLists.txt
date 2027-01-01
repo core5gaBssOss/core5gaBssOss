@@ -1,6 +1,7 @@
 # oam-gui-bff: backend-for-frontend between the operator's browser and the BSS services / NF
 # configuration (ADR-0422..0425). Library + binary so the tests exercise the real route table.
 find_package(libpqxx CONFIG REQUIRED)
+find_package(unofficial-libmariadb CONFIG REQUIRED)
 
 # ADR-1043: the form of a product is the same for the browser and here.
 set(PRODUCT_SCHEMA_FILE ${CMAKE_SOURCE_DIR}/gui/web/src/schemas/product.schema.json)
@@ -13,11 +14,13 @@ add_library(oam_gui_bff_lib STATIC
     src/auth.cpp
     src/bff.cpp
     src/config_mgmt.cpp
+    src/database_view.cpp
     src/iam.cpp
     src/products.cpp
     src/redact.cpp
     src/util.cpp)
-target_link_libraries(oam_gui_bff_lib PUBLIC sbi_core nf_config libpqxx::pqxx)
+target_link_libraries(oam_gui_bff_lib PUBLIC sbi_core nf_config libpqxx::pqxx
+    PRIVATE unofficial::libmariadb)
 target_include_directories(oam_gui_bff_lib PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 
 add_executable(oam-gui-bff src/main.cpp)

@@ -10,27 +10,32 @@
     "port": {
       "type": "integer",
       "x-env-override": "DCCF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "DCCF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "DCCF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "DCCF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "DCCF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -67,48 +72,57 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "DCCF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "DCCF_NRF_HEARTBEAT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two signs of life to the NRF"
     },
     "mfaf_base_url": {
       "type": "string",
       "x-env-override": "DCCF_MFAF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the MFAF, which passes collected data on"
     },
     "amf_base_url": {
       "type": "string",
       "x-env-override": "DCCF_AMF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the AMF"
     },
     "nsacf_base_url": {
       "type": "string",
       "x-env-override": "DCCF_NSACF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NSACF, which limits the phones and sessions of a slice"
     },
     "nwdaf_base_url": {
       "type": "string",
       "x-env-override": "DCCF_NWDAF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NWDAF"
     },
     "user_consent_policy": {
       "type": "string",
       "x-env-override": "DCCF_USER_CONSENT_POLICY",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Requests about one customer: \"consumer-checked\" refuses them unless the function that asks says that it has checked the consent, \"not-enforced\" takes all"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "DCCF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

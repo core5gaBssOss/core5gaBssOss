@@ -11,6 +11,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "bff.hpp"
+#include "database_view.hpp"
 #include "nf_config/databases.hpp"
 #include "nf_config/node_agent.hpp"
 #include "products.hpp"
@@ -1432,6 +1434,46 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                                        (c.d.configs.central() == nullptr || now->version)},
                                   {"databases", out}});
                      }));
+
+    // ADR-1068: a database as its administrator sees it. Read only, and never a row of a table.
+    const auto look = [](Ctx& c, const std::string& table) {
+        const auto& node = c.req.path_params.at("node");
+        const auto& setting = c.req.path_params.at("setting");
+        const auto what = "database/" + node + "/" + setting + (table.empty() ? "" : "/" + table);
+        const auto* const perm = read_permission(node);
+        if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
+            return c.deny(perm, 403, "missing permission", what);
+        const auto now = c.d.configs.current(node);
+        const auto all =
+            now ? nf_config::databases_of(now->content) : std::vector<nf_config::Database>{};
+        const auto it = std::ranges::find(all, setting, &nf_config::Database::setting);
+        if (it == all.end())
+            return c.deny(perm, 404, "no such database", what);
+        try {
+            auto out = table.empty()
+                           ? database_overview(*it, now->content, c.d.config.own_database_url)
+                           : database_table(*it, now->content, c.d.config.own_database_url, table);
+            if (out.is_null())
+                return c.deny(perm, 404, "no such table", what);
+            c.audit(perm, "ALLOWED", 200, {}, what);
+            return json_resp(200, out);
+        } catch (const DatabaseUnavailable& e) {
+            c.audit(perm, "ERROR", 502, e.what(), what);
+            return problem(502, "Bad Gateway", e.what());
+        }
+    };
+    server.add_route(
+        "GET",
+        "/api/nodes/{node}/databases/{setting}",
+        api(d, "/api/nodes/{node}/databases/{setting}", "nf_config:read", [look](Ctx& c) {
+            return look(c, "");
+        }));
+    server.add_route("GET",
+                     "/api/nodes/{node}/databases/{setting}/tables/{table}",
+                     api(d,
+                         "/api/nodes/{node}/databases/{setting}/tables/{table}",
+                         "nf_config:read",
+                         [look](Ctx& c) { return look(c, c.req.path_params.at("table")); }));
 
     // Another address, database, user or password of one database of a node.
     server.add_route("POST",

@@ -10,28 +10,33 @@
     "port": {
       "type": "integer",
       "x-env-override": "NODE_CONFIG_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "NODE_CONFIG_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "etcd_endpoints": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Addresses of the servers that keep the settings of all functions"
     },
     "operators": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Certificates that count as operators here"
     }
   },
   "required": [

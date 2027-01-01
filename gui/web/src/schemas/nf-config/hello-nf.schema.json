@@ -10,7 +10,8 @@
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "HELLO_NF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     }
   },
   "required": [

@@ -200,6 +200,9 @@ function Console({ me }: { me: Me }) {
             </small>
           </span>
           <ThemeChoice />
+          <a href="https://github.com/core5gaBssOss/core5gaBssOss/blob/main/docs/console-manual/README.md" target="_blank" rel="noreferrer">
+            Manual
+          </a>
           <button onClick={() => void logout()}>Sign out</button>
         </header>
         <main id="main">

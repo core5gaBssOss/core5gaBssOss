@@ -452,13 +452,13 @@ protected:
             central ? central_.get() : nullptr);
         chf_token_ = std::make_unique<sbi_core::OAuth2Client>(
             *services_, upstream + "/oauth2/token", "console", "chf-admin", "CHF");
-        deps_ =
-            std::make_unique<Deps>(Deps{*services_,
-                                        *iam_,
-                                        *auth_,
-                                        *configs_,
-                                        Config{upstream, upstream, upstream, static_dir_.string()},
-                                        chf_token_.get()});
+        deps_ = std::make_unique<Deps>(
+            Deps{*services_,
+                 *iam_,
+                 *auth_,
+                 *configs_,
+                 Config{upstream, upstream, upstream, db.bff_url(), static_dir_.string()},
+                 chf_token_.get()});
         bff_ = std::make_unique<RunningServer>(kBffPort, tls("bff", "operator"));
         register_routes(bff_->server(), *deps_, load_static_files(static_dir_.string()));
         bff_->start();
@@ -1348,6 +1348,44 @@ TEST_F(Console, ADatabaseMovesAndItsPasswordIsNeverShown) {
     for (const auto& row : audit_rows())
         everything += row.dump();
     EXPECT_EQ(everything.find("s3cr3t"), std::string::npos);
+}
+
+// ADR-1068: the structure and the figures of a database, and nothing of what is in it.
+TEST_F(Console, ShowsADatabaseAsItsAdministratorSeesItButNoRowOfIt) {
+    begin("smsc", "s-1", {{"database_url", db.bff_url()}});
+    const std::string path = "/api/nodes/smsc/databases/database_url";
+    const auto view = get(path, eng_);
+    EXPECT_EQ(view.at("kind"), "PostgreSQL");
+    EXPECT_TRUE(view.at("server").at("leads").get<bool>());
+    EXPECT_GT(view.at("server").at("bytes").get<std::int64_t>(), 0);
+    EXPECT_GT(view.at("sessions").size(), 0U);
+    const auto named = [](const json& list, const std::string& name) {
+        const auto it =
+            std::ranges::find_if(list, [&](const json& x) { return x.at("name") == name; });
+        return it == list.end() ? json(nullptr) : *it;
+    };
+    EXPECT_EQ(named(view.at("settings"), "max_connections").at("takesEffect"), "restart");
+    EXPECT_TRUE(named(view.at("settings"), "primary_conninfo").is_null());
+    const auto users = named(view.at("tables"), "operator_user");
+    EXPECT_EQ(users.at("schema"), "iam");
+    EXPECT_EQ(users.at("rights"), json::array({"SELECT", "UPDATE"}));
+    EXPECT_GT(named(view.at("tables"), "audit_event").at("partitions").get<int>(), 0);
+
+    const auto table = get(path + "/tables/iam.operator_user", eng_);
+    EXPECT_TRUE(named(table.at("columns"), "id").at("key").get<bool>());
+    EXPECT_EQ(named(table.at("columns"), "username").at("type"), "text");
+    EXPECT_GT(table.at("indexes").size(), 0U);
+    EXPECT_GT(table.at("rules").size(), 0U);
+    EXPECT_EQ((view.dump() + table.dump()).find("maker.and.checker"), std::string::npos);
+
+    get(path + "/tables/iam.nothing", eng_, 404);
+    get(path + "/tables/pg_catalog.pg_authid", eng_, 404);
+    get("/api/nodes/smsc/databases/port", eng_, 404);
+    get(path, li_, 403);
+    // Another server, where the console has no login.
+    const auto other = get("/api/nodes/product-catalog/databases/database_url", eng_, 502);
+    EXPECT_NE(other.dump().find("a server of its own"), std::string::npos);
+    EXPECT_EQ(other.dump().find("s3cr3t"), std::string::npos);
 }
 
 TEST_F(Console, ShowsWhatRunsAndLawfulInterceptionOnlyToItsOwnEngineers) {

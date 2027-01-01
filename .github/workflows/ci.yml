@@ -1286,6 +1286,9 @@ jobs:
       # ADR-0834: docs/reference-points.json says which side of every reference point has code.
       - name: Reference point register in sync with the code
         run: python3 scripts/docs/gen_reference_points.py --check
+      # ADR-1068: the manual of the console describes every setting as the screens do.
+      - name: settings reference of the console manual in sync with the screens
+        run: python3 scripts/docs/gen_settings_reference.py --check
       # ADR-0820: a badge may lag behind the repository, but never claim more than it holds.
       - name: README maturity badges do not overstate
         run: python3 scripts/docs/gen_readme_badges.py --check

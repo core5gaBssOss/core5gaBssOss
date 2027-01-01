@@ -9,25 +9,30 @@
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "NEF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "NEF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -64,37 +69,45 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "NEF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "udr_base_url": {
       "type": "string",
       "x-env-override": "NEF_UDR_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDR"
     },
     "pcf_base_url": {
       "type": "string",
       "x-env-override": "NEF_PCF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the PCF"
     },
     "background_data_at_pcf": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "The PCF decides about background data transfers; off: a request is only stored"
     },
     "bsf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the BSF, which knows the PCF of each phone address"
     },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "NEF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "aanf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the AAnF, for requests of applications about AKMA; empty: they are not offered"
     },
     "nsacf_base_url": {
       "type": "string",
@@ -197,7 +210,8 @@
         "private_key_file": {
           "type": "string"
         }
-      }
+      },
+      "title": "Signed location reports: an application can show others where somebody was, and that the operator said so"
     },
     "exposure_charging": {
       "type": "object",
@@ -343,7 +357,8 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "ambient_iot": {
       "type": "object",
@@ -471,32 +486,38 @@
       "x-parsed-by": "nfs/nef/src/ambient_iot.cpp"
     },
     "tsctsf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the TSCTSF, for time-critical connections"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "NEF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "store_max_entries": {
       "type": "integer",
       "x-env-override": "NEF_STORE_MAX_ENTRIES",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of other functions"
     },
     "store_max_entries_per_consumer": {
       "type": "integer",
       "x-env-override": "NEF_STORE_MAX_ENTRIES_PER_CONSUMER",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of one other function"
     },
     "subscription_max_lifetime_seconds": {
       "type": "integer",
       "x-env-override": "NEF_SUBSCRIPTION_MAX_LIFETIME_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Longest life of a subscription, in seconds"
     },
     "store_sweep_interval_seconds": {
       "type": "integer",
       "x-env-override": "NEF_STORE_SWEEP_INTERVAL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds between two looks for subscriptions that have ended"
     },
     "uss_base_urls": {
       "type": "object",
@@ -504,12 +525,14 @@
         "type": "string",
         "minLength": 1
       },
-      "x-parsed-by": "nfs/nef/src/main.cpp"
+      "x-parsed-by": "nfs/nef/src/main.cpp",
+      "title": "Drone traffic systems: the address of each by its name"
     },
     "uss_default_base_url": {
       "type": "string",
       "x-env-override": "NEF_USS_DEFAULT_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the drone traffic system for drones that name none; empty: refused"
     },
     "uss_certificate_names": {
       "type": "object",
@@ -523,7 +546,8 @@
     "uss_response_timeout_ms": {
       "type": "integer",
       "x-env-override": "NEF_USS_RESPONSE_TIMEOUT_MS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Milliseconds that a drone traffic system has to answer"
     },
     "capif": {
       "type": "object",
