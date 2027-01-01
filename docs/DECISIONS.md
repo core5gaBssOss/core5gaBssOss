@@ -930,6 +930,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1061](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
 - [1068](decisions/ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md) The console shows a database as its administrator sees it, wears the brand's colours, and has a manual
 - [1069](decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md) The console shows the load of databases and of the event bus, the system as blocks, and full names
+- [1070](decisions/ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md) The scope of version 0.7.0: the business side as a product of its own
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
