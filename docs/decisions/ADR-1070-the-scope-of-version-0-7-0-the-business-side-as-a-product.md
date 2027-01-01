@@ -50,6 +50,28 @@
 
 A change of the mode counts from the next session: the mode of a running one is pinned at its first charge. The credit limit is held in the same way as a balance, by a reservation before the grant, so that the rule "never more data than was granted" holds for both. Each of the README products is tested with both kinds.
 
+**Grades of postpaid customers** (user, 2027-01-01: "Postpaid customers should have grades (Bronze, Silver, Gold, Platinum, VIPs) only VIP has unlimited. Rest of them has ranges (1 to 1000, 1000 to 2000 etc.) which configurable.")
+
+| Grade | Credit limit in a bill cycle, as shipped |
+|---|---|
+| Bronze | 1 to 1,000 |
+| Silver | above 1,000, to 2,000 |
+| Gold | above 2,000, to 3,000 |
+| Platinum | above 3,000, to 4,000 |
+| VIP | unlimited |
+
+Bronze and Silver are the user's figures; Gold and Platinum continue them and are a proposal.
+
+- **Configurable:** names, order, ranges and currency of the grades are data, set on a screen of the business console with approval by a second person. Grades can be added. Ranges may not overlap or leave a gap; the screen refuses it. The upper end belongs to the grade.
+- **The limit of a customer** is one amount inside the range of the grade. The grade comes from the credit check at onboarding, and an authorized person can change it, with a reason. An amount outside the range needs another grade.
+- **Unlimited is a property of a grade,** and as shipped only VIP has it. The CHF still grants in portions and never more than it granted; only the limit in money is missing. A VIP has a warning amount instead, for care and against fraud, which stops nothing.
+- **Changing a range** does not change customers silently: those who would be outside are listed first, and the second person sees the number.
+- **Reaching the limit:** warnings at shares that can be set, then the stop, or a slower speed if the product says so. A payment gives credit back at once.
+- **A company** has a grade for its account; its departments and people have shares of that limit.
+- **A price can depend on the grade,** like on every other fact, so that Gold can pay less than Bronze.
+- **In the standard:** the grade is `customerRank` of the SID entity `Customer` ("relative importance of this Customer"), the credit check is `PartyCreditProfile`, and the limit is the `creditLimit` of the account in TMF666. The ranges themselves have no entity in the SID and are our own table.
+- **Tests:** for each grade the lowest and the highest amount, one unit above, VIP beyond every range, a change of grade during a session, and two sessions at once at the limit.
+
 **Order of the APIs.**
 
 | Wave | APIs |
