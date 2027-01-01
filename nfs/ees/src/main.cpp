@@ -59,6 +59,7 @@
 #include "TS29558_Eees_ACRManagementEvent.hpp"
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_AppClientInformation.hpp"
+#include "TS29558_Eees_CommonEASAnnouncement.hpp"
 #include "TS29558_Eees_EECContextRelocation.hpp"
 #include "TS29558_Eees_SessionWithQoS.hpp"
 #include "TS29558_Eees_TrafficInfluenceEAS.hpp"
@@ -72,6 +73,7 @@
 #include "declarations.hpp"
 #include "discovery.hpp"
 #include "ecs_link.hpp"
+#include "group_servers.hpp"
 #include "identities.hpp"
 #include "influences.hpp"
 #include "moves.hpp"
@@ -112,6 +114,7 @@ constexpr const char* kIdentity = "/eees-ueidentifier/v1/get";
 constexpr const char* kIdentityOld = "/eees-ueidentifier/v1/fetch";
 constexpr const char* kQos = "/eees-session-with-qos/v1/sessions";
 constexpr const char* kQosCallback = "/ees-callback/v1/qos";
+constexpr const char* kAnnounce = "/eees-cea/v1/declare";
 constexpr const char* kClientNews = "/eees-appclientinformation/v1/subscriptions";
 constexpr const char* kInfluences = "/eees-tie/v1/instances";
 constexpr const char* kMoves = "/eees-appctxtreloc/v1";
@@ -325,6 +328,8 @@ int main() {
     std::unique_ptr<ees::Influences> influences;
     std::unique_ptr<ue_tracking::Resources> bindings;
     std::unique_ptr<ees::CommonServers> common_servers; // none without an ECS
+    std::unique_ptr<ue_tracking::Resources> group_places;
+    std::unique_ptr<ees::GroupServers> group_servers; // without an ECS, when there are peers
     try {
         registrations = std::make_unique<ees::Registrations>(*state.map("registrations"), most);
         clients = std::make_unique<ue_tracking::Resources>(*state.map("clients"), most);
@@ -345,6 +350,17 @@ int main() {
                     .self_base = self_base,
                     .ees_id = ecs_settings->profile.at("eesId").get<std::string>()},
                 *bindings,
+                ees_tls());
+        } else if (!contexts->peers().empty()) {
+            group_places = std::make_unique<ue_tracking::Resources>(*state.map("groups"), most);
+            group_servers = std::make_unique<ees::GroupServers>(
+                ees::GroupServers::Settings{.nrf_base = nrf_base,
+                                            .instance_id = instance_id,
+                                            .self_base = self_base,
+                                            .ees_id = ecs_settings->profile.value("eesId", ""),
+                                            .lifetime = longest},
+                contexts->peers(),
+                *group_places,
                 ees_tls());
         }
         phone_events =
@@ -790,6 +806,27 @@ int main() {
             return counted("discover",
                            wrong(*filter + " is not supported", "OPTIONAL_IE_INCORRECT"));
         }
+        // TS 23.558 8.5.2.2: the common server of the group, when it has one.
+        std::optional<json> common;
+        if (const auto group = request.value("easDiscoveryFilter", json::object())
+                                   .value("appGroupProfile", json());
+            !group.is_null()) {
+            if (!group_servers) {
+                return counted("discover",
+                               wrong("easDiscoveryFilter/appGroupProfile is not supported here",
+                                     "OPTIONAL_IE_INCORRECT"));
+            }
+            common = group_servers->find(group.at("appGrpId").get<std::string>(),
+                                         group.at("easId").get<std::string>());
+            if (common.has_value() && !common->contains("registration")) { // at another EES
+                json one{{"eas", {{"easId", common->at("easId")}, {"endPt", common->at("endPt")}}}};
+                if (common->contains("eesEndPt")) {
+                    one["eesEndPt"] = common->at("eesEndPt");
+                }
+                return counted("discover",
+                               Response::json(200, json{{"discoveredEas", {one}}}.dump()));
+            }
+        }
         // Each server that is found is a discovery its provider pays for. One whose provider's
         // account doesn't cover it is left out.
         json found = json::array();
@@ -798,7 +835,8 @@ int main() {
             if (found.size() >= most_found) {
                 break;
             }
-            if (!ees::fits(registration.profile, request)) {
+            if (!ees::fits(registration.profile, request) ||
+                (common.has_value() && common->at("registration") != registration.id)) {
                 continue;
             }
             auto event = event_for(ees::kDiscovery, registration.owner, registration.profile);
@@ -894,7 +932,9 @@ int main() {
             const auto binding =
                 common_servers ? common_servers->settle(request.at("appGrpId").get<std::string>(),
                                                         *server_used)
-                               : tl::unexpected<std::string>("this EES has no ECS that keeps it");
+                : group_servers
+                    ? group_servers->settle(request.at("appGrpId").get<std::string>(), *server_used)
+                    : tl::unexpected<std::string>("this EES has no ECS that keeps it and no peers");
             if (!binding.has_value()) {
                 // The phone would play alone and not know it.
                 return counted("declare",
@@ -2344,6 +2384,39 @@ int main() {
         return counted("unsubscribe from location", std::move(resp));
     });
 
+    // Eees_CommonEASAnnouncement_Declare, TS 29.558 5.14.2.2.2. TS 32.257 names no charging for it.
+    server.add_route("POST", kAnnounce, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::CommonEASInfo>(req, no);
+        if (!body.has_value()) {
+            return counted("announce", no);
+        }
+        const json info = *body;
+        if (ees::peer_of(contexts->peers(),
+                         info.at("requestorId").get<std::string>(),
+                         req.token_sub) == nullptr) {
+            return counted("announce", no_peer());
+        }
+        if (info.at("appGrpId") == "" || info.at("easId") == "" || info.at("easEndPt").empty()) {
+            return counted("announce",
+                           wrong("appGrpId, easId or easEndPt is empty", "MANDATORY_IE_INCORRECT"));
+        }
+        if (!group_servers) {
+            return counted("announce", not_theirs("the ECS keeps the common servers here"));
+        }
+        switch (group_servers->take(info)) {
+            case ees::GroupServers::Taken::Ours:
+                return counted("announce", not_theirs("the group has a common server already"));
+            case ees::GroupServers::Taken::Full:
+                return counted("announce", too_many());
+            case ees::GroupServers::Taken::Yes:
+                break;
+        }
+        Response done;
+        done.status = 204;
+        return counted("announce", std::move(done));
+    });
+
     // Eees_AppClientInformation, TS 29.558 5.5: a server hears which phones have an application for
     // it.
     const auto may_not_know_clients = [&](const Request& req, const std::string& eas_id) {
@@ -2697,6 +2770,7 @@ int main() {
                   "eees-session-with-qos", "v1", "1.2.1", profile_ipv4, port),
               sbi_core::nrf::service_entry(
                   "eees-appclientinformation", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-cea", "v1", "1.1.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-tie", "v1", "1.0.0", profile_ipv4, port)})},
     };
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
@@ -2742,6 +2816,9 @@ int main() {
             if (common_servers) {
                 common_servers->clean(*registrations);
             }
+            if (group_servers) {
+                group_servers->refresh(*registrations);
+            }
             if (++round % 6 == 0) { // what the NEF or a phone did not take is tried again
                 watches->follow_soon();
                 watches->changed();
@@ -2782,6 +2859,9 @@ int main() {
                                                 : "after the service (PEC)");
     sbi_core::run_multi_threaded(ioc);
     client_news.stop();
+    if (group_servers) {
+        group_servers->stop();
+    }
     qos->stop();
     moves->stop();
     watches->stop();

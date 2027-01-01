@@ -97,8 +97,10 @@ bool serves_place(const json& profile, const json& request) {
 
 std::optional<std::string> filter_error(const json& request) {
     const auto filter = request.value("easDiscoveryFilter", json::object());
-    if (filter.contains("appGroupProfile")) {
-        return "easDiscoveryFilter/appGroupProfile";
+    for (const char* name : {"e2eRespTime", "expectedSvcArea"}) {
+        if (filter.value("appGroupProfile", json::object()).contains(name)) {
+            return std::string("easDiscoveryFilter/appGroupProfile/") + name;
+        }
     }
     for (const auto& wanted : list_in(filter, "easChars")) {
         for (const char* name : {"appGrpId", "easSched", "svcArea", "easBundleInfo"}) {
@@ -121,6 +123,10 @@ bool fits(const json& profile, const json& request) {
         return false;
     }
     const auto filter = request.value("easDiscoveryFilter", json::object());
+    if (const auto group = filter.value("appGroupProfile", json());
+        !group.is_null() && group.at("easId") != profile.at("easId")) {
+        return false;
+    }
     const auto& servers = list_in(filter, "easChars");
     const auto& clients = list_in(filter, "acChars");
     return (servers.empty() || std::ranges::any_of(servers,

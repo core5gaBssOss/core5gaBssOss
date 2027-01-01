@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <iostream>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -32,6 +33,7 @@
 #include "contexts.hpp"
 #include "declarations.hpp"
 #include "discovery.hpp"
+#include "group_servers.hpp"
 #include "influences.hpp"
 #include "moves.hpp"
 #include "places.hpp"
@@ -133,8 +135,11 @@ TEST(EesDiscovery, AFilterItCannotApplyIsNamed) {
     EXPECT_FALSE(ees::filter_error(asking(servers({{"easId", "x"}}))));
     EXPECT_EQ(ees::filter_error(asking(servers({{"appGrpId", "x"}}))),
               "easDiscoveryFilter/easChars/appGrpId");
-    EXPECT_EQ(ees::filter_error(asking({{"appGroupProfile", {{"appGrpId", "x"}}}})),
-              "easDiscoveryFilter/appGroupProfile");
+    json group{{"appGrpId", "x"}, {"easId", "y"}};
+    EXPECT_FALSE(ees::filter_error(asking({{"appGroupProfile", group}})));
+    group["e2eRespTime"] = 5;
+    EXPECT_EQ(ees::filter_error(asking({{"appGroupProfile", group}})),
+              "easDiscoveryFilter/appGroupProfile/e2eRespTime");
 }
 
 TEST(EesRegistration, AProfileHasOneKindOfAddress) {
@@ -725,6 +730,9 @@ protected:
         ees_.emplace(EES_PATH);
         ::unsetenv("EES_CONFIG_FILE");
         nf_test::wait_tcp_listening(7845);
+        // The client may still hold the connection to the one that ended. Only a GET is asked again
+        // on a new one (ADR-1039).
+        call("GET", kRegistrations);
     }
 
     static std::string token_of(const std::string& instance_id) {
@@ -737,7 +745,8 @@ protected:
                    "&scope=eees-easregistration%20eees-easdiscovery%20eees-eecregistration%20"
                    "eees-easinfoprov%20eees-eeccontextreloc%20"
                    "eees-appctxtreloc%20eees-acrevents%20eees-acrmgntevent%20eees-acrstatus-update%"
-                   "20eees-uelocation%20eees-tie%20eees-appclientinformation%20eees-session-with-"
+                   "20eees-uelocation%20eees-cea%20eees-tie%20eees-appclientinformation%20eees-"
+                   "session-with-"
                    "qos%20eees-ueidentifier&"
                    "targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
@@ -762,7 +771,13 @@ protected:
             req.body = body.dump();
         }
         const auto resp = client.send(req);
-        return resp.has_value() ? *resp : http2::ClientResponse{};
+        if (!resp.has_value()) {
+            http2::ClientResponse none;
+            none.body = method + " " + path + ": " + resp.error();
+            std::cerr << none.body << '\n';
+            return none;
+        }
+        return *resp;
     }
     static std::string path_of(const http2::ClientResponse& created) {
         const auto it = created.headers.find("location");
@@ -914,6 +929,15 @@ protected:
                            : http2::Response::json(
                                  200, json{{"discoveredEas", {{{"eas", far_server_}}}}}.dump());
             });
+        bss_server_.add_route("POST", "/eees-cea/v1/declare", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            http2::Response resp;
+            resp.status = far_is_down_ ? 503 : 204;
+            if (!far_is_down_) {
+                announced_.push_back(json::parse(req.body));
+            }
+            return resp;
+        });
         bss_server_.add_route("POST", "/server", [this](const http2::Request& req) {
             const std::lock_guard lock(mutex_);
             told_server_.push_back(json::parse(req.body));
@@ -941,6 +965,14 @@ protected:
                        sub["trafficFilters"][0]["flowDescriptions"][0].get<std::string>());
         }
         return out;
+    }
+    void far_is_down(bool down) {
+        const std::lock_guard lock(mutex_);
+        far_is_down_ = down;
+    }
+    std::vector<json> announced() {
+        const std::lock_guard lock(mutex_);
+        return announced_;
     }
     void nef_is_down(bool down) {
         const std::lock_guard lock(mutex_);
@@ -995,6 +1027,8 @@ protected:
     std::map<std::string, json> led_; // subscriptions to TrafficInfluence, by their ID
     int asked_to_lead_ = 0;
     bool nef_is_down_ = false;
+    bool far_is_down_ = false;
+    std::vector<json> announced_;
     std::string refuse_quality_;
     json ordered() {
         const std::lock_guard lock(mutex_);
@@ -1812,6 +1846,112 @@ TEST_F(Ees, AnApplicationServerLearnsWhichPhonesHaveAClientForIt) {
     EXPECT_EQ(call("PUT", path_of(last), wanted).status, 400);
     EXPECT_EQ(call("DELETE", path_of(last)).status, 204);
     EXPECT_EQ(call("GET", path_of(last)).status, 404);
+}
+
+// TS 23.558 8.19: "ees-far" and "ees-here" have no ECS between them.
+TEST_F(Ees, AGroupPlaysTogetherAlthoughItsPhonesAreAtTwoSites) {
+    constexpr const char* kAnnounce = "/eees-cea/v1/declare";
+    constexpr const char* kDeclare = "/eees-easinfoprov/v1/declare";
+    far_is_down(true);
+    start([this](json& cfg) {
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["peer_ees"] = {{{"ees_id", "ees-far"},
+                            {"base_url", outside()},
+                            {"caller", std::string(nf_test::kTestAfInstanceId)}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    const auto find = [&](const char* group) {
+        const auto resp = discover(
+            asking({{"appGroupProfile", {{"appGrpId", group}, {"easId", "game.example.com"}}}}));
+        EXPECT_EQ(resp.status, 200) << resp.body;
+        return json::parse(resp.body).at("discoveredEas");
+    };
+    const auto choose = [&](const char* group) {
+        auto chosen = declaring("EAS_SELECTION");
+        chosen["appGrpId"] = group;
+        return call("POST", kDeclare, chosen);
+    };
+    const json there{{"fqdn", "far.example.com"}};
+    const json far_ees{{"uri", outside()}};
+    const auto told = [&](const char* group, const char* who = "ees-far") {
+        return json{{"requestorId", who},
+                    {"requestorEndPt", far_ees},
+                    {"easId", "game.example.com"},
+                    {"easEndPt", there},
+                    {"appGrpId", group}};
+    };
+
+    // The other site has settled it.
+    EXPECT_EQ(call("POST", kAnnounce, told("team-red"), "").status, 401);
+    EXPECT_EQ(call("POST", kAnnounce, told("team-red"), other).status, 403);
+    EXPECT_EQ(call("POST", kAnnounce, told("team-red", "ees-else")).status, 403);
+    EXPECT_EQ(call("POST", kAnnounce, told("")).status, 400);
+    EXPECT_EQ(find("team-red")[0]["eas"], kGame) << "nothing is settled";
+    ASSERT_EQ(call("POST", kAnnounce, told("team-red")).status, 204);
+    EXPECT_EQ(find("team-red"),
+              json::array({{{"eas", {{"easId", "game.example.com"}, {"endPt", there}}},
+                            {"eesEndPt", far_ees}}}));
+    const auto joined = choose("team-red");
+    ASSERT_EQ(joined.status, 200) << joined.body;
+    EXPECT_EQ(json::parse(joined.body)["comEasEndpoint"], there);
+    EXPECT_EQ(json::parse(joined.body)["comEesEndpoint"], far_ees);
+    EXPECT_TRUE(announced().empty());
+
+    // This site settles one, and tells the other when that is there again, after a restart too.
+    ASSERT_EQ(choose("team-blue").status, 200);
+    EXPECT_EQ(find("team-blue")[0]["eas"], kGame);
+    ees_restart();
+    far_is_down(false);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !announced().empty(); }, 25s));
+    EXPECT_EQ(announced()[0],
+              (json{{"requestorId", "ees-here"},
+                    {"requestorEndPt", {{"uri", kBase}}},
+                    {"easId", "game.example.com"},
+                    {"easEndPt", kGame["endPt"]},
+                    {"appGrpId", "team-blue"}}));
+    EXPECT_FALSE(nf_test::wait_until_ready([&] { return announced().size() > 1; }, 12s))
+        << "once is enough";
+
+    // Both have settled one at the same moment: "ees-far" comes before "ees-here".
+    ASSERT_EQ(call("POST", kAnnounce, told("team-blue")).status, 204);
+    EXPECT_EQ(find("team-blue")[0]["eas"]["endPt"], there);
+}
+
+class NothingKept final : public nf_config::StateMap {
+public:
+    void put(const std::string& /*key*/, const std::string& /*value*/) override {}
+    void remove(const std::string& /*key*/) override {}
+    std::vector<std::pair<std::string, std::string>> load() override { return {}; }
+};
+
+TEST(EesGroups, OfTwoCommonServersTheSameOneHoldsAtBothSites) {
+    NothingKept map;
+    ue_tracking::Resources kept(map, 2);
+    ees::GroupServers groups({.nrf_base = "https://127.0.0.1:1",
+                              .instance_id = "x",
+                              .self_base = "https://ees-b.test",
+                              .ees_id = "ees-b",
+                              .lifetime = std::chrono::seconds(60)},
+                             {},
+                             kept,
+                             {});
+    const auto info = [](const char* who, const char* group, const char* host) {
+        return json{{"requestorId", who},
+                    {"easId", "game"},
+                    {"easEndPt", {{"fqdn", host}}},
+                    {"appGrpId", group}};
+    };
+    using Taken = ees::GroupServers::Taken;
+    EXPECT_EQ(groups.take(info("ees-c", "team", "c")), Taken::Yes);
+    EXPECT_EQ(groups.take(info("ees-d", "team", "d")), Taken::Ours);
+    EXPECT_EQ(groups.take(info("ees-d", "team", "c")), Taken::Yes) << "they agree";
+    EXPECT_EQ(groups.take(info("ees-a", "team", "a")), Taken::Yes);
+    EXPECT_EQ(groups.take(info("ees-c", "team", "c")), Taken::Ours);
+    EXPECT_EQ(groups.take(info("ees-a", "team", "a2")), Taken::Yes) << "it has moved";
+    EXPECT_EQ(groups.find("team", "game")->at("endPt").at("fqdn"), "a2");
+    EXPECT_FALSE(groups.find("team", "film"));
+    EXPECT_EQ(groups.take(info("ees-a", "team-2", "a")), Taken::Yes);
+    EXPECT_EQ(groups.take(info("ees-a", "team-3", "a")), Taken::Full);
 }
 
 TEST_F(Ees, AnApplicationServerLearnsItsOwnNameForAPhone) {

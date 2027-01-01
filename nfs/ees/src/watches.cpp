@@ -69,6 +69,9 @@ std::optional<std::string> watch_error(const json& subscription) {
     if (event != kAvailability && event != kDynamic) {
         return "easEventType: " + event + " is not supported";
     }
+    if (subscription.value("easDiscoveryFilter", json::object()).contains("appGroupProfile")) {
+        return "easDiscoveryFilter/appGroupProfile is not supported";
+    }
     if (const auto filter = filter_error(subscription)) {
         return *filter + " is not supported";
     }

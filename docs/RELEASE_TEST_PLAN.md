@@ -159,6 +159,8 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **Which version runs, new in v0.6.0** (ADR-1075): sign in to the console; the sign-in page and each screen show the version of the release. After `make lab-upgrade` and `make lab-rollback` they show the version that runs.
 
+**Play together at two sites, new in v0.6.0** (ADR-1076): `ees_tests` `EesGroups.*` and `Ees.AGroupPlaysTogetherAlthoughItsPhonesAreAtTwoSites`. With two edge servers and no ECS: two phones of one group get the same server.
+
 **Know your players, new in v0.6.0** (ADR-1074): `ees_tests` `EesClientNews.*` and `Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt`. A server hears of phones with its application and of no other application; a provider that is not allowed gets nothing; the charges are checked to the cent.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.
