@@ -688,6 +688,67 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
     return supi;
 }
 
+// ADR-1071: {session: the balance that paid}, for 1000 sessions at once. nullopt: not known.
+static std::optional<std::map<std::string, std::string>>
+payers_of(sbi_core::http2::Client& balance_client, const std::vector<std::string>& sessions) {
+    constexpr std::size_t kAtOnce = 1000;
+    std::map<std::string, std::string> out;
+    for (std::size_t from = 0; from < sessions.size(); from += kAtOnce) {
+        const auto to = std::min(from + kAtOnce, sessions.size());
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = balance_management_base() + "/internal-balance/v1/payers";
+        req.headers.emplace("content-type", "application/json");
+        req.body = json(std::vector<std::string>(sessions.begin() + static_cast<long>(from),
+                                                 sessions.begin() + static_cast<long>(to)))
+                       .dump();
+        const auto resp = ask_balance(balance_client, req);
+        if (!resp.has_value() || resp->status != 200) {
+            return std::nullopt;
+        }
+        try {
+            out.merge(json::parse(resp->body).get<std::map<std::string, std::string>>());
+        } catch (const json::exception& e) {
+            spdlog::warn("chf: malformed answer about who paid: {}", e.what());
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+bool keep_what_this_bill_asks_for(std::vector<CdrRecord>& cdrs,
+                                  sbi_core::http2::Client& balance_client,
+                                  CustomerProducts& customers,
+                                  const std::string& balance) {
+    std::map<std::string, bool> postpaid;
+    std::vector<std::string> sessions;
+    for (const auto& cdr : cdrs) {
+        const auto [it, added] = postpaid.try_emplace(cdr.subscriber_identifier, false);
+        if (added) {
+            const auto profile = customers.find(balance_client, cdr.subscriber_identifier);
+            if (!profile.has_value()) {
+                return false;
+            }
+            it->second = profile->postpaid;
+        }
+        if (it->second && cdr.reserved_cost.value_or(0.0) > 0.0) {
+            sessions.push_back(cdr.charging_data_ref);
+        }
+    }
+    const auto paid = payers_of(balance_client, sessions);
+    if (!paid.has_value()) {
+        return false;
+    }
+    std::erase_if(cdrs, [&](const CdrRecord& cdr) {
+        if (!postpaid.at(cdr.subscriber_identifier) || cdr.reserved_cost.value_or(0.0) <= 0.0) {
+            return false;
+        }
+        const auto by = paid->find(cdr.charging_data_ref);
+        return balance.empty() ? by != paid->end() : by == paid->end() || by->second != balance;
+    });
+    return true;
+}
+
 // ADR-0987: who uses the balance, for the limits of an employee and a department on a shared one.
 static std::vector<bss_sid::RelatedParty> the_user(const std::string& supi) {
     bss_sid::RelatedParty party{};
@@ -1654,14 +1715,26 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
     } else if (result.rating.cost.has_value() && !supi.empty()) {
         // The payment mode of the session's first charge holds until it ends: what was reserved on
         // a balance must be settled on it.
-        const bool postpaid =
-            charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
+        // ADR-1071: a postpaid customer who belongs to a shared balance, such as a purse, draws
+        // from it. What is on a bill is not held anywhere, so nothing else would stop them.
+        bool on_the_bill = customer.has_value() && customer->postpaid;
+        bool payer_known = true;
+        if (on_the_bill && !charging_data_store.knows_payment_mode(ref)) {
+            const auto balance = find_bucket_id(balance_client, supi);
+            payer_known = balance.has_value();
+            on_the_bill = balance == supi;
+        }
+        const bool postpaid = payer_known && charging_data_store.pin_postpaid(ref, on_the_bill);
         // ADR-0888: the CHF that does this request again, after this one died, asks for the same
         // reservation and adds it once.
         auto which = fmt::format(
             "{}:{}:{}", invocation_sequence_number, usage.ratingGroup, usage.uPFID.value_or(""));
         auto reservation = charging_data_store.reservation_key(ref, which);
         const auto reserve = [&] {
+            if (!payer_known) {
+                spdlog::warn("chf: the balance system does not say who pays for {}", supi);
+                return ReserveOutcome::Failed;
+            }
             return postpaid ? ReserveOutcome::Reserved
                             : reserve_subscriber_balance(balance_client,
                                                          supi,

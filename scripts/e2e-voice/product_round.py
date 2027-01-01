@@ -13,7 +13,8 @@ catalogue, orders the customers and charges them at the CHF, as the SMF, a P-GW,
 the 5G DDNMF or the NEF does; no phone and no other NF takes part. In real use edge services, nearby discovery and API
 calls charge an account of a business partner; here a customer stands in for it.
 
-Consumers are prepaid. Enterprise customers are postpaid, except in the shared cases: there customer k of each case is a
+Half of the customers of each case are prepaid and half are postpaid, of both segments (--each of at least 2), except in
+the shared cases and those with a limit: there all pay from a balance. In the shared cases customer k of each case is a
 member of family k or department k, and all members pay from one balance.
 
 Run the SQL of `shared-balances` on the charging database first. Take IMSIs and numbers that no customer has: the round
@@ -882,7 +883,7 @@ def customers_of(first_imsi, each):
                             "shared": shared,
                             **({"holds": limits_of(number, segment)["company"]} if limited else {}),
                             "once": PASSES.get(offering, (0, 0.0))[1] * FACTOR[segment],  # the price of a pass
-                            "prepaid": shared or bool(limited) or segment == CONSUMER})
+                            "prepaid": shared or bool(limited) or k % 2 == 0})
     return out
 
 
@@ -1093,7 +1094,7 @@ def billing_api(args, accounts):
     out = {}
     for account, text in made.items():
         bill = json.loads(text)
-        due = bill["customerBill"]["taxExcludedAmount"]
+        due = bill["customerBill"].get("taxExcludedAmount", {"value": 0.0, "unit": "EUR"})  # nothing to pay
         out[account] = (due["value"], due["unit"], [i["taxExcludedAmount"]["value"] for i in bill["appliedCustomerBillingRate"]])
     return out
 

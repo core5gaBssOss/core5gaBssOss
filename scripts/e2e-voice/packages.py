@@ -205,7 +205,7 @@ def make_offering(package):
 
 
 class Play(ip.Play):
-    """One bought package: `owner` and its members m1, m2, ... Each has an own prepaid balance for what goes beyond."""
+    """One bought package: `owner` and its members m1, m2, ... Each has an own balance for what goes beyond."""
 
     def __init__(self, package, first_imsi):
         roles = ["owner"] + ["m%d" % (i + 1) for i in range(package["members"])]
@@ -219,7 +219,7 @@ class Play(ip.Play):
             more["memberLimits"] = {limit[0]: {"amount": limit[1], "unit": SERVICES[limit[0]]["unit"]}}
         self.call("POST", CHANGES, {"idempotencyKey": "pack-" + self.who["owner"], "supi": self.who["owner"], "action": "buy",
                                     "productOfferingId": self.offering, "renew": True, **more}, "200")
-        self.money["owner"] -= self.package["eur"]
+        self.money["owner"] -= 0 if self.postpaid else self.package["eur"]
 
     def left(self, service, role="owner"):
         """(what is left of it, when it ends)"""
@@ -319,7 +319,7 @@ class Play(ip.Play):
 
     def next_month(self, before):
         """Paid and filled again, and free again."""
-        self.money["owner"] -= self.package["eur"]
+        self.money["owner"] -= 0 if self.postpaid else self.package["eur"]
         end = time.time() + 90
         while not [x for x in json.loads(self.call("GET", INCLUDED + self.who["owner"], None, "200")[1]) if x["until"] != before]:
             if time.time() > end:  # between the end and the renewal there is no package for some seconds
@@ -347,22 +347,23 @@ def cmd_run(args):
     for segment in pr.SEGMENTS:
         play = ip.Play("own product", segment, {"user": "general"}, None, imsi)
         own[segment] = ip.make_offerings(play)["general"]
-    for _ in range(args.times):
+    for time_ in range(args.times):
         for package, offering in zip(PACKAGES, offerings):
             play = Play(package, imsi)
-            play.offering, play.msisdn = offering, {}
+            play.offering, play.msisdn, play.postpaid = offering, {}, time_ % 2 == 1
             for role, supi in play.who.items():
                 play.msisdn[role] = str(number)
                 orders[supi] = (sb.ORDERS, {
                     "idempotencyKey": "pack-customer-" + supi, "supi": supi, "msisdn": str(number), "segment": play.segment,
-                    "chargingMode": "PREPAID", "productOfferingId": own[play.segment],
+                    "chargingMode": "POSTPAID" if play.postpaid else "PREPAID", "productOfferingId": own[play.segment],
                     "individual": {"givenName": "Package", "familyName": role},
                     "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": START},
                     "sim": {"k": "0" * 32, "opc": "1" * 32}})
                 number, imsi = number + 1, imsi + 1
             plays.append(play)
     pr.post_many(orders, "201", sb.curl_tls())
-    print("%d packages, %d bought, %d customers" % (len(PACKAGES), len(plays), len(orders)), flush=True)
+    print("%d packages, %d bought, %d customers, %d of them postpaid" % (
+        len(PACKAGES), len(plays), len(orders), sum(len(x.who) for x in plays if x.postpaid)), flush=True)
     time.sleep(args.wait)
     rs.token()
 

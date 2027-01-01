@@ -379,6 +379,23 @@ int main() {
                          return sbi_core::http2::Response::json(200, json(*record).dump());
                      }));
 
+    // ADR-1071: for the bill of a postpaid customer. Not a TMF654 operation, so outside its root.
+    server.add_route("POST",
+                     "/internal-balance/v1/payers",
+                     guarded([&store](const sbi_core::http2::Request& req) {
+                         const auto body = json::parse(req.body, nullptr, false);
+                         if (!body.is_array() || body.size() > 1000 ||
+                             !std::all_of(body.begin(), body.end(), [](const json& one) {
+                                 return one.is_string();
+                             })) {
+                             return tmf_core::error_response(
+                                 400, "a list of at most 1000 charging sessions is expected");
+                         }
+                         return sbi_core::http2::Response::json(
+                             200,
+                             json(store.payers_of(body.get<std::vector<std::string>>())).dump());
+                     }));
+
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);

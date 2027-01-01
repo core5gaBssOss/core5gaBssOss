@@ -962,6 +962,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1067](decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md) A session that uses nothing does not bring a speed limit forward
 - [1068](decisions/ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md) The console shows a database as its administrator sees it, wears the brand's colours, and has a manual
 - [1069](decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md) The console shows the load of databases and of the event bus, the system as blocks, and full names
+- [1070](decisions/ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md) The scope of version 0.7.0: the business side as a product of its own
+- [1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md) A shared balance also pays for a postpaid member, and the bill leaves that out
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

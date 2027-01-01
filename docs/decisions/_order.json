@@ -959,7 +959,9 @@
   "ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md",
   "ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md",
   "ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md",
-  "ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md"
+  "ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md",
+  "ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md",
+  "ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md"
  ],
  "split_commit": "0530e4f"
 }

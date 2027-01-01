@@ -278,6 +278,14 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
                                           const std::string& charging_data_ref,
                                           const std::string& key);
 
+// ADR-1071: takes out of the records of postpaid customers what this bill does not ask for. Their
+// own bill (`balance` is empty) has no use that a shared balance paid; the bill of a shared balance
+// has only what it paid. Records of prepaid customers stay. false: it is not known who paid.
+bool keep_what_this_bill_asks_for(std::vector<CdrRecord>& cdrs,
+                                  sbi_core::http2::Client& balance_client,
+                                  CustomerProducts& customers,
+                                  const std::string& balance);
+
 // P4.3 (ADR-0057): Release-time finalization -- unreserves everything this session held and turns
 // `amount_to_debit` of it into a real, permanent debit. See charging_engine.cpp's own comment for
 // the real order-dependent unreserve-then-debit bug this function's implementation was fixed for.

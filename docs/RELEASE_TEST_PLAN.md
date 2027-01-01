@@ -121,6 +121,18 @@ The first 135 were tried on 2026-12-30 with 3 customers for each case and segmen
 
 All 250 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 1,500 customers and 194 bills, 0 wrong.
 
+**Kinds of customers** (user, 2027-01-01: "make sure that all the above types customers are part of TESTING with TESTMASTER"), in each release, on TESTMASTER:
+
+| Kind | From | What is checked |
+|---|---|---|
+| Prepaid, consumer and enterprise | v0.5.0 | half of the customers of each case, product and package: charge, balance to the cent, stop at the end of the money |
+| Postpaid, consumer and enterprise | v0.5.0 | the other half: charge, untouched balance, and the bill of each person ([ADR-1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md)) |
+| Members of a shared balance or purse, prepaid and postpaid | v0.5.0 | who pays, the limit of each, and that nothing is paid twice |
+| Postpaid by grade: Bronze, Silver, Gold, Platinum, VIP | v0.7.0 | 10,000 customers of each grade in the 100,000, half consumer and half enterprise. Lowest and highest credit limit of the range, one unit above it, warning, stop, payment and back; VIP beyond every range with its warning amount |
+| Changes | v0.7.0 | prepaid to postpaid and back, a new grade during a session, a changed range, a company with several grades |
+
+In v0.7.0 each product is tested with prepaid and with each grade. The 100,000 customers are then divided equally between prepaid and postpaid, and the postpaid ones equally between the five grades: 50,000 and 5 x 10,000. Grades do not exist before v0.7.0.
+
 **Patterns of use**, in each release after the cases ([ADR-1000](decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): `scripts/test/patterns-in-containers.sh`, and on the test machine `usage_patterns.py` as in RUN.md. Nine patterns: day, random, twice, last cent, rush, limit, product, pause, crash.
 
 **The 53 products of [`PRODUCT_IDEAS.md`](PRODUCT_IDEAS.md)**, in each release after the patterns: `scripts/test/ideas-in-containers.sh` plays each for a consumer and an enterprise and compares every charge, share, purse and balance (ADR-1001 to ADR-1004). On the test machine `idea_products.py run --times 100` as in RUN.md: 100 consumers and 100 enterprises for each product, 17,000 customers in all.

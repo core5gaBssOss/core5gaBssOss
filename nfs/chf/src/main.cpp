@@ -1371,6 +1371,21 @@ int main() {
                              subscribers.size(),
                              body["billingAccountId"].get<std::string>());
             }
+            const auto examined = cdrs.size();
+            if (customer_products.has_value() && !subscribers.empty()) {
+                const bool of_a_balance = !body.contains("subscriberIdentifiers") &&
+                                          !body.contains("subscriberIdentifier");
+                if (!chf::keep_what_this_bill_asks_for(
+                        cdrs,
+                        balance_client,
+                        *customer_products,
+                        of_a_balance ? body["billingAccountId"].get<std::string>() : "")) {
+                    return sbi_core::http2::problem_response(503,
+                                                             "Service Unavailable",
+                                                             "who paid for this use is not known",
+                                                             std::nullopt);
+                }
+            }
             auto items = chf::cdrs_to_billing_items(cdrs);
             if (customer_products.has_value()) { // ADR-0986: products with a price of their own
                 for (const auto& subscriber :
@@ -1408,7 +1423,7 @@ int main() {
             out["appliedCustomerBillingRate"] = result.billed_items;
             // Reported so a caller can tell "no usage in this period" from "usage found but none
             // of it was rated" -- the two look identical in the bill itself.
-            out["cdrsExamined"] = cdrs.size();
+            out["cdrsExamined"] = examined;
             return sbi_core::http2::Response::json(201, out.dump());
         });
 

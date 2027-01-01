@@ -162,6 +162,7 @@ public:
     // returns what is recorded.
     bool pin_postpaid(const std::string& ref, bool postpaid);
     bool is_postpaid(const std::string& ref);
+    bool knows_payment_mode(const std::string& ref);
     // ADR-0986: when the product ends that this session is charged by; the first one stands.
     void pin_product_end(const std::string& ref, std::time_t end);
     std::optional<std::time_t> product_end(const std::string& ref);
