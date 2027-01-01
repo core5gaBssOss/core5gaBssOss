@@ -27,7 +27,12 @@ CREATE TABLE adaes.setting (
     collection_period_seconds bigint NOT NULL,
     statistics_window_seconds bigint NOT NULL,
     edge_sites_set boolean NOT NULL DEFAULT false,
+    nef_base_url text NOT NULL,
+    nef_af_id text NOT NULL,
+    val_services_set boolean NOT NULL DEFAULT false,
+    usage_history_days bigint NOT NULL,
     consumers_set boolean NOT NULL DEFAULT false,
+    group_consumers_set boolean NOT NULL DEFAULT false,
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
@@ -127,7 +132,26 @@ CREATE TABLE adaes.dnais (
     value text NOT NULL,
     UNIQUE (parent_id, position)
 );
+CREATE TABLE adaes.val_services (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adaes.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    val_service_id text NOT NULL,
+    val_server_id text NOT NULL,
+    dnn text NOT NULL,
+    snssai_set boolean NOT NULL DEFAULT false,
+    snssai_sst bigint,
+    snssai_sd text,
+    UNIQUE (parent_id, position)
+);
 CREATE TABLE adaes.consumers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES adaes.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE adaes.group_consumers (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES adaes.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,

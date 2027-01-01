@@ -35,6 +35,9 @@ struct AccessSettings {
     // allows (CAPIF-8), and of the operator's own tools.
     std::set<std::string> resource_owner_functions;
     std::set<std::string> operators;
+    // API provider domains (apiProvDomId) whose API management function may also read the log of
+    // the calls of other domains, and which ("*": all). ADR-1079.
+    std::map<std::string, std::set<std::string>> log_readers;
     std::chrono::seconds code_validity{60};
     std::size_t max_event_subscriptions = 1000;
     std::size_t max_invocation_logs = 100000;

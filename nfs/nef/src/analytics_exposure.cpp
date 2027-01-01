@@ -278,10 +278,10 @@ std::optional<std::string> AnalyticsExposure::gpsi_of(const std::string& supi) {
                : std::nullopt;
 }
 
-json AnalyticsExposure::for_af(json value) {
+json AnalyticsExposure::for_af(json value, bool hide_area) {
     if (value.is_array()) {
         for (auto& one : value) {
-            one = for_af(std::move(one));
+            one = for_af(std::move(one), hide_area);
         }
         return value;
     }
@@ -310,10 +310,10 @@ json AnalyticsExposure::for_af(json value) {
         static const std::set<std::string, std::less<>> areas{
             "networkArea", "areaInfo", "ueLoc", "ueLocs", "spatialValidCon"};
         if (never.contains(name) || (config_.hide_dnn_and_slice && own.contains(name)) ||
-            (config_.hide_network_area && areas.contains(name))) {
+            (hide_area && areas.contains(name))) {
             continue;
         }
-        out[name] = for_af(std::move(one));
+        out[name] = for_af(std::move(one), hide_area);
     }
     if (!gpsis.empty()) {
         out["gpsis"] = std::move(gpsis);
@@ -321,12 +321,12 @@ json AnalyticsExposure::for_af(json value) {
     return out;
 }
 
-json AnalyticsExposure::area_for_af(const json& network_area) const {
+json AnalyticsExposure::area_for_af(const json& network_area, bool hide_area) {
     // locArea is mandatory; all that LocationArea5G holds is optional.
-    return config_.hide_network_area ? json::object() : json{{"nwAreaInfo", network_area}};
+    return hide_area ? json::object() : json{{"nwAreaInfo", network_area}};
 }
 
-json AnalyticsExposure::results(const json& from, bool fetched) {
+json AnalyticsExposure::results(const json& from, bool fetched, bool hide_area) {
     json out = json::object();
     for (const char* same : {"start", "expiry"}) {
         if (from.contains(same)) {
@@ -341,12 +341,13 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
             }
         }
     };
-    const auto keep = [&](const json& one) { return for_af(one); };
+    const auto keep = [&](const json& one) { return for_af(one, hide_area); };
     const auto with_area = [&](const char* area) {
-        return [this, area](const json& one) {
-            auto made = for_af(one);
+        return [this, area, hide_area](const json& one) {
+            auto made = for_af(one, hide_area);
             made.erase(area);
-            made["locArea"] = area_for_af(one.contains(area) ? one.at(area) : json(json::object()));
+            made["locArea"] =
+                area_for_af(one.contains(area) ? one.at(area) : json(json::object()), hide_area);
             return made;
         };
     };
@@ -358,10 +359,10 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
     each("signalStormInfos", "signalStorms", keep);
     each("dataVlTrnsTmInfos", fetched ? "dataVlTrnsTmInfos" : "dataVlTrnsTmIfs", keep);
     if (!fetched) { // AnalyticsData has no attribute for it
-        each("disperInfos", "disperInfos", [this](const json& one) {
+        each("disperInfos", "disperInfos", [this, hide_area](const json& one) {
             // A share of the data at a place or on a slice that the AF may not know tells nothing
             // (ADR-0941; the YAML has one of the two in each).
-            auto made = for_af(one);
+            auto made = for_af(one, hide_area);
             auto& all = made.at("disperCollects");
             std::erase_if(all.get_ref<json::array_t&>(), [](const json& part) {
                 return !part.contains("ueLoc") && !part.contains("snssai");
@@ -372,16 +373,16 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
     each("nwPerfs", "nwPerfInfos", with_area("networkArea"));
     each("qosSustainInfos", "qosSustainInfos", with_area("areaInfo"));
     each("wlanInfos", "wlanInfos", with_area("networkArea"));
-    each("abnorBehavrs", "abnormalInfos", [this](const json& one) {
-        auto made = for_af(one);
+    each("abnorBehavrs", "abnormalInfos", [this, hide_area](const json& one) {
+        auto made = for_af(one, hide_area);
         // Behaviour of users that no AF may know: there is nothing to tell.
         return one.contains("supis") && !made.contains("gpsis") ? json() : made;
     });
-    each("ueMobs", "ueMobilityInfos", [this](const json& one) {
-        auto made = for_af(one);
+    each("ueMobs", "ueMobilityInfos", [this, hide_area](const json& one) {
+        auto made = for_af(one, hide_area);
         made.erase("locInfos");
         for (const auto& place : one.at("locInfos")) {
-            auto info = for_af(place);
+            auto info = for_af(place, hide_area);
             info.erase("distThreshold"); // not in UeLocationInfo
             json area = json::object();
             if (const auto nr = place.at("loc").find("nrLocation"); nr != place.at("loc").end()) {
@@ -392,19 +393,19 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
                 area = {{"tais", json::array({lte->at("tai")})},
                         {"ecgis", json::array({lte->at("ecgi")})}};
             }
-            info["loc"] = area_for_af(area);
+            info["loc"] = area_for_af(area, hide_area);
             made["locInfo"].push_back(std::move(info));
         }
         return made;
     });
     // One congestion of one area each at the NWDAF.
-    each("userDataCongInfos", "congestInfos", [this](const json& one) {
-        json analytics = for_af(one.at("congestionInfo"));
+    each("userDataCongInfos", "congestInfos", [this, hide_area](const json& one) {
+        json analytics = for_af(one.at("congestionInfo"), hide_area);
         analytics["cngType"] = one.at("congestionInfo").at("congType");
         analytics["tmWdw"] = one.at("congestionInfo").at("timeIntev");
         analytics.erase("congType");
         analytics.erase("timeIntev");
-        return json{{"locArea", area_for_af(one.at("networkArea"))},
+        return json{{"locArea", area_for_af(one.at("networkArea"), hide_area)},
                     {"cngAnas", json::array({std::move(analytics)})}};
     });
     // The slices are the answer here, so they are told: an AF gets this event only where the
@@ -422,7 +423,7 @@ json AnalyticsExposure::results(const json& from, bool fetched) {
     return out;
 }
 
-Response AnalyticsExposure::fetch(const json& request) {
+Response AnalyticsExposure::fetch(const std::string& consumer, const json& request) {
     if (config_.nwdaf_base.empty()) {
         return not_offered();
     }
@@ -474,7 +475,10 @@ Response AnalyticsExposure::fetch(const json& request) {
     }
     json out;
     try {
-        out = results(data, true);
+        out = results(data,
+                      true,
+                      config_.hide_network_area &&
+                          !config_.network_area_consumers.contains(consumer));
     } catch (const json::exception& e) {
         return failed(std::string("the NWDAF's answer: ") + e.what());
     }
@@ -535,7 +539,7 @@ json AnalyticsExposure::event_for_af(const json& notification) {
     if (event == nullptr) {
         return {};
     }
-    auto out = results(notification, false);
+    auto out = results(notification, false, config_.hide_network_area);
     out["analyEvent"] = event->af;
     out["timeStamp"] = notification.contains("timeStampGen")
                            ? notification.at("timeStampGen")

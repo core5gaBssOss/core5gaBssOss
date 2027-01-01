@@ -55,11 +55,13 @@ struct Kind {
     // Its result for a subscription now; nothing: there is no data for it yet.
     std::function<std::optional<nlohmann::json>(const nlohmann::json& content)> result;
     // The notification with that result.
-    std::function<nlohmann::json(
-        const std::string& id, const nlohmann::json& content, const nlohmann::json& result)>
+    std::function<nlohmann::json(const Listener& listener, const nlohmann::json& result)>
         notification;
     // The result without what differs each time, such as its period.
     std::function<nlohmann::json(nlohmann::json result)> essence;
+    // The attribute of the subscription for a report in its answer. Null: the API has none, so
+    // that report is the first notification.
+    const char* at_once = nullptr;
 };
 
 // Whether it is told now, by its rules. `essence`: of the result of now.

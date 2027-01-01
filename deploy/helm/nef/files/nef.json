@@ -33,7 +33,8 @@
   "nwdaf_base_url": "https://nwdaf:7798",
   "analytics_exposure": {
     "hide_dnn_and_slice": true,
-    "hide_network_area": true
+    "hide_network_area": true,
+    "network_area_consumers": []
   },
   "af_services": {},
   "amf_base_urls": [

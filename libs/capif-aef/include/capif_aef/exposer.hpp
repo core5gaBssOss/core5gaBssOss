@@ -83,6 +83,11 @@ public:
     void start(sbi_core::http2::Server& server);
     void stop();
 
+    // A GET to the CAPIF core function as the API management function of this domain (ADR-1079).
+    ProviderDomain::Answer get_as_management(const std::string& path) const {
+        return domain_.send(Role::Management, "GET", path);
+    }
+
 private:
     using Clock = std::chrono::system_clock;
     sbi_core::http2::Response on_request(const sbi_core::http2::Request& req,

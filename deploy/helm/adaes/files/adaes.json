@@ -29,7 +29,12 @@
   "collection_period_seconds": 60,
   "statistics_window_seconds": 600,
   "edge_sites": [],
+  "nef_base_url": "https://nef:7790",
+  "nef_af_id": "adaes",
+  "val_services": [],
+  "usage_history_days": 7,
   "consumers": [],
+  "group_consumers": [],
   "capif": {
     "enabled": false,
     "ccf_base_url": "https://capif:7826",

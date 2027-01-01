@@ -22,6 +22,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 
 #include "stores.hpp"
@@ -34,6 +35,8 @@ struct AnalyticsExposureConfig {
     std::string self_base;
     bool hide_dnn_and_slice = true;
     bool hide_network_area = true; // TS 29.522 table 5.6.3.3.4-1 NOTE 3
+    // ADR-1080: NF instance IDs, of the access token, that are told areas although they are hidden.
+    std::set<std::string> network_area_consumers;
 };
 
 class AnalyticsExposure {
@@ -48,7 +51,7 @@ public:
                       Send send,
                       Notify notify);
 
-    sbi_core::http2::Response fetch(const nlohmann::json& request);
+    sbi_core::http2::Response fetch(const std::string& consumer, const nlohmann::json& request);
     sbi_core::http2::Response
     create(const std::string& af_id, const std::string& consumer, const nlohmann::json& asked);
     sbi_core::http2::Response
@@ -65,10 +68,10 @@ private:
     at_nwdaf(const std::string& af_id, const std::string& id, const nlohmann::json& asked);
     std::optional<std::string> gpsi_of(const std::string& supi);
     // SUPIs and internal groups out, GPSIs in; the operator's own names out where they are hidden.
-    nlohmann::json for_af(nlohmann::json value);
-    nlohmann::json area_for_af(const nlohmann::json& network_area) const;
+    nlohmann::json for_af(nlohmann::json value, bool hide_area);
+    static nlohmann::json area_for_af(const nlohmann::json& network_area, bool hide_area);
     // The analytics of an answer or a notification under the names of TS 29.522.
-    nlohmann::json results(const nlohmann::json& from, bool fetched);
+    nlohmann::json results(const nlohmann::json& from, bool fetched, bool hide_area);
     nlohmann::json event_for_af(const nlohmann::json& notification);
     nlohmann::json as_resource(nlohmann::json asked, const nlohmann::json& answer);
     std::mutex& lock_of(const std::string& id);

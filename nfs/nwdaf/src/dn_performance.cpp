@@ -118,7 +118,7 @@ std::vector<sbi_gen::DnPerfInfo> dn_performance(const std::vector<json>& items,
         }
         const double average = group.bits / group.active_seconds;
         const auto [least, most] = std::ranges::minmax(group.rates);
-        sbi_gen::PerfData perf;
+        sbi_gen::PerfData_Nnwdaf_EventsSubscription perf;
         if (query.subsets.empty() || asked("AVG_TRAFFIC_RATE")) {
             perf.avgTrafficRate = bit_rate(average);
         }

@@ -152,6 +152,36 @@
       },
       "title": "Certificates that count as operators here"
     },
+    "log_readers": {
+      "type": "array",
+      "title": "Providers that may read the calls of other providers, such as the analytics server",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "api_provider_domain",
+          "reads"
+        ],
+        "title": "Provider",
+        "properties": {
+          "api_provider_domain": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Its provider domain ID"
+          },
+          "reads": {
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Provider domain IDs whose calls it reads (*: all)",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/capif/src/main.cpp"
+    },
     "peers": {
       "type": "array",
       "title": "Other CAPIF core functions (CAPIF-6)",

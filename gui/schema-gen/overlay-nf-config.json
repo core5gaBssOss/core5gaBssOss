@@ -2952,6 +2952,15 @@
      "hide_network_area": {
       "type": "boolean",
       "title": "Do not tell cells and tracking areas"
+     },
+     "network_area_consumers": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "NF instance IDs that are told areas and cells all the same, such as the analytics server",
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
      }
     }
    }
@@ -7347,6 +7356,97 @@
      }
     }
    }
+  },
+  "nef_base_url": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
+    "title": "Address of the NEF, for the load of slices and the data rates of phones (empty: neither)"
+   }
+  },
+  "nef_af_id": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of this server as an application function at the NEF"
+   }
+  },
+  "usage_history_days": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 366,
+    "title": "Days that the load of a slice is kept for its usage pattern"
+   }
+  },
+  "val_services": {
+   "source": "nfs/adaes/src/usage.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Services whose data rates can be asked for",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "val_service_id",
+      "val_server_id",
+      "dnn"
+     ],
+     "properties": {
+      "val_service_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Service ID"
+      },
+      "val_server_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "ID of its server"
+      },
+      "dnn": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Data network name; all its traffic counts"
+      },
+      "snssai": {
+       "type": "object",
+       "title": "Network slice (empty: any)",
+       "additionalProperties": false,
+       "required": [
+        "sst"
+       ],
+       "properties": {
+        "sst": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 255,
+         "title": "Slice type (SST)"
+        },
+        "sd": {
+         "type": "string",
+         "pattern": "^[A-Fa-f0-9]{6}$",
+         "title": "Slice differentiator (SD)"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "group_consumers": {
+   "source": "nfs/adaes/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "NF instance IDs that may ask which phones travel together; empty: nobody",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
   }
  },
  "uae": {
@@ -8900,6 +9000,38 @@
       "same_provider": {
        "type": "boolean",
        "title": "Of the same provider (CAPIF-6, else CAPIF-6e)"
+      }
+     }
+    }
+   }
+  },
+  "log_readers": {
+   "source": "nfs/capif/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Providers that may read the calls of other providers, such as the analytics server",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "api_provider_domain",
+      "reads"
+     ],
+     "title": "Provider",
+     "properties": {
+      "api_provider_domain": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Its provider domain ID"
+      },
+      "reads": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Provider domain IDs whose calls it reads (*: all)",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
       }
      }
     }

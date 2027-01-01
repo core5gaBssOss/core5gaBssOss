@@ -33,6 +33,7 @@
   "operators": [
     "oam-gui-bff"
   ],
+  "log_readers": [],
   "peers": [],
   "access_control_policies": [
     {

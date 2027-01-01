@@ -1,10 +1,14 @@
-// nfs/adaes: the application data analytics enablement server (ADAES, ADR-1078). It tells
+// nfs/adaes: the application data analytics enablement server (ADAES, ADR-1078, ADR-1079). It tells
 // application servers, the edge servers and the ECS how loaded and how available edge sites and the
-// applications there are.
+// applications there are, how fast the data of an application's phones is, how a slice is used over
+// the day, how a service API is used, and which phones travel together (ADR-1080).
 //
-// Stage 2: TS 23.436 V19.5.0 8.8. Stage 3: TS 29.549 V19.9.0 7.10.7
-// (TS29549_SS_ADAE_EdgeLoadAnalytics.yaml); its data by 7.10.13
-// (TS29549_SS_ADCCF_DataCollection.yaml) from the edge enabler servers;
+// Stage 2: TS 23.436 V19.5.0 8.2, 8.6, 8.7, 8.8 and 8.15. Stage 3: TS 29.549 V19.9.0 7.10
+// (TS29549_SS_ADAE_EdgeLoadAnalytics.yaml, TS29549_SS_ADAE_VALPerformanceAnalytics.yaml,
+// TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml, TS29549_SS_ADAE_ServiceApiAnalytics.yaml,
+// TS29549_SS_ADAE_LocationRelatedUeGroupAnalytics.yaml); its
+// data by TS29549_SS_ADCCF_DataCollection.yaml from the edge enabler servers, by
+// TS29522_AnalyticsExposure.yaml from the NEF and by TS29222_CAPIF_Auditing_API.yaml;
 // specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It registers with the NRF as an AF:
 // TS29510_Nnrf_NFManagement.yaml has no NFType for an ADAES. No charging specification names it:
 // nothing is charged.
@@ -12,7 +16,10 @@
 // DISCLOSED, not hidden: statistics only, no prediction. What the data of an edge server looks like
 // is not in the standard (DataOutput is a text, event IDs are "preconfigured by OAM"), so only edge
 // servers of this project are understood. Computing load, N6 load and the DN performance of the
-// NWDAF are not used. No area. No ADAE client on phones, no A-ADRF and no A-DCCF.
+// NWDAF are not used for sites. No area. No ADAE client on phones, no A-ADRF and no A-DCCF. The
+// performance of an application is its data rate only: nothing here measures delay, jitter or
+// quality of experience, and so SS_ADAE_SlicePerformanceAnalytics, which has nothing but delays, is
+// not offered.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -49,8 +56,14 @@
 #include <utility>
 
 #include "TS29549_SS_ADAE_EdgeLoadAnalytics.hpp"
+#include "TS29549_SS_ADAE_LocationRelatedUeGroupAnalytics.hpp"
+#include "TS29549_SS_ADAE_ServiceApiAnalytics.hpp"
+#include "TS29549_SS_ADAE_SliceUsagePatternAnalytics.hpp"
+#include "TS29549_SS_ADAE_VALPerformanceAnalytics.hpp"
 #include "capif_aef/exposer.hpp"
+#include "core_data.hpp"
 #include "edge_load.hpp"
+#include "groups.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "reporting.hpp"
@@ -73,7 +86,13 @@ using sbi_core::http2::Response;
 // The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kEdgeLoad = "/ss-adae-el/v1/edge-load";
+constexpr const char* kApplication = "/ss-adae-pa/v1/application-performance";
+constexpr const char* kSliceUsage = "/ss-adae-sup/v1/slice-usage-pattern";
+constexpr const char* kServiceApi = "/ss-adae-sa/v1/service-api";
+constexpr const char* kMergePatch = "application/merge-patch+json";
+constexpr const char* kGroups = "/ss-adae-lruga/v1/subscriptions";
 constexpr const char* kCallback = "/adaes-callback/v1/edge-data";
+constexpr const char* kRatesCallback = "/adaes-callback/v1/data-rates";
 
 sbi_core::http2::TlsConfig adaes_tls() {
     return {.cert_path = CERTS_DIR "/adaes/cert.pem",
@@ -150,6 +169,9 @@ int main() {
         std::chrono::seconds(nf_config::require<int>(config, "statistics_window_seconds"));
     // Who may ask. Empty: everybody with a token.
     const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
+    // Who may ask which phones travel together. Empty: nobody.
+    const auto group_consumers =
+        nf_config::require<std::set<std::string>>(config, "group_consumers");
     auto sites = adaes::parse_sites(nf_config::require<json>(config, "edge_sites"));
     if (!sites.has_value() || most < 1 || longest.count() < 1 || period.count() < 1 ||
         window < period) {
@@ -159,6 +181,17 @@ int main() {
                                "collection_period_seconds or "
                                "statistics_window_seconds"
                              : "edge_sites: " + sites.error());
+        return 1;
+    }
+    const auto nef_base =
+        nf_config::require<std::string>(config, "nef_base_url", "ADAES_NEF_BASE_URL");
+    const auto af_id = nf_config::require<std::string>(config, "nef_af_id");
+    const auto usage_days = nf_config::require<int>(config, "usage_history_days");
+    const auto services = adaes::parse_services(nf_config::require<json>(config, "val_services"));
+    if (!services.has_value() || usage_days < 1 || af_id.empty()) {
+        spdlog::critical("adaes: the settings cannot be used: {}",
+                         services.has_value() ? "nef_af_id or usage_history_days"
+                                              : "val_services: " + services.error());
         return 1;
     }
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
@@ -183,6 +216,7 @@ int main() {
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
     std::optional<ue_tracking::Resources> subscriptions;
     std::optional<adaes::EdgeLoad> edge_load;
+    std::optional<adaes::CoreData> core_data;
     std::optional<adaes::Reporting> reporting;
     try {
         subscriptions.emplace(*state.map("subscriptions"), most);
@@ -194,16 +228,58 @@ int main() {
                                                     .callback_base = self_base + kCallback},
                           *state.map("edge-data"),
                           adaes_tls());
+        core_data.emplace(adaes::CoreData::Settings{.nef_base = nef_base,
+                                                    .af_id = af_id,
+                                                    .services = *services,
+                                                    .period = period,
+                                                    .window = window,
+                                                    .history = std::chrono::days(usage_days),
+                                                    .nrf_base = nrf_base,
+                                                    .instance_id = instance_id,
+                                                    .callback_base = self_base + kRatesCallback},
+                          *subscriptions,
+                          *state.map("core-data"),
+                          adaes_tls());
         reporting.emplace(
             *subscriptions,
             std::map<std::string, adaes::Kind>{
                 {"edge-load",
                  {.result = [&](const json& content) { return edge_load->result(content); },
                   .notification =
-                      [](const std::string&, const json& content, const json& result) {
-                          return adaes::edge_notification(content, result);
+                      [](const adaes::Listener& to, const json& result) {
+                          return adaes::edge_notification(to.content, result);
                       },
-                  .essence = adaes::edge_essence}}},
+                  .essence = adaes::edge_essence,
+                  .at_once = "report"}},
+                {"application",
+                 {.result = [&](const json& content) { return core_data->application(content); },
+                  .notification =
+                      [&](const adaes::Listener& to, const json& result) {
+                          return adaes::performance_notification(to.content, *services, result);
+                      },
+                  .essence = adaes::without_period}},
+                {"group-routes",
+                 {.result = [&](const json& content) { return core_data->groups(content); },
+                  .notification =
+                      [](const adaes::Listener&, const json& result) {
+                          return json{{"analyticsOutput", result}};
+                      },
+                  .essence = adaes::without_period}},
+                {"slice-usage",
+                 {.result = [&](const json& content) { return core_data->slice(content); },
+                  .notification =
+                      [](const adaes::Listener&, const json& result) {
+                          return json{{"output", result.dump()}};
+                      },
+                  .essence = adaes::without_period,
+                  .at_once = "immNotif"}},
+                {"service-api",
+                 {.result = [&](const json& content) { return core_data->api(content); },
+                  .notification =
+                      [](const adaes::Listener& to, const json& result) {
+                          return json{{"requestorId", to.owner}, {"output", result.dump()}};
+                      },
+                  .essence = adaes::without_period}}},
             adaes_tls());
     } catch (const std::exception& e) {
         spdlog::critical("adaes: its state cannot be read: {}", e.what());
@@ -258,7 +334,10 @@ int main() {
                              "OPTIONAL_IE_INCORRECT",
                              content.contains("reportReq") ? "/reportReq" : "/repReq");
             }
-            content.erase("report"); // only in the answer
+            const auto& analytics = reporting->kind(kind);
+            if (analytics.at_once != nullptr) {
+                content.erase(analytics.at_once); // only in the answer
+            }
             if (content.contains("suppFeat")) {
                 content["suppFeat"] = "0";
             }
@@ -271,19 +350,20 @@ int main() {
                 .last = std::nullopt,
                 .sent = 0,
                 .told = json()};
-            const auto result =
-                rules->at_once ? reporting->kind(kind).result(content) : std::nullopt;
+            const auto result = rules->at_once && analytics.at_once != nullptr
+                                    ? analytics.result(content)
+                                    : std::nullopt;
             if (result.has_value()) { // the first of its reports
                 listener.last = now;
                 listener.sent = 1;
-                listener.told = reporting->kind(kind).essence(*result);
+                listener.told = analytics.essence(*result);
             }
             const auto id = subscriptions->add(adaes::to_json(listener));
             if (!id.has_value()) {
                 return too_many("subscriptions");
             }
             if (result.has_value()) {
-                content["report"] = reporting->kind(kind).notification(*id, content, *result);
+                content[analytics.at_once] = analytics.notification(listener, *result);
             }
             reporting->look();
             auto resp = Response::json(201, content.dump());
@@ -343,39 +423,204 @@ int main() {
     });
     read_and_remove(kEdgeLoad, "edge-load");
 
-    server.add_route(
-        "POST",
-        std::string(kCallback) + "/{key}",
-        [&](const Request& req) {
-            const auto body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
-            if (!body.is_object()) {
-                return problem_response(
-                    400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
-            }
-            try {
-                if (!edge_load->reported(req.path_params.at("key"), body)) {
-                    return not_there(kSubscription);
-                }
-            } catch (const json::exception& e) {
-                return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
-            }
-            reporting->look();
-            return no_content();
-        },
-        sbi_core::http2::RouteAuth::None);
+    // SS_ADAE_VALPerformanceAnalytics, TS 29.549 7.10.1: of a service that the operator has set up.
+    route("POST", kApplication, "application_performance", [&](const Request& req) {
+        if (!may_ask(req)) {
+            return forbidden("the caller is no consumer of this server");
+        }
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::AppPerfSub>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        if (const auto error = adaes::performance_error(json(*body), *services)) {
+            return wrong(*error, "MANDATORY_IE_INCORRECT");
+        }
+        return subscribe(req, "application", kApplication, json(*body));
+    });
+    read_and_remove(kApplication, "application");
 
+    // SS_ADAE_SliceUsagePatternAnalytics.
+    route("POST", kSliceUsage, "slice_usage", [&](const Request& req) {
+        if (!may_ask(req)) {
+            return forbidden("the caller is no consumer of this server");
+        }
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SUPSub>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        if (const auto error = adaes::slice_error(json(*body))) {
+            return wrong(*error, "MANDATORY_IE_INCORRECT");
+        }
+        return subscribe(req, "slice-usage", kSliceUsage, json(*body));
+    });
+    read_and_remove(kSliceUsage, "slice-usage");
+
+    // SS_ADAE_ServiceApiAnalytics.
+    route("POST", kServiceApi, "service_api", [&](const Request& req) {
+        if (!may_ask(req)) {
+            return forbidden("the caller is no consumer of this server");
+        }
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SrvApiSub>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        if (const auto error = adaes::api_error(json(*body))) {
+            return wrong(*error, "MANDATORY_IE_INCORRECT");
+        }
+        return subscribe(req, "service-api", kServiceApi, json(*body));
+    });
+    read_and_remove(kServiceApi, "service-api");
+
+    // SS_ADAE_LocationRelatedUeGroupAnalytics, with PUT and PATCH besides.
+    const auto group_member = [&](const Request& req) {
+        return group_consumers.contains(req.token_sub);
+    };
+    const auto refuse_group = [] {
+        return forbidden("the operator does not let the caller ask who travels together");
+    };
+    route("POST", kGroups, "groups", [&](const Request& req) {
+        if (!group_member(req)) {
+            return refuse_group();
+        }
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::LocRelUeGroupSub>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        if (const auto error = adaes::group_error(json(*body))) {
+            return wrong(*error, "MANDATORY_IE_INCORRECT");
+        }
+        return subscribe(req, "group-routes", kGroups, json(*body));
+    });
+    read_and_remove(kGroups, "group-routes");
+    // Puts `content` in place of what the subscription has.
+    const auto change = [&](const Request& req, adaes::Listener listener, json content) {
+        if (const auto error = adaes::group_error(content)) {
+            return wrong(*error, "MANDATORY_IE_INCORRECT");
+        }
+        const auto rules = adaes::parse_rules(adaes::reporting_of(content));
+        if (!rules.has_value()) {
+            return wrong(rules.error(), "OPTIONAL_IE_INCORRECT", "/repReq");
+        }
+        if (content.contains("suppFeat")) {
+            content["suppFeat"] = "0";
+        }
+        const auto now = Clock::now();
+        listener.expires = std::min(rules->until.value_or(now + longest), now + longest);
+        listener.content = content;
+        if (!subscriptions->replace(req.path_params.at("id"), adaes::to_json(listener))) {
+            return not_there(kSubscription);
+        }
+        reporting->look();
+        return Response::json(200, content.dump());
+    };
+    route("PUT", std::string(kGroups) + "/{id}", "replace", [&](const Request& req) {
+        Response no;
+        auto listener = of_caller(req, "group-routes", no);
+        if (!listener.has_value()) {
+            return no;
+        }
+        if (!group_member(req)) {
+            return refuse_group();
+        }
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::LocRelUeGroupSub>(req, no);
+        return body.has_value() ? change(req, std::move(*listener), json(*body)) : no;
+    });
+    route("PATCH", std::string(kGroups) + "/{id}", "modify", [&](const Request& req) {
+        Response no;
+        auto listener = of_caller(req, "group-routes", no);
+        if (!listener.has_value()) {
+            return no;
+        }
+        if (!group_member(req)) {
+            return refuse_group();
+        }
+        const auto type = req.headers.find("content-type");
+        if (type == req.headers.end() || !type->second.starts_with(kMergePatch)) {
+            no = problem_response(415,
+                                  "Unsupported Media Type",
+                                  std::string("PATCH needs ") + kMergePatch,
+                                  std::nullopt);
+            no.headers.emplace("accept-patch", kMergePatch);
+            return no;
+        }
+        const auto patch = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+        if (!patch.is_object()) {
+            return problem_response(
+                400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
+        }
+        // LocRelUeGroupSubPatch has these, and not what the analytics are.
+        for (const auto& [name, unused] : patch.items()) {
+            static const std::set<std::string, std::less<>> may{
+                "analyticsFilt", "confLevel", "repReq", "notifUri", "timeInterval"};
+            if (!may.contains(name)) {
+                return wrong("cannot be changed by PATCH", "OPTIONAL_IE_INCORRECT", "/" + name);
+            }
+        }
+        try {
+            auto content = listener->content;
+            content.merge_patch(patch);
+            return change(
+                req, std::move(*listener), json(content.get<sbi_gen::LocRelUeGroupSub>()));
+        } catch (const json::exception& e) {
+            return wrong(e.what(), "OPTIONAL_IE_INCORRECT");
+        }
+    });
+
+    const auto take = [&](const std::string& path, auto reported) {
+        server.add_route(
+            "POST",
+            path + "/{key}",
+            [&, reported](const Request& req) {
+                const auto body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+                if (!body.is_object()) {
+                    return problem_response(
+                        400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
+                }
+                try {
+                    if (!reported(req.path_params.at("key"), body)) {
+                        return not_there(kSubscription);
+                    }
+                } catch (const json::exception& e) {
+                    return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
+                }
+                reporting->look();
+                return no_content();
+            },
+            sbi_core::http2::RouteAuth::None);
+    };
+    take(kCallback,
+         [&](const std::string& key, const json& body) { return edge_load->reported(key, body); });
+    take(kRatesCallback,
+         [&](const std::string& key, const json& body) { return core_data->reported(key, body); });
+
+    auto services_offered = json::array();
+    for (const char* name : {"ss-adae-el", "ss-adae-pa", "ss-adae-sup", "ss-adae-sa"}) {
+        services_offered.push_back(
+            sbi_core::nrf::service_entry(name, "v1", "1.1.0", profile_ipv4, port));
+    }
+    services_offered.push_back(
+        sbi_core::nrf::service_entry("ss-adae-lruga", "v1", "1.0.0", profile_ipv4, port));
     const json profile{{"nfInstanceId", instance_id},
                        {"nfType", "AF"},
                        {"nfStatus", "REGISTERED"},
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", 30},
-                       {"nfServices",
-                        json::array({sbi_core::nrf::service_entry(
-                            "ss-adae-el", "v1", "1.1.0", profile_ipv4, port)})}};
+                       {"nfServices", std::move(services_offered)}};
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    adaes::CoreData::Ccf ccf;
+    if (capif_exposer) {
+        ccf = [&capif_exposer](const std::string& path) {
+            return capif_exposer->get_as_management(path);
+        };
+    }
     const std::jthread collect([&](const std::stop_token& stop) {
         do {
             edge_load->keep_up();
+            core_data->keep_up(ccf);
         } while (sbi_core::nrf::sleep_unless_stopped(stop, period));
     });
     const std::jthread sweep([&](const std::stop_token& stop) {

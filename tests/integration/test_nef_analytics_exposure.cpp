@@ -91,7 +91,8 @@ TEST_F(NefAnalytics, AFetchAsksWithTheNwdafsNamesAndTheUsersSupi) {
                                  {"excep", {{"excepId", "UNEXPECTED_LARGE_RATE_FLOW"}}}},
                                 {{"supis", json::array({"imsi-unknown"})},
                                  {"excep", {{"excepId", "TOO_FREQUENT_SERVICE_ACCESS"}}}}})}});
-    const auto r = exposure.fetch({{"analyEvent", "ABNORMAL_BEHAVIOR"},
+    const auto r = exposure.fetch("af",
+                                  {{"analyEvent", "ABNORMAL_BEHAVIOR"},
                                    {"suppFeat", "40000000c"},
                                    {"tgtUe", {{"gpsi", "msisdn-1"}}},
                                    {"analyEventFilter", {{"dnn", "internet"}}}});
@@ -121,7 +122,7 @@ TEST_F(NefAnalytics, DnPerformanceTellsNoSupiUpfOrArea) {
                    {"upfInfo", {{"upfId", "upf-1"}}},
                    {"spatialValidCon", {{"tais", json::array({kTai})}}}};
     nwdaf = with(200, {{"dnPerfInfos", json::array({{{"dnPerf", json::array({one})}}})}});
-    const auto r = exposure.fetch({{"analyEvent", "DN_PERFORMANCE"}, {"suppFeat", "400"}});
+    const auto r = exposure.fetch("af", {{"analyEvent", "DN_PERFORMANCE"}, {"suppFeat", "400"}});
     ASSERT_EQ(r.status, 200) << r.body;
     EXPECT_EQ(json::parse(r.body)["dnPerfInfos"][0]["dnPerf"],
               json::array({{{"perfData", {{"avgTrafficRate", "5 Mbps"}}}}}))
@@ -131,29 +132,29 @@ TEST_F(NefAnalytics, DnPerformanceTellsNoSupiUpfOrArea) {
 TEST_F(NefAnalytics, NoDataAndRefusalsAreTold) {
     auto exposure = make();
     const json request{{"analyEvent", "UE_COMM"}, {"suppFeat", "2"}};
-    EXPECT_EQ(exposure.fetch(request).status, 204) << "an empty answer";
+    EXPECT_EQ(exposure.fetch("af", request).status, 204) << "an empty answer";
     nwdaf = with(204, json());
-    EXPECT_EQ(exposure.fetch(request).status, 204);
+    EXPECT_EQ(exposure.fetch("af", request).status, 204);
     nwdaf = with(404, json::object());
-    auto r = exposure.fetch(request);
+    auto r = exposure.fetch("af", request);
     EXPECT_EQ(r.status, 500);
     EXPECT_EQ(json::parse(r.body)["cause"], "UNAVAILABLE_DATA");
     nwdaf = with(403, {{"cause", "USER_CONSENT_NOT_GRANTED"}});
-    r = exposure.fetch(request);
+    r = exposure.fetch("af", request);
     EXPECT_EQ(r.status, 403);
     EXPECT_EQ(json::parse(r.body)["cause"], "USER_CONSENT_NOT_GRANTED");
     nwdaf.reset();
-    EXPECT_EQ(exposure.fetch(request).status, 500);
+    EXPECT_EQ(exposure.fetch("af", request).status, 500);
     const auto asked = at_nwdaf.size();
     auto unknown = request;
     unknown["tgtUe"] = {{"gpsi", "msisdn-9"}};
-    EXPECT_EQ(exposure.fetch(unknown).status, 404);
+    EXPECT_EQ(exposure.fetch("af", unknown).status, 404);
     unknown["tgtUe"] = {{"gpsi", "msisdn-1"}, {"anyUeInd", true}};
-    EXPECT_EQ(exposure.fetch(unknown).status, 400);
-    EXPECT_EQ(exposure.fetch({{"analyEvent", "WEATHER"}, {"suppFeat", "0"}}).status, 400);
+    EXPECT_EQ(exposure.fetch("af", unknown).status, 400);
+    EXPECT_EQ(exposure.fetch("af", {{"analyEvent", "WEATHER"}, {"suppFeat", "0"}}).status, 400);
     EXPECT_EQ(at_nwdaf.size(), asked) << "none of these reached the NWDAF";
     config.nwdaf_base.clear();
-    EXPECT_EQ(make().fetch(request).status, 501);
+    EXPECT_EQ(make().fetch("af", request).status, 501);
 }
 
 TEST_F(NefAnalytics, ASubscriptionLivesAtTheNwdafUntilItIsRemovedThere) {
@@ -237,6 +238,30 @@ TEST_F(NefAnalytics, NotificationsHideTheNetworkUnlessTheOperatorShowsIt) {
                   ["nwAreaInfo"]["tais"][0],
               kTai);
     EXPECT_EQ(shown.notified("af 1", "none", event).status, 404);
+}
+
+// ADR-1080
+TEST_F(NefAnalytics, OnlyWhomTheOperatorNamesFetchesTheCellsOfAPhone) {
+    config.network_area_consumers = {"analytics-server"};
+    auto exposure = make();
+    nwdaf =
+        with(200,
+             {{"ueMobs",
+               json::array(
+                   {{{"ts", "2027-01-01T00:00:00Z"},
+                     {"duration", 60},
+                     {"locInfos",
+                      json::array(
+                          {{{"loc", {{"nrLocation", {{"tai", kTai}, {"ncgi", kNcgi}}}}}}})}}})}});
+    const auto loc = [&](const char* who) {
+        const auto resp = exposure.fetch(
+            who,
+            {{"analyEvent", "UE_MOBILITY"}, {"tgtUe", {{"gpsi", "msisdn-1"}}}, {"suppFeat", "1"}});
+        EXPECT_EQ(resp.status, 200) << resp.body;
+        return json::parse(resp.body)["ueMobilityInfos"][0]["locInfo"][0]["loc"];
+    };
+    EXPECT_TRUE(loc("another").empty());
+    EXPECT_EQ(loc("analytics-server")["nwAreaInfo"]["ncgis"][0], kNcgi);
 }
 
 TEST_F(NefAnalytics, DispersionTellsNoHiddenPlaceOrSlice) {

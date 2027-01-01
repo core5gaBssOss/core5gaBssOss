@@ -971,6 +971,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1076](decisions/ADR-1076-edge-sites-tell-each-other-the-common-server-of-a-group.md) Edge sites tell each other the common server of a group
 - [1077](decisions/ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md) The next server of an application hears the details of its move
 - [1078](decisions/ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md) Edge sites tell their load, and applications leave a site that has too many
+- [1079](decisions/ADR-1079-application-servers-hear-of-their-data-rates-their-slice.md) Application servers hear of their data rates, their slice and the use of an API
+- [1080](decisions/ADR-1080-an-allowed-server-hears-which-phones-travel-together.md) An allowed server hears which phones travel together
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

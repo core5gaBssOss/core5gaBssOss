@@ -32,6 +32,7 @@ CREATE TABLE capif.setting (
     max_invocation_logs bigint,
     resource_owner_functions_set boolean NOT NULL DEFAULT false,
     operators_set boolean NOT NULL DEFAULT false,
+    log_readers_set boolean NOT NULL DEFAULT false,
     peers_set boolean NOT NULL DEFAULT false,
     access_control_policies_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
@@ -62,6 +63,21 @@ CREATE TABLE capif.resource_owner_functions (
 CREATE TABLE capif.operators (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES capif.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE capif.log_readers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES capif.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    api_provider_domain text NOT NULL,
+    reads_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE capif.reads (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES capif.log_readers(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)

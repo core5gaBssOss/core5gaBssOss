@@ -644,11 +644,14 @@ gtest_discover_tests(ecs_tests PROPERTIES TIMEOUT 300)
 
 # ADR-1078: the ADAES with the real nrf, ecs and ees; its state is in Valkey (ADAES_REDIS_URL) or the
 # last tests skip.
-add_executable(adaes_tests test_adaes.cpp)
-target_link_libraries(adaes_tests PRIVATE adaes_core GTest::gtest_main)
-add_dependencies(adaes_tests nrf adaes ecs ees)
+add_executable(adaes_tests test_adaes.cpp test_adaes_capif.cpp)
+target_link_libraries(adaes_tests PRIVATE
+    adaes_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+add_dependencies(adaes_tests nrf adaes capif ecs ees)
 target_compile_definitions(adaes_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
+    CAPIF_PATH="$<TARGET_FILE:capif>"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     ADAES_PATH="$<TARGET_FILE:adaes>"

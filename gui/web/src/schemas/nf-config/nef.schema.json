@@ -384,6 +384,15 @@
         "hide_network_area": {
           "type": "boolean",
           "title": "Do not tell cells and tracking areas"
+        },
+        "network_area_consumers": {
+          "type": "array",
+          "uniqueItems": true,
+          "title": "NF instance IDs that are told areas and cells all the same, such as the analytics server",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "x-parsed-by": "nfs/nef/src/main.cpp"

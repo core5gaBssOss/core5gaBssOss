@@ -935,7 +935,7 @@ void AccessApis::add_logs(http2::Server& server) {
     });
 
     // Query_API_Invocation_Log (5.9.2.2), GET /apiInvocationLogs: an API management function gets
-    // the calls of its own domain's service APIs.
+    // the calls of its own domain's service APIs, and of those that "log_readers" lets it read.
     server.add_route("GET", kAuditRoot + "/apiInvocationLogs", [this](const http2::Request& req) {
         count_("GetInvocationLogs");
         const auto who = caller(req, {Role::AMF});
@@ -968,13 +968,19 @@ void AccessApis::add_logs(http2::Server& server) {
         q.resource_name = param(req, "resource-name");
         const auto features = negotiate_features(param(req, "supported-features"), kAuditFeatures);
 
+        const auto reader = settings_.log_readers.find(who->domain);
+        const auto may_read = [&](const std::string& domain) {
+            return domain == who->domain ||
+                   (reader != settings_.log_readers.end() &&
+                    (reader->second.contains(domain) || reader->second.contains("*")));
+        };
         // One InvocationLog for each API exposing function and API invoker.
         std::map<std::pair<std::string, std::string>, sbi_gen::InvocationLog> found;
         constexpr long long kPage = 1000;
         for (long long at = 0;; at += kPage) {
             const auto page = store_.logs(at, kPage);
             for (const auto& doc : page) {
-                if (!doc.is_object() || doc.value("domain", "") != who->domain) {
+                if (!doc.is_object() || !may_read(doc.value("domain", ""))) {
                     continue;
                 }
                 auto m = matching(doc.at("log").get<sbi_gen::InvocationLog>(), q);

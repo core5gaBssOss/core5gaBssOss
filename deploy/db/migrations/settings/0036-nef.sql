@@ -28,8 +28,6 @@ CREATE TABLE nef.setting (
     ucmf_base_url text,
     nwdaf_base_url text,
     analytics_exposure_set boolean NOT NULL DEFAULT false,
-    analytics_exposure_hide_dnn_and_slice boolean,
-    analytics_exposure_hide_network_area boolean,
     af_services_set boolean NOT NULL DEFAULT false,
     amf_base_urls_set boolean NOT NULL DEFAULT false,
     application_functions_set boolean NOT NULL DEFAULT false,
@@ -146,6 +144,21 @@ CREATE TABLE nef.sbi_alternatives (
 CREATE TABLE nef.alternatives (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES nef.sbi_alternatives(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE nef.analytics_exposure (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.setting(id) ON DELETE CASCADE,
+    hide_dnn_and_slice boolean,
+    hide_network_area boolean,
+    network_area_consumers_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE nef.network_area_consumers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES nef.analytics_exposure(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
     UNIQUE (parent_id, position)

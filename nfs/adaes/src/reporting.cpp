@@ -141,7 +141,7 @@ void Reporting::tell() {
         const auto essence = known->second.essence(*result);
         if (!due(listener, *rules, essence, now) ||
             !send(listener.content.at("notifUri").get<std::string>(),
-                  known->second.notification(id, listener.content, *result))) {
+                  known->second.notification(listener, *result))) {
             continue; // the next look tries again
         }
         // It may have been removed meanwhile.

@@ -1128,7 +1128,9 @@ int main() {
          .udm_base = udm_base_url,
          .self_base = self_base_url,
          .hide_dnn_and_slice = analytics_config.value("hide_dnn_and_slice", true),
-         .hide_network_area = analytics_config.value("hide_network_area", true)},
+         .hide_network_area = analytics_config.value("hide_network_area", true),
+         .network_area_consumers =
+             analytics_config.value("network_area_consumers", std::set<std::string>{})},
         af_analytics,
         [&nwdaf_client](const std::string& method,
                         const std::string& url,
@@ -6359,7 +6361,7 @@ int main() {
                          sbi_core::http2::Response err;
                          const auto body =
                              sbi_core::http2::parse_json_body<sbi_gen::AnalyticsRequest>(req, err);
-                         return body ? analytics_exposure.fetch(json(*body)) : err;
+                         return body ? analytics_exposure.fetch(req.token_sub, json(*body)) : err;
                      });
 
     server.add_route("GET",

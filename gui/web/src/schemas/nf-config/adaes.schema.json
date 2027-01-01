@@ -377,10 +377,91 @@
       },
       "x-parsed-by": "nfs/adaes/src/edge_load.cpp"
     },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
+      "title": "Address of the NEF, for the load of slices and the data rates of phones (empty: neither)",
+      "x-parsed-by": "nfs/adaes/src/main.cpp"
+    },
+    "nef_af_id": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of this server as an application function at the NEF",
+      "x-parsed-by": "nfs/adaes/src/main.cpp"
+    },
+    "val_services": {
+      "type": "array",
+      "title": "Services whose data rates can be asked for",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "val_service_id",
+          "val_server_id",
+          "dnn"
+        ],
+        "properties": {
+          "val_service_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Service ID"
+          },
+          "val_server_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "ID of its server"
+          },
+          "dnn": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Data network name; all its traffic counts"
+          },
+          "snssai": {
+            "type": "object",
+            "title": "Network slice (empty: any)",
+            "additionalProperties": false,
+            "required": [
+              "sst"
+            ],
+            "properties": {
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "title": "Slice type (SST)"
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$",
+                "title": "Slice differentiator (SD)"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/adaes/src/usage.cpp"
+    },
+    "usage_history_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 366,
+      "title": "Days that the load of a slice is kept for its usage pattern",
+      "x-parsed-by": "nfs/adaes/src/main.cpp"
+    },
     "consumers": {
       "type": "array",
       "uniqueItems": true,
       "title": "NF instance IDs that may use this server; empty: every one with a token",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/adaes/src/main.cpp"
+    },
+    "group_consumers": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "NF instance IDs that may ask which phones travel together; empty: nobody",
       "items": {
         "type": "string",
         "minLength": 1
@@ -513,13 +594,17 @@
     "edge_sites",
     "max_subscriptions",
     "metrics_bind_address",
+    "nef_af_id",
+    "nef_base_url",
     "nrf_base_url",
     "oauth2_required",
     "port",
     "sbi_bind_address",
     "self_base_url",
     "statistics_window_seconds",
-    "subscription_max_lifetime_seconds"
+    "subscription_max_lifetime_seconds",
+    "usage_history_days",
+    "val_services"
   ],
   "x-config-file": "config/adaes.json",
   "x-source": [

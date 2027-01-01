@@ -42,17 +42,21 @@ Nearby discovery. 29 settings.
 
 ## ADAES
 
-Application analytics. 23 settings.
+Application analytics. 28 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `consumers` | NF instance IDs that may use this server; empty: every one with a token | Behaviour | list | `[]` |
+| `group_consumers` | NF instance IDs that may ask which phones travel together; empty: nobody | Behaviour | list | `[]` |
+| `nef_af_id` | Name of this server as an application function at the NEF | Behaviour | text | `"adaes"` |
+| `usage_history_days` | Days that the load of a slice is kept for its usage pattern | Behaviour | whole number, 1 to 366 | `7` |
 | `collection_period_seconds` | Seconds between two reports of an edge site | Capacity and timers | whole number, 1 to any | `60` |
 | `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `10000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `statistics_window_seconds` | Seconds that the statistics are of; not less than one report | Capacity and timers | whole number, 1 to any | `600` |
 | `subscription_max_lifetime_seconds` | Longest time of a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `nef_base_url` | Address of the NEF, for the load of slices and the data rates of phones (empty: neither) | Connections to other functions | text | `"https://127.0.0.1:7790"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address that application servers, edge servers and the ECS reach this ADAES at | Connections to other functions | text | `"https://127.0.0.1:7860"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
@@ -69,6 +73,7 @@ Application analytics. 23 settings.
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `edge_sites` | Edge sites whose load is collected | its own entry in the menu | list | `[]` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+| `val_services` | Services whose data rates can be asked for | its own entry in the menu | list | `[]` |
 
 ## ADM
 
@@ -157,7 +162,7 @@ AKMA application. 21 settings.
 
 ## CAPIF
 
-API gateway for partners. 28 settings.
+API gateway for partners. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -188,6 +193,7 @@ API gateway for partners. 28 settings.
 | `trust_bundle_path` | File with the authorities that are accepted | Security and access | text | `"capif/trust-bundle.pem"` |
 | `access_control_policies` | Calls of partner applications: how many calls, and how many in a second, each application may make to each API | its own entry in the menu | list | see the screen |
 | `credential_issuers` | Issuers of onboarding credentials: whose signed credential lets a partner onboard | its own entry in the menu | list | see the screen |
+| `log_readers` | Providers that may read the calls of other providers, such as the analytics server | its own entry in the menu | list | `[]` |
 | `peers` | Other CAPIF core functions (CAPIF-6) | its own entry in the menu | list | `[]` |
 
 ## ECS
@@ -314,7 +320,7 @@ Network exposure. 44 settings.
 | `uss_certificate_names` | Name in the certificate of each USS, by its address (empty: the host of the address) | Security and access | group | `{}` |
 | `af_services` | Slice behind each AF service identifier, for AFs that are not told the slice | its own entry in the menu | group | `{}` |
 | `ambient_iot` | Ambient IoT for application functions | its own entry in the menu | group | see the screen |
-| `analytics_exposure` | What analytics tell an application about the network (N33) | its own entry in the menu | group | `{"hide_dnn_and_slice": true, "hide_network_area": true}` |
+| `analytics_exposure` | What analytics tell an application about the network (N33) | its own entry in the menu | group | see the screen |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 

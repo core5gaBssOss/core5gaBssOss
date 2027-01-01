@@ -252,6 +252,11 @@ int main() {
     // ADR-0993: the CCF signs the access tokens of the API invokers with a key of its own.
     const auto token_key =
         in_certs(nf_config::require<std::string>(config, "token_private_key_path"));
+    std::map<std::string, std::set<std::string>> log_readers; // ADR-1079
+    for (const auto& one : config.value("log_readers", json::array())) {
+        log_readers[one.at("api_provider_domain").get<std::string>()] =
+            one.at("reads").get<std::set<std::string>>();
+    }
     capif::AccessSettings access{
         .api_root = api_root,
         .ccf_id = ccf_id,
@@ -263,6 +268,7 @@ int main() {
         .resource_owner_functions =
             config.value("resource_owner_functions", std::set<std::string>{}),
         .operators = config.value("operators", std::set<std::string>{}),
+        .log_readers = std::move(log_readers),
         .max_event_subscriptions = config.value("max_event_subscriptions", std::size_t{1000}),
         .max_invocation_logs = config.value("max_invocation_logs", std::size_t{100000}),
     };

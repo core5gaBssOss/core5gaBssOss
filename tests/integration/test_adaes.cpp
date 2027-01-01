@@ -5,11 +5,13 @@
 #include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
+#include "sbi_core/json_body.hpp"
 
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -23,9 +25,11 @@
 #include <vector>
 
 #include "edge_load.hpp"
+#include "groups.hpp"
 #include "reporting.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
+#include "usage.hpp"
 
 #include <gtest/gtest.h>
 
@@ -130,6 +134,176 @@ TEST(AdaesReporting, WhenASubscriptionIsTold) {
               adaes::to_json(listener));
 }
 
+// ADR-1079.
+adaes::Clock::time_point at_time(const char* text) {
+    return *sbi_core::parse_rfc3339(text);
+}
+
+TEST(AdaesUsage, TheDayOfASlice) {
+    adaes::SliceHistory history;
+    const auto note = [&](const char* when, int load) {
+        adaes::note_load(history, load, at_time(when), 48h);
+    };
+    note("2027-01-01T08:10:00Z", 99); // too old in the end
+    note("2027-01-03T08:10:00Z", 20);
+    note("2027-01-03T08:50:00Z", 40);
+    note("2027-01-03T20:00:00Z", 90);
+    note("2027-01-04T08:30:00Z", 60);
+    auto asked = asking({{"sliceId", {{"sst", 1}, {"sd", "00000A"}}}});
+    const auto out = adaes::slice_usage(asked, adaes::slice_history_of(adaes::to_json(history)));
+    ASSERT_TRUE(out.has_value());
+    EXPECT_EQ(out->at("from"), "2027-01-03T08:00:00.000Z");
+    EXPECT_EQ(out->at("to"), "2027-01-04T09:00:00.000Z");
+    EXPECT_EQ(out->at("averageLoadPercent"), 53) << "210 / 4";
+    EXPECT_EQ(out->at("highestLoadPercent"), 90);
+    EXPECT_EQ(out->at("busiestHourUtc"), 20);
+    EXPECT_EQ(out->at("byHourUtc"),
+              (json{{"08", {{"average", 40}, {"highest", 60}}},
+                    {"20", {{"average", 90}, {"highest", 90}}}}));
+    EXPECT_EQ(adaes::slice_key(asked.at("sliceId")), "1-00000a");
+
+    asked["historicTimeInt"] = {{"startTime", "2027-01-04T00:00:00Z"},
+                                {"stopTime", "2027-01-05T00:00:00Z"}};
+    EXPECT_FALSE(adaes::slice_error(asked).has_value());
+    EXPECT_EQ(adaes::slice_usage(asked, history)->at("averageLoadPercent"), 60);
+    asked["historicTimeInt"]["stopTime"] = "2027-01-03T00:00:00Z";
+    EXPECT_TRUE(adaes::slice_error(asked).has_value());
+    EXPECT_FALSE(adaes::slice_usage(asked, {}).has_value());
+}
+
+const json kServices = json::parse(R"([{"val_service_id": "drive", "val_server_id": "drive-1",
+    "dnn": "cars", "snssai": {"sst": 1}}])");
+
+TEST(AdaesUsage, TheDataRatesOfPhones) {
+    const auto rates = adaes::rates_of(json::parse(R"({"notifId": "n", "analyEventNotifs": [
+        {"analyEvent": "DN_PERFORMANCE", "timeStamp": "2027-01-01T00:00:00Z", "dnPerfInfos": [
+            {"dnPerf": [{"perfData": {"avgTrafficRate": "2 Mbps", "maxTrafficRate": "9.5 Mbps"}},
+                        {"perfData": {"avgTrafficRate": "4000 Kbps"}}]}]}]})"));
+    ASSERT_TRUE(rates.has_value());
+    EXPECT_EQ(rates->average, 3'000'000);
+    EXPECT_EQ(rates->highest, 9'500'000);
+    EXPECT_FALSE(adaes::rates_of(json{{"analyEventNotifs", json::array()}}).has_value());
+
+    const auto services = *adaes::parse_services(kServices);
+    auto asked = asking({{"valServiceId", "drive"},
+                         {"valUeIds", {{{"valUeId", "msisdn-1"}}, {{"valUeId", "msisdn-2"}}}}});
+    EXPECT_FALSE(adaes::performance_error(asked, services).has_value());
+    const std::map<std::string, adaes::Rates> known{
+        {"msisdn-1", {.average = 100, .highest = 300}},
+        {"msisdn-2", {.average = 200, .highest = 250}},
+        {"msisdn-3", {.average = 900, .highest = 900}}}; // of another subscription
+    const auto out = adaes::performance(asked, known);
+    EXPECT_EQ(*out,
+              (json{{"analyticsId", "VAL_SERVER_PERF"},
+                    {"valServ", {{"avgDataRate", "150 bps"}, {"maxDataRate", "300 bps"}}}}));
+    EXPECT_FALSE(adaes::performance(asked, {}).has_value());
+    auto told = adaes::performance_notification(asked, services, *out);
+    EXPECT_EQ(told.at("valServerId"), "drive-1");
+    EXPECT_EQ(json::parse(told.at("output").get<std::string>()), *out);
+    asked["analyticsId"] = "VAL_SERVER_PERF";
+    told = adaes::performance_notification(asked, services, *out);
+    EXPECT_EQ(told.at("analyticsOutput"), *out);
+    EXPECT_FALSE(told.contains("output"));
+
+    const auto refused = [&](const json& change) {
+        auto one = asked;
+        one.merge_patch(change);
+        return adaes::performance_error(one, services).has_value();
+    };
+    EXPECT_TRUE(refused({{"valServiceId", "sail"}}));
+    EXPECT_TRUE(refused({{"valServerId", "another"}}));
+    EXPECT_TRUE(refused({{"valUeIds", nullptr}}));
+    EXPECT_TRUE(refused({{"valUeIds", {{{"valUeId", "imsi-1"}}}}})) << "no SUPI";
+    EXPECT_TRUE(refused({{"valUeIds", {{{"valUserId", "anna"}}}}}));
+    EXPECT_TRUE(refused({{"analyticsId", "VAL_SESSION_PERF"}})) << "two phones";
+    EXPECT_TRUE(refused({{"repThrs", json::array()}}));
+    EXPECT_FALSE(adaes::parse_services(json::array({{{"val_service_id", "x"}}})).has_value());
+}
+
+TEST(AdaesUsage, TheUseOfAServiceApiNamesNoCaller) {
+    const auto logs = json::parse(R"([
+        {"aefId": "a", "apiInvokerId": "secret-1", "logs": [
+            {"apiVersion": "v1", "result": "200", "invocationLatency": 10},
+            {"apiVersion": "v1", "result": "404", "invocationLatency": 30}]},
+        {"aefId": "a", "apiInvokerId": "secret-2", "logs": [
+            {"apiVersion": "v2", "result": "429"},
+            {"apiVersion": "v2", "result": "503"}]}])");
+    const auto usage =
+        adaes::api_usage(logs, at_time("2027-01-01T00:00:00Z"), at_time("2027-01-01T00:10:00Z"));
+    auto asked = asking({{"serviceApiName", "maps"}, {"eventCriteria", "ALL"}});
+    const auto all = adaes::api_analytics(asked, usage);
+    EXPECT_EQ(adaes::without_period(all),
+              (json{{"serviceApiName", "maps"},
+                    {"invocations", 4},
+                    {"failures", 3},
+                    {"throttled", 1},
+                    {"averageLatencyMs", 20},
+                    {"versions", {{"v1", 2}, {"v2", 2}}}}));
+    EXPECT_EQ(all.dump().find("secret"), std::string::npos);
+    asked["eventCriteria"] = "FAILURES";
+    EXPECT_EQ(adaes::without_period(adaes::api_analytics(asked, usage)),
+              (json{{"serviceApiName", "maps"}, {"invocations", 4}, {"failures", 3}}));
+    EXPECT_FALSE(adaes::api_error(asked).has_value());
+    asked["eventCriteria"] = "MOOD";
+    EXPECT_TRUE(adaes::api_error(asked).has_value());
+}
+
+// ADR-1080.
+json slot(const char* from, int seconds, const std::string& cell) {
+    return {{"ts", from},
+            {"duration", seconds},
+            {"locInfo",
+             {{{"loc", {{"nwAreaInfo", {{"ncgis", json::array({{{"nrCellId", cell}}})}}}}}}}}};
+}
+json in_cells(json slots) {
+    return {{"timeStampGen", "2027-01-01T01:00:00Z"}, {"ueMobilityInfos", std::move(slots)}};
+}
+
+TEST(AdaesGroups, WhoTravelsTogether) {
+    const adaes::Way bus{{0, 100, "a"}, {100, 200, "b"}, {200, 300, "c"}};
+    EXPECT_TRUE(adaes::together(bus, {{5, 103, "a"}, {103, 198, "b"}, {198, 300, "c"}}));
+    EXPECT_FALSE(adaes::together(bus, {{0, 300, "a"}})) << "one of them did not travel";
+    EXPECT_FALSE(adaes::together(bus, {{300, 400, "a"}, {400, 500, "b"}})) << "the next bus";
+    EXPECT_FALSE(adaes::together({{0, 300, "a"}}, {{0, 300, "a"}})) << "neighbours";
+    EXPECT_FALSE(adaes::together(bus, {{0, 100, "a"}, {100, 130, "b"}, {130, 300, "d"}}))
+        << "the ways part";
+
+    const auto way = adaes::way_of(
+        in_cells({slot("1970-01-01T00:01:40Z", 100, "b"), slot("1970-01-01T00:00:00Z", 100, "a")}));
+    ASSERT_EQ(way.size(), 2U);
+    EXPECT_EQ(way[0].to, 100);
+    EXPECT_EQ(way[1].from, 100);
+    EXPECT_TRUE(adaes::way_of(in_cells({{{"ts", "1970-01-01T00:00:00Z"},
+                                         {"duration", 1},
+                                         {"locInfo", {{{"loc", json::object()}}}}}}))
+                    .empty())
+        << "the NEF hides the cells";
+
+    auto asked = asking(
+        {{"analyticsFilt", {{"valTrgUes", {"msisdn-3", "msisdn-1", "msisdn-2", "msisdn-4"}}}}});
+    EXPECT_FALSE(adaes::group_error(asked).has_value());
+    EXPECT_FALSE(adaes::group_routes(asked, {{"msisdn-1", bus}}).has_value());
+    EXPECT_EQ(*adaes::group_routes(asked, {{"msisdn-1", bus}, {"msisdn-2", {{0, 300, "a"}}}}),
+              (json{{"analyticsId", "GROUP_ROUTE"}}));
+    EXPECT_EQ(
+        *adaes::group_routes(asked,
+                             {{"msisdn-1", bus},
+                              {"msisdn-2", {{0, 300, "a"}}},
+                              {"msisdn-3", bus},
+                              {"msisdn-9", bus}}),
+        (json{{"analyticsId", "GROUP_ROUTE"},
+              {"ueGroupRoute", {{{"routeId", "route-1"}, {"valUes", {"msisdn-1", "msisdn-3"}}}}}}));
+    const auto refused = [&](const json& change) {
+        auto one = asked;
+        one.merge_patch(change);
+        return adaes::group_error(one).has_value();
+    };
+    EXPECT_TRUE(refused({{"analyticsId", "GROUP_MEMBER_DEVIATION"}}));
+    EXPECT_TRUE(refused({{"analyticsFilt", {{"groupId", "bus"}}}}));
+    EXPECT_TRUE(refused({{"analyticsFilt", {{"valTrgUes", {"msisdn-1", "msisdn-1"}}}}}));
+    EXPECT_TRUE(refused({{"analyticsFilt", {{"valTrgUes", {"msisdn-1", "imsi-2"}}}}}));
+}
+
 constexpr const char* kAdaes = "https://127.0.0.1:7860";
 constexpr const char* kEcs = "https://127.0.0.1:7859";
 constexpr const char* kEes = "https://127.0.0.1:7845";
@@ -162,6 +336,53 @@ protected:
                 moved_.insert(json::parse(req.body).at("eecCntx").at("eecId").get<std::string>());
                 return http2::Response::json(200, json{{"implReg", {{"regId", "far-1"}}}}.dump());
             });
+        // The NEF's analytics exposure.
+        outside_.add_route(
+            "POST", "/3gpp-analyticsexposure/v1/adaes/fetch", [this](const http2::Request& req) {
+                const auto asked = json::parse(req.body);
+                const std::lock_guard lock(mutex_);
+                if (asked.at("analyEvent") == "UE_MOBILITY") {
+                    const auto way = ways_.find(asked.at("/tgtUe/gpsi"_json_pointer));
+                    if (way == ways_.end()) {
+                        return empty();
+                    }
+                    auto data = in_cells(way->second);
+                    data["suppFeat"] = "1";
+                    return http2::Response::json(200, data.dump());
+                }
+                if (!slice_load_.has_value()) {
+                    return empty();
+                }
+                return http2::Response::json(
+                    200,
+                    json{{"timeStampGen", "2027-01-01T00:00:00Z"},
+                         {"suppFeat", "100000000"},
+                         {"nsLoadLevelData",
+                          {{{"loadLevelInformation", *slice_load_},
+                            {"snssai", asked.at("/analyEventFilter/snssais/0"_json_pointer)}}}}}
+                        .dump());
+            });
+        const std::string rates = "/3gpp-analyticsexposure/v1/adaes/subscriptions";
+        outside_.add_route("POST", rates, [this, rates](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            const auto id = std::to_string(++rate_orders_);
+            at_nef_[id] = json::parse(req.body);
+            auto resp = http2::Response::json(201, at_nef_[id].dump());
+            resp.headers.emplace("location", outside + rates + "/" + id);
+            return resp;
+        });
+        outside_.add_route("GET", rates + "/{id}", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            const auto found = at_nef_.find(req.path_params.at("id"));
+            return found == at_nef_.end()
+                       ? http2::problem_response(404, "Not Found", "", std::nullopt)
+                       : http2::Response::json(200, found->second.dump());
+        });
+        outside_.add_route("DELETE", rates + "/{id}", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            at_nef_.erase(req.path_params.at("id"));
+            return empty();
+        });
         outside_.start();
         for (int i = 0; i < 2; ++i) {
             threads_.emplace_back([this] { ioc_.run(); });
@@ -198,6 +419,8 @@ protected:
         }
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
+        // The scripted NEF: the NRF gives out a token only for what is registered.
+        nf_test::register_test_nf("6c9e5f3a-1d2b-4c8e-9a10-000000001079", "NEF");
         mine = token_of(nf_test::kTestAfInstanceId);
         other = token_of("6c9e5f3a-1d2b-4c8e-9a10-000000001078");
         ASSERT_FALSE(mine.empty());
@@ -239,7 +462,10 @@ protected:
               "adaes",
               "ADAES_CONFIG_FILE",
               7860,
-              {{"collection_period_seconds", 1},
+              {{"nef_base_url", outside},
+               {"val_services", kServices},
+               {"group_consumers", {nf_test::kTestAfInstanceId}},
+               {"collection_period_seconds", 1},
                {"statistics_window_seconds", 1},
                {"edge_sites", {{{"ees_id", "ees-here"}, {"base_url", kEes}, {"dnn", "edge1"}}}}});
     }
@@ -300,7 +526,9 @@ protected:
         req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
         req.headers.emplace("content-type", "application/x-www-form-urlencoded");
         req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
-                   "&scope=ss-adae-el%20ss-adccf-dc%20eecs-ae%20eecs-eesregistration%20"
+                   "&scope=ss-adae-el%20ss-adae-pa%20ss-adae-sup%20ss-adae-sa%20ss-adae-lruga%20ss-"
+                   "adccf-dc%20eecs-"
+                   "ae%20eecs-eesregistration%20"
                    "eees-easregistration%20eees-eecregistration%20eees-easinfoprov"
                    "&targetNfType=AF";
         const auto resp = nf_test::test_af_client().send(req);
@@ -353,6 +581,32 @@ protected:
                    : json();
     }
 
+    json last_news() {
+        const auto all = news();
+        return all.empty() ? json() : all.back();
+    }
+    void slice_load(std::optional<int> percent) {
+        const std::lock_guard lock(mutex_);
+        slice_load_ = percent;
+    }
+    std::map<std::string, json> at_nef() {
+        const std::lock_guard lock(mutex_);
+        return at_nef_;
+    }
+    void travels(const std::string& phone, const std::vector<std::string>& cells) {
+        json slots = json::array();
+        const std::array starts{"2027-01-01T00:00:00Z", "2027-01-01T00:01:00Z"};
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            slots.push_back(slot(starts.at(i), 60, cells[i]));
+        }
+        const std::lock_guard lock(mutex_);
+        ways_[phone] = std::move(slots);
+    }
+    void forget_at_nef() {
+        const std::lock_guard lock(mutex_);
+        at_nef_.clear();
+    }
+
     std::string mine, other, outside;
     std::optional<nf_test::SpawnedProcess> adaes_, ecs_, ees_;
 
@@ -361,6 +615,10 @@ private:
     std::mutex mutex_;
     std::vector<json> news_;
     std::set<std::string> moved_;
+    std::map<std::string, json> ways_; // the time slots of a phone
+    std::optional<int> slice_load_;
+    std::map<std::string, json> at_nef_; // subscriptions of the ADAES
+    int rate_orders_ = 0;
     boost::asio::io_context ioc_;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
         boost::asio::make_work_guard(ioc_)};
@@ -368,6 +626,129 @@ private:
     std::vector<std::thread> threads_;
     std::optional<nf_test::SpawnedProcess> nrf_;
 };
+
+TEST_F(Adaes, AnApplicationServerHearsHowItsSliceIsUsed) {
+    start_adaes();
+    ASSERT_TRUE(nf_test::wait_registered("AF", "ss-adae-sup"));
+    const auto at = std::string(kAdaes) + "/ss-adae-sup/v1/slice-usage-pattern";
+    EXPECT_EQ(call("POST", at, edge({{"sliceId", {{"sst", 1}}}, {"dnn", "cars"}})).status, 400);
+    auto asked = edge({{"sliceId", {{"sst", 1}}}});
+    asked["repReq"] = {{"immRep", true}};
+    auto created = call("POST", at, asked);
+    ASSERT_EQ(created.status, 201) << created.body;
+    EXPECT_FALSE(json::parse(created.body).contains("immNotif")) << "nothing is known yet";
+    std::this_thread::sleep_for(1500ms);
+    EXPECT_TRUE(news().empty()) << "the NEF has no data";
+    slice_load(70);
+    const auto output = [&] {
+        const auto told = last_news();
+        return told.is_null() ? json() : json::parse(told.at("output").get<std::string>());
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !output().is_null(); }, 10s));
+    EXPECT_EQ(output().at("highestLoadPercent"), 70);
+    EXPECT_EQ(call("DELETE", location_of(created)).status, 204);
+
+    // What was collected is still there after a restart.
+    slice_load(std::nullopt);
+    start_adaes();
+    created = call("POST", at, asked);
+    ASSERT_EQ(created.status, 201);
+    const auto at_once = json::parse(created.body).at("immNotif").at("output").get<std::string>();
+    EXPECT_EQ(json::parse(at_once).at("averageLoadPercent"), 70);
+    EXPECT_FALSE(json::parse(call("GET", location_of(created)).body).contains("immNotif"));
+}
+
+TEST_F(Adaes, AnApplicationServerHearsHowFastItsPhonesAre) {
+    start_adaes();
+    ASSERT_TRUE(nf_test::wait_registered("AF", "ss-adae-pa"));
+    const auto at = std::string(kAdaes) + "/ss-adae-pa/v1/application-performance";
+    const auto asked = edge({{"valServiceId", "drive"},
+                             {"analyticsId", "VAL_SESSION_PERF"},
+                             {"valUeIds", {{{"valUeId", "msisdn-999700001079"}}}}});
+    const auto created = call("POST", at, asked);
+    ASSERT_EQ(created.status, 201) << created.body;
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return at_nef().size() == 1; }, 10s));
+    auto order = at_nef().begin()->second;
+    EXPECT_EQ(order.at("analyEventsSubs"),
+              json::array({{{"analyEvent", "DN_PERFORMANCE"},
+                            {"analyEventFilter", {{"dnn", "cars"}, {"snssai", {{"sst", 1}}}}},
+                            {"tgtUe", {{"gpsi", "msisdn-999700001079"}}}}}));
+    const auto report = [&](const std::string& uri, const char* rate) {
+        return call("POST",
+                    uri,
+                    {{"notifId", order.at("notifId")},
+                     {"analyEventNotifs",
+                      {{{"analyEvent", "DN_PERFORMANCE"},
+                        {"timeStamp", "2027-01-01T00:00:00Z"},
+                        {"dnPerfInfos",
+                         {{{"dnPerf",
+                            {{{"perfData",
+                               {{"avgTrafficRate", rate}, {"maxTrafficRate", "8 Mbps"}}}}}}}}}}}}},
+                    "")
+            .status;
+    };
+    EXPECT_EQ(report(order.at("notifUri").get<std::string>() + "x", "1 Mbps"), 404);
+    EXPECT_EQ(report(order.at("notifUri"), "3 Mbps"), 204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !news().empty(); }, 10s));
+    EXPECT_EQ(
+        last_news(),
+        (json{{"valServerId", "drive-1"},
+              {"valUeIds", {{{"valUeId", "msisdn-999700001079"}}}},
+              {"analyticsOutput",
+               {{"analyticsId", "VAL_SESSION_PERF"},
+                {"valSess", {{"avgDataRate", "3000000 bps"}, {"maxDataRate", "8000000 bps"}}}}}}));
+
+    // One order, also after a restart; a new one when the NEF has lost it.
+    start_adaes();
+    std::this_thread::sleep_for(2500ms);
+    EXPECT_EQ(at_nef().size(), 1U);
+    EXPECT_EQ(report(order.at("notifUri"), "3 Mbps"), 204);
+    forget_at_nef();
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return at_nef().size() == 1; }, 10s));
+    // Nobody asks any more, so the phone is not measured any more.
+    EXPECT_EQ(call("DELETE", location_of(created)).status, 204);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return at_nef().empty(); }, 10s));
+}
+
+TEST_F(Adaes, AnApplicationServerHearsWhoTravelsTogether) {
+    start_adaes();
+    ASSERT_TRUE(nf_test::wait_registered("AF", "ss-adae-lruga"));
+    const auto at = std::string(kAdaes) + "/ss-adae-lruga/v1/subscriptions";
+    const auto of = [](const json& phones) {
+        return json{{"analyticsFilt", {{"valTrgUes", phones}}}};
+    };
+    const auto asked = edge(of({"msisdn-1", "msisdn-2"}));
+    EXPECT_EQ(call("POST", at, asked, other).status, 403) << "the operator has not named it";
+    travels("msisdn-1", {"a", "b"});
+    travels("msisdn-2", {"a", "b"});
+    travels("msisdn-3", {"c", "d"});
+    travels("msisdn-4", {"c", "d"});
+    const auto created = call("POST", at, asked);
+    ASSERT_EQ(created.status, 201) << created.body;
+    const auto one = location_of(created);
+    const auto groups = [&] {
+        const auto told = last_news();
+        return told.is_null()
+                   ? json::array()
+                   : told.value("/analyticsOutput/ueGroupRoute"_json_pointer, json::array());
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return groups().size() == 1; }, 10s));
+    EXPECT_EQ(groups()[0].at("valUes"), json({"msisdn-1", "msisdn-2"}));
+    EXPECT_EQ(last_news().dump().find("nrCellId"), std::string::npos) << "not where they were";
+
+    const std::string merge = "application/merge-patch+json";
+    EXPECT_EQ(call("PATCH", one, of({"msisdn-3", "msisdn-4"})).status, 415);
+    EXPECT_EQ(call("PATCH", one, {{"analyticsId", "GROUP_ROUTE"}}, mine, merge).status, 400);
+    EXPECT_EQ(call("PATCH", one, of({"msisdn-3"}), mine, merge).status, 400);
+    EXPECT_EQ(call("PATCH", one, of({"msisdn-3", "msisdn-4"}), other, merge).status, 403);
+    EXPECT_EQ(call("PATCH", one, of({"msisdn-3", "msisdn-4"}), mine, merge).status, 200);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return groups().size() == 1 && groups()[0].at("valUes")[0] == "msisdn-3"; }, 10s));
+    EXPECT_EQ(call("PUT", one, edge(of({"msisdn-1", "msisdn-3"}))).status, 200);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return groups().empty(); }, 10s));
+    EXPECT_EQ(call("DELETE", one).status, 204);
+    EXPECT_EQ(call("PUT", one, asked).status, 404);
+}
 
 TEST_F(Adaes, AnApplicationServerHearsHowLoadedASiteIs) {
     start_ecs(0);

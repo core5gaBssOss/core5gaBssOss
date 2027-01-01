@@ -165,6 +165,10 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **A full site sheds load, new in v0.6.0** (ADR-1078): `adaes_tests`. With two edge servers, an ECS and an ADAES: set `max_connections` of the data network, put more phones on the site, and the share above the limit moves to the other site; the analytics show the new load. Below the limit nothing moves.
 
+**An application server asks for its figures, new in v0.6.0** (ADR-1079): `adaes_tests`. With the real NEF, NWDAF, NSACF and UPF: subscribe for the data rates of a phone while it downloads, and compare the average with the volume in its CDRs; subscribe for the usage of a slice, and its busiest hour is that of the test. With CAPIF: call an API as an onboarded application, and the number of calls and failures is the same; without `log_readers` nothing is told.
+
+**Who travels together, new in v0.6.0** (ADR-1080): `adaes_tests`. With the real NEF, NWDAF and AMF: move two phones through the same cells at the same time and a third one elsewhere; the named server hears of a group of two. Another server gets 403, and no report has a cell.
+
 **Know your players, new in v0.6.0** (ADR-1074): `ees_tests` `EesClientNews.*` and `Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt`. A server hears of phones with its application and of no other application; a provider that is not allowed gets nothing; the charges are checked to the cent.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.

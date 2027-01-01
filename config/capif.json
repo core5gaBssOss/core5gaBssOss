@@ -25,6 +25,7 @@
   "max_invocation_logs": 100000,
   "resource_owner_functions": [],
   "operators": ["oam-gui-bff"],
+  "log_readers": [],
   "peers": [],
   "access_control_policies": [
     {"apiName": "*", "apiInvokerId": "*", "allowedInvocationsPerSecond": 50}

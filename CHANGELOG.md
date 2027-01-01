@@ -30,6 +30,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **A full edge site sheds load:** a new function, the analytics server `nfs/adaes`, tells how loaded edge sites and their
   applications are. The operator sets a limit, and above it some applications move to the next site
   ([ADR-1078](docs/decisions/ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md)).
+- An application server can subscribe to the data rates of its phones, the load of its slice over the
+  day, and the calls and failures of a service API
+  ([ADR-1079](docs/decisions/ADR-1079-application-servers-hear-of-their-data-rates-their-slice.md)).
+- A server that the operator has named can hear which phones travel together, without their places
+  ([ADR-1080](docs/decisions/ADR-1080-an-allowed-server-hears-which-phones-travel-together.md)).
 - **The next server of an application hears until when the phone is expected, and a server in the cloud which edge server it had**
   ([ADR-1077](docs/decisions/ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md)).
 - **An application server hears which phones have an application for it**, if the operator allows its provider; each
