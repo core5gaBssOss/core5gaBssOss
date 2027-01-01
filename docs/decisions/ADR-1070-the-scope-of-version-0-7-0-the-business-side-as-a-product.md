@@ -1,6 +1,6 @@
 ## ADR-1070: The scope of version 0.7.0: the business side as a product of its own
 
-**Date:** 2027-01-01. **Status:** Accepted (user, 2027-01-01: all eleven parts, with the answers below). Nothing of it is built.
+**Date:** 2027-01-01. **Status:** Accepted (user, 2027-01-01: all parts, with the answers below; part 12 added by the user the same day). Nothing of it is built.
 
 **The request** (user, 2027-01-01): "in version 0.7.0 - entire BSS areas needs improvements in Dashboard and Provisioning Screens / Customer on boarding etc. There should be a separate BSS areas (customer on boarding / provisioning / etc.) from GUI. This version should have TMFORUM APIs and SID completely covered along with proper integration with charging. This is a bit vague now. Please record it to concentrate it."
 
@@ -35,6 +35,20 @@
 | 9 | **TM Forum APIs** | The families below, each from its file, with events, paging, filters and errors as written there |
 | 10 | **SID** | A normalized model for all domains the APIs use, generated where possible, with an ERD for each domain and a table that leads from SID entity to API to table to charging field (`docs/CHARGING_MAPPING.md`) |
 | 11 | **Test and manual** | 100,000 customers through the real order path; each README product sold on the screen and charged; a manual for each role |
+| 12 | **Prepaid and postpaid customers** (user, 2027-01-01: "We need also to have provision for PREPAID and POSTPAID customers") | Both from the first screen to the last, see below |
+
+**Prepaid and postpaid.** What exists in v0.5.0: the charging mode is chosen at onboarding; the CHF reserves and takes money of a prepaid customer, and puts the cost of a postpaid one on the bill (ADR-0850); a product for a time needs the balance of a prepaid customer only; the bill run makes the bills. What v0.7.0 adds:
+
+| Step | Prepaid | Postpaid |
+|---|---|---|
+| Onboarding | First top-up, no credit check | Credit check, credit limit, bill day, address for the bill, way to pay, deposit if the check asks for it |
+| Use | Only with money. Warning and stop as today | **Up to the credit limit.** Today nothing stops a postpaid customer: the CHF holds nothing and asks for no limit, except speed steps, an included amount and the limits of a shared balance |
+| Money | Top-up on the screen, by voucher, by payment, automatic below an amount; an end date of the balance | Bill, due date, payment, reminder, restriction, suspension, and back after the payment |
+| Screen | Balance, top-ups, what was taken | Open amount, credit left, bills with the PDF, payments |
+| A company | Shared balance with limits (exists) | One bill for all lines, with a part for each department |
+| Change of the mode | To postpaid: credit check, the rest of the balance becomes a credit on the first bill | To prepaid: a last bill first |
+
+A change of the mode counts from the next session: the mode of a running one is pinned at its first charge. The credit limit is held in the same way as a balance, by a reservation before the grant, so that the rule "never more data than was granted" holds for both. Each of the README products is tested with both kinds.
 
 **Order of the APIs.**
 
