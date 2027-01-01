@@ -211,7 +211,8 @@ TEST_F(BalanceLossless, ChargingDataRefIsStoredAndSumsPerSession) {
     ASSERT_TRUE(reserve(7.0, "ref-session-B").succeeded); // a different, concurrent session
     ASSERT_TRUE(reserve(20.0, std::nullopt).succeeded);   // no session -- a real, valid state
 
-    // ADR-1071: for a bill, who paid. A refused reservation and a session it does not know pay nothing.
+    // ADR-1071: for a bill, who paid. A refused reservation and a session it does not know pay
+    // nothing.
     EXPECT_FALSE(reserve(1000.0, "ref-session-refused").succeeded);
     const std::map<std::string, std::string> payers{{"ref-session-A", "test-bal-cdr"},
                                                     {"ref-session-B", "test-bal-cdr"}};
