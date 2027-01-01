@@ -3,13 +3,13 @@
 <h2 align="center">Security compliance — 3GPP 33-series, Release 19</h2>
 
 <p align="center">
-  <a href="../diagrams/view/security-map-v0.5.0.md">
-    <img src="../diagrams/web/security-map-phone-v0.5.0.webp" alt="Security of the network: what protects the phone, the base station, the AMF, the AUSF, the UDM and the UDR, and fifteen security areas marked as built, built in part or missing" width="100%">
+  <a href="../diagrams/view/security-map-v0.6.0.md">
+    <img src="../diagrams/web/security-map-phone-v0.6.0.webp" alt="Security of the network: what protects the phone, the base station, the AMF, the AUSF, the UDM and the UDR, and fifteen security areas marked as built, built in part or missing" width="100%">
   </a>
 </p>
 
-[Open the diagram on a phone](../diagrams/view/security-map-v0.5.0.md). How functions trust each other:
-[SBI trust and authorization](../diagrams/view/sbi-trust-flow-v0.5.0.md).
+[Open the diagram on a phone](../diagrams/view/security-map-v0.6.0.md). How functions trust each other:
+[SBI trust and authorization](../diagrams/view/sbi-trust-flow-v0.6.0.md).
 
 **Still missing before real customers** (checked in the code on 2026-12-30):
 

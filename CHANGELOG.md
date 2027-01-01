@@ -35,6 +35,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-1079](docs/decisions/ADR-1079-application-servers-hear-of-their-data-rates-their-slice.md)).
 - A server that the operator has named can hear which phones travel together, without their places
   ([ADR-1080](docs/decisions/ADR-1080-an-allowed-server-hears-which-phones-travel-together.md)).
+- Every architecture picture shows its version in the centre of the bottom, and is drawn anew for v0.6.0
+  ([ADR-1081](docs/decisions/ADR-1081-every-picture-shows-its-version-in-the-centre-of-the-bottom.md)).
 - **The next server of an application hears until when the phone is expected, and a server in the cloud which edge server it had**
   ([ADR-1077](docs/decisions/ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md)).
 - **An application server hears which phones have an application for it**, if the operator allows its provider; each

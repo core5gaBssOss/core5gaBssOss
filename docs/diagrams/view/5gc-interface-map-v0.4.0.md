@@ -1,6 +1,6 @@
 # 5G Core interface map
 
-This is the v0.4.0 edition. [The current one](5gc-interface-map-v0.5.0.md)
+This is the v0.4.0 edition. [The current one](5gc-interface-map-v0.6.0.md)
 
 ![5G Core interface map, v0.4.0](../releases/v0.4.0/5gc-interface-map-phone-v0.4.0.webp)
 

@@ -1,7 +1,9 @@
 # The Road to 6G
 
-![The Road to 6G, v0.5.0](../web/the-road-to-6g-phone-v0.5.0.webp)
+This is the v0.5.0 edition. [The current one](the-road-to-6g-v0.6.0.md)
 
-Full resolution, best on a computer: [32K PNG, 38 MB](../the-road-to-6g-32k-v0.5.0.png) · [SVG](../the-road-to-6g-32k-v0.5.0.svg)
+![The Road to 6G, v0.5.0](../releases/v0.5.0/the-road-to-6g-phone-v0.5.0.webp)
+
+Full resolution, best on a computer: [32K PNG, 38 MB](../releases/v0.5.0/the-road-to-6g-32k-v0.5.0.png) · [SVG](../releases/v0.5.0/the-road-to-6g-32k-v0.5.0.svg)
 
 [All diagrams](../../readme/architecture.md)

@@ -1,7 +1,9 @@
 # SBI trust and authorization
 
-![SBI trust and authorization, v0.5.0](../web/sbi-trust-flow-phone-v0.5.0.webp)
+This is the v0.5.0 edition. [The current one](sbi-trust-flow-v0.6.0.md)
 
-Full resolution, best on a computer: [PNG](../crystal/sbi-trust-flow-v0.5.0.png) · [SVG](../crystal/sbi-trust-flow-v0.5.0.svg)
+![SBI trust and authorization, v0.5.0](../releases/v0.5.0/sbi-trust-flow-phone-v0.5.0.webp)
+
+Full resolution, best on a computer: [PNG](../releases/v0.5.0/sbi-trust-flow-v0.5.0.png) · [SVG](../releases/v0.5.0/sbi-trust-flow-v0.5.0.svg)
 
 [All diagrams](../../readme/architecture.md)

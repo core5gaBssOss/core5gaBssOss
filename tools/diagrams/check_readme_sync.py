@@ -27,6 +27,7 @@ failures: list[str] = []
 data = json.loads((root / "docs/diagrams/architecture.json").read_text())
 sys.path.insert(0, str(root / "tools/diagrams"))
 import render_architecture  # noqa: E402
+import stamp_version  # noqa: E402
 
 release = data["release"]  # each picture's name ends with the release it shows (ADR-0966)
 maps = render_architecture.outputs(data)
@@ -62,13 +63,26 @@ for name in (
         if asset not in architecture or not (root / asset).is_file():
             failures.append(f"docs/readme/architecture.md is missing {asset}")
 # Every picture in these folders says which release it shows, in its name.
-# A new picture may show the release that is being built, before the others are drawn again for it.
-ahead = {"security-map-v0.5.0", "security-map-phone-v0.5.0"}
 for folder in ("docs/diagrams", "docs/diagrams/crystal", "docs/diagrams/web"):
     for picture in sorted((root / folder).iterdir()):
-        if picture.suffix in (".svg", ".png", ".webp") and picture.stem not in ahead and not picture.stem.endswith(f"-{release}"):
+        if picture.suffix in (".svg", ".png", ".webp") and not picture.stem.endswith(f"-{release}"):
             failures.append(f"{folder}/{picture.name}: the name must end with -{release}; "
                             "an earlier edition belongs in docs/diagrams/releases/")
+# Every picture shows that version in the centre of the bottom (ADR-1081). The strip makes a picture taller,
+# so a PNG drawn before the strip was added has another shape than its SVG.
+if stamp_version.wanted(release):
+    for folder in ("docs/diagrams", "docs/diagrams/crystal", "docs/assets"):
+        for picture in sorted((root / folder).glob(f"*-{release}.svg")):
+            svg = picture.read_text()
+            if stamp_version.version_of(svg) != release:
+                failures.append(f"{folder}/{picture.name} does not show its version -- run tools/diagrams/stamp_version.py")
+                continue
+            width, height = (float(re.search(rf'\b{k}="([\d.]+)', svg)[1]) for k in ("width", "height"))
+            png = picture.with_suffix(".png")
+            if png.exists():
+                size = [int.from_bytes(png.read_bytes()[i : i + 4], "big") for i in (16, 20)]
+                if abs(size[1] / size[0] - height / width) > 0.002:
+                    failures.append(f"{folder}/{png.name} is not drawn from {picture.name}")
 for picture in sorted((root / "docs/diagrams/releases").glob("v*/*")):
     if not picture.stem.endswith(f"-{picture.parent.name}"):
         failures.append(f"{picture.relative_to(root)}: the name must end with its folder's release")

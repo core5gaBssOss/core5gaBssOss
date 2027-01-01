@@ -1,0 +1,3105 @@
+{
+ "release": "v0.5.0",
+ "_comment": "Source of truth for docs/diagrams/architecture{,-dark}.svg (rendered by tools/diagrams/render_architecture.py, checked in CI). Every tile is a directory under nfs/ or bss/, a service under deploy/docker/docker-compose.yml, or a documented planned item; every edge is a call that exists in code, named by its TS 23.501 clause 4.2.7 reference point. Services and TS numbers per tile come from the API roots each NF serves (servers[0].url of the YAML it was generated from). Change this file, re-render, commit all three -- ADR-0361.",
+ "canvas": [
+  1700,
+  2160
+ ],
+ "title": "AI-Boosted 5G-Advanced Core, BSS and OSS — Release 19 · architecture",
+ "title_right": [
+  "SBI: HTTP/2 + JSON · TLS 1.3 mTLS · OAuth2 from NRF · TS 29.500",
+  "APIs generated from 3GPP Forge 5G_APIs, REL-19 (bca84b6) — never hand-written"
+ ],
+ "subtitle": "Solid tiles exist in this repository and are tested, some of them in part (docs/COMPONENT_STATUS.md); dashed tiles are in scope and not built (ADR-0539). Every solid line is a call in code, with its TS 23.501 clause 4.2.7 name where it has one.",
+ "legend": {
+  "built": "built and tested",
+  "planned": "in scope, not built",
+  "edge": "reference point wired in code (TS 23.501 §4.2.7 name · service · TS)",
+  "chip": "services generated from R19 YAML",
+  "footer": "docs/diagrams/architecture.json → render_architecture.py · checked in CI · updated as part of every NF's definition of done"
+ },
+ "areas": [
+  {
+   "id": "access",
+   "title": "Access · test harness",
+   "x": 20,
+   "y": 96,
+   "w": 180,
+   "h": 526,
+   "pitch": [
+    150,
+    148
+   ],
+   "head": 70,
+   "color": "#7c3aed"
+  },
+  {
+   "id": "cp",
+   "title": "5GC control plane — TS 23.501 / 23.502",
+   "x": 220,
+   "y": 96,
+   "w": 1060,
+   "h": 526,
+   "pitch": [
+    148,
+    148
+   ],
+   "head": 70,
+   "color": "#d62828",
+   "note": [
+    "every NF: Nnrf register · heartbeat · discover · OAuth2 (ES256 JWT)",
+    "3gpp-Sbi-* headers · ProblemDetails · OpenTelemetry · Prometheus"
+   ]
+  },
+  {
+   "id": "sbi",
+   "title": "SBI framework · support · interconnect",
+   "x": 1300,
+   "y": 96,
+   "w": 380,
+   "h": 526,
+   "pitch": [
+    120,
+    148
+   ],
+   "head": 70,
+   "color": "#2563eb"
+  },
+  {
+   "id": "chg",
+   "title": "Charging — CHF + online charging",
+   "x": 20,
+   "y": 646,
+   "w": 560,
+   "h": 220,
+   "pitch": [
+    135,
+    150
+   ],
+   "head": 56,
+   "color": "#c2410c"
+  },
+  {
+   "id": "ds",
+   "title": "Datastores — all self-hosted open source",
+   "x": 600,
+   "y": 646,
+   "w": 680,
+   "h": 220,
+   "pitch": [
+    165,
+    150
+   ],
+   "head": 56,
+   "color": "#4338ca",
+   "note": [
+    "licenses: README product table (P1: OSI-only)"
+   ]
+  },
+  {
+   "id": "obs",
+   "title": "Observability · ops",
+   "x": 1300,
+   "y": 646,
+   "w": 380,
+   "h": 220,
+   "pitch": [
+    120,
+    150
+   ],
+   "head": 56,
+   "color": "#0f766e"
+  },
+  {
+   "id": "bss",
+   "title": "BSS / OSS — TM Forum · slice management",
+   "x": 20,
+   "y": 896,
+   "w": 560,
+   "h": 340,
+   "pitch": [
+    135,
+    150
+   ],
+   "head": 56,
+   "color": "#b45309"
+  },
+  {
+   "id": "ai",
+   "title": "AI plane",
+   "x": 600,
+   "y": 896,
+   "w": 1080,
+   "h": 340,
+   "pitch": [
+    152,
+    150
+   ],
+   "head": 56,
+   "color": "#047857",
+   "note": [
+    "inference in-process C++ (ONNX Runtime) · training in a Python sidecar (MLflow)"
+   ]
+  },
+  {
+   "id": "r19-v2x",
+   "title": "V2X · A2X — VAE server (ADR-0551 · 0976 · 0997)",
+   "x": 20,
+   "y": 1260,
+   "w": 724,
+   "h": 220,
+   "pitch": [
+    140,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 12
+  },
+  {
+   "id": "r19-uas",
+   "title": "UAS — drones · UAE server (ADR-0971 · 0996)",
+   "x": 768,
+   "y": 1260,
+   "w": 444,
+   "h": 220,
+   "pitch": [
+    140,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 12
+  },
+  {
+   "id": "r19-aiot",
+   "title": "Ambient IoT (ADR-0979 · 0981)",
+   "x": 1236,
+   "y": 1260,
+   "w": 444,
+   "h": 220,
+   "pitch": [
+    140,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 12
+  },
+  {
+   "id": "r19-prose",
+   "title": "ProSe · 5MBS · sidelink positioning (ADR-0546)",
+   "x": 20,
+   "y": 1504,
+   "w": 924,
+   "h": 220,
+   "pitch": [
+    128,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 14
+  },
+  {
+   "id": "r19-other",
+   "title": "Other 5GC · OAM · media (ADR-0546 · 0547)",
+   "x": 968,
+   "y": 1504,
+   "w": 712,
+   "h": 220,
+   "pitch": [
+    136,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 14
+  },
+  {
+   "id": "r19-enab",
+   "title": "Enablers — SEAL · CAPIF · NSCE · AIMLE (ADR-0544)",
+   "x": 20,
+   "y": 1748,
+   "w": 700,
+   "h": 340,
+   "pitch": [
+    112,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 12
+  },
+  {
+   "id": "r19-ims",
+   "title": "IMS and messaging (ADR-0545)",
+   "x": 744,
+   "y": 1748,
+   "w": 748,
+   "h": 340,
+   "pitch": [
+    103,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 13
+  },
+  {
+   "id": "r19-edge",
+   "title": "Edge (ADR-0544)",
+   "x": 1516,
+   "y": 1748,
+   "w": 164,
+   "h": 340,
+   "pitch": [
+    140,
+    150
+   ],
+   "head": 56,
+   "color": "#0e7490",
+   "pad_x": 12
+  }
+ ],
+ "texts": [
+  {
+   "x": 1314,
+   "y": 452,
+   "size": 9.5,
+   "lines": [
+    "Every NF registers with the NRF (PUT nf-instances, heartbeat PATCH),",
+    "discovers peers (Nnrf_NFDiscovery) and fetches OAuth2 tokens",
+    "(Nnrf_AccessToken, ES256-signed JWT verified per request).",
+    "SCP forwards requests. SEPP: N32-c/N32-f with TLS and PRINS.",
+    "AKMA: AAnF and the operator's own application (nfs/akma-af).",
+    "",
+    "All 84 reference points N1–N100 have code at both ends",
+    "(docs/REFERENCE_POINTS.md). Not drawn, for want of a clear route:",
+    "N5 N6 N8 N9 N10 N14 N16 N16a N17 N18 N19 N21 N22 N23 N24 N26 N27",
+    "N29 N31 N32 N33 N34 N38 N41 N42 N43 N44 N45 N46 N47 N48 N49 N50 N51",
+    "N55 N56 N57 N58 N59 N60 N61 N62 N63 N65 N66 N67 N68 N72 N82 N83 N85",
+    "N86 N87 N88 N88a N89 N91 N92 N96 N97 N99 N100",
+    "Also Nbsf PCF→BSF, Ndccf NWDAF→DCCF, event exposure → DCCF."
+   ]
+  },
+  {
+   "x": 24,
+   "y": 2108,
+   "size": 9.5,
+   "lines": [
+    "R19 bands: every unused REL-19 YAML, with its owning ADR, is listed in docs/R19_COMPLETENESS.md"
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "id": "gnb",
+   "area": "access",
+   "col": 0,
+   "row": 0,
+   "acronym": "gNB (test)",
+   "name": [
+    "NGAP over SCTP"
+   ],
+   "ts": [
+    "TS 38.413 · TS 38.412"
+   ],
+   "svc": [
+    "registration · PDU session",
+    "handover · GTP-U to N3"
+   ],
+   "glyph": "antenna",
+   "color": "#7c3aed",
+   "source": "tests/integration/ngap_test_gnb.cpp"
+  },
+  {
+   "id": "ue",
+   "area": "access",
+   "col": 0,
+   "row": 1,
+   "acronym": "UE (test)",
+   "name": [
+    "NAS 5GMM / 5GSM"
+   ],
+   "ts": [
+    "TS 24.501 · TS 33.501"
+   ],
+   "svc": [
+    "SUCI · 5G-AKA · EAP-AKA'",
+    "NAS security (NEA/NIA)"
+   ],
+   "glyph": "phone",
+   "color": "#7c3aed",
+   "source": "tests/integration/ngap_test_gnb.cpp"
+  },
+  {
+   "id": "upf",
+   "area": "cp",
+   "col": 0,
+   "row": 0,
+   "acronym": "UPF",
+   "name": [
+    "User Plane Function"
+   ],
+   "ts": [
+    "TS 29.244 PFCP · TS 29.564"
+   ],
+   "svc": [
+    "Nupf_EventExposure",
+    "Nupf_GetUEPrivateIPaddr",
+    "XDP + userspace GTP-U · UL and DL"
+   ],
+   "glyph": "tree",
+   "color": "#6f42c1",
+   "chip": "2 svc",
+   "source": "nfs/upf"
+  },
+  {
+   "id": "smf",
+   "area": "cp",
+   "col": 1,
+   "row": 0,
+   "acronym": "SMF",
+   "name": [
+    "Session Management"
+   ],
+   "ts": [
+    "TS 29.502 · 29.508 · 29.542"
+   ],
+   "svc": [
+    "Nsmf_PDUSession · Nsmf_NIDD",
+    "Nsmf_EventExposure",
+    "PFCP client · NAS 5GSM"
+   ],
+   "glyph": "route",
+   "color": "#d63384",
+   "chip": "3 svc",
+   "source": "nfs/smf"
+  },
+  {
+   "id": "pcf",
+   "area": "cp",
+   "col": 2,
+   "row": 0,
+   "acronym": "PCF",
+   "name": [
+    "Policy Control Function"
+   ],
+   "ts": [
+    "TS 29.507/512/514/523/525",
+    "TS 29.534/537/543/554"
+   ],
+   "svc": [
+    "Npcf_SMPolicyControl",
+    "AMPolicyControl · PolicyAuth",
+    "UEPolicy · EE · BDT · PDTQ · MBS"
+   ],
+   "glyph": "sliders",
+   "color": "#1f5fbf",
+   "chip": "10 svc",
+   "source": "nfs/pcf"
+  },
+  {
+   "id": "amf",
+   "area": "cp",
+   "col": 3,
+   "row": 0,
+   "acronym": "AMF",
+   "name": [
+    "Access & Mobility Mgmt"
+   ],
+   "ts": [
+    "TS 29.518 · 38.413 · 24.501"
+   ],
+   "svc": [
+    "Namf_Communication",
+    "EventExposure · Location · MT",
+    "MBS · AIoT · NGAP/SCTP · NAS"
+   ],
+   "glyph": "user",
+   "color": "#d62828",
+   "chip": "7 svc",
+   "source": "nfs/amf"
+  },
+  {
+   "id": "ausf",
+   "area": "cp",
+   "col": 4,
+   "row": 0,
+   "acronym": "AUSF",
+   "name": [
+    "Authentication Server"
+   ],
+   "ts": [
+    "TS 29.509 · TS 33.501"
+   ],
+   "svc": [
+    "Nausf_UEAuthentication",
+    "SoRProtection · UPUProtection",
+    "5G-AKA · EAP-AKA'"
+   ],
+   "glyph": "shield",
+   "color": "#1e88e5",
+   "chip": "3 svc",
+   "source": "nfs/ausf"
+  },
+  {
+   "id": "udm",
+   "area": "cp",
+   "col": 5,
+   "row": 0,
+   "acronym": "UDM",
+   "name": [
+    "Unified Data Management"
+   ],
+   "ts": [
+    "TS 29.503 · TS 33.501"
+   ],
+   "svc": [
+    "Nudm_SDM · UECM · UEAU · EE",
+    "PP · MT · NIDDAU · RSDS",
+    "SSAU · UEID · SIDF (SUCI)",
+    "MAP server (SS7)"
+   ],
+   "glyph": "db",
+   "color": "#2f3f9f",
+   "chip": "10 svc",
+   "source": "nfs/udm"
+  },
+  {
+   "id": "udr",
+   "area": "cp",
+   "col": 6,
+   "row": 0,
+   "acronym": "UDR",
+   "name": [
+    "Unified Data Repository"
+   ],
+   "ts": [
+    "TS 29.504 · 29.505 · 29.519"
+   ],
+   "svc": [
+    "Nudr_DataRepository",
+    "Nudr_GroupIDmap",
+    "subscription · policy · app data"
+   ],
+   "glyph": "db",
+   "color": "#1d3c8f",
+   "chip": "2 svc",
+   "source": "nfs/udr"
+  },
+  {
+   "id": "nsacf",
+   "area": "cp",
+   "col": 0,
+   "row": 1,
+   "acronym": "NSACF",
+   "name": [
+    "Slice Admission Control"
+   ],
+   "ts": [
+    "TS 29.536"
+   ],
+   "svc": [
+    "Nnsacf_NSAC",
+    "Nnsacf_SliceEventExposure"
+   ],
+   "glyph": "scales",
+   "color": "#c62828",
+   "chip": "2 svc",
+   "source": "nfs/nsacf"
+  },
+  {
+   "id": "bsf",
+   "area": "sbi",
+   "col": 2,
+   "row": 1,
+   "acronym": "BSF",
+   "name": [
+    "Binding Support Function"
+   ],
+   "ts": [
+    "TS 29.521"
+   ],
+   "svc": [
+    "Nbsf_Management"
+   ],
+   "glyph": "link",
+   "color": "#0d9488",
+   "chip": "1 svc",
+   "source": "nfs/bsf"
+  },
+  {
+   "id": "nssf",
+   "area": "cp",
+   "col": 0,
+   "row": 2,
+   "acronym": "NSSF",
+   "name": [
+    "Network Slice Selection"
+   ],
+   "ts": [
+    "TS 29.531"
+   ],
+   "svc": [
+    "Nnssf_NSSelection",
+    "Nnssf_NSSAIAvailability"
+   ],
+   "glyph": "asterisk",
+   "color": "#e8590c",
+   "chip": "2 svc",
+   "source": "nfs/nssf"
+  },
+  {
+   "id": "smsf",
+   "area": "cp",
+   "col": 1,
+   "row": 2,
+   "acronym": "SMSF",
+   "name": [
+    "SMS Function"
+   ],
+   "ts": [
+    "TS 29.540"
+   ],
+   "svc": [
+    "Nsmsf_SMService"
+   ],
+   "glyph": "chat",
+   "color": "#2e7d32",
+   "chip": "1 svc",
+   "source": "nfs/smsf"
+  },
+  {
+   "id": "eir",
+   "area": "cp",
+   "col": 2,
+   "row": 2,
+   "acronym": "5G-EIR",
+   "name": [
+    "Equipment Identity Register"
+   ],
+   "ts": [
+    "TS 29.511"
+   ],
+   "svc": [
+    "N5g-eir_EquipmentIdentityCheck"
+   ],
+   "glyph": "idcard",
+   "color": "#f57c00",
+   "chip": "1 svc",
+   "source": "nfs/eir"
+  },
+  {
+   "id": "lmf",
+   "area": "cp",
+   "col": 3,
+   "row": 2,
+   "acronym": "LMF",
+   "name": [
+    "Location Management"
+   ],
+   "ts": [
+    "TS 29.572"
+   ],
+   "svc": [
+    "Nlmf_Location · Nlmf_Broadcast",
+    "Nlmf_DataExposure"
+   ],
+   "glyph": "pin",
+   "color": "#00897b",
+   "chip": "3 svc",
+   "source": "nfs/lmf"
+  },
+  {
+   "id": "gmlc",
+   "area": "cp",
+   "col": 4,
+   "row": 2,
+   "acronym": "GMLC",
+   "name": [
+    "Gateway Mobile Location"
+   ],
+   "ts": [
+    "TS 29.515"
+   ],
+   "svc": [
+    "Ngmlc_Location"
+   ],
+   "glyph": "pin",
+   "color": "#e91e63",
+   "chip": "1 svc",
+   "source": "nfs/gmlc"
+  },
+  {
+   "id": "nef",
+   "area": "cp",
+   "col": 5,
+   "row": 2,
+   "acronym": "NEF",
+   "name": [
+    "Network Exposure Function"
+   ],
+   "ts": [
+    "TS 29.522 · 29.591",
+    "TS 29.122 · 29.256"
+   ],
+   "svc": [
+    "EventExposure · PFDManagement",
+    "SMService · TrafficInfluence",
+    "DNAI · EAS · ECS · UEId · Auth",
+    "Inference · Training · VFL"
+   ],
+   "glyph": "api",
+   "color": "#8d6e63",
+   "chip": "14 svc",
+   "source": "nfs/nef"
+  },
+  {
+   "id": "udsf",
+   "area": "cp",
+   "col": 6,
+   "row": 2,
+   "acronym": "UDSF",
+   "name": [
+    "Unstructured Data Storage"
+   ],
+   "ts": [
+    "TS 29.598"
+   ],
+   "svc": [
+    "Nudsf_DataRepository",
+    "Nudsf_Timer",
+    "state Valkey · stateless replicas"
+   ],
+   "glyph": "db",
+   "color": "#4338ca",
+   "chip": "2 svc",
+   "source": "nfs/udsf"
+  },
+  {
+   "id": "nrf",
+   "area": "sbi",
+   "col": 0,
+   "row": 0,
+   "acronym": "NRF",
+   "name": [
+    "NF Repository"
+   ],
+   "ts": [
+    "TS 29.510"
+   ],
+   "svc": [
+    "Nnrf_NFManagement",
+    "NFDiscovery · AccessToken",
+    "Bootstrapping"
+   ],
+   "glyph": "registry",
+   "color": "#2563eb",
+   "chip": "4 svc",
+   "source": "nfs/nrf"
+  },
+  {
+   "id": "scp",
+   "area": "sbi",
+   "col": 1,
+   "row": 0,
+   "acronym": "SCP",
+   "name": [
+    "Service Comm. Proxy"
+   ],
+   "ts": [
+    "TS 29.570"
+   ],
+   "svc": [
+    "Nscp_EventExposure",
+    "forwards: models C and D"
+   ],
+   "glyph": "hub",
+   "color": "#5b6770",
+   "chip": "1 svc",
+   "source": "nfs/scp"
+  },
+  {
+   "id": "sepp",
+   "area": "sbi",
+   "col": 2,
+   "row": 0,
+   "acronym": "SEPP",
+   "name": [
+    "Security Edge Proxy"
+   ],
+   "ts": [
+    "TS 29.573 · 33.501"
+   ],
+   "svc": [
+    "N32-c / N32-f"
+   ],
+   "glyph": "lock",
+   "color": "#7c3aed",
+   "chip": "1 svc",
+   "source": "nfs/sepp"
+  },
+  {
+   "id": "aanf",
+   "area": "sbi",
+   "col": 0,
+   "row": 1,
+   "acronym": "AAnF",
+   "name": [
+    "AKMA Anchor"
+   ],
+   "ts": [
+    "TS 29.535 · 33.535"
+   ],
+   "svc": [
+    "Naanf_AKMA"
+   ],
+   "glyph": "key",
+   "color": "#b91c1c",
+   "chip": "1 svc",
+   "source": "nfs/aanf"
+  },
+  {
+   "id": "nssaaf",
+   "area": "sbi",
+   "col": 1,
+   "row": 1,
+   "acronym": "NSSAAF",
+   "name": [
+    "Slice-specific AuthN"
+   ],
+   "ts": [
+    "TS 29.526"
+   ],
+   "svc": [
+    "Nnssaaf_NSSAA · AIW"
+   ],
+   "glyph": "shield",
+   "color": "#84a614",
+   "chip": "2 svc",
+   "source": "nfs/nssaaf"
+  },
+  {
+   "id": "diam",
+   "area": "chg",
+   "col": 0,
+   "row": 0,
+   "acronym": "Diameter",
+   "name": [
+    "Gy · Rf · Sy"
+   ],
+   "ts": [
+    "RFC 4006 · TS 32.299",
+    "TS 29.219 (Sy)"
+   ],
+   "svc": [
+    "credit-control · quota",
+    "re-auth · spending limits"
+   ],
+   "glyph": "card",
+   "color": "#b45309",
+   "source": "libs/diameter-core"
+  },
+  {
+   "id": "ss7",
+   "area": "chg",
+   "col": 1,
+   "row": 0,
+   "acronym": "SS7 stack",
+   "name": [
+    "M3UA · SCCP · TCAP"
+   ],
+   "ts": [
+    "RFC 4666 · Q.713 · Q.773"
+   ],
+   "svc": [
+    "over SCTP · libs/ss7-core",
+    "tcap-core · map-core"
+   ],
+   "glyph": "stream",
+   "color": "#6d4c41",
+   "source": "libs/ss7-core"
+  },
+  {
+   "id": "cap",
+   "area": "chg",
+   "col": 2,
+   "row": 0,
+   "acronym": "CAMEL / CAP",
+   "name": [
+    "gsmSCF for legacy voice"
+   ],
+   "ts": [
+    "TS 29.078"
+   ],
+   "svc": [
+    "InitialDP · ApplyCharging",
+    "ApplyChargingReport"
+   ],
+   "glyph": "handset",
+   "color": "#9c27b0",
+   "source": "libs/cap-core"
+  },
+  {
+   "id": "chf",
+   "area": "chg",
+   "col": 3,
+   "row": 0,
+   "acronym": "CHF",
+   "name": [
+    "Charging Function"
+   ],
+   "ts": [
+    "TS 32.290 · 32.291 · 29.594"
+   ],
+   "svc": [
+    "Nchf_ConvergedCharging v3",
+    "OfflineOnlyCharging",
+    "SpendingLimitControl",
+    "rating · quota · CDRs"
+   ],
+   "glyph": "coin",
+   "color": "#e8890c",
+   "chip": "3 svc",
+   "source": "nfs/chf"
+  },
+  {
+   "id": "kafka",
+   "area": "ds",
+   "col": 0,
+   "row": 0,
+   "acronym": "Apache Kafka",
+   "name": [
+    "event bus, 3-broker KRaft cluster"
+   ],
+   "ts": [
+    "3.9 · Apache-2.0"
+   ],
+   "svc": [
+    "chf.cdr 9p · mfaf.notifications 6p",
+    "RF=3 · min.insync.replicas=2"
+   ],
+   "glyph": "stream",
+   "color": "#1f2937",
+   "source": "compose:kafka-2"
+  },
+  {
+   "id": "doris",
+   "area": "ds",
+   "col": 1,
+   "row": 0,
+   "acronym": "Apache Doris",
+   "name": [
+    "CDR analytics · feature store"
+   ],
+   "ts": [
+    "4.1.3 · Apache-2.0"
+   ],
+   "svc": [
+    "CDRs 3M+ · 404-day partitions",
+    "Routine Load from Kafka",
+    "chf_features.subscriber_features"
+   ],
+   "glyph": "bars",
+   "color": "#0e7490",
+   "source": "compose:doris"
+  },
+  {
+   "id": "pg",
+   "area": "ds",
+   "col": 2,
+   "row": 0,
+   "acronym": "PostgreSQL ×6",
+   "name": [
+    "relational state"
+   ],
+   "ts": [
+    "16 · PostgreSQL License"
+   ],
+   "svc": [
+    "charging · orchestration",
+    "operator_iam (schema per NF)",
+    "UDR · ADRF · LI · SMSC · MMSC"
+   ],
+   "glyph": "db",
+   "color": "#336791",
+   "source": "compose:postgres-chf"
+  },
+  {
+   "id": "valkey",
+   "area": "ds",
+   "col": 3,
+   "row": 0,
+   "acronym": "Valkey",
+   "name": [
+    "hot-path state, shared by replicas"
+   ],
+   "ts": [
+    "8 · BSD-3-Clause"
+   ],
+   "svc": [
+    "AMF UE security ctx · AUSF",
+    "CHF refs · idempotency keys",
+    "NWDAF subscriptions",
+    "UDSF records · timers"
+   ],
+   "glyph": "bolt",
+   "color": "#7c3aed",
+   "source": "compose:valkey"
+  },
+  {
+   "id": "otel",
+   "area": "obs",
+   "col": 0,
+   "row": 0,
+   "acronym": "OpenTelemetry",
+   "name": [
+    "Prometheus · Grafana"
+   ],
+   "ts": [
+    "every NF"
+   ],
+   "svc": [
+    "spans + metrics, every NF",
+    "alarms: CDR sequence gaps,",
+    "shed requests"
+   ],
+   "glyph": "gauge",
+   "color": "#0f766e",
+   "source": "libs/sbi-core/src/otel.cpp"
+  },
+  {
+   "id": "li",
+   "area": "obs",
+   "col": 1,
+   "row": 0,
+   "acronym": "LI",
+   "name": [
+    "Lawful Interception"
+   ],
+   "ts": [
+    "TS 33.127 · TS 33.128"
+   ],
+   "svc": [
+    "ADMF · MDF2 · MDF3 · POI code in 8 NFs",
+    "partial: still a deployment blocker"
+   ],
+   "glyph": "eye",
+   "color": "#0f766e",
+   "source": "nfs/li-admf"
+  },
+  {
+   "id": "gui",
+   "area": "obs",
+   "col": 2,
+   "row": 0,
+   "acronym": "Operator GUI",
+   "name": [
+    "JSON-schema driven"
+   ],
+   "ts": [
+    "REST + WebSocket"
+   ],
+   "svc": [
+    "React + JSON Forms",
+    "Keycloak IdP live",
+    "oam-gui-bff containerized"
+   ],
+   "glyph": "monitor",
+   "color": "#0891b2",
+   "source": "compose:oam-gui-bff"
+  },
+  {
+   "id": "cat",
+   "area": "bss",
+   "col": 0,
+   "row": 0,
+   "acronym": "Product Catalog",
+   "name": [
+    "offering · price · SID"
+   ],
+   "ts": [
+    "TMF620"
+   ],
+   "svc": [
+    "rating lookup from CHF"
+   ],
+   "glyph": "tag",
+   "color": "#b45309",
+   "source": "bss/product-catalog"
+  },
+  {
+   "id": "bal",
+   "area": "bss",
+   "col": 1,
+   "row": 0,
+   "acronym": "Balance Mgmt",
+   "name": [
+    "prepay · bill run"
+   ],
+   "ts": [
+    "TMF654 · TMF678"
+   ],
+   "svc": [
+    "BalanceTopUp · CustomerBill",
+    "AppliedCustomerBillingRate"
+   ],
+   "glyph": "wallet",
+   "color": "#c2410c",
+   "source": "bss/balance-management"
+  },
+  {
+   "id": "subm",
+   "area": "bss",
+   "col": 2,
+   "row": 0,
+   "acronym": "Subscriber Mgmt",
+   "name": [
+    "Customer · Party"
+   ],
+   "ts": [
+    "TMF632"
+   ],
+   "svc": [
+    "Individual · Organization"
+   ],
+   "glyph": "users",
+   "color": "#a16207",
+   "source": "bss/subscriber-management"
+  },
+  {
+   "id": "roam",
+   "area": "bss",
+   "col": 3,
+   "row": 0,
+   "acronym": "Roaming",
+   "name": [
+    "interconnect · TAP OUT"
+   ],
+   "ts": [
+    "TMF651 · TAP3 (TD.57)"
+   ],
+   "svc": [
+    "libs/tap3-core codec",
+    "settlement batches"
+   ],
+   "glyph": "globe",
+   "color": "#0f766e",
+   "source": "bss/roaming-interconnect"
+  },
+  {
+   "id": "prov",
+   "area": "bss",
+   "col": 0,
+   "row": 1,
+   "acronym": "Provisioning",
+   "name": [
+    "order → activation saga"
+   ],
+   "ts": [
+    "TMF640 · ADR-0382"
+   ],
+   "svc": [
+    "BSS SID chain, then UDR",
+    "via its OAM provisioning API"
+   ],
+   "glyph": "tree",
+   "color": "#b45309",
+   "source": "bss/provisioning"
+  },
+  {
+   "id": "mfaf",
+   "area": "ai",
+   "col": 0,
+   "row": 1,
+   "dx": 6.5,
+   "acronym": "MFAF",
+   "name": [
+    "Messaging Framework Adaptor"
+   ],
+   "ts": [
+    "TS 29.576 · 23.288 §5A.3.2"
+   ],
+   "svc": [
+    "Nmfaf_3da · 3ca · Context",
+    "state Valkey · delivery Kafka group"
+   ],
+   "glyph": "swap",
+   "color": "#047857",
+   "source": "nfs/mfaf",
+   "chip": "3 svc"
+  },
+  {
+   "id": "dccf",
+   "area": "ai",
+   "col": 1,
+   "row": 1,
+   "dx": 19.5,
+   "acronym": "DCCF",
+   "name": [
+    "Data Collection Coordination"
+   ],
+   "ts": [
+    "TS 29.574 · 23.288 §5A.2"
+   ],
+   "svc": [
+    "Ndccf_DataManagement · Context",
+    "dedup per data spec · via MFAF"
+   ],
+   "glyph": "funnel",
+   "color": "#047857",
+   "source": "nfs/dccf",
+   "chip": "2 svc"
+  },
+  {
+   "id": "adrf",
+   "area": "ai",
+   "col": 2,
+   "row": 1,
+   "acronym": "ADRF",
+   "name": [
+    "Analytics Data Repository"
+   ],
+   "ts": [
+    "TS 29.575 · 23.288 §5B"
+   ],
+   "svc": [
+    "Nadrf_DataManagement (Doris)",
+    "Nadrf_MLModelManagement (PG)"
+   ],
+   "glyph": "archive",
+   "color": "#047857",
+   "source": "nfs/adrf",
+   "dx": 52
+  },
+  {
+   "id": "feat",
+   "area": "ai",
+   "col": 1,
+   "row": 0,
+   "dx": 19.5,
+   "acronym": "Feature store",
+   "name": [
+    "Doris · chf_features"
+   ],
+   "ts": [
+    "extract_features.py"
+   ],
+   "svc": [
+    "subscriber_features per day",
+    "input to training and NWDAF"
+   ],
+   "glyph": "grid",
+   "color": "#0e7490",
+   "source": "tools/chf-features"
+  },
+  {
+   "id": "train",
+   "area": "ai",
+   "col": 2,
+   "row": 0,
+   "acronym": "Training sidecar",
+   "name": [
+    "Python · training only"
+   ],
+   "ts": [
+    "MLflow lineage"
+   ],
+   "svc": [
+    "swappable backend/executor",
+    "exports ONNX artefacts"
+   ],
+   "glyph": "flask",
+   "color": "#047857",
+   "source": "nfs/chf/training"
+  },
+  {
+   "id": "onnx",
+   "area": "ai",
+   "col": 3,
+   "row": 0,
+   "acronym": "ONNX Runtime",
+   "name": [
+    "in-process C++ inference"
+   ],
+   "ts": [
+    "1.23 · MIT"
+   ],
+   "svc": [
+    "quota sizing in CHF",
+    "kill switch, default OFF"
+   ],
+   "glyph": "chip",
+   "color": "#065f46",
+   "source": "nfs/chf/src/ai_inference.cpp"
+  },
+  {
+   "id": "mcp",
+   "area": "ai",
+   "col": 4,
+   "row": 0,
+   "acronym": "MCP server",
+   "name": [
+    "agent tools, read-only"
+   ],
+   "ts": [
+    "ADR-0331"
+   ],
+   "svc": [
+    "PII access audit (PostgreSQL)",
+    "agent scoping · reads Doris/PG"
+   ],
+   "glyph": "robot",
+   "color": "#7c3aed",
+   "source": "tools/mcp-server"
+  },
+  {
+   "id": "nwdaf",
+   "area": "ai",
+   "col": 5,
+   "row": 0,
+   "acronym": "NWDAF · AnLF",
+   "name": [
+    "Network Data Analytics"
+   ],
+   "ts": [
+    "TS 29.520 · TS 23.288"
+   ],
+   "svc": [
+    "Nnwdaf_AnalyticsInfo · EventsSubscription",
+    "DataManagement · VFLTraining · VFLInference",
+    "NF_LOAD (via DCCF, ONNX) · ABNORMAL_BEHAVIOUR"
+   ],
+   "glyph": "chart",
+   "color": "#059669",
+   "chip": "5 svc",
+   "source": "nfs/nwdaf"
+  },
+  {
+   "id": "mtlf",
+   "area": "ai",
+   "col": 5,
+   "row": 1,
+   "acronym": "NWDAF · MTLF",
+   "name": [
+    "model training (MTLF)"
+   ],
+   "ts": [
+    "TS 29.520 · TS 23.288 §7.5"
+   ],
+   "svc": [
+    "Nnwdaf_MLModelProvision · MLModelTraining",
+    "MLModelMonitor · trains via the sidecar",
+    "same binary, role = mtlf (ADR-0369)"
+   ],
+   "glyph": "flask",
+   "color": "#059669",
+   "source": "nfs/nwdaf/src/mtlf.cpp",
+   "chip": "3 svc"
+  },
+  {
+   "id": "agents",
+   "area": "ai",
+   "col": 6,
+   "row": 0,
+   "acronym": "Agents",
+   "name": [
+    "network analytics · care",
+    "tech-ops"
+   ],
+   "ts": [
+    "MCP tools"
+   ],
+   "svc": [
+    "read-only by default",
+    "writes need human approval"
+   ],
+   "glyph": "robot",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "tsctsf",
+   "area": "cp",
+   "col": 2,
+   "row": 1,
+   "acronym": "TSCTSF",
+   "name": [
+    "TSC & Time Sync"
+   ],
+   "ts": [
+    "TS 29.565"
+   ],
+   "svc": [
+    "QoSandTSCAssistance · ASTI"
+   ],
+   "glyph": "sliders",
+   "color": "#0f766e",
+   "chip": "2 svc",
+   "source": "nfs/tsctsf"
+  },
+  {
+   "id": "v2x-pcf",
+   "area": "r19-v2x",
+   "col": 0,
+   "row": 0,
+   "acronym": "PCF V2X",
+   "name": [
+    "V2X/A2X policy"
+   ],
+   "ts": [
+    "TS 29.525"
+   ],
+   "svc": [
+    "Npcf_UEPolicyControl V2XP/A2XP",
+    "P6b, P7 re-delivery deferred"
+   ],
+   "glyph": "sliders",
+   "color": "#1d4ed8",
+   "source": "nfs/pcf/src/v2x.cpp"
+  },
+  {
+   "id": "v2x-amf",
+   "area": "r19-v2x",
+   "col": 1,
+   "row": 0,
+   "acronym": "AMF V2X",
+   "name": [
+    "V2X/A2X UE context"
+   ],
+   "ts": [
+    "TS 29.518"
+   ],
+   "svc": [
+    "PC5 authorization at the gNB",
+    "UE policy containers"
+   ],
+   "glyph": "antenna",
+   "color": "#1d4ed8",
+   "source": "nfs/amf/src/v2x.cpp"
+  },
+  {
+   "id": "v2x-nrf",
+   "area": "r19-v2x",
+   "col": 2,
+   "row": 0,
+   "acronym": "NRF V2X",
+   "name": [
+    "V2X/A2X NF profile"
+   ],
+   "ts": [
+    "TS 29.510"
+   ],
+   "svc": [
+    "finds PCFs by V2X, A2X",
+    "and ProSe support"
+   ],
+   "glyph": "registry",
+   "color": "#1d4ed8",
+   "source": "nfs/nrf/src/profile_filter.hpp"
+  },
+  {
+   "id": "v2x-chf",
+   "area": "r19-v2x",
+   "col": 3,
+   "row": 0,
+   "acronym": "CHF V2X",
+   "name": [
+    "V2X/A2X charging"
+   ],
+   "ts": [
+    "TS 32.291"
+   ],
+   "svc": [
+    "Nchf (V2X/A2X data)"
+   ],
+   "glyph": "coin",
+   "color": "#1d4ed8",
+   "planned": true
+  },
+  {
+   "id": "vae",
+   "area": "r19-v2x",
+   "col": 4,
+   "row": 0,
+   "acronym": "VAE",
+   "name": [
+    "V2X App Enabler"
+   ],
+   "ts": [
+    "TS 29.486 · 24.486"
+   ],
+   "svc": [
+    "VAE_* · messages, groups",
+    "remote driving, QoS"
+   ],
+   "glyph": "route",
+   "color": "#1d4ed8",
+   "chip": "10 of 12",
+   "source": "nfs/vae"
+  },
+  {
+   "id": "uss",
+   "area": "r19-uas",
+   "col": 0,
+   "row": 0,
+   "acronym": "USS",
+   "name": [
+    "UAS Service Supplier"
+   ],
+   "ts": [
+    "TS 29.255"
+   ],
+   "svc": [
+    "Naf_Authentication"
+   ],
+   "glyph": "key",
+   "color": "#0369a1",
+   "planned": true
+  },
+  {
+   "id": "uae",
+   "area": "r19-uas",
+   "col": 1,
+   "row": 0,
+   "acronym": "UAE",
+   "name": [
+    "UAS App Enabler"
+   ],
+   "ts": [
+    "TS 29.257 · 24.257"
+   ],
+   "svc": [
+    "routes, warnings, zones",
+    "control modes"
+   ],
+   "glyph": "globe",
+   "color": "#0369a1",
+   "chip": "8 svc",
+   "source": "nfs/uae"
+  },
+  {
+   "id": "uav-core",
+   "area": "r19-uas",
+   "col": 2,
+   "row": 0,
+   "acronym": "UAV",
+   "name": [
+    "UAV in AMF / SMF / NEF"
+   ],
+   "ts": [
+    "TS 23.256 · TS 29.256"
+   ],
+   "svc": [
+    "drone login at its USS",
+    "N51 · N29 · Nnef"
+   ],
+   "glyph": "pin",
+   "color": "#0369a1",
+   "source": "nfs/amf/src/uuaa.cpp"
+  },
+  {
+   "id": "aiotf",
+   "area": "r19-aiot",
+   "col": 0,
+   "row": 0,
+   "acronym": "AIOTF",
+   "name": [
+    "Ambient IoT"
+   ],
+   "ts": [
+    "TS 29.569"
+   ],
+   "svc": [
+    "Naiotf_AIoT",
+    "find, check, read tags"
+   ],
+   "glyph": "chip",
+   "color": "#65a30d",
+   "chip": "1 svc",
+   "source": "nfs/aiotf"
+  },
+  {
+   "id": "adm-sec",
+   "area": "r19-aiot",
+   "col": 1,
+   "row": 0,
+   "acronym": "ADM",
+   "name": [
+    "AIoT data mgmt"
+   ],
+   "ts": [
+    "TS 29.369"
+   ],
+   "svc": [
+    "Nadm_DM · Nadm_Sec",
+    "profiles and keys"
+   ],
+   "glyph": "lock",
+   "color": "#65a30d",
+   "chip": "2 svc",
+   "source": "nfs/adm"
+  },
+  {
+   "id": "aiot-core",
+   "area": "r19-aiot",
+   "col": 2,
+   "row": 0,
+   "acronym": "AIoT",
+   "name": [
+    "AIoT in AMF/NRF/NEF"
+   ],
+   "ts": [
+    "TS 23.369 · 29.510"
+   ],
+   "svc": [
+    "N2 relay, discovery",
+    "exposure to an AF"
+   ],
+   "glyph": "bolt",
+   "color": "#65a30d",
+   "source": "nfs/nrf/src/aiot_discovery.cpp"
+  },
+  {
+   "id": "ees-ecs",
+   "area": "r19-edge",
+   "col": 0,
+   "row": 0,
+   "acronym": "EES/ECS",
+   "name": [
+    "Edge enablement"
+   ],
+   "ts": [
+    "TS 29.558 · 24.558"
+   ],
+   "svc": [
+    "EASRegistration ·",
+    "EASDiscovery · N49",
+    "ECS in pipeline"
+   ],
+   "glyph": "grid",
+   "color": "#7c3aed",
+   "chip": "2 svc",
+   "source": "nfs/ees"
+  },
+  {
+   "id": "easdf",
+   "area": "r19-edge",
+   "col": 0,
+   "row": 1,
+   "acronym": "EASDF",
+   "name": [
+    "EAS DNS function"
+   ],
+   "ts": [
+    "TS 29.556"
+   ],
+   "svc": [
+    "Neasdf_DNSContext",
+    "BaselineDNSPattern"
+   ],
+   "glyph": "route",
+   "color": "#7c3aed",
+   "chip": "2 svc",
+   "source": "nfs/easdf"
+  },
+  {
+   "id": "nsce",
+   "area": "r19-enab",
+   "col": 0,
+   "row": 0,
+   "acronym": "NSCE",
+   "name": [
+    "Slice capability exp."
+   ],
+   "ts": [
+    "TS 29.435"
+   ],
+   "svc": [
+    "NSCE_* (17 APIs)"
+   ],
+   "glyph": "api",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "sm-san",
+   "area": "r19-enab",
+   "col": 1,
+   "row": 0,
+   "acronym": "SM/SAn",
+   "name": [
+    "Spatial map/anchors"
+   ],
+   "ts": [
+    "TS 29.437 · 24.550"
+   ],
+   "svc": [
+    "SS_Sm* · SS_SAn*"
+   ],
+   "glyph": "pin",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "aimle",
+   "area": "r19-enab",
+   "col": 2,
+   "row": 0,
+   "acronym": "AIMLE",
+   "name": [
+    "AI/ML enablement"
+   ],
+   "ts": [
+    "TS 29.482 · 24.560"
+   ],
+   "svc": [
+    "AIMLES_* · MLR_*"
+   ],
+   "glyph": "robot",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "lms",
+   "area": "r19-enab",
+   "col": 3,
+   "row": 0,
+   "acronym": "LMS",
+   "name": [
+    "Location mgmt"
+   ],
+   "ts": [
+    "TS 24.283"
+   ],
+   "svc": [
+    "Lms_Information"
+   ],
+   "glyph": "pin",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "etc",
+   "area": "r19-enab",
+   "col": 4,
+   "row": 0,
+   "acronym": "ETC",
+   "name": [
+    "ETC configuration"
+   ],
+   "ts": [
+    "TS 24.549"
+   ],
+   "svc": [
+    "ETC_Configuration"
+   ],
+   "glyph": "sliders",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "seal",
+   "area": "r19-enab",
+   "col": 5,
+   "row": 0,
+   "acronym": "SEAL",
+   "name": [
+    "Service enabler"
+   ],
+   "ts": [
+    "TS 29.549"
+   ],
+   "svc": [
+    "SS_* (SEAL servers)"
+   ],
+   "glyph": "hub",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "adaes",
+   "area": "r19-enab",
+   "col": 0,
+   "row": 1,
+   "acronym": "ADAES",
+   "name": [
+    "App data analytics"
+   ],
+   "ts": [
+    "TS 29.549 · 24.559"
+   ],
+   "svc": [
+    "SS_ADAE_*"
+   ],
+   "glyph": "chart",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "aadrf",
+   "area": "r19-enab",
+   "col": 1,
+   "row": 1,
+   "acronym": "AADRF",
+   "name": [
+    "SS AADRF"
+   ],
+   "ts": [
+    "TS 29.549"
+   ],
+   "svc": [
+    "SS_AADRF_DataMgmt"
+   ],
+   "glyph": "archive",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "sealdd",
+   "area": "r19-enab",
+   "col": 2,
+   "row": 1,
+   "acronym": "SEALDD",
+   "name": [
+    "SEAL data delivery"
+   ],
+   "ts": [
+    "TS 29.548"
+   ],
+   "svc": [
+    "SDD_*"
+   ],
+   "glyph": "stream",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "vfl",
+   "area": "r19-enab",
+   "col": 3,
+   "row": 1,
+   "acronym": "VFL",
+   "name": [
+    "Vertical FL inference"
+   ],
+   "ts": [
+    "TS 29.530"
+   ],
+   "svc": [
+    "Naf_VFLInference"
+   ],
+   "glyph": "flask",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "capif",
+   "area": "r19-enab",
+   "col": 4,
+   "row": 1,
+   "acronym": "CAPIF",
+   "name": [
+    "Common API framework"
+   ],
+   "ts": [
+    "TS 29.222"
+   ],
+   "svc": [
+    "CAPIF_* · AEF_Security",
+    "partner applications"
+   ],
+   "glyph": "api",
+   "color": "#7c3aed",
+   "chip": "all APIs",
+   "source": "nfs/capif"
+  },
+  {
+   "id": "pin",
+   "area": "r19-enab",
+   "col": 5,
+   "row": 1,
+   "acronym": "PIN",
+   "name": [
+    "PIN server"
+   ],
+   "ts": [
+    "TS 29.583"
+   ],
+   "svc": [
+    "PIN_AS*"
+   ],
+   "glyph": "users",
+   "color": "#7c3aed",
+   "planned": true
+  },
+  {
+   "id": "hss",
+   "area": "r19-ims",
+   "col": 3,
+   "row": 0,
+   "acronym": "HSS",
+   "name": [
+    "IMS / GBA HSS"
+   ],
+   "ts": [
+    "TS 29.562 · 29.563"
+   ],
+   "svc": [
+    "Nhss_* · ims-* · gba-*"
+   ],
+   "glyph": "idcard",
+   "color": "#be185d",
+   "chip": "11 svc",
+   "source": "nfs/hss"
+  },
+  {
+   "id": "gba-bsf",
+   "area": "r19-ims",
+   "col": 6,
+   "row": 0,
+   "acronym": "GBA BSF",
+   "name": [
+    "Bootstrapping"
+   ],
+   "ts": [
+    "TS 29.309"
+   ],
+   "svc": [
+    "Nbsp_GBA · Ub"
+   ],
+   "glyph": "key",
+   "color": "#be185d",
+   "chip": "1 svc",
+   "source": "nfs/gba-bsf"
+  },
+  {
+   "id": "imsas",
+   "area": "r19-ims",
+   "col": 4,
+   "row": 0,
+   "acronym": "IMS AS",
+   "name": [
+    "data channel AS"
+   ],
+   "ts": [
+    "TS 29.175"
+   ],
+   "svc": [
+    "ImsEE · data channels"
+   ],
+   "glyph": "phone",
+   "color": "#be185d",
+   "chip": "2 svc",
+   "source": "nfs/imsas"
+  },
+  {
+   "id": "mf",
+   "area": "r19-ims",
+   "col": 4,
+   "row": 1,
+   "acronym": "MF",
+   "name": [
+    "Media function"
+   ],
+   "ts": [
+    "TS 29.176"
+   ],
+   "svc": [
+    "Nmf_MRM"
+   ],
+   "glyph": "monitor",
+   "color": "#be185d",
+   "planned": true
+  },
+  {
+   "id": "mmtel",
+   "area": "r19-ims",
+   "col": 5,
+   "row": 1,
+   "acronym": "MMTel",
+   "name": [
+    "MMTel call control"
+   ],
+   "ts": [
+    "TS 29.392"
+   ],
+   "svc": [
+    "MMTel_*"
+   ],
+   "glyph": "handset",
+   "color": "#be185d",
+   "planned": true
+  },
+  {
+   "id": "smsrtr",
+   "area": "r19-ims",
+   "col": 3,
+   "row": 1,
+   "acronym": "SMS-R",
+   "name": [
+    "router · IP-SM-GW"
+   ],
+   "ts": [
+    "TS 29.577"
+   ],
+   "svc": [
+    "Nrouter · Nipsmgw"
+   ],
+   "glyph": "chat",
+   "color": "#be185d",
+   "planned": true
+  },
+  {
+   "id": "iwkmsc",
+   "area": "r19-ims",
+   "col": 1,
+   "row": 1,
+   "acronym": "SMSC",
+   "name": [
+    "SMS-IWMSC · GMSC"
+   ],
+   "ts": [
+    "TS 29.579 · 23.040"
+   ],
+   "svc": [
+    "Niwmsc_SMService"
+   ],
+   "glyph": "swap",
+   "color": "#be185d",
+   "chip": "1 svc",
+   "source": "nfs/smsc"
+  },
+  {
+   "id": "msgin5g",
+   "area": "r19-ims",
+   "col": 6,
+   "row": 1,
+   "acronym": "MSGin5G",
+   "name": [
+    "Messaging server"
+   ],
+   "ts": [
+    "TS 29.538"
+   ],
+   "svc": [
+    "MSGS_* · MSGG_*"
+   ],
+   "glyph": "chat",
+   "color": "#be185d",
+   "planned": true
+  },
+  {
+   "id": "ddnmf",
+   "area": "r19-prose",
+   "col": 0,
+   "row": 0,
+   "acronym": "5G DDNMF",
+   "name": [
+    "ProSe discovery"
+   ],
+   "ts": [
+    "TS 24.554 · TS 23.304"
+   ],
+   "svc": [
+    "open discovery, model A",
+    "TS 29.555 in pipeline"
+   ],
+   "glyph": "eye",
+   "color": "#0891b2",
+   "source": "nfs/ddnmf"
+  },
+  {
+   "id": "prose-af",
+   "area": "r19-prose",
+   "col": 1,
+   "row": 0,
+   "acronym": "ProSe AF",
+   "name": [
+    "ProSe AF"
+   ],
+   "ts": [
+    "TS 29.557"
+   ],
+   "svc": [
+    "Naf_ProSe"
+   ],
+   "glyph": "link",
+   "color": "#0891b2",
+   "planned": true
+  },
+  {
+   "id": "pkmf",
+   "area": "r19-prose",
+   "col": 2,
+   "row": 0,
+   "acronym": "PKMF",
+   "name": [
+    "ProSe key mgmt"
+   ],
+   "ts": [
+    "TS 29.559"
+   ],
+   "svc": [
+    "Npkmf_*"
+   ],
+   "glyph": "key",
+   "color": "#0891b2",
+   "planned": true
+  },
+  {
+   "id": "panf",
+   "area": "r19-prose",
+   "col": 3,
+   "row": 0,
+   "acronym": "PAnF",
+   "name": [
+    "ProSe anchor"
+   ],
+   "ts": [
+    "TS 29.553"
+   ],
+   "svc": [
+    "Npanf_*"
+   ],
+   "glyph": "shield",
+   "color": "#0891b2",
+   "planned": true
+  },
+  {
+   "id": "slpkmf",
+   "area": "r19-prose",
+   "col": 4,
+   "row": 0,
+   "acronym": "SLPKMF",
+   "name": [
+    "Sidelink pos. keys"
+   ],
+   "ts": [
+    "TS 29.586"
+   ],
+   "svc": [
+    "Nslpkmf_*"
+   ],
+   "glyph": "key",
+   "color": "#0891b2",
+   "planned": true
+  },
+  {
+   "id": "mbs",
+   "area": "r19-prose",
+   "col": 5,
+   "row": 0,
+   "acronym": "MB-SMF/UPF",
+   "name": [
+    "5MBS session · UP"
+   ],
+   "ts": [
+    "TS 29.532"
+   ],
+   "svc": [
+    "Nmbsmf_*"
+   ],
+   "glyph": "stream",
+   "color": "#9333ea",
+   "planned": true
+  },
+  {
+   "id": "mbsf",
+   "area": "r19-prose",
+   "col": 6,
+   "row": 0,
+   "acronym": "MBSF/MBSTF",
+   "name": [
+    "5MBS service · transport"
+   ],
+   "ts": [
+    "TS 29.580 · 29.581"
+   ],
+   "svc": [
+    "Nmbsf_* · Nmbstf_*"
+   ],
+   "glyph": "bars",
+   "color": "#9333ea",
+   "planned": true
+  },
+  {
+   "id": "ucmf",
+   "area": "r19-other",
+   "col": 0,
+   "row": 0,
+   "acronym": "UCMF",
+   "name": [
+    "UE radio capability"
+   ],
+   "ts": [
+    "TS 29.673 · 29.675"
+   ],
+   "svc": [
+    "Nucmf_UECM",
+    "Nucmf_Provisioning"
+   ],
+   "glyph": "doc",
+   "color": "#0891b2",
+   "chip": "2 svc",
+   "source": "nfs/ucmf"
+  },
+  {
+   "id": "misc5gc",
+   "area": "r19-other",
+   "col": 3,
+   "row": 0,
+   "acronym": "SoR·MNPF·EIF",
+   "name": [
+    "SoR AF · MNPF · EIF"
+   ],
+   "ts": [
+    "TS 29.550·29.578·29.566"
+   ],
+   "svc": [
+    "Nsoraf · Nmnpf · Neif"
+   ],
+   "glyph": "tag",
+   "color": "#475569",
+   "planned": true
+  },
+  {
+   "id": "oam",
+   "area": "r19-other",
+   "col": 4,
+   "row": 0,
+   "acronym": "OAM / media",
+   "name": [
+    "OAM MnS · 5G media"
+   ],
+   "ts": [
+    "TS 28.xxx · TS 26.xxx"
+   ],
+   "svc": [
+    "39 + 99 REL-19 APIs",
+    "slices: see NSMF, NSSMF"
+   ],
+   "glyph": "gauge",
+   "color": "#475569",
+   "planned": true
+  },
+  {
+   "id": "wifi-gw",
+   "area": "access",
+   "col": 0,
+   "row": 2,
+   "acronym": "N3IWF · TNGF",
+   "name": [
+    "Wi-Fi gateways"
+   ],
+   "ts": [
+    "TS 24.502 · TS 29.413"
+   ],
+   "svc": [
+    "NWu / NWt · IPsec",
+    "N2 and N3 to the core"
+   ],
+   "glyph": "antenna",
+   "color": "#7c3aed",
+   "source": "nfs/n3iwf"
+  },
+  {
+   "id": "nsms",
+   "area": "bss",
+   "col": 2,
+   "row": 1,
+   "acronym": "NSMF",
+   "name": [
+    "slice management"
+   ],
+   "ts": [
+    "TS 28.531 · 28.541"
+   ],
+   "svc": [
+    "network slices",
+    "order = TMF640 service"
+   ],
+   "glyph": "sliders",
+   "color": "#0f766e",
+   "source": "nfs/nsms"
+  },
+  {
+   "id": "nssms",
+   "area": "bss",
+   "col": 3,
+   "row": 1,
+   "acronym": "NSSMF",
+   "name": [
+    "slice subnets of the core"
+   ],
+   "ts": [
+    "TS 28.531 · 28.541"
+   ],
+   "svc": [
+    "sets up NSSF, NSACF",
+    "and AMF"
+   ],
+   "glyph": "tree",
+   "color": "#0f766e",
+   "source": "nfs/nssms"
+  },
+  {
+   "id": "cbcf",
+   "area": "r19-other",
+   "col": 1,
+   "row": 0,
+   "acronym": "CBCF",
+   "name": [
+    "Public warnings"
+   ],
+   "ts": [
+    "TS 23.041"
+   ],
+   "svc": [
+    "Namf_Communication (N50)"
+   ],
+   "glyph": "antenna",
+   "color": "#0891b2",
+   "source": "nfs/cbcf"
+  },
+  {
+   "id": "nswof",
+   "area": "r19-other",
+   "col": 2,
+   "row": 0,
+   "acronym": "NSWOF",
+   "name": [
+    "WLAN login with the SIM"
+   ],
+   "ts": [
+    "TS 33.501 · TS 29.273"
+   ],
+   "svc": [
+    "Nausf (N60) · SWa'"
+   ],
+   "glyph": "key",
+   "color": "#0891b2",
+   "source": "nfs/nswof"
+  },
+  {
+   "id": "pcscf",
+   "area": "r19-ims",
+   "col": 0,
+   "row": 0,
+   "acronym": "P-CSCF",
+   "name": [
+    "IMS entry · IPsec"
+   ],
+   "ts": [
+    "TS 24.229 · 33.203"
+   ],
+   "svc": [
+    "Gm · N5 (call QoS)"
+   ],
+   "glyph": "shield",
+   "color": "#be185d",
+   "source": "nfs/pcscf"
+  },
+  {
+   "id": "icscf",
+   "area": "r19-ims",
+   "col": 1,
+   "row": 0,
+   "acronym": "I-CSCF",
+   "name": [
+    "finds the S-CSCF"
+   ],
+   "ts": [
+    "TS 24.229"
+   ],
+   "svc": [
+    "Mw · N70"
+   ],
+   "glyph": "route",
+   "color": "#be185d",
+   "source": "nfs/icscf"
+  },
+  {
+   "id": "scscf",
+   "area": "r19-ims",
+   "col": 2,
+   "row": 0,
+   "acronym": "S-CSCF",
+   "name": [
+    "registrar · calls"
+   ],
+   "ts": [
+    "TS 24.229"
+   ],
+   "svc": [
+    "Mw · ISC · N70"
+   ],
+   "glyph": "handset",
+   "color": "#be185d",
+   "source": "nfs/scscf"
+  },
+  {
+   "id": "dcsf",
+   "area": "r19-ims",
+   "col": 5,
+   "row": 0,
+   "acronym": "DCSF",
+   "name": [
+    "data channel control"
+   ],
+   "ts": [
+    "TS 23.228"
+   ],
+   "svc": [
+    "Nhss (N72) · Nimsas"
+   ],
+   "glyph": "sliders",
+   "color": "#be185d",
+   "source": "nfs/dcsf"
+  },
+  {
+   "id": "imsgwf",
+   "area": "r19-ims",
+   "col": 0,
+   "row": 1,
+   "acronym": "IMS-GWF",
+   "name": [
+    "IMS call charging"
+   ],
+   "ts": [
+    "TS 32.260"
+   ],
+   "svc": [
+    "Ro · Nchf (N45)"
+   ],
+   "glyph": "coin",
+   "color": "#be185d",
+   "source": "nfs/imsgwf"
+  },
+  {
+   "id": "mmsc",
+   "area": "r19-ims",
+   "col": 2,
+   "row": 1,
+   "acronym": "MMSC",
+   "name": [
+    "multimedia messages"
+   ],
+   "ts": [
+    "TS 32.270"
+   ],
+   "svc": [
+    "MM1 · Nchf (N100)"
+   ],
+   "glyph": "card",
+   "color": "#be185d",
+   "source": "nfs/mmsc"
+  }
+ ],
+ "edges": [
+  {
+   "from": "ue",
+   "to": "gnb",
+   "route": "s",
+   "label": [
+    "Uu (simulated)"
+   ],
+   "label_dx": 8,
+   "label_at": 0.12
+  },
+  {
+   "from": "gnb",
+   "to": "upf",
+   "route": "s",
+   "label": [
+    "N3",
+    "GTP-U",
+    "TS 29.281"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "gnb",
+   "to": "amf",
+   "via": [
+    [
+     109,
+     142
+    ],
+    [
+     766,
+     142
+    ]
+   ],
+   "from_side": "top",
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "N2 · NGAP/SCTP · TS 38.413  —  N1 · NAS · TS 24.501 (carried over N2)"
+   ],
+   "label_at": 0.4,
+   "label_dy": -5
+  },
+  {
+   "from": "smf",
+   "to": "upf",
+   "route": "s",
+   "label": [
+    "N4",
+    "PFCP",
+    "TS 29.244"
+   ]
+  },
+  {
+   "from": "smf",
+   "to": "pcf",
+   "route": "s",
+   "label": [
+    "N7",
+    "Npcf_SMPolicyControl",
+    "TS 29.512"
+   ]
+  },
+  {
+   "from": "amf",
+   "to": "pcf",
+   "route": "s",
+   "label": [
+    "N15",
+    "Npcf_AMPolicyControl",
+    "TS 29.507"
+   ]
+  },
+  {
+   "from": "amf",
+   "to": "smf",
+   "via": [
+    [
+     752,
+     152
+    ],
+    [
+     456,
+     152
+    ]
+   ],
+   "from_side": "top",
+   "to_side": "top",
+   "label": [
+    "N11 · Nsmf_PDUSession / Namf_Communication · TS 29.502 / 29.518"
+   ],
+   "label_at": 0.5,
+   "label_dy": -5,
+   "both": true
+  },
+  {
+   "from": "amf",
+   "to": "ausf",
+   "route": "s",
+   "label": [
+    "N12",
+    "Nausf_UEAuthentication",
+    "TS 29.509"
+   ]
+  },
+  {
+   "from": "ausf",
+   "to": "udm",
+   "route": "s",
+   "label": [
+    "N13",
+    "Nudm_UEAuthentication",
+    "TS 29.503"
+   ]
+  },
+  {
+   "from": "udm",
+   "to": "udr",
+   "route": "s",
+   "label": [
+    "N35",
+    "Nudr_DataRepository",
+    "TS 29.504"
+   ]
+  },
+  {
+   "from": "amf",
+   "to": "nsacf",
+   "via": [
+    [
+     690,
+     226
+    ],
+    [
+     690,
+     364
+    ]
+   ],
+   "from_side": "left",
+   "from_off": 24,
+   "to_side": "right",
+   "to_off": 14,
+   "label": [
+    "N80 · Nnsacf_NSAC · TS 29.536"
+   ],
+   "label_at": 0.72,
+   "label_dy": -5
+  },
+  {
+   "from": "smf",
+   "to": "nsacf",
+   "via": [
+    [
+     442,
+     352
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": -14,
+   "to_side": "right",
+   "label": [
+    "N81 · Nnsacf_NSAC · TS 29.536"
+   ],
+   "label_at": 0.7,
+   "label_dx": 0,
+   "label_dy": -5
+  },
+  {
+   "from": "pcf",
+   "to": "udr",
+   "via": [
+    [
+     590,
+     376
+    ],
+    [
+     1240,
+     376
+    ],
+    [
+     1240,
+     216
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": -14,
+   "to_side": "right",
+   "to_off": 14,
+   "label": [
+    "N36 · Nudr_DataRepository · policy + influence data · TS 29.519"
+   ],
+   "label_at": 0.55,
+   "label_dy": -5
+  },
+  {
+   "from": "nef",
+   "to": "udm",
+   "route": "s",
+   "label": [
+    "N52",
+    "Nudm_EE · TS 29.503"
+   ],
+   "label_at": 0.62
+  },
+  {
+   "from": "nef",
+   "to": "udr",
+   "via": [
+    [
+     1062,
+     306
+    ],
+    [
+     1196,
+     306
+    ]
+   ],
+   "from_side": "top",
+   "to_side": "bottom",
+   "label": [
+    "N37 · Nudr_DataRepository",
+    "application data · TS 29.519"
+   ],
+   "label_at": 0.74,
+   "label_dy": -5,
+   "from_off": 14
+  },
+  {
+   "from": "nef",
+   "to": "pcf",
+   "via": [
+    [
+     1034,
+     352
+    ],
+    [
+     618,
+     352
+    ]
+   ],
+   "from_side": "top",
+   "from_off": -14,
+   "to_side": "bottom",
+   "to_off": 14,
+   "label": [
+    "N30 · Npcf_PolicyAuthorization · TS 29.514"
+   ],
+   "label_at": 0.5,
+   "label_dy": -5
+  },
+  {
+   "from": "smf",
+   "to": "chf",
+   "via": [
+    [
+     530,
+     216
+    ],
+    [
+     530,
+     708
+    ],
+    [
+     520.5,
+     708
+    ]
+   ],
+   "from_side": "right",
+   "from_off": 14,
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "N40 · Nchf_ConvergedCharging · TS 32.291"
+   ],
+   "label_at": 0.5,
+   "label_dx": 6
+  },
+  {
+   "from": "pcf",
+   "to": "chf",
+   "via": [
+    [
+     678,
+     216
+    ],
+    [
+     678,
+     636
+    ],
+    [
+     496.5,
+     636
+    ]
+   ],
+   "from_side": "right",
+   "from_off": 14,
+   "to_side": "top",
+   "to_off": -10,
+   "label": [
+    "N28 · Nchf_SpendingLimitControl · TS 29.594"
+   ],
+   "label_at": 0.85,
+   "label_dx": 0,
+   "label_dy": -5
+  },
+  {
+   "from": "diam",
+   "to": "chf",
+   "via": [
+    [
+     101.5,
+     700
+    ],
+    [
+     486.5,
+     700
+    ]
+   ],
+   "from_side": "top",
+   "to_side": "top",
+   "to_off": -20,
+   "label": [
+    "Gy · Rf · Sy (Diameter, SCTP/TCP)"
+   ],
+   "label_at": 0.5,
+   "label_dy": -5
+  },
+  {
+   "from": "ss7",
+   "to": "cap",
+   "route": "s",
+   "label": [
+    "TCAP dialogues"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "cap",
+   "to": "chf",
+   "route": "s",
+   "label": [
+    "CAP · TS 29.078"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "chf",
+   "to": "kafka",
+   "via": [
+    [
+     560,
+     762
+    ],
+    [
+     660,
+     762
+    ]
+   ],
+   "from_side": "right",
+   "from_off": 24,
+   "to_side": "left",
+   "to_off": 24,
+   "label": [
+    "CDR events · chf.cdr"
+   ],
+   "label_at": 0.5,
+   "label_dy": 12
+  },
+  {
+   "from": "kafka",
+   "to": "doris",
+   "route": "s",
+   "label": [
+    "Doris Routine Load"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "doris",
+   "to": "feat",
+   "route": "s",
+   "label": [
+    "extract_features.py"
+   ],
+   "label_dx": 6
+  },
+  {
+   "from": "feat",
+   "to": "train",
+   "route": "s",
+   "label": [
+    "features"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "train",
+   "to": "onnx",
+   "route": "s",
+   "label": [
+    "ONNX artefact"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "onnx",
+   "to": "chf",
+   "via": [
+    [
+     1146,
+     858
+    ],
+    [
+     560,
+     858
+    ],
+    [
+     560,
+     752
+    ]
+   ],
+   "from_side": "top",
+   "to_side": "right",
+   "to_off": 14,
+   "label": [
+    "in-process quota sizing (kill switch, default OFF)"
+   ],
+   "label_at": 0.15,
+   "label_dy": -5
+  },
+  {
+   "from": "doris",
+   "to": "nwdaf",
+   "via": [
+    [
+     875.5,
+     866
+    ],
+    [
+     1450,
+     866
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": 14,
+   "to_side": "top",
+   "label": [
+    "feature store rows → ABNORMAL_BEHAVIOUR"
+   ],
+   "label_at": 0.8,
+   "label_dy": -5
+  },
+  {
+   "from": "nwdaf",
+   "to": "valkey",
+   "via": [
+    [
+     1436,
+     850
+    ],
+    [
+     1290,
+     850
+    ],
+    [
+     1290,
+     752
+    ]
+   ],
+   "from_side": "top",
+   "from_off": -14,
+   "to_side": "right",
+   "to_off": 14,
+   "label": [
+    "subscription state (ADR-0360)"
+   ],
+   "label_at": 0.05,
+   "label_dx": 6,
+   "label_dy": -6
+  },
+  {
+   "from": "chf",
+   "to": "cat",
+   "via": [
+    [
+     492.5,
+     876
+    ],
+    [
+     115.5,
+     876
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": -14,
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "TMF620 · offering / price lookup"
+   ],
+   "label_at": 0.6,
+   "label_dy": -5
+  },
+  {
+   "from": "chf",
+   "to": "bal",
+   "via": [
+    [
+     520.5,
+     888
+    ],
+    [
+     250.5,
+     888
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": 14,
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "TMF654 · balance debit / top-up"
+   ],
+   "label_at": 0.6,
+   "label_dy": -5
+  },
+  {
+   "from": "kafka",
+   "to": "mfaf",
+   "route": "s",
+   "label": [
+    "messaging framework"
+   ],
+   "label_dx": 6
+  },
+  {
+   "from": "dccf",
+   "to": "mfaf",
+   "route": "s",
+   "label": [
+    "Nmfaf_3da",
+    "DataManagement"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "nwdaf",
+   "to": "mtlf",
+   "route": "s",
+   "label": [
+    "Nnwdaf_MLModelProvision · MLModelMonitor"
+   ],
+   "label_at": 0.9,
+   "label_dx": -222
+  },
+  {
+   "from": "nwdaf",
+   "to": "agents",
+   "route": "s",
+   "planned": true,
+   "label": [
+    "read-only analytics"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "adrf",
+   "to": "dccf",
+   "route": "s",
+   "label": [
+    "Ndccf_Data",
+    "Management"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "mtlf",
+   "to": "adrf",
+   "route": "s",
+   "label": [
+    "Nadrf_MLModelManagement",
+    "DataManagement · TS 29.575"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "amf",
+   "to": "smsf",
+   "via": [
+    [
+     766,
+     452
+    ],
+    [
+     470,
+     452
+    ]
+   ],
+   "from_side": "bottom",
+   "from_off": 14,
+   "to_side": "top",
+   "to_off": 14,
+   "label": [
+    "N20",
+    "Nsmsf_SMService · Namf_MT",
+    "TS 29.540 / 29.518"
+   ],
+   "label_at": 0.33
+  },
+  {
+   "from": "tsctsf",
+   "to": "pcf",
+   "route": "s",
+   "label": [
+    "N84"
+   ],
+   "label_at": 0.0,
+   "label_dx": -70,
+   "label_dy": 2
+  },
+  {
+   "from": "nsms",
+   "to": "nssms",
+   "route": "s",
+   "label": [
+    "SliceProfile"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "pcscf",
+   "to": "icscf",
+   "route": "s",
+   "label": [
+    "Mw"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "icscf",
+   "to": "scscf",
+   "route": "s",
+   "label": [
+    "Mw"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "scscf",
+   "to": "hss",
+   "route": "s",
+   "label": [
+    "N70"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "imsas",
+   "to": "hss",
+   "route": "s",
+   "label": [
+    "N71"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "dcsf",
+   "to": "imsas",
+   "route": "s",
+   "label": [
+    "DC"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "ue",
+   "to": "wifi-gw",
+   "route": "s",
+   "label": [
+    "NWu / NWt"
+   ],
+   "label_at": 0.9,
+   "label_dx": 8
+  },
+  {
+   "from": "prov",
+   "to": "nsms",
+   "route": "s",
+   "label": [
+    "the customer’s slice order"
+   ],
+   "label_at": 0.5
+  },
+  {
+   "from": "aiotf",
+   "to": "adm-sec",
+   "route": "s",
+   "label": [
+    "Nadm"
+   ],
+   "label_at": 0.5
+  }
+ ]
+}

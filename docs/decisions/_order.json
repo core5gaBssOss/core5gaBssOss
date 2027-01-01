@@ -970,7 +970,8 @@
   "ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md",
   "ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md",
   "ADR-1079-application-servers-hear-of-their-data-rates-their-slice.md",
-  "ADR-1080-an-allowed-server-hears-which-phones-travel-together.md"
+  "ADR-1080-an-allowed-server-hears-which-phones-travel-together.md",
+  "ADR-1081-every-picture-shows-its-version-in-the-centre-of-the-bottom.md"
  ],
  "split_commit": "0530e4f"
 }

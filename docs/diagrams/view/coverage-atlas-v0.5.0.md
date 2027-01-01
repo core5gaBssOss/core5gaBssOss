@@ -1,7 +1,9 @@
 # Release 19 coverage atlas
 
-![Release 19 coverage atlas, v0.5.0](../web/coverage-atlas-phone-v0.5.0.webp)
+This is the v0.5.0 edition. [The current one](coverage-atlas-v0.6.0.md)
 
-Full resolution, best on a computer: [PNG](../crystal/coverage-atlas-v0.5.0.png) · [SVG](../crystal/coverage-atlas-v0.5.0.svg)
+![Release 19 coverage atlas, v0.5.0](../releases/v0.5.0/coverage-atlas-phone-v0.5.0.webp)
+
+Full resolution, best on a computer: [PNG](../releases/v0.5.0/coverage-atlas-v0.5.0.png) · [SVG](../releases/v0.5.0/coverage-atlas-v0.5.0.svg)
 
 [All diagrams](../../readme/architecture.md)

@@ -20,6 +20,9 @@ import pathlib
 import sys
 from xml.sax.saxutils import escape
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import stamp_version  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "docs/diagrams/architecture.json"
 
@@ -346,7 +349,9 @@ def render(data, theme_name: str) -> str:
     out.append(text(x + 38, ly + 4, lg["chip"], 10.5, t["legend"], "500", "start"))
     out.append(text(W - 24, ly + 4, lg["footer"], 10, t["svc"], "500", "end", italic=True))
     out.append("</svg>")
-    return "\n".join(out) + "\n"
+    svg = "\n".join(out) + "\n"
+    release = data["release"]
+    return stamp_version.stamp(svg, release, t["bg"]) if stamp_version.wanted(release) else svg
 
 
 def outputs(data: dict) -> tuple[tuple[str, str], tuple[str, str]]:

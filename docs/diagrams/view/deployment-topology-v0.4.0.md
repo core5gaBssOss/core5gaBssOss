@@ -1,6 +1,6 @@
 # Deployment topology
 
-This is the v0.4.0 edition. [The current one](deployment-topology-v0.5.0.md)
+This is the v0.4.0 edition. [The current one](deployment-topology-v0.6.0.md)
 
 ![Deployment topology, v0.4.0](../releases/v0.4.0/deployment-topology-phone-v0.4.0.webp)
 

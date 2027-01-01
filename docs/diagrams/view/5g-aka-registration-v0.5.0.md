@@ -1,7 +1,9 @@
 # 5G-AKA and UE registration
 
-![5G-AKA and UE registration, v0.5.0](../web/5g-aka-registration-phone-v0.5.0.webp)
+This is the v0.5.0 edition. [The current one](5g-aka-registration-v0.6.0.md)
 
-Full resolution, best on a computer: [PNG](../crystal/5g-aka-registration-v0.5.0.png) · [SVG](../crystal/5g-aka-registration-v0.5.0.svg)
+![5G-AKA and UE registration, v0.5.0](../releases/v0.5.0/5g-aka-registration-phone-v0.5.0.webp)
+
+Full resolution, best on a computer: [PNG](../releases/v0.5.0/5g-aka-registration-v0.5.0.png) · [SVG](../releases/v0.5.0/5g-aka-registration-v0.5.0.svg)
 
 [All diagrams](../../readme/architecture.md)

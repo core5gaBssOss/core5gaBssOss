@@ -1,6 +1,6 @@
 # The detailed architecture map
 
-This is the v0.4.0 edition. [The current one](architecture-v0.5.0.md)
+This is the v0.4.0 edition. [The current one](architecture-v0.6.0.md)
 
 ![The detailed architecture map, v0.4.0](../releases/v0.4.0/architecture-v0.4.0.svg)
 

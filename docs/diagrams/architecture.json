@@ -1,5 +1,5 @@
 {
- "release": "v0.5.0",
+ "release": "v0.6.0",
  "_comment": "Source of truth for docs/diagrams/architecture{,-dark}.svg (rendered by tools/diagrams/render_architecture.py, checked in CI). Every tile is a directory under nfs/ or bss/, a service under deploy/docker/docker-compose.yml, or a documented planned item; every edge is a call that exists in code, named by its TS 23.501 clause 4.2.7 reference point. Services and TS numbers per tile come from the API roots each NF serves (servers[0].url of the YAML it was generated from). Change this file, re-render, commit all three -- ADR-0361.",
  "canvas": [
   1700,
@@ -1577,7 +1577,7 @@
    "svc": [
     "EASRegistration ·",
     "EASDiscovery · N49",
-    "ECS in pipeline"
+    "Eecs_* · moves"
    ],
    "glyph": "grid",
    "color": "#7c3aed",
@@ -1732,11 +1732,13 @@
     "TS 29.549 · 24.559"
    ],
    "svc": [
-    "SS_ADAE_*"
+    "SS_ADAE_*",
+    "load, slices, groups"
    ],
    "glyph": "chart",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "5 APIs",
+   "source": "nfs/adaes"
   },
   {
    "id": "aadrf",
