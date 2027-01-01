@@ -5,6 +5,8 @@
 **Before you sell:** each customer pays by their own products only when CHF, `customer_products` is switched on
 ([step 5 of the set-up](4-set-up-a-network.md#step-5-charging)). As shipped it is off.
 
+![From the product to the charge](images/diagram-charge.jpg)
+
 ## The screens
 
 | Screen | What it is for |

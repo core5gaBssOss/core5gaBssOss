@@ -30,7 +30,7 @@ The company `acme` pays 2,000 a month for its people. Sales may use 500 of it, a
 
 What happens at a limit: the service stops for that person, or for the whole department. The others go on. A new month starts at 0.
 
-A purse has an end when its money is used up. Open a new one, or raise the balance, before that.
+A purse is at its end when its money is used up. Open the next one before that, under a new name.
 
 ## B. A low-latency slice with its own price
 
@@ -73,7 +73,7 @@ used. If it says "data", the session was in the other slice: look at the base st
 3. Price "sms": SMS, 100 UNIT for 4. **Included**: `sms`, 200 UNIT, then pay.
 4. Price "data": Data, 1 GB for 1. **Included**: `data`, 5 GB, then stop.
 5. Send and approve. Sell it with `buy`.
-6. SMSF, `sms_charging`: switch it on, otherwise SMS are free. Restart the SMSF.
+6. SMSF, `sms_charging`: it is on as shipped. Switched off, SMS are free.
 7. **Check:** one call of two minutes and one SMS. **What is left of the included amounts** says 298 minutes and 199 SMS.
 
 Calls need the data network `ims`. It is in the settings of the SMF as shipped (`ue_ipv4_pools`, `pcscf`).
@@ -102,7 +102,7 @@ important: the partner first, then abroad, then home. Send and approve.
 
 **4. Or a pass:** "travel pass, one price" is 7 days abroad for 15, and "Globetrotter" has 10 GB abroad and 1 GB by satellite in 30 days for 30.
 
-**5. Check** with one SIM at the partner: it connects, 100 MB cost 0.50, and the partner's record has the same amount of data.
+**5. Check** with one SIM at the partner: it connects, 100 MB cost 0.50 (1 GB is 1,000 MB here), and the partner's record has the same amount of data.
 
 Two SEPPs of two real operators were not tried in this release. Plan a day of tests with the partner.
 
@@ -127,6 +127,7 @@ before you sell it.
 2. The second person reads **What will be proposed**, and approves it on the day.
 3. Wait 30 seconds, then sell the new one to one test customer and look at the balance: 22 less.
 4. **Take out of sale** the old one. Those who have it keep it until its end.
-5. Customers with **renew** go on with the old product, as long as you do not `modify` them. Tell them first.
+5. **Customers with renew:** a product out of sale is not bought again. Their package ends with its time, without a message. Before that, tell them and `buy` the new one for them,
+   or leave the old one on sale until the last of them has moved.
 
 **The way back:** **Sell again** at the old one, and take the new one out of sale. Nobody who bought in between loses anything.

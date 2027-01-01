@@ -6,6 +6,8 @@
 
 The first screen. Every function reports every ten seconds, and the screen follows by itself.
 
+![Network overview](images/overview.jpg)
+
 | Part | What it tells you |
 |---|---|
 | **Running** | Functions that report and whose databases answer |
@@ -14,6 +16,7 @@ The first screen. Every function reports every ten seconds, and the screen follo
 | **Not started** | Never reported. Normal for functions that you do not use |
 | **Databases** | How many connections to databases answer |
 | **Requests** | Requests answered in a second by all functions, and how many failed |
+| **The system** | The main systems, and how they are connected. The edge of a block is green when all of it runs, amber when something needs attention, red when something is down. Click a block to open it |
 | **Requests answered in a second** | The chart since you opened the page |
 | **Busiest functions now** | Where the load is. Click one to open it |
 | **Areas** | The same by area |
@@ -25,7 +28,7 @@ The first screen. Every function reports every ten seconds, and the screen follo
 
 ![All network functions](images/functions.jpg)
 
-One row for each function. Search by name, or show only those that are down or need attention. A click opens the page of the function.
+One card for each function, with its full name and its specification. Search by short name, full name or specification, or show only those that are down or need attention. A click opens the page of the function.
 
 Under **Status** of a function you see each instance: where it runs, since when, the version of its settings, its requests and its errors. Two
 instances with different versions of the settings mean that one was not restarted yet.

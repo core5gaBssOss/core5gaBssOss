@@ -6,9 +6,14 @@ Every function has the same page, with the same menu on its left.
 
 ![Page of a function](images/function.jpg)
 
+Under the short name you see the full one and the specification, such as "CHF, Charging Function, TS 32.290, TS 32.291". All short names are in the [glossary](11-glossary.md).
+
+The picture **What it works with** has each neighbour with the reference point on the line. A dashed block is outside of this system. A line without a number is an address in the
+settings. Click a neighbour to go to it.
+
 | Entry | What it is for |
 |---|---|
-| **Status** | The instances and what is wrong with them |
+| **Status** | The function among its neighbours, its instances, and what is wrong with them |
 | **Settings** | All settings by topic: identity and addresses, connections, charging, security, databases, capacity, and the function's own topics |
 | **Products and prices** | The products that depend on this function, and a new one that starts from it |
 | **Interfaces** | Its reference points and who is at the other end |
@@ -48,13 +53,14 @@ second person and a restart. Nothing is deleted from the history.
 The list has each database of the function, with its address, the login, and whether the function itself reaches it. **Change address** is a setting like any
 other. The data does not move: the other server must have it already.
 
-**Tables and server** opens what a database administrator looks at first:
+**Tables and load** opens what a database administrator looks at first. Its load, the costly statements and the improvements have
+[a chapter of their own](8-databases-and-event-bus.md). The other tabs:
 
 | Tab | What you see |
 |---|---|
 | **Tables** | Size, number of rows (an estimate of the server), size of the indexes, dead rows, last vacuum, and what the function may do with the table. **Open** shows its columns, keys, rules, indexes and partitions |
 | **Server** | Version, start, size, connections, whether it is a copy of another server, how often data was found in memory |
-| **Sessions** | Who is connected, from where, for how long, and who waits for whom. No text of any query |
+| **Sessions** | Who is connected, from where, for how long, and who waits for whom |
 | **Server settings** | The settings of the database server. Changed ones first, with what each does |
 
 ![Columns of a table](images/database-table.jpg)

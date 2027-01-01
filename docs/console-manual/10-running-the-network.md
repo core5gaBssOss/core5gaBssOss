@@ -12,7 +12,7 @@ What to do each day, week, month and year, how to make a planned change, and wha
 | | Nothing waits that is older than a day. After 72 hours it is gone | Approvals |
 | | No "Now" in the improvements of `charging` and `chf_cdr` | Databases and event bus |
 | | New records arrive in Doris while there is traffic | Databases and event bus, Doris |
-| **Each week** | Backup was made, and the file is on another computer | `make lab-backup`, [backup](../operations/lab-installation.md#backup-and-restore) |
+| **Each week** | A full backup at a quiet time, and a copy on another computer. **Service stops while it runs** | `make lab-backup`, [backup](../operations/lab-installation.md#backup-and-restore) |
 | | Disk used by Doris, and how much it grew | Doris, Performance |
 | | The ten statements with the most time. Is one new? | Databases, Statements |
 | | Slices that come near to their most devices | NSACF, `slices` |
@@ -23,7 +23,8 @@ What to do each day, week, month and year, how to make a planned change, and wha
 | **Each quarter** | Stop one of two instances on purpose, and see the other take over | [Failover](../operations/failover.md) |
 | **Before a year is over** | New certificates and keys. They are good for one year. Without new ones all functions stop talking to each other | [New certificates](../operations/lab-installation.md#new-certificates-and-keys) |
 
-Backups do not start by themselves: put `make lab-backup` into the scheduler of the computer. Keep the key file of OpenBao apart from the backup. Without it the SIM keys are lost.
+Backups do not start by themselves. `make lab-backup` stops what writes, saves everything and starts it again: choose the night. One PostgreSQL database
+can be saved without a stop: [backup of the stores](../operations/schema-migrations-and-backup.md#backup-and-restore). Keep the key file of OpenBao apart from the backup. Without it the SIM keys are lost.
 
 ## A planned change
 
@@ -68,5 +69,4 @@ Look at these before the number of customers grows:
 | Devices and sessions in a slice | NSACF, `slices` | **100 devices and 200 sessions in slice 1-000001.** Raise it before you connect more |
 | Addresses for phones | SMF, `ue_ipv4_pools`, and the same at the UPF | A /16: about 65,000 at one time |
 | Connections to PostgreSQL | `max_connections` of the server | 300 |
-| Requests in a second | `max_tps` of each function | 0 or empty is no limit |
 | Disk for charging records | Doris | Look at "Size" and "Rows" of the table `cdr`, and work out the size of one million |

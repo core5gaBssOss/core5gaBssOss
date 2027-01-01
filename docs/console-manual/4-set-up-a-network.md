@@ -20,7 +20,7 @@ A slice is a number (SST: 1 broadband, 2 low latency, 3 many devices) and often 
 | AMF | `supported_slices` | The slice |
 | SMF | `served_slices` | Leave it empty to serve all. Otherwise the slice and its data networks |
 | UPF | `served_slices` | The same |
-| NSACF | `slices` | The most phones and the most sessions |
+| NSACF | `slices` | The most phones and the most sessions. **As shipped 100 phones and 200 sessions**, enough for a test |
 | Provisioning | `network_profiles` | A profile whose customers get the slice |
 
 The base stations must offer it too. That is set there, not here. More: [slice limits](../operations/slice-limits.md).

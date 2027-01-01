@@ -1,6 +1,6 @@
 # 7. When something does not work
 
-[Manual](README.md) · before: [Customers and companies](6-customers.md)
+[Manual](README.md) · before: [Customers and companies](6-customers.md) · next: [Databases and event bus](8-databases-and-event-bus.md)
 
 ## Signing in
 
@@ -31,6 +31,15 @@
 | **Needs attention**, a database does not answer | Open **Databases** of the function: which one, which address. Is that server running? |
 | Two instances with different versions of the settings | Restart the function |
 | Everything is down at once | The function "Node configuration" or its database does not run. The network goes on, only the console does not see it |
+
+## Databases and event bus
+
+| What you see | Why | What to do |
+|---|---|---|
+| "a server of its own, where the console has no login" | The database is on another server | Look at it with the tools of that server |
+| "The server does not count its statements yet" | `pg_stat_statements` is not loaded | [Three steps](8-databases-and-event-bus.md#statements) |
+| "The event bus does not answer" | No broker at the address, or the console may not reach it | Check `event_bus_brokers` and the network between them |
+| The charts stay empty | Less than two answers yet | Wait ten seconds. Nothing is asked while the page is hidden |
 
 ## Customers
 
