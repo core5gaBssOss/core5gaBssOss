@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { call, type ApiResult } from './api';
+import { NeighbourDiagram } from './diagram';
 import { SchemaForm } from './forms/SchemaForm';
 import { FunctionName } from './forms/told';
 import {
@@ -21,7 +22,7 @@ import {
   type FunctionInfo,
   type Template,
 } from './menus';
-import { Databases, History, Instances, Restart, running, stateOf, why, type NodeRow } from './nodes';
+import { Databases, History, Instances, Restart, running, stateOf, why, type NodeRow, type State } from './nodes';
 import { PointTable, StateMark } from './overview';
 import { useParameters } from './parameters';
 import { ProductView } from './products';
@@ -67,10 +68,11 @@ export function FunctionScreen(props: {
   part: string;
   topic: string;
   node?: NodeRow;
+  states: Map<string, State>;
   can: (permission: string) => boolean;
   onNewProduct: (product: Obj) => void;
 }) {
-  const { id, part, topic, node, can, onNewProduct } = props;
+  const { id, part, topic, node, states, can, onNewProduct } = props;
   const about: FunctionInfo | undefined = FUNCTIONS.find((f) => f.id === id);
   const li = isLi(id) ? 'li' : 'nf';
   const mayRead = can(`${li}_config:read`);
@@ -176,6 +178,10 @@ export function FunctionScreen(props: {
             <a href={`#/functions/${encodeURIComponent(about?.group ?? node?.group ?? 'Other')}`}>{about?.group ?? node?.group}</a>
           </small>
           <h2>{nameOf(id)}</h2>
+          <p className="full-name">
+            <strong>{about?.full}</strong>
+            {about?.spec && <span className="chip">{about.spec}</span>}
+          </p>
           <p>{about?.title ?? node?.title}</p>
         </div>
         {node && (
@@ -208,6 +214,12 @@ export function FunctionScreen(props: {
           {mayRestart && entry('restart', 'Restart', where === 'restart')}
         </nav>
         <div className="page">
+          {where === 'status' && (
+            <article className="panel">
+              <h3>What it works with</h3>
+              <NeighbourDiagram id={id} schema={about?.schema ?? {}} states={states} />
+            </article>
+          )}
           {where === 'status' && (
             <article className="panel">
               <h3>Status</h3>

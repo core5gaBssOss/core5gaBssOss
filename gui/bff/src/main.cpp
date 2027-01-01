@@ -105,6 +105,7 @@ int main() {
     // operator_iam, as the least-privileged `oam_gui_bff` role (INSERT-only on the audit trail).
     const auto iam_url =
         nf_config::require<std::string>(config, "iam_database_url", "OAM_GUI_BFF_IAM_DATABASE_URL");
+    bff.own_database_url = iam_url;
     const auto iam_pool =
         nf_config::require<int>(config, "iam_db_pool_size", "OAM_GUI_BFF_IAM_DB_POOL_SIZE");
     const auto chain_key =

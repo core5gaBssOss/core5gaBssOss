@@ -34,35 +34,26 @@ export function Icon({ name }: { name: string }) {
   );
 }
 
+// The logo's own colours are the brand, on every screen. The other choice is for people who need more contrast.
 const THEMES = [
-  ['system', 'As the computer'],
-  ['daylight', 'Daylight'],
-  ['midnight', 'Midnight'],
+  ['brand', 'Brand colours'],
   ['contrast', 'High contrast'],
 ] as const;
 const KEY = 'theme';
 const kept = () => {
   try {
-    const v = localStorage.getItem(KEY);
-    return THEMES.some(([id]) => id === v) ? v! : 'system';
+    return localStorage.getItem(KEY) === 'contrast' ? 'contrast' : 'brand';
   } catch {
-    return 'system'; // the browser keeps nothing
+    return 'brand'; // the browser keeps nothing
   }
 };
 const apply = (theme: string) => {
-  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = theme === 'system' ? (dark ? 'midnight' : 'daylight') : theme;
+  document.documentElement.dataset.theme = theme;
 };
 
 export function ThemeChoice() {
-  const [theme, setTheme] = useState(kept);
-  useEffect(() => {
-    const now = () => apply(theme);
-    now();
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    media.addEventListener('change', now);
-    return () => media.removeEventListener('change', now);
-  }, [theme]);
+  const [theme, setTheme] = useState<string>(kept);
+  useEffect(() => apply(theme), [theme]);
   return (
     <select
       aria-label="Colour theme"

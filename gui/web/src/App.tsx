@@ -9,6 +9,7 @@ import { ChargingScreen } from './charging';
 import { FunctionScreen } from './functions';
 import { FUNCTIONS, GROUPS, isLi, nameOf } from './menus';
 import { stateOf } from './nodes';
+import { DatabasesScreen } from './load';
 import { FunctionsScreen, OverviewScreen, PointsScreen, useNetwork } from './overview';
 import { ProductsScreen, PursesScreen, type ProductsView } from './products';
 import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConsentScreen, OnboardingScreen } from './screens';
@@ -83,7 +84,10 @@ function Console({ me }: { me: Me }) {
   );
 
   const areas: { icon: string; label: string; entries: Entry[] }[] = [
-    { icon: 'overview', label: 'Monitoring', entries: [['overview', 'Network overview', seesStatus]] },
+    { icon: 'overview', label: 'Monitoring', entries: [
+      ['overview', 'Network overview', seesStatus],
+      ['databases', 'Databases and event bus', has('nf_config:read')],
+    ] },
     {
       icon: 'functions',
       label: 'Network functions',
@@ -141,7 +145,7 @@ function Console({ me }: { me: Me }) {
         <nav aria-label="Main menu" onClick={(e) => (e.target as HTMLElement).closest('a') && setMenu(false)}>
           {areas.map(({ icon, label, entries }) => {
             const shown = entries.filter(([, l, ok]) => ok && fits(l, label));
-            const tree = icon === 'functions' ? GROUPS.map((g) => ({ g, list: functions.filter((f) => f.group === g && fits(f.id, f.name, f.title, g)) })).filter((x) => x.list.length > 0) : [];
+            const tree = icon === 'functions' ? GROUPS.map((g) => ({ g, list: functions.filter((f) => f.group === g && fits(f.id, f.name, f.title, f.full, f.spec, g)) })).filter((x) => x.list.length > 0) : [];
             if (shown.length === 0 && tree.length === 0) return null;
             return (
               <div key={label} className="area">
@@ -174,7 +178,7 @@ function Console({ me }: { me: Me }) {
                             key={f.id}
                             href={`#/nf/${f.id}`}
                             className={area === 'nf' && second === f.id ? 'nf active' : 'nf'}
-                            title={f.title}
+                            title={`${f.full}${f.spec ? `, ${f.spec}` : ''}`}
                           >
                             <i className={`dot ${states.get(f.id) ?? 'unknown'}`} />
                             <span>{f.name}</span>
@@ -201,10 +205,14 @@ function Console({ me }: { me: Me }) {
             </small>
           </span>
           <ThemeChoice />
+          <a href="https://github.com/core5gaBssOss/core5gaBssOss/blob/main/docs/console-manual/README.md" target="_blank" rel="noreferrer">
+            Manual
+          </a>
           <button onClick={() => void logout()}>Sign out</button>
         </header>
         <main id="main">
           {here === 'overview' && may('overview') && <OverviewScreen network={network} />}
+          {here === 'databases' && may('databases') && <DatabasesScreen node={second} setting={third} />}
           {area === 'functions' && may('functions') && <FunctionsScreen network={network} only={second} visible={seesFunction} />}
           {area === '' && here === 'functions' && <FunctionsScreen network={network} only="" visible={seesFunction} />}
           {area === 'nf' && seesFunction(second) && (
@@ -213,6 +221,7 @@ function Console({ me }: { me: Me }) {
               id={second}
               part={third}
               topic={fourth}
+              states={states}
               node={network.view?.nodes.find((n) => n.node === second)}
               can={has}
               onNewProduct={(p) => {

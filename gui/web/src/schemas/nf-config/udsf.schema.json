@@ -4,38 +4,46 @@
   "title": "udsf",
   "description": "Unstructured data store",
   "x-group": "Core network",
+  "x-name": "Unstructured Data Storage Function",
+  "x-spec": "TS 23.501, TS 29.598",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "UDSF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "UDSF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "UDSF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "UDSF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "UDSF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "UDSF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -309,28 +317,33 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "UDSF_NRF_HEARTBEAT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two signs of life to the NRF"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "UDSF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "redis_pool_size": {
       "type": "integer",
       "x-env-override": "UDSF_REDIS_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to Valkey that are kept open"
     },
     "redis_mode": {
       "type": "string",
       "x-env-override": "UDSF_REDIS_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "\"single\" for one Valkey server or a watched pair, \"cluster\" for a Valkey cluster"
     },
     "storages": {
       "type": "object",
@@ -352,27 +365,32 @@
     "expiry_sweep_interval_ms": {
       "type": "integer",
       "x-env-override": "UDSF_EXPIRY_SWEEP_INTERVAL_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds between two looks for records that have expired"
     },
     "max_record_ttl_seconds": {
       "type": "integer",
       "x-env-override": "UDSF_MAX_RECORD_TTL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Longest life of a record in seconds; 0: no limit"
     },
     "max_subscription_seconds": {
       "type": "integer",
       "x-env-override": "UDSF_MAX_SUBSCRIPTION_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Longest life of a subscription, in seconds"
     },
     "cache_max_age_seconds": {
       "type": "integer",
       "x-env-override": "UDSF_CACHE_MAX_AGE_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds for which another function may keep a record that it has read"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UDSF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "max_tps": {
       "type": "number",

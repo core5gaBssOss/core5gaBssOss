@@ -30,7 +30,7 @@ export const isUntyped = (s: Schema): boolean => s.type === undefined && !s.enum
 const ACRONYMS = new Set(
   ('nrf amf smf upf pcf udm udr ausf nssf nef scp sepp chf bsf nwdaf udsf easdf eir nsacf nssaaf lmf gmlc hss ucmf tsctsf aanf ees ecs adrf dccf mfaf ' +
     'url urls uri tls sbi ngap nas pfcp sip gtp ims plmn plmns tac tacs sst sd dnn dnns id ids ip ipv4 ipv6 tps ttl cdr cdrs li sms smsf mms ai cap db ue ues ' +
-    'api af afs aiot uss uas qos sqn suci supi gpsi imei fqdn http n3 n4 n6 n26 mtu dns ma pdu iam oidc poi ne nf nfs supis gpsis').split(' '),
+    'api af afs aiot uss uas qos sqn suci supi gpsi imei msisdn opc fqdn http n3 n4 n6 n26 mtu dns ma pdu iam oidc poi ne nf nfs supis gpsis').split(' '),
 );
 const ownWriting: Record<string, string> = { ipv4: 'IPv4', ipv6: 'IPv6', oauth2: 'OAuth2', ids: 'IDs', urls: 'URLs', plmns: 'PLMNs', dnns: 'DNNs', cdrs: 'CDRs', ues: 'UEs', tacs: 'TACs', afs: 'AFs' };
 /** A key as a person writes it: "nrf_base_url" is "NRF base URL". */

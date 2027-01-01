@@ -4,37 +4,45 @@
   "title": "sepp",
   "description": "Roaming security edge",
   "x-group": "Core network",
+  "x-name": "Security Edge Protection Proxy",
+  "x-spec": "TS 33.501, TS 29.573",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "SEPP_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "n32_port": {
       "type": "integer",
       "x-env-override": "SEPP_N32_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port for partner networks"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "SEPP_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "SEPP_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SEPP_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "managedNFProfile": {
       "type": "object",
@@ -184,13 +192,16 @@
     "fqdn": {
       "type": "string",
       "x-env-override": "SEPP_FQDN",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this function in the network"
     },
     "cert_path": {
-      "type": "string"
+      "type": "string",
+      "title": "File with the certificate of this function"
     },
     "key_path": {
-      "type": "string"
+      "type": "string",
+      "title": "File with the key of this function"
     },
     "trust_anchors": {
       "type": "array",
@@ -235,29 +246,34 @@
         }
       },
       "minItems": 1,
-      "x-parsed-by": "nfs/sepp/src/trust_anchors.cpp"
+      "x-parsed-by": "nfs/sepp/src/trust_anchors.cpp",
+      "title": "Authorities of partners: whose certificates are accepted for which network"
     },
     "mcc": {
       "type": "string",
       "x-env-override": "SEPP_MCC",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Country code of the network (three digits)"
     },
     "mnc": {
       "type": "string",
       "x-env-override": "SEPP_MNC",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Network code of the network (two or three digits)"
     },
     "allowed_purposes": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Purposes for which partners may use the roaming connection"
     },
     "security_capabilities": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Protection that is offered to partners: TLS, or PRINS for connections over an exchange"
     },
     "protection_policy": {
       "type": "object",
@@ -412,25 +428,31 @@
           "minItems": 1
         }
       },
-      "x-yaml": "TS29573_N32_Handshake.yaml#/components/schemas/ProtectionPolicy"
+      "x-yaml": "TS29573_N32_Handshake.yaml#/components/schemas/ProtectionPolicy",
+      "title": "Protection towards partners: which parts of a message are hidden and which may be changed on the way"
     },
     "handshake_retry_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds until a failed connection to a partner is tried again"
     },
     "telescopic_table_max": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most names of partner functions that are remembered"
     },
     "topology_key_file": {
-      "type": "string"
+      "type": "string",
+      "title": "File with the key that hides the names of our functions from partners; without it they are not hidden"
     },
     "internal_domains": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Name endings of the own network; partners never see such names"
     },
     "partner_requests_per_second": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most requests in a second from one partner network"
     },
     "peers": {
       "type": "array",
@@ -474,7 +496,8 @@
         }
       },
       "x-unique": "fqdn",
-      "x-parsed-by": "nfs/sepp/src/main.cpp"
+      "x-parsed-by": "nfs/sepp/src/main.cpp",
+      "title": "Partner networks: their gateways, and which of our services each may use"
     },
     "local_nf_routes": {
       "type": "object",
@@ -482,7 +505,8 @@
         "type": "string",
         "minLength": 1
       },
-      "x-parsed-by": "nfs/sepp/src/main.cpp"
+      "x-parsed-by": "nfs/sepp/src/main.cpp",
+      "title": "Own functions that partners may reach: their name outside and their address inside"
     },
     "max_tps": {
       "type": "number",

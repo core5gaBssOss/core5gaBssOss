@@ -4,23 +4,28 @@
   "title": "icscf",
   "description": "Interrogating call control",
   "x-group": "Voice and messages",
+  "x-name": "Interrogating Call Session Control Function",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "ICSCF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "ICSCF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "ICSCF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -177,38 +182,45 @@
     "hss_base_url": {
       "type": "string",
       "x-env-override": "ICSCF_HSS_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the HSS"
     },
     "sip_bind_address": {
       "type": "string",
       "x-env-override": "ICSCF_SIP_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for SIP"
     },
     "sip_port": {
       "type": "integer",
       "x-env-override": "ICSCF_SIP_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for SIP"
     },
     "sip_own_uris": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "SIP addresses that mean this server"
     },
     "sip_trusted_networks": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Networks of the own call servers; SIP from anywhere else is not accepted"
     },
     "sip_max_transactions": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most SIP transactions at a time"
     },
     "scscf_response_timeout_ms": {
       "type": "integer",
       "x-env-override": "ICSCF_SCSCF_RESPONSE_TIMEOUT_MS",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Milliseconds that the S-CSCF has to answer"
     },
     "scscfs": {
       "type": "array",
@@ -238,15 +250,18 @@
         }
       },
       "minItems": 1,
-      "x-parsed-by": "nfs/icscf/src/main.cpp"
+      "x-parsed-by": "nfs/icscf/src/main.cpp",
+      "title": "Servers for registered customers (S-CSCF): names, addresses and what each can do"
     },
     "hss_worker_threads": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many questions to the HSS are asked at the same time"
     },
     "hss_max_pending_queries": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many questions to the HSS can wait"
     }
   },
   "required": [

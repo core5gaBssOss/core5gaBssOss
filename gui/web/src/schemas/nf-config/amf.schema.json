@@ -4,35 +4,43 @@
   "title": "amf",
   "description": "Access and mobility",
   "x-group": "Core network",
+  "x-name": "Access and Mobility Management Function",
+  "x-spec": "TS 23.501, TS 29.518",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "AMF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "AMF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "AMF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -306,22 +314,26 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "ausf_base_url": {
       "type": "string",
       "x-env-override": "AMF_AUSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the AUSF"
     },
     "pcf_base_url": {
       "type": "string",
       "x-env-override": "AMF_PCF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the PCF"
     },
     "smf_base_url": {
       "type": "string",
       "x-env-override": "AMF_SMF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the SMF"
     },
     "smf_selection": {
       "type": "string",
@@ -335,7 +347,8 @@
     "nssf_base_url": {
       "type": "string",
       "x-env-override": "AMF_NSSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NSSF, which chooses slices"
     },
     "amf_name": {
       "type": "string",
@@ -370,7 +383,8 @@
     "udm_base_url": {
       "type": "string",
       "x-env-override": "AMF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "slice_admission": {
       "type": "string",
@@ -424,12 +438,14 @@
     "nsacf_base_url": {
       "type": "string",
       "x-env-override": "AMF_NSACF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NSACF, which limits the phones and sessions of a slice"
     },
     "smsf_base_url": {
       "type": "string",
       "x-env-override": "AMF_SMSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the SMSF"
     },
     "nssaaf_base_url": {
       "type": "string",
@@ -603,7 +619,8 @@
     "eir_base_url": {
       "type": "string",
       "x-env-override": "AMF_EIR_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the 5G-EIR, which knows stolen devices"
     },
     "equipment_check": {
       "type": "object",
@@ -827,25 +844,30 @@
       "type": "string",
       "x-env-override": "AMF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "redis_mode": {
       "type": "string",
       "x-env-override": "AMF_REDIS_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "\"single\" for one Valkey server or a watched pair, \"cluster\" for a Valkey cluster"
     },
     "redis_pool_size": {
       "type": "integer",
       "x-env-override": "AMF_REDIS_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to Valkey that are kept open"
     },
     "ngap_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which base stations connect (N2)"
     },
     "ngap_bind_port": {
       "type": "integer",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port at which base stations connect (N2)"
     },
     "ngap_workers": {
       "type": "integer",
@@ -871,20 +893,24 @@
     },
     "amf_region_id": {
       "type": "integer",
-      "x-cpp-type": "std::uint8_t"
+      "x-cpp-type": "std::uint8_t",
+      "title": "AMF region, the first part of the AMF's identity (0 to 255)"
     },
     "amf_set_id": {
       "type": "integer",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "AMF set, the second part of the AMF's identity (0 to 1023)"
     },
     "amf_pointer": {
       "type": "integer",
-      "x-cpp-type": "std::uint8_t"
+      "x-cpp-type": "std::uint8_t",
+      "title": "AMF pointer, the last part of the AMF's identity (0 to 63)"
     },
     "ims_voice_over_ps_3gpp": {
       "type": "boolean",
       "x-env-override": "AMF_IMS_VOICE_OVER_PS_3GPP",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Tell phones at registration that calls over 5G are offered"
     },
     "li_poi": {
       "type": "object",
@@ -930,7 +956,8 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "nas_security": {
       "type": "object",
@@ -987,7 +1014,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/amf/src/main.cpp"
+      "x-parsed-by": "nfs/amf/src/main.cpp",
+      "title": "Protection of signalling: the algorithms towards the phone, the preferred one first"
     },
     "n26": {
       "type": "object",
@@ -1087,7 +1115,8 @@
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "AMF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "management": {
       "type": "object",

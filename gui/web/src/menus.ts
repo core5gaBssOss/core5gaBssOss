@@ -13,6 +13,8 @@ export interface FunctionInfo {
   id: string;
   name: string;
   title: string;
+  full: string; // as the standard writes it
+  spec: string; // where it is specified
   group: string;
   schema: Schema;
 }
@@ -45,6 +47,8 @@ const info = (id: string, schema: Schema, title?: string): FunctionInfo => ({
   id,
   name: nameOf(id),
   title: title ?? String(schema.description ?? ''),
+  full: String((schema as Obj)['x-name'] ?? ''),
+  spec: String((schema as Obj)['x-spec'] ?? ''),
   group: String((schema as Obj)['x-group'] ?? 'Other'),
   schema,
 });
@@ -67,6 +71,11 @@ export const GROUPS = [
   'Management',
   'Other',
 ].filter((g) => FUNCTIONS.some((f) => f.group === g));
+
+const KNOWN = new Map(FUNCTIONS.map((f) => [f.id, f]));
+/** "Session Management Function, TS 23.501, TS 29.502" */
+export const inFull = (id: string) => [KNOWN.get(id)?.full, KNOWN.get(id)?.spec].filter(Boolean).join(', ');
+export const fullNameOf = (id: string) => KNOWN.get(id)?.full ?? '';
 
 // ---- the settings of a function by topic ---------------------------------------------------------
 

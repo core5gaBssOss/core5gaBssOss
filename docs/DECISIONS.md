@@ -956,9 +956,12 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1062](decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md) An application server orders the quality of a phone's connection at the edge site
 - [1063](decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md) Every application knows a phone by its own name
 - [1064](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
+- [1061](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
 - [1065](decisions/ADR-1065-a-customer-agrees-to-be-located-or-is-not.md) A customer agrees to be located, or is not
 - [1066](decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md) The operator console is a product: brand, themes, detailed menus and a page for every function
 - [1067](decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md) A session that uses nothing does not bring a speed limit forward
+- [1068](decisions/ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md) The console shows a database as its administrator sees it, wears the brand's colours, and has a manual
+- [1069](decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md) The console shows the load of databases and of the event bus, the system as blocks, and full names
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

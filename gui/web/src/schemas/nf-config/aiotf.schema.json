@@ -4,32 +4,39 @@
   "title": "aiotf",
   "description": "Ambient IoT function",
   "x-group": "Exposure and verticals",
+  "x-name": "Ambient IoT Function",
+  "x-spec": "TS 23.369, TS 29.569",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "AIOTF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "AIOTF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "AIOTF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "AIOTF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -269,7 +276,8 @@
       "x-parsed-by": "libs/sbi-core/src/told_parameters.cpp"
     },
     "scp_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the SCP that passes requests on; empty: the function asks the others itself"
     },
     "sbi_alternatives": {
       "type": "array",
@@ -300,7 +308,8 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "adm_base_url": {
       "type": "string",
@@ -357,18 +366,22 @@
     },
     "redis_url": {
       "type": "string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "redis_mode": {
-      "type": "string"
+      "type": "string",
+      "title": "\"single\" for one Valkey server or a watched pair, \"cluster\" for a Valkey cluster"
     },
     "redis_pool_size": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Connections to Valkey that are kept open"
     },
     "state_name": {
       "type": "string",
       "x-env-override": "AIOTF_STATE_NAME",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name under which the state is kept in Valkey; instances with the same name share it"
     },
     "ng_ran_nodes": {
       "type": "array",
@@ -559,7 +572,8 @@
     },
     "oauth2_required": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "max_tps": {
       "type": "number",

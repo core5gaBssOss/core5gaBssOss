@@ -4,54 +4,65 @@
   "title": "provisioning",
   "description": "Orders and activation",
   "x-group": "Charging and business",
+  "x-name": "Product ordering and activation",
+  "x-spec": "TMF622",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "PROVISIONING_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "PROVISIONING_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "advertised_ipv4": {
-      "type": "string"
+      "type": "string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "orchestration_database_url": {
       "type": "string",
       "x-env-override": "PROVISIONING_ORCHESTRATION_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database with the state of orders"
     },
     "charging_database_url": {
       "type": "string",
       "x-env-override": "PROVISIONING_CHARGING_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database with products, customers and balances"
     },
     "db_pool_size": {
       "type": "integer",
       "x-env-override": "PROVISIONING_DB_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to the database that are kept open"
     },
     "product_end_check_seconds": {
       "type": "integer",
       "minimum": 1,
-      "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer",
+      "title": "How often products bought for a time are looked for that have ended; a pass can last this much longer",
       "x-parsed-by": "bss/provisioning/src/main.cpp"
     },
     "udr_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the UDR"
     },
     "serving_plmn_id": {
-      "type": "string"
+      "type": "string",
+      "title": "Network in which new customers are entered"
     },
     "authentication": {
       "type": "object",
@@ -69,7 +80,8 @@
         "nswo_allowed": {
           "type": "boolean"
         }
-      }
+      },
+      "title": "Authentication of new customers: the method and the first values that are written for a new SIM"
     },
     "network_slices": {
       "type": "object",
@@ -188,7 +200,8 @@
           }
         }
       },
-      "x-parsed-by": "bss/provisioning/src/udr_adapter.cpp"
+      "x-parsed-by": "bss/provisioning/src/udr_adapter.cpp",
+      "title": "Network profiles for new customers: slices, data network and speed that a product can name"
     },
     "max_tps": {
       "type": "number",

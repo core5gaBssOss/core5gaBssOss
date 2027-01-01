@@ -4,31 +4,38 @@
   "title": "vae",
   "description": "Vehicles",
   "x-group": "Exposure and verticals",
+  "x-name": "V2X Application Enabler server",
+  "x-spec": "TS 23.286, TS 29.486",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "VAE_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "VAE_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "VAE_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -281,7 +288,8 @@
     },
     "oauth2_required": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "redis_url": {
       "type": "string",
@@ -445,7 +453,8 @@
           "type": "integer"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Link to vehicles: switched on or off, and where the vehicles connect"
     },
     "vehicle_messages": {
       "type": "object",
@@ -464,7 +473,8 @@
           "type": "integer"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Messages to vehicles: the port, how long an answer may take, and how many go out at a time"
     },
     "layer2_groups": {
       "type": "object",
@@ -476,7 +486,8 @@
         "last": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Vehicle groups on the direct radio link: the range of numbers that groups get"
     },
     "pc5_parameters": {
       "type": "object",
@@ -580,10 +591,12 @@
         "LOW": {
           "type": "string"
         }
-      }
+      },
+      "title": "Quality for vehicles: which quality of the PCF belongs to HIGH, MEDIUM and LOW"
     },
     "qos_allocation_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds within which quality for a vehicle must be there"
     },
     "levels_of_automation": {
       "type": "object",
@@ -595,7 +608,8 @@
         "qos_not_guaranteed": {
           "type": "string"
         }
-      }
+      },
+      "title": "Automation of driving: the level that is reported with and without guaranteed quality"
     },
     "exposure_charging": {
       "type": "object",
@@ -823,7 +837,8 @@
         "max_queued": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Facts for prices: what this function tells the CHF, so that a price can depend on it"
     },
     "max_tps": {
       "type": "number",

@@ -4,30 +4,37 @@
   "title": "udr",
   "description": "Subscriber data store",
   "x-group": "Core network",
+  "x-name": "Unified Data Repository",
+  "x-spec": "TS 23.501, TS 29.504",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "UDR_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "UDR_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -301,57 +308,68 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "database_url": {
       "type": "string",
       "x-env-override": "UDR_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     },
     "db_pool_size": {
       "type": "integer",
       "x-env-override": "UDR_DB_POOL_SIZE",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Connections to the database that are kept open"
     },
     "test_data": {
       "type": "boolean",
       "x-env-override": "UDR_TEST_DATA",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Start with test subscribers. Never in a network with customers"
     },
     "oam_provisioning_allowed_clients": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Certificates that may create subscribers in the UDR"
     },
     "sim_key_file": {
-      "type": "string"
+      "type": "string",
+      "title": "File with the keys that encrypt the SIM keys"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UDR_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "store_max_entries": {
       "type": "integer",
       "x-env-override": "UDR_STORE_MAX_ENTRIES",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of other functions"
     },
     "store_max_entries_per_consumer": {
       "type": "integer",
       "x-env-override": "UDR_STORE_MAX_ENTRIES_PER_CONSUMER",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of one other function"
     },
     "subscription_max_lifetime_seconds": {
       "type": "integer",
       "x-env-override": "UDR_SUBSCRIPTION_MAX_LIFETIME_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Longest life of a subscription, in seconds"
     },
     "store_sweep_interval_seconds": {
       "type": "integer",
       "x-env-override": "UDR_STORE_SWEEP_INTERVAL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds between two looks for subscriptions that have ended"
     },
     "max_tps": {
       "type": "number",

@@ -4,30 +4,37 @@
   "title": "smsf",
   "description": "SMS over NAS",
   "x-group": "Voice and messages",
+  "x-name": "Short Message Service Function",
+  "x-spec": "TS 23.540, TS 29.540",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "SMSF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SMSF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -301,20 +308,24 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "self_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address at which others send their notices to this function"
     },
     "amf_base_url": {
       "type": "string",
       "x-env-override": "SMSF_AMF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the AMF"
     },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "SMSF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "plmn_id": {
       "type": "object",
@@ -333,17 +344,20 @@
           "pattern": "^\\d{2,3}$"
         }
       },
-      "x-parsed-by": "nfs/smsf/src/main.cpp"
+      "x-parsed-by": "nfs/smsf/src/main.cpp",
+      "title": "Network of this function"
     },
     "udm_registration_enabled": {
       "type": "boolean",
       "x-env-override": "SMSF_UDM_REGISTRATION_ENABLED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Register at the UDM, so that SMS find their phone. Off only for tests"
     },
     "allow_without_sms_subscription_data": {
       "type": "boolean",
       "x-env-override": "SMSF_ALLOW_WITHOUT_SMS_SUBSCRIPTION_DATA",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Serve SMS also for a phone without SMS data in its subscription"
     },
     "sms_charging": {
       "type": "object",
@@ -414,7 +428,8 @@
           "minimum": 1
         }
       },
-      "x-parsed-by": "nfs/smsf/src/main.cpp"
+      "x-parsed-by": "nfs/smsf/src/main.cpp",
+      "title": "Charging of SMS: switched on or off, and whether it is charged before or after delivery"
     },
     "charging_facts": {
       "type": "object",
@@ -435,7 +450,8 @@
         "max_queued": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Facts for prices: what this function tells the CHF, so that a price can depend on it"
     },
     "mo_sms": {
       "type": "object",
@@ -478,7 +494,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/smsf/src/main.cpp"
+      "x-parsed-by": "nfs/smsf/src/main.cpp",
+      "title": "SMS from phones: the causes that a phone is told when no message centre takes its SMS"
     },
     "mt_sms": {
       "type": "object",
@@ -499,7 +516,8 @@
           "title": "An SMS that takes longer than this is late: the CHF is told, for prices that depend on it"
         }
       },
-      "x-parsed-by": "nfs/smsf/src/main.cpp"
+      "x-parsed-by": "nfs/smsf/src/main.cpp",
+      "title": "SMS to phones: how long the phone has to answer, how many go out at a time, and from when on one counts as late"
     },
     "li_poi": {
       "type": "object",
@@ -545,12 +563,14 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "SMSF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "max_tps": {
       "type": "number",

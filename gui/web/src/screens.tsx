@@ -388,7 +388,7 @@ export function ApprovalsScreen() {
   return (
     <section>
       <h2>Approvals (four-eyes)</h2>
-      <p className="note">You never see a Decide button on your own requests; the backend and the database both refuse it.</p>
+      <p className="note">A second person decides. Your own requests are here without buttons: nobody can approve what they asked for.</p>
       <button onClick={refresh}>Refresh</button>
       {items.map((a) => (
         <article key={a.id} className="approval">

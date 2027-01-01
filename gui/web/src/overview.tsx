@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { call } from './api';
-import { FUNCTIONS, GROUPS, nameOf, POINTS } from './menus';
+import { LineChart, short } from './chart';
+import { SystemDiagram } from './diagram';
+import { FUNCTIONS, fullNameOf, GROUPS, inFull, nameOf, POINTS } from './menus';
 import { ago, running, stateOf, stateText, why, type NodeRow, type Overview, type State } from './nodes';
 
 export interface Sample {
@@ -58,85 +60,6 @@ export function useNetwork(allowed: boolean): Network {
     return () => clearInterval(timer);
   }, [allowed]);
   return network;
-}
-
-const short = (n: number) => (n >= 100 || n === 0 ? Math.round(n).toLocaleString('en') : n.toFixed(1));
-
-/** A round number not below n. */
-const top = (n: number) => {
-  const p = 10 ** Math.floor(Math.log10(Math.max(n, 1)));
-  return [1, 2, 5, 10].map((f) => f * p).find((x) => x >= n) ?? n;
-};
-
-function TrafficChart({ samples }: { samples: Sample[] }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(640);
-  const [at, setAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (!box.current) return;
-    const watch = new ResizeObserver(([e]) => setWidth(Math.max(260, e.contentRect.width)));
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, []);
-  const H = 200;
-  const L = 46;
-  const B = 22;
-  const max = top(Math.max(...samples.map((s) => s.rate), 1));
-  const t0 = samples[0]?.at ?? 0;
-  const span = Math.max(1, (samples.at(-1)?.at ?? 1) - t0);
-  const x = (s: Sample) => L + ((s.at - t0) / span) * (width - L - 12);
-  const y = (v: number) => 10 + (1 - v / max) * (H - B - 10);
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  if (samples.length < 2) {
-    return (
-      <div ref={box} className="chart empty">
-        The traffic is measured from the moment you open this page. The first figures are here after about twenty seconds.
-      </div>
-    );
-  }
-  const line = samples.map((s, i) => `${i ? 'L' : 'M'}${x(s).toFixed(1)} ${y(s.rate).toFixed(1)}`).join('');
-  const shown = at === null ? null : samples[at];
-  const move = (clientX: number) => {
-    const px = clientX - box.current!.getBoundingClientRect().left;
-    setAt(samples.reduce((best, s, i) => (Math.abs(x(s) - px) < Math.abs(x(samples[best]) - px) ? i : best), 0));
-  };
-  return (
-    <div ref={box} className="chart" onPointerMove={(e) => move(e.clientX)} onPointerLeave={() => setAt(null)}>
-      <svg width={width} height={H} role="img" aria-label="Requests answered in a second">
-        {[0, 0.5, 1].map((f) => (
-          <g key={f}>
-            <line className="grid" x1={L} x2={width - 12} y1={y(max * f)} y2={y(max * f)} />
-            <text x={L - 8} y={y(max * f) + 4} textAnchor="end">
-              {short(max * f)}
-            </text>
-          </g>
-        ))}
-        <text x={L} y={H - 4}>
-          {time(t0)}
-        </text>
-        <text x={width - 12} y={H - 4} textAnchor="end">
-          {time(samples.at(-1)!.at)}
-        </text>
-        <path className="area" d={`${line}L${x(samples.at(-1)!)} ${y(0)}L${x(samples[0])} ${y(0)}Z`} />
-        <path className="line" d={line} />
-        {shown && (
-          <>
-            <line className="cross" x1={x(shown)} x2={x(shown)} y1={10} y2={H - B} />
-            <circle className="dot" cx={x(shown)} cy={y(shown.rate)} r={5} />
-          </>
-        )}
-      </svg>
-      {shown && (
-        <div className="tooltip" style={{ left: Math.min(x(shown) + 10, width - 160), top: 8 }}>
-          <strong>{short(shown.rate)} a second</strong>
-          <span>{time(shown.at)}</span>
-          <span>
-            {short(shown.refused)} refused, {short(shown.failed)} failed
-          </span>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function StateMark({ state }: { state: State }) {
@@ -194,10 +117,24 @@ export function OverviewScreen({ network }: { network: Network }) {
           <small>{now ? `answered a second, ${short(now.failed)} failed` : 'answered a second'}</small>
         </div>
       </div>
+      <article className="panel system">
+        <h3>The system</h3>
+        <SystemDiagram
+          states={new Map(nodes.map((n) => [n.node, stateOf(n)]))}
+          stores={{ good: databases.filter((d) => d.answers).length, all: databases.length }}
+        />
+        <p className="note">The main connections, with their reference points. Click a block to open it. The page of each function shows all of its neighbours.</p>
+      </article>
       <div className="columns">
         <article className="panel wide">
           <h3>Requests answered in a second, all functions</h3>
-          <TrafficChart samples={samples} />
+          <LineChart
+            points={samples.map((s) => ({ at: s.at, value: s.rate }))}
+            label="Requests answered in a second"
+            unit=" a second"
+            detail={(i) => `${short(samples[i].refused)} refused, ${short(samples[i].failed)} failed`}
+            waiting="The traffic is measured from the moment you open this page. The first figures are here after about twenty seconds."
+          />
         </article>
         <article className="panel">
           <h3>Busiest functions now</h3>
@@ -280,7 +217,7 @@ export function FunctionsScreen({ network, only, visible }: { network: Network; 
   const shown = all.filter(
     (f) =>
       (only === '' || f.group === only || (f.row && stateOf(f.row) === only)) &&
-      `${f.id} ${nameOf(f.id)} ${f.title}`.toLowerCase().includes(search.trim().toLowerCase()),
+      `${f.id} ${nameOf(f.id)} ${f.title} ${inFull(f.id)}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const states = only === '' || STATES.includes(only as State);
   return (
@@ -308,7 +245,8 @@ export function FunctionsScreen({ network, only, visible }: { network: Network; 
               .map(({ id, title, row }) => (
                 <a key={id} className={`card ${row ? stateOf(row) : 'never'}`} href={`#/nf/${id}`}>
                   <strong>{nameOf(id)}</strong>
-                  <span>{title}</span>
+                  <span>{fullNameOf(id) || title}</span>
+                  <em>{FUNCTIONS.find((f) => f.id === id)?.spec}</em>
                   <small>
                     {row && <StateMark state={stateOf(row)} />}
                     {row && running(row).length > 0 && (

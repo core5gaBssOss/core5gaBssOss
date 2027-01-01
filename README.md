@@ -118,7 +118,7 @@ make lab-registered                    # must end with: 0 service(s) not registe
 simulators/ransim/fetch-and-build.sh && make lab-phone   # a simulated phone registers and has traffic
 ```
 
-[Installation guide, upgrade and rollback](docs/operations/lab-installation.md) · [Build from source](docs/readme/building.md)
+[Installation guide, upgrade and rollback](docs/operations/lab-installation.md) · [Manual of the operator console](docs/console-manual/README.md) · [Build from source](docs/readme/building.md)
 
 <h2 align="center">Where it stands</h2>
 

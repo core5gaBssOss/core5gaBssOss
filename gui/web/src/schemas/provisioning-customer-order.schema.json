@@ -6,43 +6,57 @@
   "properties": {
     "idempotencyKey": {
       "type": "string",
-      "description": "Resending the same key resumes the same order (saga, ADR-0382) instead of creating a second one."
+      "description": "A key of your choice for this order. Sending the same key again finishes the same order and never makes a second one."
     },
     "segment": {
       "type": "string",
-      "enum": ["CONSUMER", "ENTERPRISE"],
+      "enum": [
+        "CONSUMER",
+        "ENTERPRISE"
+      ],
       "default": "CONSUMER",
-      "description": "Enum from the charging DB CHECK on subscriber_mgmt.account.account_kind; service default CONSUMER."
+      "description": "A person or a company. Empty: CONSUMER."
     },
     "chargingMode": {
       "type": "string",
-      "enum": ["PREPAID", "POSTPAID"],
+      "enum": [
+        "PREPAID",
+        "POSTPAID"
+      ],
       "default": "PREPAID",
-      "description": "Enum from the charging DB CHECK on subscriber_mgmt.subscriber.charging_mode; service default PREPAID."
+      "description": "PREPAID pays from a balance, POSTPAID gets a bill. Empty: PREPAID."
     },
     "productOfferingId": {
       "type": "string",
-      "description": "Id of an existing TMF620 ProductOffering (foreign key; an unknown id fails the BSS task)."
+      "description": "The product that the customer buys. An order with a product that does not exist fails."
     },
     "individual": {
       "type": "object",
       "title": "Individual",
       "properties": {
-        "givenName": { "type": "string" },
-        "familyName": { "type": "string" },
-        "email": { "type": "string" },
-        "phone": { "type": "string" }
+        "givenName": {
+          "type": "string"
+        },
+        "familyName": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        }
       }
     },
     "supi": {
       "type": "string",
       "pattern": "^imsi-[0-9]{5,15}$",
-      "description": "imsi-<5..15 digits>"
+      "description": "The identity of the SIM: imsi- and 5 to 15 digits."
     },
     "msisdn": {
       "type": "string",
       "pattern": "^[0-9]{5,15}$",
-      "description": "5..15 digits"
+      "description": "The phone number: 5 to 15 digits, with the country code and without +."
     },
     "initialBalance": {
       "type": "object",
@@ -51,44 +65,50 @@
         "usageType": {
           "type": "string",
           "default": "monetary",
-          "description": "Service default 'monetary'. Documented values monetary|voice|data|sms|other come from a column comment only (40-balance.sql), not a CHECK, so they are not enforced as an enum."
+          "description": "What the balance counts. Empty: monetary, which means money."
         },
         "unit": {
           "type": "string",
           "default": "USD",
-          "description": "Service default USD."
+          "description": "The currency. Use the one of the product. Empty: USD."
         },
         "amount": {
           "type": "number",
           "default": 0,
-          "description": "Service default 0."
+          "description": "How much the customer starts with. Empty: 0."
         }
       }
     },
     "sim": {
       "type": "object",
-      "title": "SIM credentials (never logged, never stored by the GUI or its proxy)",
+      "title": "SIM keys (sent once, never shown or stored by the console)",
       "properties": {
         "k": {
           "type": "string",
           "pattern": "^[A-Fa-f0-9]{32}$",
           "writeOnly": true,
-          "description": "Subscriber key K, 32 hex digits (SIM vendor input file)."
+          "description": "The key K: 32 hexadecimal digits, from the SIM vendor."
         },
         "opc": {
           "type": "string",
           "pattern": "^[A-Fa-f0-9]{32}$",
           "writeOnly": true,
-          "description": "OPc, 32 hex digits (SIM vendor input file)."
+          "description": "The key OPc: 32 hexadecimal digits, from the SIM vendor."
         },
         "sqn": {
           "type": "string",
           "pattern": "^[A-Fa-f0-9]{12}$",
-          "description": "Optional initial SQN, 12 hex digits."
+          "description": "The first sequence number, 12 hexadecimal digits. Leave it empty unless the SIM was used before."
         }
       },
-      "required": ["k", "opc"]
+      "required": [
+        "k",
+        "opc"
+      ]
     }
   },
-  "required": ["supi", "sim"]
+  "required": [
+    "supi",
+    "sim"
+  ]
 }

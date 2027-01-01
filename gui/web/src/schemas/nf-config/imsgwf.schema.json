@@ -4,18 +4,22 @@
   "title": "imsgwf",
   "description": "Voice charging gateway",
   "x-group": "Voice and messages",
+  "x-name": "IMS Gateway Function",
+  "x-spec": "TS 32.260, TS 32.299",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "IMSGWF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "IMSGWF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "advertised_fqdn": {
       "type": "string",
@@ -172,53 +176,64 @@
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "IMSGWF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "hss_base_url": {
       "type": "string",
       "x-env-override": "IMSGWF_HSS_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the HSS"
     },
     "identity_cache_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Seconds for which the SIM identity of a caller is remembered"
     },
     "sip_bind_address": {
       "type": "string",
       "x-env-override": "IMSGWF_SIP_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for SIP"
     },
     "sip_port": {
       "type": "integer",
       "x-env-override": "IMSGWF_SIP_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for SIP"
     },
     "sip_route_uri": {
       "type": "string",
       "x-env-override": "IMSGWF_SIP_ROUTE_URI",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "SIP address at which this server gets calls"
     },
     "sip_trusted_networks": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Networks of the own call servers; SIP from anywhere else is not accepted"
     },
     "sip_worker_threads": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many SIP requests are worked on at the same time"
     },
     "sip_max_pending_requests": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many SIP requests can wait"
     },
     "sip_max_transactions": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most SIP transactions at a time"
     },
     "max_calls": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most calls at a time"
     },
     "charging_interface": {
       "type": "string",
@@ -226,62 +241,76 @@
         "ro",
         "nchf"
       ],
-      "x-parsed-by": "nfs/imsgwf/src/main.cpp"
+      "x-parsed-by": "nfs/imsgwf/src/main.cpp",
+      "title": "How calls are charged: \"ro\" is Diameter, \"nchf\" the service of the CHF"
     },
     "chf_base_url": {
       "type": "string",
       "x-env-override": "IMSGWF_CHF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the CHF"
     },
     "chf_diameter_host": {
       "type": "string",
       "x-env-override": "IMSGWF_CHF_DIAMETER_HOST",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the CHF for Diameter"
     },
     "chf_diameter_port": {
       "type": "integer",
       "x-env-override": "IMSGWF_CHF_DIAMETER_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port of the CHF for Diameter"
     },
     "diameter_origin_host": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Diameter name of this function"
     },
     "diameter_origin_realm": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Diameter realm of this function"
     },
     "diameter_destination_realm": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Diameter realm of the CHF"
     },
     "ro_answer_timeout_ms": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Milliseconds that the CHF has to answer over Diameter"
     },
     "diameter_watchdog_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Seconds of silence after which the Diameter connection is checked"
     },
     "rating_group": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Rating group of calls; a price for calls names the same"
     },
     "requested_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Seconds that a call asks for at a time"
     },
     "reauthorise_before_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "A call asks for more time this many seconds before its grant ends"
     },
     "charge_terminating": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "The called customer is charged too, not only the caller"
     },
     "continue_uncharged": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A call goes on without charging when the CHF does not answer; off: it is refused"
     }
   },
   "required": [
