@@ -27,6 +27,7 @@
   "state_name": "ees",
   "max_registrations": 10000,
   "peer_ees": [],
+  "cloud_servers": [],
   "location_providers": [],
   "client_info_providers": [],
   "influence_providers": [],

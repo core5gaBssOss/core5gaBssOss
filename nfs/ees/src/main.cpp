@@ -10,7 +10,7 @@
 // bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for an
 // EES.
 //
-// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has twelve. It
+// DISCLOSED, not hidden: of the 19 APIs of an EES (TS 23.558 table 6.7.2-2) it has thirteen. It
 // moves an application when a phone or a server asks, not when it sees a phone leave (ADR-1059). It
 // registers itself at an Edge Configuration Server (nfs/ecs) when `ecs` is on. A phone is followed
 // at the NEF when it has subscribed to changes; for one discovery its place is only known when the
@@ -57,6 +57,7 @@
 #include "TS24558_Eees_EASInformationProvisioning.hpp"
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "TS29558_Eees_ACRManagementEvent.hpp"
+#include "TS29558_Eees_ACRParameterInformation.hpp"
 #include "TS29558_Eees_ACRStatusUpdate.hpp"
 #include "TS29558_Eees_AppClientInformation.hpp"
 #include "TS29558_Eees_CommonEASAnnouncement.hpp"
@@ -69,6 +70,7 @@
 #include "charging.hpp"
 #include "client_news.hpp"
 #include "clients.hpp"
+#include "cloud_servers.hpp"
 #include "contexts.hpp"
 #include "declarations.hpp"
 #include "discovery.hpp"
@@ -121,6 +123,7 @@ constexpr const char* kMoves = "/eees-appctxtreloc/v1";
 constexpr const char* kPhoneEvents = "/eees-acrevents/v1/subscriptions";
 constexpr const char* kServerEvents = "/eees-acrmgntevent/v1/subscriptions";
 constexpr const char* kMoveStatus = "/eees-acrstatus-update/v1/request-acrupdate";
+constexpr const char* kMoveDetails = "/eees-acr-param/v1/send-acrparamsinfo";
 constexpr const char* kWatches = "/eees-easdiscovery/v1/subscriptions";
 constexpr const char* kCallback = "/ees-callback/v1/monitoring";
 
@@ -287,6 +290,15 @@ int main() {
         spdlog::critical("ees: the setting peer_ees cannot be used: {}", peers.error());
         return 1;
     }
+    auto in_the_cloud = ees::parse_cloud_servers(nf_config::require<json>(config, "cloud_servers"));
+    if (!in_the_cloud.has_value()) {
+        spdlog::critical("ees: the setting cloud_servers cannot be used: {}", in_the_cloud.error());
+        return 1;
+    }
+    if (!in_the_cloud->empty() && ecs_settings->profile.value("eesId", "").empty()) {
+        spdlog::critical("ees: cloud_servers need the name of this server, ecs.profile.eesId");
+        return 1;
+    }
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
         "ees",
         nf_config::require<std::string>(config, "advertised_ipv4", "EES_ADVERTISED_IPV4"),
@@ -315,6 +327,7 @@ int main() {
     std::unique_ptr<ue_tracking::Resources> subscriptions;
     std::unique_ptr<ees::Watches> watches;
     std::unique_ptr<ees::Contexts> contexts;
+    std::unique_ptr<ees::CloudServers> cloud_servers;
     std::unique_ptr<ue_tracking::Resources> phone_events;
     std::unique_ptr<ue_tracking::Resources> server_events;
     std::unique_ptr<ees::Moves> moves;
@@ -340,6 +353,13 @@ int main() {
                                                    nrf_base,
                                                    instance_id,
                                                    ees_tls());
+        cloud_servers = std::make_unique<ees::CloudServers>(
+            std::move(*in_the_cloud),
+            json{{"seleEesId", ecs_settings->profile.value("eesId", "")},
+                 {"seleEndpoint", {{"uri", self_base}}}},
+            nrf_base,
+            instance_id,
+            ees_tls());
         bindings = std::make_unique<ue_tracking::Resources>(*state.map("bindings"), most);
         if (ecs_settings->enabled) {
             common_servers = std::make_unique<ees::CommonServers>(
@@ -1171,7 +1191,29 @@ int main() {
         if (request.contains("acId")) {
             out["acId"] = request.at("acId");
         }
+        if (request.contains("acrParams") && out.at("actStatus") == "ACT_START") {
+            out["acrParams"] = request.at("acrParams"); // TS 23.558 8.6.3.2.3, step 2
+        }
         return out;
+    };
+    // Until when a phone is expected at its next place. Why that cannot be used; nothing: it can.
+    const auto details_error = [](const json& request) -> std::optional<std::string> {
+        const auto until = request.value("/acrParams/predictExpTime"_json_pointer, "");
+        return until.empty() || sbi_core::parse_rfc3339(until).has_value()
+                   ? std::nullopt
+                   : std::optional<std::string>("predictExpTime is not a time");
+    };
+
+    // An application that goes to the cloud: its server there hears which EES the phone had.
+    const auto tell_cloud = [&](const json& end_point, const json& phones, std::string ac_id) {
+        const auto* const there = cloud_servers->find(end_point);
+        if (there != nullptr) {
+            moves->later([&, there, phones, ac_id = std::move(ac_id)] {
+                for (const auto& phone : phones) {
+                    cloud_servers->tell(*there, phone.get<std::string>(), ac_id);
+                }
+            });
+        }
     };
 
     // The context of a client goes to the next EES with its application.
@@ -1290,6 +1332,9 @@ int main() {
                     wrong(std::string(name) + " is not supported", "OPTIONAL_IE_INCORRECT"));
             }
         }
+        if (const auto error = details_error(request)) {
+            return counted("start move", wrong(*error, "OPTIONAL_IE_INCORRECT"));
+        }
         const bool start = request.value("easNotifInd", false);
         const bool cancel = request.value("prevEasNotifInd", false);
         if (((start || cancel) && !request.contains("sEasEndpoint")) ||
@@ -1358,10 +1403,80 @@ int main() {
                 }
             });
         }
+        tell_cloud(request.at("tEasEndpoint"),
+                   json::array({request.at("ueId")}),
+                   request.value("acId", ""));
+        // The details go to the next server too, TS 23.558 8.8.2.4 step 4b: after the context, by
+        // which the next EES knows the phone.
+        if (!request.value("acrParams", json::object()).empty()) {
+            if (target.has_value()) {
+                if (request.contains("sEasEndpoint")) {
+                    moves->tell_server(target->owner,
+                                       target->profile.at("easId"),
+                                       started_or_stopped(request, "sEasEndpoint", "ACT_START"));
+                }
+            } else if (to.empty() || to == here || !request.contains("acId")) {
+                spdlog::info("ees: the next server does not hear the details of a move: {}",
+                             request.contains("acId") ? "tEesId is not said" : "acId is not said");
+            } else {
+                moves->later([&,
+                              to,
+                              details = json{{"eecId", request.at("requestorId")},
+                                             {"acId", request.at("acId")},
+                                             {"sAsEndPoint", request.at("sEasEndpoint")},
+                                             {"tAsEndPoint", request.at("tEasEndpoint")},
+                                             {"acrParams", request.at("acrParams")}}] {
+                    contexts->send_details(to, details);
+                });
+            }
+        }
         charging.after(event, 204);
         Response done;
         done.status = 204;
         return counted("start move", std::move(done));
+    });
+    // Eees_ACRParameterInformation_Request, TS 29.558 5.13.2.2: an application is coming here, and
+    // its server hears the details of that (TS 23.558 8.8.3.9). TS 32.257 names no charging for it.
+    server.add_route("POST", kMoveDetails, [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ACRParamsInfo>(req, no);
+        if (!body.has_value()) {
+            return counted("take details of move", no);
+        }
+        const json info = *body;
+        if (ees::peer_of(contexts->peers(),
+                         info.at("requestorId").get<std::string>(),
+                         req.token_sub) == nullptr) {
+            return counted("take details of move", no_peer());
+        }
+        if (const auto error = details_error(info)) {
+            return counted("take details of move", wrong(*error, "MANDATORY_IE_INCORRECT"));
+        }
+        const auto target = server_at(info, "tAsEndPoint");
+        if (!target.has_value()) {
+            return counted(
+                "take details of move",
+                problem_response(
+                    404, "Not Found", "the target server is not here", "RESOURCE_NOT_FOUND"));
+        }
+        json report{{"event", "ACT_START_STOP"},
+                    {"timeStamp", sbi_core::format_rfc3339(Clock::now())},
+                    {"easEndPoint", info.at("sAsEndPoint")},
+                    {"actStatus", "ACT_START"},
+                    {"acrParams", info.at("acrParams")},
+                    {"acId", info.at("acId")}};
+        // The request names the client. Its phone is known when its context came before.
+        for (const auto& [id, stored] : clients->all()) {
+            const auto client = ees::client_of(stored);
+            if (!client.over(Clock::now()) && client.content.at("eecId") == info.at("eecId") &&
+                client.content.contains("ueId")) {
+                report["ueId"] = {{"gpsi", client.content.at("ueId")}};
+            }
+        }
+        moves->tell_server(target->owner, target->profile.at("easId"), report);
+        Response done;
+        done.status = 204;
+        return counted("take details of move", std::move(done));
     });
     // Eees_AppContextRelocation_SelectedTargetEAS_Declare, TS 29.558 5.9.2.2: a server has chosen
     // the next one for a phone.
@@ -1399,6 +1514,7 @@ int main() {
                                .event = "TARGET_INFORMATION",
                                .content = {{"trgtInfo", {{"trgetEASInfo", found}}}}});
         }
+        tell_cloud(request.at("tEasEndpoint"), phones, request.value("acId", ""));
         Response done;
         done.status = 204;
         return counted("declare target", std::move(done));
@@ -2764,6 +2880,7 @@ int main() {
               sbi_core::nrf::service_entry("eees-acrmgntevent", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(
                   "eees-acrstatus-update", "v1", "1.2.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry("eees-acr-param", "v1", "1.0.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-uelocation", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry("eees-ueidentifier", "v1", "1.2.0", profile_ipv4, port),
               sbi_core::nrf::service_entry(

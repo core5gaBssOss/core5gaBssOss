@@ -24,7 +24,7 @@
 <tr>
 <td align="right"><b>Standards</b></td>
 <td>
-  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-255%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 255 of 472"></a>
+  <a href="docs/R19_COMPLETENESS.md"><img src="https://img.shields.io/badge/REL--19%20API%20files%20in%20use-257%20of%20472-FF6B00.svg" alt="REL-19 API files in use: 257 of 472"></a>
   <a href="docs/REFERENCE_POINTS.md"><img src="https://img.shields.io/badge/reference%20points%20N0--N100-84%20built%20%7C%200%20one%20side%20of%2084-FF6B00.svg" alt="Reference points N0-N100: 84 built, 0 one side, of 84"></a>
   <a href="nfs"><img src="https://img.shields.io/badge/network%20functions-57-FF6B00.svg" alt="Network functions: 57"></a>
   <a href="docs/SECURITY_COMPLIANCE.md"><img src="https://img.shields.io/badge/SBI-HTTP%2F2%20%7C%20TLS%201.3%20%7C%20mTLS%20%7C%20OAuth2-FF6B00.svg" alt="SBI: HTTP/2, TLS 1.3, mTLS, OAuth2"></a>

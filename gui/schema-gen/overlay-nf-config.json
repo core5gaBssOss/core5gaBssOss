@@ -6529,6 +6529,41 @@
     }
    }
   },
+  "cloud_servers": {
+   "source": "nfs/ees/src/cloud_servers.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Servers in the cloud that applications go to when no edge site has one",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "eas_id",
+      "base_url"
+     ],
+     "properties": {
+      "eas_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "ID of the application (EAS ID)"
+      },
+      "uri": {
+       "type": "string",
+       "title": "Its address for phones, as a URI (this or the name below)"
+      },
+      "fqdn": {
+       "type": "string",
+       "title": "Its address for phones, as a name"
+      },
+      "base_url": {
+       "type": "string",
+       "pattern": "^https://[^/ ]+(/[^ ]*)?$",
+       "title": "Where it hears which edge server a phone had"
+      }
+     }
+    }
+   }
+  },
   "peer_ees": {
    "source": "nfs/ees/src/contexts.cpp",
    "schema": {

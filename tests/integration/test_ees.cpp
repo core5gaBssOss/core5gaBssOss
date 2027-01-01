@@ -30,6 +30,7 @@
 #include "charging.hpp"
 #include "client_news.hpp"
 #include "clients.hpp"
+#include "cloud_servers.hpp"
 #include "contexts.hpp"
 #include "declarations.hpp"
 #include "discovery.hpp"
@@ -938,6 +939,22 @@ protected:
             }
             return resp;
         });
+        bss_server_.add_route(
+            "POST", "/eees-acr-param/v1/send-acrparamsinfo", [this](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                details_ = json::parse(req.body);
+                http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
+        bss_server_.add_route(
+            "POST", "/ecas-selected-ees/v1/declare", [this](const http2::Request& req) {
+                const std::lock_guard lock(mutex_);
+                to_cloud_.push_back(json::parse(req.body));
+                http2::Response resp;
+                resp.status = 204;
+                return resp;
+            });
         bss_server_.add_route("POST", "/server", [this](const http2::Request& req) {
             const std::lock_guard lock(mutex_);
             told_server_.push_back(json::parse(req.body));
@@ -1021,7 +1038,13 @@ protected:
     std::mutex mutex_;
     json theirs_; // the EECContext at another EES
     std::string asked_context_;
-    json pushed_; // EECContextPush
+    json pushed_;                // EECContextPush
+    json details_;               // ACRParamsInfo
+    std::vector<json> to_cloud_; // SelEESDecInfo
+    std::vector<json> to_cloud() {
+        const std::lock_guard lock(mutex_);
+        return to_cloud_;
+    }
     std::string asked_sites_;
     json ordered_;                    // AsSessionWithQoSSubscription
     std::map<std::string, json> led_; // subscriptions to TrafficInfluence, by their ID
@@ -1510,6 +1533,159 @@ TEST_F(Ees, AnApplicationMovesToAnotherSiteWhileItIsUsed) {
     EXPECT_EQ(call("DELETE", path_of(complete)).status, 204);
     EXPECT_TRUE(settles_at(5))
         << "a registration, a subscription of the server, a move and two reports of it";
+}
+
+// TS 23.558 8.8.3.9: both servers hear until when the phone is expected at its next place.
+TEST_F(Ees, TheNextServerHearsTheDetailsOfAMove) {
+    constexpr const char* kDetails = "/eees-acr-param/v1/send-acrparamsinfo";
+    constexpr const char* kUe = "msisdn-99970000101";
+    const json until{{"predictExpTime", "2099-01-01T00:00:00Z"}};
+    const json far{{"fqdn", "far.example.com"}};
+    start([this](json& cfg) {
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["peer_ees"] = {{{"ees_id", "ees-far"},
+                            {"base_url", outside()},
+                            {"caller", std::string(nf_test::kTestAfInstanceId)}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    ASSERT_EQ(call("POST",
+                   "/eees-acrmgntevent/v1/subscriptions",
+                   {{"easId", "game.example.com"},
+                    {"eventSubscs", {{{"event", "ACT_START_STOP"}}}},
+                    {"notificationDestination", outside() + "/server"}})
+                  .status,
+              201);
+    const auto client =
+        call("POST",
+             kClients,
+             {{"eecId", "phone-1"}, {"ueId", kUe}, {"acProfs", {{{"acId", "game-client"}}}}});
+    ASSERT_EQ(client.status, 201) << client.body;
+
+    // An application leaves: the next EES gets the details after the context.
+    json move{{"requestorId", "phone-1"},
+              {"ueId", kUe},
+              {"acId", "game-client"},
+              {"sEasEndpoint", kGame["endPt"]},
+              {"tEasEndpoint", far},
+              {"easNotifInd", true},
+              {"acrParams", {{"predictExpTime", "soon"}}},
+              {"eecCtxtReloc",
+               {{"eecCtxtId", json::parse(client.body)["eecCntxId"]}, {"tEesId", "ees-far"}}}};
+    EXPECT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 400);
+    move["acrParams"] = until;
+    ASSERT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 204);
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const std::lock_guard lock(mutex_);
+            return details_.is_object();
+        },
+        10s));
+    {
+        const std::lock_guard lock(mutex_);
+        EXPECT_TRUE(pushed_.is_object()) << "by its context the next EES knows the phone";
+        EXPECT_EQ(details_,
+                  (json{{"requestorId", "ees-here"},
+                        {"eecId", "phone-1"},
+                        {"acId", "game-client"},
+                        {"sAsEndPoint", kGame["endPt"]},
+                        {"tAsEndPoint", far},
+                        {"acrParams", until}}));
+    }
+    ASSERT_EQ(told_server().size(), 1);
+    EXPECT_EQ(told_server()[0]["eventReports"][0]["acrParams"], until);
+
+    // An application comes here: its server hears them.
+    json coming{{"requestorId", "ees-far"},
+                {"eecId", "phone-1"},
+                {"acId", "game-client"},
+                {"sAsEndPoint", far},
+                {"tAsEndPoint", kGame["endPt"]},
+                {"acrParams", until}};
+    EXPECT_EQ(call("POST", kDetails, coming, "").status, 401);
+    EXPECT_EQ(call("POST", kDetails, coming, other).status, 403);
+    coming["tAsEndPoint"] = far;
+    EXPECT_EQ(call("POST", kDetails, coming).status, 404);
+    coming["tAsEndPoint"] = kGame["endPt"];
+    coming["acrParams"]["predictExpTime"] = "soon";
+    EXPECT_EQ(call("POST", kDetails, coming).status, 400);
+    coming["acrParams"] = until;
+    ASSERT_EQ(call("POST", kDetails, coming).status, 204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 2; }, 10s));
+    const auto hears = told_server()[1]["eventReports"][0];
+    EXPECT_EQ(hears["actStatus"], "ACT_START");
+    EXPECT_EQ(hears["easEndPoint"], far);
+    EXPECT_EQ(hears["acrParams"], until);
+    EXPECT_EQ(hears["ueId"]["gpsi"], kUe);
+
+    // Both servers are at this site.
+    auto second = kGame;
+    second["endPt"] = {{"fqdn", "second.example.com"}};
+    ASSERT_EQ(add(second).status, 201);
+    move["tEasEndpoint"] = second["endPt"];
+    move.erase("eecCtxtReloc");
+    ASSERT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return told_server().size() == 4; }, 10s));
+    EXPECT_EQ(told_server()[3]["eventReports"][0]["easEndPoint"], kGame["endPt"]);
+}
+
+// TS 23.558 8.8.3.10: no edge site has a server, and the application goes to the cloud.
+TEST_F(Ees, TheServerInTheCloudHearsWhichEesAPhoneHad) {
+    constexpr const char* kUe = "msisdn-99970000101";
+    const json cloud{{"fqdn", "cloud.example.com"}};
+    start([this](json& cfg) {
+        cfg["ecs"]["profile"]["eesId"] = "ees-here";
+        cfg["cloud_servers"] = {{{"eas_id", "game.example.com"},
+                                 {"fqdn", "cloud.example.com"},
+                                 {"base_url", outside()}}};
+    });
+    ASSERT_EQ(add(kGame).status, 201);
+    json move{{"requestorId", "phone-1"},
+              {"ueId", kUe},
+              {"acId", "game-client"},
+              {"sEasEndpoint", kGame["endPt"]},
+              {"tEasEndpoint", {{"fqdn", "far.example.com"}}},
+              {"easNotifInd", true}};
+    ASSERT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 204);
+    move["tEasEndpoint"] = cloud;
+    ASSERT_EQ(call("POST", "/eees-appctxtreloc/v1/initiate", move).status, 204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !to_cloud().empty(); }, 10s));
+    json expected{{"ueId", kUe},
+                  {"seleEesId", "ees-here"},
+                  {"seleEndpoint", {{"uri", kBase}}},
+                  {"easId", "game.example.com"},
+                  {"acId", "game-client"}};
+    EXPECT_EQ(to_cloud()[0], expected) << "and nothing of the move to another edge site";
+
+    // The server itself sends two phones there.
+    ASSERT_EQ(call("POST",
+                   "/eees-appctxtreloc/v1/declare",
+                   {{"requestorId", "game.example.com"},
+                    {"ueId", kUe},
+                    {"appGrpUeIds", {kUe, "msisdn-99970000102"}},
+                    {"tEasId", "game.example.com"},
+                    {"tEasEndpoint", cloud}})
+                  .status,
+              204);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return to_cloud().size() == 3; }, 10s));
+    expected.erase("acId");
+    EXPECT_EQ(to_cloud()[1], expected);
+    EXPECT_EQ(to_cloud()[2]["ueId"], "msisdn-99970000102");
+}
+
+TEST(EesCloud, SettingsThatCannotWorkAreRefused) {
+    const json good{{"eas_id", "game"}, {"fqdn", "a.example.com"}, {"base_url", "https://a"}};
+    const auto with = [&](const json& change) {
+        auto one = good;
+        one.merge_patch(change);
+        return ees::parse_cloud_servers(json::array({one})).has_value();
+    };
+    EXPECT_TRUE(with(json::object()));
+    EXPECT_TRUE(with({{"fqdn", ""}, {"uri", "https://a/game"}}));
+    EXPECT_FALSE(with({{"uri", "https://a/game"}})) << "one address";
+    EXPECT_FALSE(with({{"fqdn", nullptr}}));
+    EXPECT_FALSE(with({{"eas_id", ""}}));
+    EXPECT_FALSE(with({{"base_url", "http://a"}}));
+    EXPECT_FALSE(ees::parse_cloud_servers(json::array({good, good})).has_value());
 }
 
 // TS 23.558 8.8.2.5: the EES finds the next site and moves the application.

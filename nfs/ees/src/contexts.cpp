@@ -147,7 +147,8 @@ Contexts::Contexts(std::vector<Peer> peers,
       token_(client_, nrf_base + "/oauth2/token", instance_id, "eees-eeccontextreloc", "AF"),
       sites_token_(
           client_, nrf_base + "/oauth2/token", instance_id, "eecs-targeteesdiscovery", "AF"),
-      servers_token_(client_, nrf_base + "/oauth2/token", instance_id, "eees-easdiscovery", "AF") {
+      servers_token_(client_, nrf_base + "/oauth2/token", instance_id, "eees-easdiscovery", "AF"),
+      details_token_(client_, nrf_base + "/oauth2/token", instance_id, "eees-acr-param", "AF") {
     client_.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(2)); // a phone waits
 }
 
@@ -188,6 +189,11 @@ std::optional<sbi_core::http2::ClientResponse> Contexts::call(const char* method
     req.url = peer->base_url + path;
     req.body = body;
     return send(std::move(req), token, "the EES " + ees_id);
+}
+
+void Contexts::send_details(const std::string& ees_id, json details) {
+    details["requestorId"] = own_ees_id_;
+    call("POST", ees_id, "/eees-acr-param/v1/send-acrparamsinfo", details.dump(), details_token_);
 }
 
 std::optional<Contexts::Next> Contexts::next_server(const std::string& ecs_base,

@@ -55,6 +55,10 @@ public:
                                        const nlohmann::json& context,
                                        const nlohmann::json& target_server);
 
+    // The details of a move (ACRParamsInfo without requestorId) for the EES where the application
+    // goes: Eees_ACRParameterInformation, TS 29.558 5.13, TS 23.558 8.8.3.9.
+    void send_details(const std::string& ees_id, nlohmann::json details);
+
     // The next server for a phone that leaves this site (TS 23.558 8.8.3.2): the ECS names the
     // sites of the application where the phone is, and the first of them that is a peer and has
     // such a server gives it.
@@ -82,6 +86,7 @@ private:
     sbi_core::OAuth2Client token_;
     sbi_core::OAuth2Client sites_token_;   // for the ECS
     sbi_core::OAuth2Client servers_token_; // for a peer's discovery
+    sbi_core::OAuth2Client details_token_; // for the details of a move
 };
 
 } // namespace ees

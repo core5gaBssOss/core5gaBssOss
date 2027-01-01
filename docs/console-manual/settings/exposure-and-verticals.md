@@ -197,7 +197,7 @@ Edge configuration server. 28 settings.
 
 ## EES
 
-Edge enabler server. 31 settings.
+Edge enabler server. 32 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -228,6 +228,7 @@ Edge enabler server. 31 settings.
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `cloud_servers` | Servers in the cloud that applications go to when no edge site has one | its own entry in the menu | list | `[]` |
 | `ecs` | Register this EES at an Edge Configuration Server, so that phones find it | its own entry in the menu | group | see the screen |
 | `peer_ees` | Other edge sites that phones come from and go to | its own entry in the menu | list | `[]` |
 | `providers` | Which API callers may register the servers of a provider; empty: not checked | its own entry in the menu | group | `{}` |

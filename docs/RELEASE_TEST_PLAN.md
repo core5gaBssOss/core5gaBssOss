@@ -161,6 +161,8 @@ nothing when nothing changes for it. The ECS is not charged; the discovery at th
 
 **Play together at two sites, new in v0.6.0** (ADR-1076): `ees_tests` `EesGroups.*` and `Ees.AGroupPlaysTogetherAlthoughItsPhonesAreAtTwoSites`. With two edge servers and no ECS: two phones of one group get the same server.
 
+**Details of a move, new in v0.6.0** (ADR-1077): `ees_tests` `Ees.TheNextServerHearsTheDetailsOfAMove`, `Ees.TheServerInTheCloudHearsWhichEesAPhoneHad` and `EesCloud.*`. With two edge servers: a phone starts a move with an expected time, and the next server hears it.
+
 **Know your players, new in v0.6.0** (ADR-1074): `ees_tests` `EesClientNews.*` and `Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt`. A server hears of phones with its application and of no other application; a provider that is not allowed gets nothing; the charges are checked to the cent.
 
 **Game boost from the game itself, new in v0.6.0** (ADR-1062): `ees_tests`. A server orders, changes and ends the quality; a change that the core refuses leaves what was there.

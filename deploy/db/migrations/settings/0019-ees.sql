@@ -25,6 +25,7 @@ CREATE TABLE ees.setting (
     state_name text,
     max_registrations bigint NOT NULL,
     peer_ees_set boolean NOT NULL DEFAULT false,
+    cloud_servers_set boolean NOT NULL DEFAULT false,
     location_providers_set boolean NOT NULL DEFAULT false,
     client_info_providers_set boolean NOT NULL DEFAULT false,
     influence_providers_set boolean NOT NULL DEFAULT false,
@@ -125,6 +126,16 @@ CREATE TABLE ees.peer_ees (
     ees_id text NOT NULL,
     base_url text NOT NULL,
     caller text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE ees.cloud_servers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES ees.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    eas_id text NOT NULL,
+    uri text,
+    fqdn text,
+    base_url text NOT NULL,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE ees.location_providers (

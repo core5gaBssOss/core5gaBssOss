@@ -27,6 +27,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-1073](docs/decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md)).
 - **A group uses the same server although its phones are at two edge sites**, also without a configuration server
   ([ADR-1076](docs/decisions/ADR-1076-edge-sites-tell-each-other-the-common-server-of-a-group.md)).
+- **The next server of an application hears until when the phone is expected, and a server in the cloud which edge server it had**
+  ([ADR-1077](docs/decisions/ADR-1077-the-next-server-of-an-application-hears-the-details-of-its.md)).
 - **An application server hears which phones have an application for it**, if the operator allows its provider; each
   message can have a price ([ADR-1074](docs/decisions/ADR-1074-an-application-server-hears-which-phones-have-an.md)).
 - **An application server orders the quality of a connection** at its edge site; each order can have a price
