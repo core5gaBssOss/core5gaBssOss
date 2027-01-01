@@ -22,7 +22,7 @@ that rest off before the session ended. With grants of 100 MB a phone was slowed
   settlement never takes more than was held, and two flows of one rating group on one UPF look like one to the CHF, so it could charge
   too little. The SMF has to tell them apart first.
 - With two such flows the counter can be wrong by up to a grant for each report, until the session ends.
-- A limit still comes up to one grant early.
+- A limit still comes up to one grant early, for each open session of the customer. Update 2027-01-01: a phone with an idle IMS session next to its data session was slowed down at 0.80, 1.84 and 2.80 GB in place of 1, 2 and 3 GB (v0.5.0 on the test machine, grants of 1 EUR at 10 EUR per GB). What was charged was right.
 - CAP reports no usage before the end of a call, so there the counter works as before.
 
 **Verified (2026-12-28).** `N28SpendingCounters.WhatIsLeftOfAGrantIsNotSpent` runs the real NRF, CHF and PCF through five requests of a session in both
