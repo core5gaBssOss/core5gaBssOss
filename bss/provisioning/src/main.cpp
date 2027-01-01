@@ -528,8 +528,14 @@ int main() {
                 return;
             }
             try {
-                if (const auto ended = store.end_expired_products(); ended > 0) {
-                    spdlog::info("provisioning: {} bought product(s) ended", ended);
+                // ADR-1072: many can end at the same moment, such as at the start of a month.
+                std::size_t ended = 1;
+                while (ended > 0 && !stop.stop_requested()) {
+                    ended = store.end_expired_products();
+                    if (ended > 0) {
+                        spdlog::info("provisioning: {} step(s) for products whose time is over",
+                                     ended);
+                    }
                 }
                 if (const auto ended = store.end_purses(); ended > 0) { // ADR-1002
                     spdlog::info("provisioning: {} purse(s) ended", ended);
