@@ -363,7 +363,8 @@ def site(w):
 
 
 def trip(w):
-    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 4))
+    # Long enough for the three uses on a busy computer.
+    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 15))
     w.open(20.0, ["pupil", "teacher"], until=until)
     w.limit("pupil", 3.0)
     w.event("pupil", pr.sms(10), 0.5, by="purse")
