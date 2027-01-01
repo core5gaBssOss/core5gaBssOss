@@ -14,6 +14,8 @@ from one place, but it had no end, and nobody got the rest back. A fault was fou
   come and go with `POST .../members`.
 - **A session stays with the balance that holds its money.** The balance management finds it by the charging data reference. This repairs the fault for every shared balance.
 
+**Update 2027-01-01 (v0.5.0).** Between the end of a purse and the next check of the provisioning the balance management still named the purse as the balance of its members, and then refused them although they had money of their own. Found by the load run on the test machine (15 of 200 plays of "Class trip purse"). An ended or closing purse is no longer named. A session that began on it stays there.
+
 **Limits.** Whoever may call the provisioning may confirm for a party: the parties have no login of their own here. A session that runs when the purse ends gets no more units, and its next session is paid by the member. A purse holds money
 only, in the currency of its owner. A purse cannot pay for another purse.
 
