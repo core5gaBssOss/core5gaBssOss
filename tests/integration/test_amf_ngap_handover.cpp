@@ -36,6 +36,7 @@
 #include <memory>
 #include <mutex>
 #include <netinet/in.h>
+#include <set>
 #include <string>
 #include <sys/socket.h>
 #include <thread>
@@ -2857,6 +2858,26 @@ protected:
 
     virtual void identity_of_second_amf(json& config) { config["amf_set_id"] = 1; }
 
+    static std::set<std::string> registered_amfs() {
+        sbi_core::http2::Client client(sbi_core::http2::TlsConfig{
+            .cert_path = CERTS_DIR "/af/cert.pem",
+            .key_path = CERTS_DIR "/af/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+        });
+        nf_test::attach_test_tokens(client);
+        sbi_core::http2::ClientRequest ask;
+        ask.method = "GET";
+        ask.url = "https://127.0.0.1:7777/nnrf-disc/v1/nf-instances?target-nf-type=AMF"
+                  "&requester-nf-type=AF";
+        std::set<std::string> ids;
+        if (const auto got = client.send(ask); got.has_value() && got->status == 200) {
+            for (const auto& one : json::parse(got->body).value("nfInstances", json::array())) {
+                ids.insert(one.at("nfInstanceId").get<std::string>());
+            }
+        }
+        return ids;
+    }
+
     void start_second_amf() {
         const auto path = std::filesystem::path(::testing::TempDir()) / "adr0903_amf.json";
         std::ifstream in(CONFIG_DIR "/amf.json");
@@ -2875,6 +2896,7 @@ protected:
         ::setenv("AMF_REDIS_URL", (server + "/1").c_str(), 1);
         std::ofstream(path) << config.dump();
         ::setenv("AMF_CONFIG_FILE", path.c_str(), 1);
+        const auto before = registered_amfs();
         second_amf.emplace(AMF_PATH);
         ::unsetenv("AMF_CONFIG_FILE");
         if (given) {
@@ -2883,6 +2905,14 @@ protected:
             ::unsetenv("AMF_REDIS_URL");
         }
         ASSERT_TRUE(nf_test::wait_tcp_listening(7978));
+        // It serves gNBs before the NRF knows it, and a UE that comes that early is sent away: it
+        // cannot ask for the UE's old AMF yet.
+        ASSERT_TRUE(wait([&] {
+            const auto now = registered_amfs();
+            return std::any_of(now.begin(), now.end(), [&](const std::string& id) {
+                return !before.contains(id);
+            });
+        })) << "the second AMF did not register at the NRF";
         ASSERT_TRUE(wait([this] { return second_gnb.connect(kSecondAmfAddress, kAmfNgapPort); }));
         ASSERT_TRUE(second_gnb.ng_setup(kTargetGnbId));
     }
