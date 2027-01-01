@@ -24,7 +24,7 @@ PURSES = sb.ORDERS.replace("customerOrder", "purse")
 LIMITS = sb.ORDERS.replace("customerOrder", "companyLimit")
 FACTS = rs.CHF + "/chf-admin/v1/facts/"
 START = 100.0
-CLOCK = 0.12  # a part of a time is measured here and in the CHF, so it may differ by this
+CLOCK = 0.005  # seconds that the clocks here and at the CHF, on one computer, may differ
 p, gb = pr.p, pr.gb
 V, D, T, L, A, N, E, S, M, W = (pr.CONNECTED, pr.DRONE_TRAFFIC, pr.TAGS, pr.PARTNERS, pr.ANALYTICS, pr.NEARBY, pr.EDGE, pr.SMS,
                                 pr.MMS, pr.VONR)
@@ -74,6 +74,14 @@ def http(method, url, body=None, bearer=None, key=None):
     return status, where.strip(), text
 
 
+def first_part(start, change, end):
+    """The least and the most that the time before the change can be of the whole. The CHF takes the moment of each while it
+    answers, so it lies between sending the request and having the answer."""
+    def part(s, c, e):
+        return min(1.0, max(0.0, (c - s) / max(e - s, 1e-9)))
+    return (part(start[1] + CLOCK, change[0] - CLOCK, end[1] + CLOCK), part(start[0] - CLOCK, change[1] + CLOCK, end[0] - CLOCK))
+
+
 class Play:
     """One product for one segment. `people`: {role: product or None}, each with a prepaid balance of its own."""
 
@@ -87,6 +95,7 @@ class Play:
         self.charges = []  # [role, rating group, EUR, slack]
         self.purse = "purse-%d" % first_imsi
         self.fault = False
+        self.times = []  # of part_of_time, to explain a difference
 
     def call(self, method, url, body, want, chf=False, key=None):
         scope = "chf-admin" if "/chf-admin/" in url else "nchf-convergedcharging"
@@ -130,6 +139,7 @@ class Play:
 
     def begin(self, role, act):
         where, text = self.call("POST", rs.SESSIONS, act[2](self.who[role], 1), "201", chf=True)
+        self.created = time.time()
         for n in range(2, act[3] + 1):
             if any("grantedUnit" not in unit for unit in json.loads(text)["multipleUnitInformation"]):
                 raise Wrong("nothing was granted: " + text)
@@ -150,7 +160,7 @@ class Play:
         self.fact(about, fact, values[0])
         began = time.time()
         session = self.begin(role, act)
-        started = time.time()
+        created = self.created  # the CHF counts from the first request on, not from an update
         time.sleep(1)
         changing = time.time()
         self.fact(about, fact, values[1])
@@ -160,9 +170,11 @@ class Play:
         where, _, _ = session
         self.call("POST", where + "/release", act[2](self.who[role], act[3]), "204", chf=True)
         ended = time.time()
-        first = ((changing + changed) - (began + started)) / ((ending + ended) - (began + started))
-        cost = eur * (first * charged[0] + (1 - first) * charged[1])
-        self.paid(role, act[1], cost, slack=eur * CLOCK)
+        low, high = first_part((began, created), (changing, changed), (ending, ended))
+        costs = [eur * (first * charged[0] + (1 - first) * charged[1]) for first in (low, high)]
+        cost = sum(costs) / 2
+        self.paid(role, act[1], cost, slack=abs(costs[1] - costs[0]) / 2 * self.factor)
+        self.times.append([began, created, changing, changed, ending, ended])
         return cost
 
     def open(self, amount, members, **more):
@@ -745,7 +757,7 @@ def cmd_run(args):
     faults = [fault for fault in in_threads(one, plays, args.threads) if fault]
     with open(args.state, "w") as f:
         json.dump([{"name": x.name, "segment": x.segment, "who": x.who, "money": x.money, "slack": x.slack, "charges": x.charges,
-                    "purse": x.purse, "fault": x.fault} for x in plays], f)
+                    "purse": x.purse, "fault": x.fault, "times": x.times} for x in plays], f)
     print("\n".join(faults[:40]))
     print("%d plays, %d stopped" % (len(plays), len(faults)))
     return 1 if faults else 0
@@ -771,7 +783,8 @@ def cmd_check(args):
             got = sorted(x for x in charged[supi] if x[1] > 0)
             count += len(want)
             if len(got) != len(want) or any(a[0] != b[0] or abs(a[1] - b[1]) > pr.TOLERANCE + b[2] for a, b in zip(got, want)):
-                faults.append("%s was charged %s, expected %s" % (role, got, [w[:2] for w in want]))
+                faults.append("%s was charged %s, expected %s%s" % (role, got, [[round(x, 6) for x in w] for w in want],
+                                                                    ", times %s" % play["times"] if play.get("times") else ""))
             remaining, reserved = have.get(supi, (float("nan"), 0.0))
             if not (abs(remaining - play["money"][role]) <= 2 * pr.TOLERANCE + play["slack"][role] and abs(reserved) <= pr.TOLERANCE):
                 faults.append("%s has %.6f and %.6f held, expected %.6f" % (role, remaining, reserved, play["money"][role]))
@@ -780,6 +793,9 @@ def cmd_check(args):
         good[play["name"]] += not faults
         wrong += ["WRONG %s, %s: %s" % (play["name"], play["segment"].lower(), fault) for fault in faults]
     times = len(plays) // len(IDEAS)
+    wide = collections.Counter(x["name"] for x in plays for _, _, eur, slack in x["charges"] if slack > 0.1 * max(eur, 0.1))
+    if wide:
+        print("slow answers, so checked only within more than 10 percent: " + ", ".join("%s %d" % x for x in sorted(wide.items())))
     for n, (name, _, _) in enumerate(IDEAS, 1):
         print("%s %2d %s" % ("ok   " if good[name] == times else "WRONG", n, name))
     print("\n".join(wrong[:40]))
