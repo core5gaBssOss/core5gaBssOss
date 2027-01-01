@@ -14,7 +14,7 @@
 
 **Not done.**
 
-- `Eees_EELManagedACR`: the EES does not carry the data of an application.
+- **`Eees_EELManagedACR` is deferred and not part of v0.6.0** (decided by the user, 2027-01-01). The EES would have to store the data of an application and copy it to the next site. TS 23.558 8.8.3.6.2.2 leaves that copying "up to implementation and outside the scope", and no API file has that copying. Applications move when the phone or the server starts it.
 - A change of a move that runs (`acrModificationParams`) is refused, as before.
 - The EES does not wait for the answer of the next server, which could refuse a planned move (TS 23.558 8.8.3.9 step 4).
 - Without the ID of the application's client or of the next EES in the request of the phone, a partner site is not told. The log says so.
