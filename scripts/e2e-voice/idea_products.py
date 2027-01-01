@@ -3,9 +3,12 @@
 
   idea_products.py run   --first-imsi N --first-msisdn N --state state.json
   idea_products.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
+  idea_products.py bills --state state.json --period-start S --period-end S
 
-Each product is played for a consumer and for an enterprise, who pays half, with --times more than once. Its amounts are worked out by hand.
-`run` stops at a wrong answer; `check` compares every charge and every balance. What another part of the network would tell the
+Each product is played for a consumer and for an enterprise, who pays half, with --times more than once,
+every second time with postpaid people. Its amounts are worked out by hand.
+`run` stops at a wrong answer; `check` compares every charge and every balance; `bills`
+compares the bill of every postpaid person. What another part of the network would tell the
 CHF (a car moves, a drone arrived, a slice is busy) is told by this script here: that part is simulated.
 """
 import argparse
@@ -83,7 +86,10 @@ def first_part(start, change, end):
 
 
 class Play:
-    """One product for one segment. `people`: {role: product or None}, each with a prepaid balance of its own."""
+    """One product for one segment. `people`: {role: product or None}, each with a balance of its own. With `postpaid`
+    that balance stays as it is: what a person pays for the own use goes on the bill, and is checked by the charges."""
+
+    postpaid = False
 
     def __init__(self, name, segment, people, script, first_imsi):
         self.name, self.segment, self.script, self.factor = name, segment, script, pr.FACTOR[segment]
@@ -92,6 +98,7 @@ class Play:
             self.who[role] = "imsi-%015d" % (first_imsi + i)
         self.money = dict.fromkeys(people, START)  # what each balance has to be at the end
         self.slack = dict.fromkeys(people, 0.0)
+        self.billed = dict.fromkeys(people, 0.0)  # of a postpaid person: EUR on the own bill
         self.charges = []  # [role, rating group, EUR, slack]
         self.purse = "purse-%d" % first_imsi
         self.fault = False
@@ -108,9 +115,18 @@ class Play:
         """`by`: the role whose balance pays, "purse", or the user."""
         eur *= self.factor
         self.charges.append([role, group, eur, slack])
-        if by != "purse":
+        if by != "purse" and not (self.postpaid and by in (None, role)):
             self.money[by or role] -= eur
             self.slack[by or role] += slack
+        elif by != "purse":
+            self.billed[role] += eur
+            self.slack[role] += slack
+
+    def bought(self, role, eur):
+        if self.postpaid:
+            self.billed[role] += eur * self.factor
+        else:
+            self.gets(role, -eur)
 
     def gets(self, role, eur, slack=0.0):
         self.money[role] += eur * self.factor
@@ -499,7 +515,7 @@ def cheapest_door(w):
     """Two products; the session takes the one that is cheaper where it is."""
     w.call("POST", pr.CHANGES, {"idempotencyKey": "second-" + w.who["user"], "supi": w.who["user"], "action": "buy",
                                 "productOfferingId": w.ids["travel door"]}, "200")
-    w.gets("user", -1.0)
+    w.bought("user", 1.0)
     time.sleep(1)
     w.use("user", vol(500), 0.5)
     w.use("user", vol(500, serving=pr.PARTNER), 1.0)
@@ -732,18 +748,19 @@ def each_offering(plays, threads):
 
 def cmd_run(args):
     plays, number, orders = plays_of(args.first_imsi, args.times), args.first_msisdn, {}
-    for play, ids in zip(plays, each_offering(plays, args.threads)):
-        play.ids, play.msisdn = ids, {}
+    for n, (play, ids) in enumerate(zip(plays, each_offering(plays, args.threads))):
+        play.ids, play.msisdn, play.postpaid = ids, {}, n // (2 * len(IDEAS)) % 2 == 1  # every second time
         for role, supi in play.who.items():
             play.msisdn[role] = str(number)
             orders[supi] = (sb.ORDERS, {
                 "idempotencyKey": "idea-" + supi, "supi": supi, "msisdn": str(number), "segment": play.segment,
-                "chargingMode": "PREPAID", "productOfferingId": ids[play.product[role]],
+                "chargingMode": "POSTPAID" if play.postpaid else "PREPAID", "productOfferingId": ids[play.product[role]],
                 "individual": {"givenName": "Idea", "familyName": role},
                 "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": START}, "sim": {"k": "0" * 32, "opc": "1" * 32}})
             number += 1
     pr.post_many(orders, "201", sb.curl_tls())
-    print("%d products, %d customers from %s on" % (len(IDEAS), len(orders), plays[0].who[next(iter(plays[0].who))]), flush=True)
+    print("%d products, %d customers, %d of them postpaid, from %s on" % (
+        len(IDEAS), len(orders), sum(len(x.who) for x in plays if x.postpaid), plays[0].who[next(iter(plays[0].who))]), flush=True)
     time.sleep(args.wait)
     rs.token()
 
@@ -757,7 +774,8 @@ def cmd_run(args):
     faults = [fault for fault in in_threads(one, plays, args.threads) if fault]
     with open(args.state, "w") as f:
         json.dump([{"name": x.name, "segment": x.segment, "who": x.who, "money": x.money, "slack": x.slack, "charges": x.charges,
-                    "purse": x.purse, "fault": x.fault, "times": x.times} for x in plays], f)
+                    "purse": x.purse, "fault": x.fault, "times": x.times,
+                    **({"billed": x.billed} if x.postpaid else {})} for x in plays], f)
     print("\n".join(faults[:40]))
     print("%d plays, %d stopped" % (len(plays), len(faults)))
     return 1 if faults else 0
@@ -804,6 +822,19 @@ def cmd_check(args):
     return 1 if wrong else 0
 
 
+def cmd_bills(args):
+    """The bill of each postpaid person: the own use, and nothing that a purse or somebody else paid (ADR-1071)."""
+    with open(args.state) as f:
+        plays = [x for x in json.load(f) if "billed" in x and not x["fault"]]
+    want = {"acc-" + supi: (x["billed"][role], x["slack"][role], x["name"]) for x in plays for role, supi in x["who"].items()}
+    bills = pr.billing_api(args, {a: {"subscriberIdentifier": a.removeprefix("acc-")} for a in want})
+    wrong = ["WRONG bill, %s, %s: EUR %.6f, expected %.6f" % (name, a, bills[a][0], eur) for a, (eur, slack, name) in want.items()
+             if abs(bills[a][0] - eur) > 2 * pr.TOLERANCE + slack]
+    print("\n".join(wrong[:40]))
+    print("%d bills of postpaid people, EUR %.4f, %d wrong" % (len(want), sum(b[0] for b in bills.values()), len(wrong)))
+    return 1 if wrong else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -819,6 +850,10 @@ def main():
     check.set_defaults(function=cmd_check)
     for name in ("--state", "--cdrs", "--balances"):
         check.add_argument(name, required=True)
+    bills = commands.add_parser("bills")
+    bills.set_defaults(function=cmd_bills)
+    for name in ("--state", "--period-start", "--period-end"):
+        bills.add_argument(name, required=True)
     args = parser.parse_args()
     return args.function(args)
 

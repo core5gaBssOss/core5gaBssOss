@@ -203,12 +203,21 @@ TEST_F(BalanceLossless, ChargingDataRefIsStoredAndSumsPerSession) {
         bss_sid::ReserveBalance r;
         r.bucket = bss_sid::BucketRef{"test-bal-cdr", std::nullopt, std::nullopt};
         r.amount = bss_sid::Quantity{amount, "USD"};
+        r.usageType = "monetary";
         return store.reserve(r, ref);
     };
     ASSERT_TRUE(reserve(10.0, "ref-session-A").succeeded);
     ASSERT_TRUE(reserve(5.0, "ref-session-A").succeeded); // same session, a second Update grant
     ASSERT_TRUE(reserve(7.0, "ref-session-B").succeeded); // a different, concurrent session
     ASSERT_TRUE(reserve(20.0, std::nullopt).succeeded);   // no session -- a real, valid state
+
+    // ADR-1071: for a bill, who paid. A refused reservation and a session it does not know pay nothing.
+    EXPECT_FALSE(reserve(1000.0, "ref-session-refused").succeeded);
+    const std::map<std::string, std::string> payers{{"ref-session-A", "test-bal-cdr"},
+                                                    {"ref-session-B", "test-bal-cdr"}};
+    EXPECT_EQ(store.payers_of({"ref-session-A", "ref-session-B", "ref-session-refused", "other"}),
+              payers);
+    EXPECT_TRUE(store.payers_of({}).empty());
 
     pqxx::connection c(conninfo());
     pqxx::work t(c);

@@ -1,6 +1,6 @@
 ## ADR-1070: The scope of version 0.7.0: the business side as a product of its own
 
-**Date:** 2027-01-01. **Status:** Accepted (user, 2027-01-01: all parts, with the answers below; part 12 added by the user the same day). Nothing of it is built.
+**Date:** 2027-01-01. **Status:** Accepted (user, 2027-01-01: all parts, with the answers below; parts 12 to 14 added by the user the same day). Nothing of it is built.
 
 **The request** (user, 2027-01-01): "in version 0.7.0 - entire BSS areas needs improvements in Dashboard and Provisioning Screens / Customer on boarding etc. There should be a separate BSS areas (customer on boarding / provisioning / etc.) from GUI. This version should have TMFORUM APIs and SID completely covered along with proper integration with charging. This is a bit vague now. Please record it to concentrate it."
 
@@ -36,6 +36,8 @@
 | 10 | **SID** | A normalized model for all domains the APIs use, generated where possible, with an ERD for each domain and a table that leads from SID entity to API to table to charging field (`docs/CHARGING_MAPPING.md`) |
 | 11 | **Test and manual** | 100,000 customers through the real order path; each README product sold on the screen and charged; a manual for each role |
 | 12 | **Prepaid and postpaid customers** (user, 2027-01-01: "We need also to have provision for PREPAID and POSTPAID customers") | Both from the first screen to the last, see below |
+| 13 | **Dashboards for the whole scope** (user, 2027-01-01: "All the Dashboard should be updated with new scope along with BSS and OSS. Also respective Diagram/Architecture/Deployments etc. in Github - Don't forget!!") | The business console has the BSS dashboard (part 2). The network console gets the OSS one: alarms, performance, capacity, service and resource inventory, orders in the network, changes, with the APIs of wave F. Every function, product, grade and API of this version is on a dashboard, and the system diagram of ADR-1069 has the new blocks |
+| 14 | **Diagrams, architecture and deployment on GitHub** (same message) | In the same release: architecture, network, charging, BSS, OSS, security, data model (ERDs) and deployment diagrams, each with a phone copy and a view page; README (only added to), component status, Compose, Helm, installation and upgrade guides. A diagram shows what is built; what is planned is marked as planned. Copies of the release before stay |
 
 **Prepaid and postpaid.** What exists in v0.5.0: the charging mode is chosen at onboarding; the CHF reserves and takes money of a prepaid customer, and puts the cost of a postpaid one on the bill (ADR-0850); a product for a time needs the balance of a prepaid customer only; the bill run makes the bills. What v0.7.0 adds:
 
@@ -48,7 +50,7 @@
 | A company | Shared balance with limits (exists) | One bill for all lines, with a part for each department |
 | Change of the mode | To postpaid: credit check, the rest of the balance becomes a credit on the first bill | To prepaid: a last bill first |
 
-A change of the mode counts from the next session: the mode of a running one is pinned at its first charge. The credit limit is held in the same way as a balance, by a reservation before the grant, so that the rule "never more data than was granted" holds for both. Each of the README products is tested with both kinds.
+A change of the mode counts from the next session: the mode of a running one is pinned at its first charge. The credit limit is held in the same way as a balance, by a reservation before the grant, so that the rule "never more data than was granted" holds for both. Each of the README products is tested with both kinds. Since v0.5.0 the rounds on TESTMASTER mix them (ADR-1071).
 
 **Grades of postpaid customers** (user, 2027-01-01: "Postpaid customers should have grades (Bronze, Silver, Gold, Platinum, VIPs) only VIP has unlimited. Rest of them has ranges (1 to 1000, 1000 to 2000 etc.) which configurable.")
 

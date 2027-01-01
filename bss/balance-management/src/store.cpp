@@ -793,6 +793,21 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
     return {request, succeeded, false, debited};
 }
 
+std::map<std::string, std::string>
+BalanceStore::payers_of(const std::vector<std::string>& sessions) {
+    auto lease = pool_.acquire();
+    pqxx::nontransaction txn(lease.conn());
+    std::map<std::string, std::string> out;
+    for (const auto& row :
+         txn.exec("SELECT DISTINCT charging_data_ref, bucket_id FROM balance_mgmt.reserve_balance "
+                  "WHERE charging_data_ref IN (SELECT jsonb_array_elements_text($1::jsonb)) AND "
+                  "status = 'completed' AND usage_type = 'monetary' AND amount_value > 0",
+                  pqxx::params{json(sessions).dump()})) {
+        out.emplace(row[0].as<std::string>(), row[1].as<std::string>());
+    }
+    return out;
+}
+
 std::optional<bss_sid::ReserveBalance> BalanceStore::get_reserve(const std::string& id) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());

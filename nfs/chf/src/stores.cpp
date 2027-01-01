@@ -448,6 +448,11 @@ bool ChargingDataStore::pin_postpaid(const std::string& ref, bool postpaid) {
     return first ? postpaid : is_postpaid(ref);
 }
 
+bool ChargingDataStore::knows_payment_mode(const std::string& ref) {
+    const auto key = charging_data_content_key(redis_, ref);
+    return redis_.with([&](auto& r) { return r.hexists(key, "postpaid"); });
+}
+
 bool ChargingDataStore::is_postpaid(const std::string& ref) {
     const auto key = charging_data_content_key(redis_, ref);
     const auto value = redis_.with([&](auto& r) { return r.hget(key, "postpaid"); });
