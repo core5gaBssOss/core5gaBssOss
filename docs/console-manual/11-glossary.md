@@ -76,11 +76,11 @@ The same names and specifications are on the page of each function. Source: `gui
 | AKMA-AF | AKMA Application Function | TS 33.535, TS 29.535 |
 | AMF | Access and Mobility Management Function | TS 23.501, TS 29.518 |
 | AUSF | Authentication Server Function | TS 33.501, TS 29.509 |
-| The balances of every product are kept here. | Prepay Balance Management | TMF654 |
+| Balance management | Prepay Balance Management | TMF654 |
 | BSF | Binding Support Function | TS 23.501, TS 29.521 |
 | CAPIF | Common API Framework | TS 23.222, TS 29.222 |
 | CBCF | Cell Broadcast Centre Function | TS 23.041, TS 29.518 |
-| The CHF works out the price of every product. | Charging Function | TS 32.290, TS 32.291 |
+| CHF | Charging Function | TS 32.290, TS 32.291 |
 | DCCF | Data Collection Coordination Function | TS 23.288, TS 29.574 |
 | DCSF | Data Channel Signalling Function | TS 23.228, TS 29.175 |
 | 5G DDNMF | 5G Direct Discovery Name Management Function | TS 23.304, TS 24.554 |
@@ -116,8 +116,8 @@ The same names and specifications are on the page of each function. Source: `gui
 | Performance | Performance measurements | TS 28.532, TS 28.550 |
 | PCF | Policy Control Function | TS 23.503, TS 29.512 |
 | P-CSCF | Proxy Call Session Control Function | TS 23.228, TS 24.229 |
-| The catalog keeps every product and its prices. | Product Catalog Management | TMF620 |
-| Every sale of a product goes through here. | Product ordering and activation | TMF622 |
+| Product catalog | Product Catalog Management | TMF620 |
+| Provisioning | Product ordering and activation | TMF622 |
 | Roaming agreements | Roaming and interconnect agreements | TMF651 |
 | SCP | Service Communication Proxy | TS 23.501, TS 29.500 |
 | S-CSCF | Serving Call Session Control Function | TS 23.228, TS 24.229 |
