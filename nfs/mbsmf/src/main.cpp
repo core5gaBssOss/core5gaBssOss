@@ -55,6 +55,7 @@
 #include "policy_control.hpp"
 #include "sessions.hpp"
 #include "tmgis.hpp"
+#include "user_plane.hpp"
 
 namespace {
 
@@ -142,20 +143,36 @@ mbsmf::Broadcasts::Settings broadcasting_of(const json& settings) {
         .response = std::chrono::seconds(settings.at("broadcast_response_seconds").get<int>()),
         .retry = std::chrono::seconds(settings.at("broadcast_retry_seconds").get<int>()),
         .snssai = settings.at("default_snssai"),
-        .five_qi = settings.at("default_five_qi").get<int>(),
-        .priority = settings.at("default_priority").get<int>(),
+        .standard = {},
         .areas = areas_of(settings.at("service_areas"))};
     if (out.response.count() < 1 || out.retry.count() < 1) {
         throw std::runtime_error("broadcast_response_seconds and broadcast_retry_seconds must be "
                                  "at least 1");
     }
-    if (out.five_qi < 1 || out.five_qi > 254 || mbs_policy::is_guaranteed(out.five_qi)) {
+    const auto five_qi = settings.at("default_five_qi").get<int>();
+    const auto priority = settings.at("default_priority").get<int>();
+    if (five_qi < 1 || five_qi > 254 || mbs_policy::is_guaranteed(five_qi)) {
         throw std::runtime_error("default_five_qi is a 5QI without a guaranteed bit rate");
     }
-    if (out.priority < 1 || out.priority > 15) {
+    if (priority < 1 || priority > 15) {
         throw std::runtime_error("default_priority is 1 to 15");
     }
+    out.standard.five_qi = static_cast<std::uint8_t>(five_qi);
+    out.standard.priority = static_cast<std::uint8_t>(priority);
     static_cast<void>(out.snssai.get<sbi_gen::Snssai>());
+    return out;
+}
+
+// Throws std::runtime_error for settings that cannot be used.
+mbsmf::UserPlane::Settings user_plane_of(const json& settings) {
+    const auto& own = settings.at("mbs_user_plane");
+    mbsmf::UserPlane::Settings out{
+        .standard = broadcasting_of(settings).standard,
+        .check = std::chrono::seconds(own.at("check_seconds").get<int>()),
+        .count = std::chrono::seconds(own.at("count_seconds").get<int>())};
+    if (out.check.count() < 1 || out.count.count() < 1) {
+        throw std::runtime_error("check_seconds and count_seconds must be at least 1");
+    }
     return out;
 }
 
@@ -336,6 +353,69 @@ int main() {
     } catch (const std::exception& e) {
         nf_config::fatal(std::string("mbsmf: its broadcasts cannot be used: ") + e.what());
     }
+    // The data of the sessions (ADR-1097).
+    std::optional<mbsmf::N4mb> n4mb;
+    std::optional<mbsmf::UserPlane> user_plane;
+    try {
+        const auto& own = config.at("mbs_user_plane");
+        const auto upf = own.at("upf_address").get<std::string>();
+        const auto fixed = mbsmf::ipv4_of(upf);
+        if (!upf.empty() && upf != "auto" && !fixed.has_value()) {
+            throw std::runtime_error("upf_address is auto, an IPv4 address or empty");
+        }
+        if (!upf.empty()) {
+            n4mb.emplace(
+                mbsmf::N4mb::Settings{.own = mbsmf::ipv4_of(profile_ipv4).value(),
+                                      .bind_address =
+                                          own.at("pfcp_bind_address").get<std::string>(),
+                                      .bind_port = own.at("pfcp_bind_port").get<std::uint16_t>(),
+                                      .upf_port = own.at("upf_pfcp_port").get<std::uint16_t>()},
+                [fixed, nrf_base, &send]() -> std::vector<mbsmf::Ipv4> {
+                    if (fixed.has_value()) {
+                        return {*fixed};
+                    }
+                    std::vector<mbsmf::Ipv4> out;
+                    const auto resp = send("GET",
+                                           nrf_base + "/nnrf-disc/v1/nf-instances?target-nf-type="
+                                                      "UPF&requester-nf-type=MB_SMF",
+                                           "");
+                    const auto found = resp.has_value() && resp->status == 200
+                                           ? json::parse(resp->body, nullptr, false)
+                                           : json();
+                    if (!found.is_object()) {
+                        return out;
+                    }
+                    for (const auto& one : found.value("nfInstances", json::array())) {
+                        const auto addresses = one.value("ipv4Addresses", json::array());
+                        if (one.value("nfStatus", "REGISTERED") != "REGISTERED" ||
+                            addresses.empty()) {
+                            continue;
+                        }
+                        if (const auto at = mbsmf::ipv4_of(addresses.at(0).get<std::string>())) {
+                            out.push_back(*at);
+                        }
+                    }
+                    return out;
+                });
+            user_plane.emplace(
+                *state.map("user-plane"),
+                user_plane_of(config),
+                *n4mb,
+                *sessions,
+                [&broadcasts](const json& tmgi) { return broadcasts->nodes(tmgi); },
+                [](const std::string& ref, std::uint64_t octets) {
+                    spdlog::info("mbsmf: {} octets of session {} were sent", octets, ref);
+                });
+        }
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("mbsmf: mbs_user_plane: ") + e.what());
+    }
+    const auto wake = [&broadcasts, &user_plane] {
+        broadcasts->wake();
+        if (user_plane.has_value()) {
+            user_plane->wake();
+        }
+    };
     const auto stations_now = meter->CreateInt64ObservableGauge(
         "mbsmf_broadcast_base_stations", "Base stations that take a broadcast of this MB-SMF now");
     stations_now->AddCallback(
@@ -509,6 +589,20 @@ int main() {
         if (!made.has_value()) {
             return refuse(made.error());
         }
+        if (wanted.value("ingressTunAddrReq", false)) { // 7.1.1.2 steps 14 and 15
+            auto tunnel = user_plane.has_value()
+                              ? user_plane->open(made->ref, now())
+                              : tl::expected<json, mbsmf::Refusal>(tl::unexpected(
+                                    mbsmf::Refusal{.status = 500,
+                                                   .cause = "INSUFFICIENT_RESOURCES",
+                                                   .why = "this MB-SMF has no user plane"}));
+            if (!tunnel.has_value()) {
+                static_cast<void>(sessions->release(made->ref, now()));
+                wake();
+                return refuse(tunnel.error());
+            }
+            made->session["ingressTunAddr"] = *std::move(tunnel);
+        }
         if (wanted.contains("mbsSessionSubsc")) {
             auto subscription = wanted.at("mbsSessionSubsc");
             subscription["mbsSessionId"] = made->session.at("mbsSessionId");
@@ -520,7 +614,7 @@ int main() {
                 made->session["mbsSessionSubsc"] = subscribed(*std::move(one)).subscription;
             }
         }
-        broadcasts->wake();
+        wake();
         return created(std::string(kSessions) + "/" + made->ref, {{"mbsSession", made->session}});
     });
     // Nmbsmf_MBSSession_Update, 5.3.2.3.
@@ -537,7 +631,7 @@ int main() {
               if (!smaller.has_value()) {
                   return refuse(smaller.error());
               }
-              broadcasts->wake();
+              wake();
               if (smaller->has_value()) {
                   return Response::json(200, json{{"mbsSession", **smaller}}.dump());
               }
@@ -551,7 +645,7 @@ int main() {
           "session_release",
           [&](const Request& req) {
               const auto no = sessions->release(req.path_params.at("mbsSessionRef"), now());
-              broadcasts->wake();
+              wake();
               Response done;
               done.status = 204;
               return no.has_value() ? refuse(*no) : done;
@@ -578,6 +672,7 @@ int main() {
                                         "there is no such broadcast",
                                         "RESOURCE_URI_STRUCTURE_NOT_FOUND");
             }
+            wake();
             Response done;
             done.status = 204;
             return done;
@@ -617,6 +712,14 @@ int main() {
          "default_five_qi",
          "default_priority"},
         [&broadcasts](const json& settings) { broadcasts->set(broadcasting_of(settings)); });
+    const auto live_user_plane =
+        nf_config::on_change({"mbs_user_plane", "default_five_qi", "default_priority"},
+                             [&user_plane](const json& settings) {
+                                 const auto now_wanted = user_plane_of(settings);
+                                 if (user_plane.has_value()) {
+                                     user_plane->set(now_wanted);
+                                 }
+                             });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);
@@ -635,6 +738,12 @@ int main() {
     const std::jthread broadcaster([&broadcasts, sweep_interval](const std::stop_token& stop) {
         broadcasts->run(stop, sweep_interval);
     });
+    std::jthread data;
+    if (user_plane.has_value()) {
+        data = std::jthread([&user_plane, sweep_interval](const std::stop_token& stop) {
+            user_plane->run(stop, sweep_interval);
+        });
+    }
     spdlog::info("mbsmf: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);
     return 0;

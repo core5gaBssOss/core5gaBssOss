@@ -9957,6 +9957,46 @@
     "minimum": 1,
     "title": "Time until an AMF or a base station is tried again (s)"
    }
+  },
+  "mbs_user_plane": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Data of broadcasts: the UPF (N4mb)",
+    "additionalProperties": false,
+    "properties": {
+     "upf_address": {
+      "type": "string",
+      "title": "UPF: auto (from the NRF), its IPv4 address, or empty for none"
+     },
+     "upf_pfcp_port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "PFCP port of the UPF"
+     },
+     "pfcp_bind_address": {
+      "type": "string",
+      "title": "Own IPv4 address for PFCP"
+     },
+     "pfcp_bind_port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "Own PFCP port"
+     },
+     "check_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Time between two checks of the UPF (s)"
+     },
+     "count_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Time between two counts of the data that was sent (s)"
+     }
+    }
+   }
   }
  }
 }
