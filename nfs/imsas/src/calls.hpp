@@ -7,10 +7,17 @@
 // a later agreement has it no more, or the call ends. Each side of a call that this IMS AS serves
 // is a call of its own here, so an event is reported for the user it was subscribed for.
 //
+// ADR-1105: it can also offer media of its own to one side of a call, and start a call itself (TS
+// 23.228 AG.2). From then on that side has one more media description than the other knows of; what
+// passes is changed so that both see a call that fits (own_media.hpp), and the CSeq numbers of the
+// requests towards it go up by those that were sent here.
+//
 // DISCLOSED: calls are held in memory, and one whose BYE never comes stays until the restart. A
 // session description inside a multipart body is not read.
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -23,7 +30,9 @@
 
 #include "channels.hpp"
 #include "events.hpp"
+#include "ims_sip/dialog.hpp"
 #include "ims_sip/relay.hpp"
+#include "own_media.hpp"
 
 namespace imsas {
 
@@ -75,14 +84,73 @@ public:
     // The channels that are open, as ..._ESTABLISHMENT: of one user, or of all.
     std::vector<Happening> open(const std::optional<std::string>& user) const;
 
+    // --- of this IMS AS itself ---
+    using Changes = std::map<std::string, std::optional<std::string>>; // own_media.hpp
+    struct Outcome {
+        int code = 0; // the final response; 491: try again in a moment; 481: the call is over
+        // By the ID of our descriptions: what the side said, and its address.
+        std::map<std::string, std::string> media = {};
+        std::string session = {}; // what stands before its media
+    };
+    using Done = std::function<void(const Outcome&)>;
+    std::optional<Known> known(const std::string& session) const;
+    // Offers these descriptions to the served user of this call, or to the other side.
+    void offer(const std::string& session, bool to_served, const Changes& changes, Done done);
+    // A call from here to `to`, as if `from` called; `via`: the S-CSCF of `to`.
+    void start(const std::string& session,
+               const std::string& from,
+               const std::string& to,
+               const resip::Uri& via,
+               const Changes& media,
+               Done done);
+    bool stop(const std::string& session); // such a call; false: there is none
+    // Told when a call ends, or when a side closes one of our descriptions (`media`).
+    struct Ended {
+        std::string session;
+        std::string media = {}; // empty: the whole call
+        bool by_served = false;
+    };
+    void on_ended(std::function<void(const Ended&)> tell) { tell_ended_ = std::move(tell); }
+
 private:
+    using Party = ims_sip::Dialog::Party;
     struct Call {
         Happening about; // all but the event and the applications
         bool originating = true;
         std::set<Channel> agreed;
         std::set<Channel> open;
         bool answered = false;
+        std::optional<ims_sip::Dialog> dialog;
+        SideSdp caller, callee;
+        std::uint32_t to_caller = 0, to_callee = 0; // requests of our own towards them
+        // An offer that passes, until its final response and, of an INVITE, its ACK.
+        std::optional<ims_sip::Relay::Clock::time_point> passing;
+        bool offering = false;                         // one of our own is open
+        std::map<std::string, std::set<Channel>> ours; // by the ID of our descriptions
+        bool own_call = false;                         // started here: there is no caller
+
+        SideSdp& sdp(Party party) { return party == Party::kCaller ? caller : callee; }
+        std::uint32_t& added(Party to) { return to == Party::kCaller ? to_caller : to_callee; }
     };
+    struct Own { // a transaction of our own
+        std::string session;
+        Party to = Party::kCallee;
+        std::unique_ptr<resip::SipMessage> invite;
+        std::set<std::string> ids;
+        Done done;
+        std::unique_ptr<resip::SipMessage> ack; // for a 2xx that comes again
+        ims_sip::Relay::Clock::time_point until;
+    };
+    static Party other(Party party) {
+        return party == Party::kCaller ? Party::kCallee : Party::kCaller;
+    }
+    static std::optional<std::string>
+    pass(Call& call, Party from, const std::string& sdp, bool offer);
+    bool own_response(const resip::SipMessage& response);
+    void own_request(Message message, const std::string& token); // within a call from here
+    void send_own(Message invite, Own own);
+    void look(const std::string& token, Call& call); // what a side closed
+    void end(const std::string& token);
     using Way = ims_sip::Relay::Way;
 
     void initial_invite(Message message, const std::string& session);
@@ -101,11 +169,15 @@ private:
     CallsConfig config_;
     Sip& sip_;
     Report report_;
-    resip::Uri own_;
+    resip::Uri self_;
     mutable std::mutex mutex_;
     ims_sip::Relay relay_;
     std::map<std::string, Call> calls_; // by the user part of our Record-Route entry
     std::vector<Happening> happened_;   // filled under the lock, reported after it
+    std::vector<std::function<void()>> later_;
+    std::function<void(const Ended&)> tell_ended_;
+    std::map<std::string, Own> own_; // by the branch of our Via
+    ims_sip::Relay::Now now_;
 };
 
 } // namespace imsas

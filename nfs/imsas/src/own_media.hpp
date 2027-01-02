@@ -41,9 +41,15 @@ public:
     void own_answer(const std::string& sdp);
     void own_refused();
 
+    // A passing offer was refused: as it was before, but for the versions that were used.
+    void back_to(const SideSdp& before);
+
+    // Ours that the side has closed since the last call.
+    std::vector<std::string> closed();
     // What the side said of our description last; empty: nothing yet.
     std::string ours(const std::string& id) const;
     bool touched() const { return touched_; }
+    const std::string& passing() const { return now_.passing; }
 
 private:
     struct Slot {                           // one "m=" line of this side
@@ -55,12 +61,14 @@ private:
         std::map<std::string, std::string> texts; // of ours, as they go out
         std::string passing;                      // the other side's SDP, as it last came
     };
+    void heard(const std::string& id, const std::string& text, bool offer);
     std::string with_ours(const Sections& passing);
     std::string versioned(const std::string& sdp);
 
     State now_;
     std::optional<State> before_; // while an offer of our own is open
     std::map<std::string, std::string> answers_;
+    std::vector<std::string> closed_;
     std::string last_sent_;
     bool touched_ = false;
 };

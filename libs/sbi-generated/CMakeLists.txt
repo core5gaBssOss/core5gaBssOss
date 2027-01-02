@@ -174,6 +174,18 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29175_Nimsas_ImsParameterProvision.yaml
     TS29175_Nimsas_SessionEventControl.yaml
     TS29175_Nimsas_MediaControl.yaml
+    TS29175_Nimsas_ImsSessionManagement.yaml
+    TS29577_Nrouter_SMService.yaml
+    TS29538_MSGG_BGDelivery.yaml
+    TS29538_MSGG_L3GDelivery.yaml
+    TS29538_MSGG_N3GDelivery.yaml
+    TS29538_MSGS_ASRegistration.yaml
+    TS29538_MSGS_MSGDelivery.yaml
+    TS29538_MSGS_TopiclistEvent.yaml
+    TS29392_MMTel_CallControl.yaml
+    TS29392_MMTel_CallEvent.yaml
+    TS29392_MMTel_DCAppCall.yaml
+    TS29392_MMTel_DCAppManagement.yaml
     TS29176_Nmf_MRM.yaml
     TS29562_Nhss_gbaUEAU.yaml
     TS29562_Nhss_gbaSDM.yaml
@@ -457,6 +469,18 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_ImsParameterProvision.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_SessionEventControl.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_MediaControl.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_ImsSessionManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29577_Nrouter_SMService.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGG_BGDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGG_L3GDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGG_N3GDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGS_ASRegistration.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGS_MSGDelivery.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29538_MSGS_TopiclistEvent.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29392_MMTel_CallControl.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29392_MMTel_CallEvent.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29392_MMTel_DCAppCall.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29392_MMTel_DCAppManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29176_Nmf_MRM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaSDM.yaml

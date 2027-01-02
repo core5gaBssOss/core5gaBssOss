@@ -50,6 +50,8 @@
 #include <vector>
 
 #include "TS29175_Nimsas_ImsSessionManagement_grp.hpp" // TS29175_Nimsas_SessionEventControl.yaml
+#include "applications.hpp"
+#include "external.hpp"
 #include "nf_config/nf_config.hpp"
 #include "rights.hpp"
 
@@ -131,15 +133,19 @@ public:
     bool reject(const std::string& ims_as,
                 const std::string& session,
                 const std::set<std::string>& media) {
-        const auto root = media_control_of(ims_as);
-        if (!root) {
-            spdlog::warn("dcsf: the NRF names no Nimsas_MediaControl of IMS AS '{}'", ims_as);
-            return false;
-        }
         json instructions;
         for (const auto& id : media) {
             instructions[id] = {
                 {"mediaId", id}, {"mediaResourceType", "DC"}, {"mediaInstruction", "REJECT_MEDIA"}};
+        }
+        return instruct(ims_as, session, instructions);
+    }
+
+    bool instruct(const std::string& ims_as, const std::string& session, const json& instructions) {
+        const auto root = media_control_of(ims_as);
+        if (!root) {
+            spdlog::warn("dcsf: the NRF names no Nimsas_MediaControl of IMS AS '{}'", ims_as);
+            return false;
         }
         const auto resp =
             send("POST",
@@ -235,6 +241,50 @@ int main() {
         nf_config::require<std::string>(config, "service_indication"),
         std::chrono::milliseconds(nf_config::require<std::uint32_t>(config, "answer_time_ms")));
 
+    // ADR-1105, MDC1: where phones find their applications.
+    const auto repository = nf_config::require<std::string>(config, "application_repository_url");
+    const auto list_ip = nf_config::require<std::string>(config, "application_list_address");
+    const auto list_address = list_ip == "auto" ? profile_ipv4 : list_ip;
+    http2::Client repository_client(dcsf_tls());
+    repository_client.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(10));
+    std::optional<dcsf::Applications> applications;
+    try {
+        applications.emplace(
+            dcsf::Applications::Config{
+                .address = list_address,
+                .port = nf_config::require<std::uint16_t>(
+                    config, "application_list_port", "DCSF_APPLICATION_LIST_PORT"),
+                .most_sessions = nf_config::require<std::size_t>(config, "max_application_lists"),
+                .longest = std::chrono::hours(24)},
+            dcsf::Applications::Needs{
+                .rights = [&peers](const std::string& user) -> std::optional<dcsf::Rights> {
+                    const auto [status, data] = peers.service_data(user);
+                    return status == 200   ? dcsf::parse_rights(data)
+                           : status == 404 ? std::optional(dcsf::Rights{})
+                                           : std::nullopt;
+                },
+                .fetch = [&](const std::string& application) -> dcsf::Applications::Page {
+                    if (repository.empty()) {
+                        return {.status = 404, .type = {}, .body = {}};
+                    }
+                    http2::ClientRequest req;
+                    req.method = "GET";
+                    req.url = repository + "/" + sbi_core::uri::encode_path_segment(application);
+                    const auto resp = repository_client.send(req);
+                    if (!resp.has_value() || (resp->status != 200 && resp->status != 404)) {
+                        spdlog::warn("dcsf: the application repository gives no {}", application);
+                        return {.status = 502, .type = {}, .body = {}};
+                    }
+                    const auto type = resp->headers.find("content-type");
+                    return {.status = static_cast<int>(resp->status),
+                            .type = type == resp->headers.end() ? "application/octet-stream"
+                                                                : type->second,
+                            .body = resp->status == 200 ? resp->body : std::string()};
+                }});
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("dcsf: the application list cannot start: ") + e.what());
+    }
+
     sbi_core::init_metrics(nf_config::require<std::string>(
         config, "metrics_bind_address", "DCSF_METRICS_BIND_ADDRESS"));
     auto offers = sbi_core::get_meter("dcsf")->CreateUInt64Counter(
@@ -258,6 +308,62 @@ int main() {
         offers->Add(1, {{"decision", decision}});
         return response;
     };
+    // AG.2.1.1 steps 7 to 9: a company asks for data channels to phones.
+    const auto external = [&](const std::string& ims_as, const json& event) {
+        try {
+            const auto session = event.at("sessionId").get<std::string>();
+            const auto served = dcsf::served_user(event);
+            for (const auto& user : dcsf::targets_of(event)) {
+                const auto [status, data] = peers.service_data(user);
+                if (status == 404 && !served.empty() && user != served) {
+                    continue; // of another network: its own DCSF is asked by its own IMS AS
+                }
+                if (status == 404) {
+                    return decided(
+                        "no_data",
+                        http2::problem_response(
+                            404, "Not Found", "no data channels for this user", "USER_NOT_FOUND"));
+                }
+                const auto rights = status == 200 ? dcsf::parse_rights(data) : std::nullopt;
+                if (!rights) {
+                    return decided("failed", failure("the user's data cannot be read"));
+                }
+                if (!dcsf::allows(*rights, event)) {
+                    return decided("rejected",
+                                   http2::problem_response(403,
+                                                           "Forbidden",
+                                                           "the user may not have this application",
+                                                           std::nullopt));
+                }
+            }
+            const auto wanted = dcsf::instructions(
+                event, [&](const std::string& user) -> std::optional<dcsf::ApplicationList> {
+                    const auto root = applications->open(session, user);
+                    if (root.empty()) {
+                        return std::nullopt;
+                    }
+                    const auto port = applications->port();
+                    return dcsf::ApplicationList{
+                        .endpoint = {{"ip", {{"ipv4Addr", list_address}}},
+                                     {"portNumber", port},
+                                     {"fingerprints", json::array({applications->fingerprint()})},
+                                     {"securitySetup", "PASSIVE"}},
+                        .root = "https://" + list_address + ":" + std::to_string(port) + root};
+                });
+            if (!wanted || !peers.instruct(ims_as, session, *wanted)) {
+                applications->close(session);
+                return decided("failed", failure("the change cannot be instructed"));
+            }
+        } catch (const json::exception& e) {
+            return http2::problem_response(400,
+                                           "Bad Request",
+                                           std::string("mediaInfoSet: ") + e.what(),
+                                           http2::dto_error_cause(e));
+        }
+        http2::Response yes;
+        yes.status = 204;
+        return decided("allowed", yes);
+    };
     // Nimsas_SessionEventControl Notify (TS 29.175 5.2.2.2.2). A notification has no token
     // (TS 33.501 13.4.1.0); mutual TLS authenticates the IMS AS.
     server.add_route(
@@ -273,6 +379,15 @@ int main() {
             answer.status = 204;
             const json event = json::parse(req.body);
             const auto type = event.at("notificationEvent").at("eventType").get<std::string>();
+            const auto agent = req.headers.find("user-agent");
+            const auto ims_as =
+                agent == req.headers.end() ? "" : dcsf::ims_as_instance(agent->second);
+            if (type == "EXTERNAL_SESSION_UPDATE" || type == "EXTERNAL_SESSION_CREATE") {
+                return external(ims_as, event);
+            }
+            if (type == "SESSION_TERMINATION") {
+                applications->close(event.at("sessionId").get<std::string>());
+            }
             if (type != "SESSION_ESTABLISHMENT_REQUEST" && type != "MEDIA_CHANGE_REQUEST") {
                 return answer; // nothing to decide
             }
@@ -310,9 +425,6 @@ int main() {
             if (refused.empty()) {
                 return decided("allowed", answer);
             }
-            const auto agent = req.headers.find("user-agent");
-            const auto ims_as =
-                agent == req.headers.end() ? "" : dcsf::ims_as_instance(agent->second);
             if (!peers.reject(ims_as, event.at("sessionId").get<std::string>(), refused)) {
                 return decided("failed", failure("the IMS AS did not take the instruction"));
             }

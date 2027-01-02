@@ -86,22 +86,55 @@ void set_own_route(resip::SipMessage& response, std::size_t routes, const resip:
     }
 }
 
-std::unique_ptr<resip::SipMessage> Dialog::make_bye(Party to, const resip::Token& reason) {
-    auto& receiver = side(to);
+std::unique_ptr<resip::SipMessage> Dialog::make_request(resip::MethodTypes method, Party to) {
+    const auto& receiver = side(to);
     auto& sender = side(to == Party::kCaller ? Party::kCallee : Party::kCaller);
-    auto bye = std::make_unique<resip::SipMessage>();
-    bye->header(resip::h_RequestLine) = resip::RequestLine(resip::BYE);
-    bye->header(resip::h_RequestLine).uri() = receiver.contact;
+    auto out = std::make_unique<resip::SipMessage>();
+    out->header(resip::h_RequestLine) = resip::RequestLine(method);
+    out->header(resip::h_RequestLine).uri() = receiver.contact;
     if (!receiver.route.empty()) {
-        bye->header(resip::h_Routes) = receiver.route;
+        out->header(resip::h_Routes) = receiver.route;
     }
-    bye->header(resip::h_To) = receiver.address;
-    bye->header(resip::h_From) = sender.address;
-    bye->header(resip::h_CallId) = call_id_;
-    bye->header(resip::h_CSeq).method() = resip::BYE;
-    bye->header(resip::h_CSeq).sequence() = ++sender.cseq;
-    bye->header(resip::h_MaxForwards).value() = 70;
-    bye->header(resip::h_Vias).push_back(resip::Via());
+    out->header(resip::h_To) = receiver.address;
+    out->header(resip::h_From) = sender.address;
+    out->header(resip::h_CallId) = call_id_;
+    out->header(resip::h_CSeq).method() = method;
+    out->header(resip::h_CSeq).sequence() = ++sender.cseq;
+    out->header(resip::h_MaxForwards).value() = 70;
+    out->header(resip::h_Vias).push_back(resip::Via());
+    if (method == resip::INVITE || method == resip::UPDATE) {
+        out->header(resip::h_Contacts).push_back(resip::NameAddr(sender.contact));
+    }
+    return out;
+}
+
+std::unique_ptr<resip::SipMessage> Dialog::make_ack(const resip::SipMessage& invite,
+                                                    Party to) const {
+    const auto& receiver = side(to);
+    auto out = std::make_unique<resip::SipMessage>();
+    out->header(resip::h_RequestLine) = resip::RequestLine(resip::ACK);
+    out->header(resip::h_RequestLine).uri() = receiver.contact;
+    if (!receiver.route.empty()) {
+        out->header(resip::h_Routes) = receiver.route;
+    }
+    out->header(resip::h_To) = receiver.address;
+    out->header(resip::h_From) = invite.header(resip::h_From);
+    out->header(resip::h_CallId) = call_id_;
+    out->header(resip::h_CSeq).method() = resip::ACK;
+    out->header(resip::h_CSeq).sequence() = invite.header(resip::h_CSeq).sequence();
+    out->header(resip::h_MaxForwards).value() = 70;
+    out->header(resip::h_Vias).push_back(resip::Via());
+    return out;
+}
+
+void Dialog::refreshed(const resip::SipMessage& response, Party by) {
+    if (has_contact(response)) {
+        side(by).contact = response.header(resip::h_Contacts).front().uri();
+    }
+}
+
+std::unique_ptr<resip::SipMessage> Dialog::make_bye(Party to, const resip::Token& reason) {
+    auto bye = make_request(resip::BYE, to);
     bye->header(resip::h_Reasons).push_back(reason);
     return bye;
 }

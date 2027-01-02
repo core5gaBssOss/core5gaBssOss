@@ -14,14 +14,18 @@
 #include <resip/stack/Helper.hxx>
 #include <resip/stack/PrivacyCategory.hxx>
 
+#include "TS29175_Nimsas_ImsSessionManagement_grp.hpp" // and TS 29.176
 #include "aka_crypto/eap_aka_prime.hpp"
+#include "applications.hpp"
 #include "caller_cards.hpp"
 #include "calls.hpp"
 #include "channels.hpp"
 #include "control.hpp"
 #include "dcsf_client.hpp"
 #include "events.hpp"
+#include "external.hpp"
 #include "rights.hpp"
+#include "sessions.hpp"
 
 #include <gtest/gtest.h>
 
@@ -406,6 +410,154 @@ TEST_F(ImsCalls, AnUnansweredCallIsForgottenWithoutAnEvent) {
     answer(*first, 183, kVoice + kBootstrap);
     answer(*first, 486);
     EXPECT_TRUE(happened.empty());
+    EXPECT_EQ(calls.size(), 0U);
+}
+
+// ADR-1105, TS 23.228 AG.2.1.1: an application gets a channel to one side of a running call.
+TEST_F(ImsCalls, GetsAChannelOfTheNetworkOnOneSideOnly) {
+    std::vector<imsas::Calls::Ended> ended;
+    calls.on_ended([&](const imsas::Calls::Ended& what) { ended.push_back(what); });
+    calls.request(parse(*invite(kVoice)));
+    auto first = on();
+    const auto session = first->header(resip::h_RecordRoutes).front().uri().user();
+    const auto route = first->header(resip::h_RecordRoutes).front();
+    const std::string id(session.data(), session.size());
+    std::optional<imsas::Calls::Outcome> outcome;
+    const auto done = [&](const imsas::Calls::Outcome& what) { outcome = what; };
+    const auto code_of = [&] { return outcome ? std::exchange(outcome, {})->code : 0; };
+    calls.offer(id, false, {{"app", kGame}}, done);
+    EXPECT_EQ(code_of(), 481) << "nobody has answered";
+    answer(*first, 200, kVoice);
+    calls.offer(id, false, {{"app", kGame}}, done);
+    EXPECT_EQ(code_of(), 491) << "the ACK has not come";
+    calls.request(parse(*in_dialog(resip::ACK, 1, route)));
+    sent.clear();
+
+    // To the other side: as if alice had asked.
+    calls.offer(id, false, {{"app", kGame}}, done);
+    const auto own = on();
+    EXPECT_EQ(own->method(), resip::INVITE);
+    EXPECT_EQ(own->header(resip::h_CSeq).sequence(), 2U);
+    EXPECT_EQ(own->header(resip::h_From).param(resip::p_tag), "caller");
+    EXPECT_EQ(own->header(resip::h_To).param(resip::p_tag), "callee");
+    EXPECT_EQ(own->header(resip::h_Contacts).front().uri().user(), "ue") << "alice's";
+    EXPECT_TRUE(sdp_of(*own)->ends_with(kGame));
+    EXPECT_TRUE(sdp_of(*own)->contains("o=- 1 2 "));
+    calls.request(parse(*in_dialog(resip::INVITE, 2, route, kVoice)));
+    EXPECT_EQ(code(*sent.back()), 491) << "one offer at a time";
+    sent.clear();
+    EXPECT_EQ(code_of(), 0);
+    auto theirs = kGame;
+    theirs.replace(theirs.find("5004"), 4, "7004");
+    answer(*own, 200, kVoice + theirs);
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->media.at("app"), theirs);
+    EXPECT_EQ(code_of(), 200);
+    const auto ack = on();
+    EXPECT_EQ(ack->method(), resip::ACK);
+    EXPECT_EQ(ack->header(resip::h_CSeq).sequence(), 2U);
+    EXPECT_EQ(events_seen(), Seen{"ADC_ESTABLISHMENT"});
+    answer(*own, 200, kVoice + theirs); // once more: the ACK was lost
+    EXPECT_EQ(on()->method(), resip::ACK);
+    EXPECT_EQ(code_of(), 0);
+
+    // Alice changes the call: bob must see a CSeq that goes up, and his channel.
+    calls.request(parse(*in_dialog(resip::INVITE, 3, route, kVoice)));
+    const auto passed = on();
+    EXPECT_EQ(passed->header(resip::h_CSeq).sequence(), 4U);
+    EXPECT_TRUE(sdp_of(*passed)->ends_with(kGame));
+    answer(*passed, 200, kVoice + theirs);
+    const auto back = std::move(sent.back());
+    EXPECT_EQ(back->header(resip::h_CSeq).sequence(), 3U);
+    EXPECT_EQ(sdp_of(*back), kVoice) << "alice knows of no channel";
+    calls.request(parse(*in_dialog(resip::ACK, 3, route)));
+    EXPECT_TRUE(happened.empty());
+
+    // Bob closes it in an offer of his own; alice's side sees nothing of it.
+    sent.clear();
+    auto from_bob = in_dialog(resip::UPDATE, 1, route);
+    from_bob->header(resip::h_From).param(resip::p_tag) = "callee";
+    from_bob->header(resip::h_To).param(resip::p_tag) = "caller";
+    auto closed = theirs;
+    closed.replace(closed.find("7004"), 4, "0");
+    set_sdp(*from_bob, kVoice + closed);
+    calls.request(parse(*from_bob));
+    const auto to_alice = on();
+    EXPECT_EQ(to_alice->header(resip::h_CSeq).sequence(), 1U) << "nothing was sent to her";
+    EXPECT_EQ(sdp_of(*to_alice), kVoice);
+    answer(*to_alice, 200, kVoice);
+    EXPECT_TRUE(sdp_of(*sent.back())->contains("m=application 0 "));
+    ASSERT_EQ(ended.size(), 1U);
+    EXPECT_EQ(ended[0].media, "app");
+    EXPECT_FALSE(ended[0].by_served);
+    EXPECT_EQ(events_seen(), Seen{"ADC_RELEASE"});
+
+    calls.request(parse(*in_dialog(resip::BYE, 4, route)));
+    EXPECT_EQ(on()->header(resip::h_CSeq).sequence(), 5U);
+    ASSERT_EQ(ended.size(), 2U);
+    EXPECT_EQ(ended[1].session, id);
+    EXPECT_EQ(ended[1].media, "");
+}
+
+TEST_F(ImsCalls, GoesOnWhenThePhoneWantsNoApplication) {
+    calls.request(parse(*invite(kVoice)));
+    auto first = on();
+    const auto route = first->header(resip::h_RecordRoutes).front();
+    answer(*first, 200, kVoice);
+    calls.request(parse(*in_dialog(resip::ACK, 1, route)));
+    sent.clear();
+    int code = 0;
+    const auto id = std::string(route.uri().user().c_str());
+    calls.offer(id, true, {{"app", kGame}}, [&](const auto& what) { code = what.code; });
+    const auto own = on();
+    EXPECT_EQ(own->header(resip::h_From).param(resip::p_tag), "callee") << "to alice herself";
+    answer(*own, 488);
+    EXPECT_EQ(code, 488);
+    EXPECT_TRUE(happened.empty());
+    calls.request(parse(*in_dialog(resip::INVITE, 2, route, kVoice)));
+    EXPECT_EQ(sdp_of(*on()), kVoice);
+}
+
+// TS 23.228 AG.2.2.2 and AG.2.3: a call with nothing but a channel, from the network.
+TEST_F(ImsCalls, StartsAndEndsACallItself) {
+    std::vector<imsas::Calls::Ended> ended;
+    calls.on_ended([&](const imsas::Calls::Ended& what) { ended.push_back(what); });
+    int code_seen = 0;
+    const auto done = [&](const imsas::Calls::Outcome& what) { code_seen = what.code; };
+    const resip::Uri scscf("sip:scscf.test:6060");
+    calls.start("s-1", kBob, kAlice, scscf, {{"app", kGame}}, done);
+    const auto first = on();
+    EXPECT_EQ(first->header(resip::h_RequestLine).uri().user(), "alice");
+    EXPECT_EQ(first->header(resip::h_Routes).front().uri().host(), "scscf.test");
+    EXPECT_TRUE(sdp_of(*first)->ends_with("t=0 0\r\n" + kGame)) << *sdp_of(*first);
+    answer(*first, 180);
+    EXPECT_EQ(code_seen, 0);
+    answer(*first, 200, "v=0\r\no=u 1 1 IN IP4 1.1.1.1\r\ns=-\r\nt=0 0\r\n" + kGame);
+    EXPECT_EQ(code_seen, 200);
+    EXPECT_EQ(on()->method(), resip::ACK);
+    EXPECT_EQ(events_seen(), Seen{"ADC_ESTABLISHMENT"});
+    EXPECT_TRUE(calls.stop("s-1"));
+    EXPECT_EQ(on()->method(), resip::BYE);
+    EXPECT_EQ(events_seen(), Seen{"ADC_RELEASE"});
+    EXPECT_FALSE(calls.stop("s-1"));
+    EXPECT_EQ(ended.size(), 1U);
+
+    // This time the phone hangs up: to the Contact that it got.
+    calls.start("s-2", kBob, kAlice, scscf, {{"app", kGame}}, done);
+    const auto second = on();
+    answer(*second, 200, "v=0\r\no=u 1 1 IN IP4 1.1.1.1\r\ns=-\r\nt=0 0\r\n" + kGame);
+    sent.clear();
+    auto bye = request(resip::BYE, 9);
+    bye->header(resip::h_To).param(resip::p_tag) = "x";
+    bye->header(resip::h_RequestLine).uri() = second->header(resip::h_Contacts).front().uri();
+    calls.request(parse(*bye));
+    EXPECT_EQ(code(*sent.back()), 200);
+    EXPECT_EQ(ended.size(), 2U);
+    EXPECT_EQ(calls.size(), 0U);
+
+    calls.start("s-3", kBob, kAlice, scscf, {{"app", kGame}}, done);
+    answer(*on(), 486);
+    EXPECT_EQ(code_seen, 486);
     EXPECT_EQ(calls.size(), 0U);
 }
 
@@ -809,6 +961,346 @@ TEST_F(CompanyCard, OthersCanChangeItAtTheHssToo) {
 
     silent = true;
     EXPECT_EQ(cards->put(alice, "af-1", shop).status, 500);
+}
+
+// ADR-1105: what a company asks for, from the NEF's request to the phones, with the DCSF's own
+// decision and an MF that writes down what it is asked.
+class ImsSessions : public ImsCalls {
+protected:
+    std::vector<json> told, asked;
+    std::vector<std::pair<std::string, json>> mf; // "METHOD where", body
+    std::vector<std::function<void()>> jobs;
+    dcsf::Rights rights{.bootstrap = true, .all_applications = false, .applications = {"draw"}};
+    std::optional<json> mf_endpoint;
+    int contexts = 0;
+    imsas::Sessions sessions{
+        calls,
+        {.ask =
+             [this](const std::string&, const json& event) {
+                 asked.push_back(event);
+                 const auto type = event.at("notificationEvent").at("eventType");
+                 if (type != "EXTERNAL_SESSION_UPDATE" && type != "EXTERNAL_SESSION_CREATE") {
+                     return true;
+                 }
+                 if (!dcsf::allows(rights, event)) {
+                     return false;
+                 }
+                 const auto wanted = dcsf::instructions(event, [](const std::string& user) {
+                     return std::optional(dcsf::ApplicationList{
+                         .endpoint = {{"ip", {{"ipv4Addr", "10.0.0.5"}}}, {"portNumber", 7866}},
+                         .root = "https://10.0.0.5:7866/" + user});
+                 });
+                 const auto id = event.at("sessionId").get<std::string>();
+                 const auto done = sessions.instruct(
+                     id, {{"sessionId", id}, {"mediaInstructionSet", wanted.value()}});
+                 if (done && *done) {
+                     mf_endpoint = **done;
+                 }
+                 return done && *done;
+             },
+         .mf = [this](const std::string& method, const std::string& where, const json& body)
+             -> std::optional<imsas::Sessions::Answer> {
+             mf.emplace_back(method + " " + where, body);
+             if (method == "POST") {
+                 auto made = body;
+                 const auto id = "c" + std::to_string(++contexts);
+                 made["contextId"] = id;
+                 int port = 28000;
+                 for (auto& one : made["terminations"]) {
+                     one["terminationId"] = std::to_string(port);
+                     auto& media = one["medias"][0];
+                     media["localMbEndpoint"] = {{"ip", {{"ipv4Addr", "10.0.0.9"}}},
+                                                 {"transport", "UDP"},
+                                                 {"portNumber", port}};
+                     media["dcMedia"]["localDcEndpoint"] = {{"sctpPort", 5000},
+                                                            {"fingerprints", {"SHA-256 AA"}},
+                                                            {"tlsId", "t"},
+                                                            {"securitySetup", "ACTPASS"}};
+                     if (media["dcMedia"].contains("mdc1Info")) {
+                         media["dcMedia"]["mdc1Info"]["localMdc1Endpoint"] = {
+                             {"ip", {{"ipv4Addr", "10.0.0.9"}}}, {"portNumber", port + 1}};
+                     }
+                     if (media["dcMedia"].contains("mdc2Info")) {
+                         media["dcMedia"]["mdc2Info"]["localMdc2Endpoint"] = {
+                             {"ip", {{"ipv4Addr", "10.0.0.9"}}}, {"portNumber", port + 1}};
+                     }
+                     port += 2;
+                 }
+                 return imsas::Sessions::Answer{
+                     .status = 201, .body = made, .location = "https://mf/contexts/" + id};
+             }
+             return imsas::Sessions::Answer{.status = method == "PATCH" ? 200 : 204};
+         },
+         .tell =
+             [this](const std::string& uri, const json& event) {
+                 EXPECT_EQ(uri, "https://nef.test/n");
+                 told.push_back(event);
+             },
+         .scscf =
+             [](const std::string& user) {
+                 return user == kAlice || user == kBob
+                            ? std::optional(resip::Uri("sip:scscf.test:6060"))
+                            : std::nullopt;
+             },
+         .later =
+             [this](std::function<void()> job) {
+                 jobs.push_back(std::move(job));
+                 return true;
+             },
+         .now = [this] { return now; }},
+        2};
+
+    void work() {
+        while (!jobs.empty()) {
+            auto some = std::exchange(jobs, {});
+            for (auto& job : some) {
+                job();
+            }
+        }
+    }
+    std::string a_call() { // alice called bob; this IMS AS serves alice
+        calls.request(parse(*invite(kVoice)));
+        auto first = on();
+        route = first->header(resip::h_RecordRoutes).front();
+        answer(*first, 200, kVoice);
+        calls.request(parse(*in_dialog(resip::ACK, 1, route)));
+        sent.clear();
+        return route.uri().user().c_str();
+    }
+    static json application(const std::string& type, const json& targets = json()) {
+        json para{{"dcType", "ADC"},
+                  {"adcType", type},
+                  {"appBindingInfo",
+                   {{"applicationId", "draw"},
+                    {"appDcInfoList", {{{"streamId", 1000}, {"adcEndpointType", "SERVER"}}}}}}};
+        if (type != "P2P") {
+            para["mdc2EndpointInfo"] = {{"mdc2Protocol", "UDP/DTLS/SCTP"},
+                                        {"mdc2EndpointDcAs",
+                                         {{"ip", {{"ipv4Addr", "198.51.100.1"}}},
+                                          {"portNumber", 9000},
+                                          {"fingerprints", {"SHA-256 BB"}}}}};
+        }
+        if (!targets.is_null()) {
+            para["targetIds"] = targets;
+        }
+        return {{"mediaType", "DC"},
+                {"mediaCorrectionId", "m1"},
+                {"dcMediaParas", json::array({para})}};
+    }
+    json with(const std::string& id, const json& media) const {
+        auto out = sessions.get(id).value();
+        out["mediaInfoSet"] = media;
+        out["notifUri"] = "https://nef.test/n";
+        out["notifCorrelationId"] = "c-1";
+        return out;
+    }
+    // The phone says yes with a channel at `port`.
+    void takes(const resip::SipMessage& offer, int port) {
+        auto sdp = sdp_of(offer).value();
+        const auto at = sdp.rfind("m=application ") + 14;
+        sdp.replace(at, sdp.find(' ', at) - at, std::to_string(port));
+        sdp.replace(sdp.find("10.0.0.9"), 8, "192.0.2.77");
+        sdp.replace(sdp.find("actpass"), 7, "active");
+        answer(offer, 200, sdp);
+        work();
+    }
+    Message invite_on() { // an ACK of the one before can be first
+        auto m = on();
+        return m->exists(resip::h_From) && m->method() == resip::ACK ? on() : std::move(m);
+    }
+    resip::NameAddr route;
+};
+
+// AG.2.1.1: an application of a company and one phone.
+TEST_F(ImsSessions, AnApplicationJoinsARunningCall) {
+    const auto id = a_call();
+    const auto after =
+        sessions.put(id, with(id, json::array({application("P2A", {{{"calledIdentity", kBob}}})})));
+    ASSERT_TRUE(after.has_value()) << after.error().detail;
+    ASSERT_TRUE(after->has_value());
+    EXPECT_TRUE(sent.empty()) << "the answer comes first";
+    EXPECT_EQ(sessions.put(id, with(id, json::array())).error().status, 403) << "one at a time";
+    work();
+    EXPECT_EQ(asked.at(0).at("sessionInfo").at("sessionCase"), "ORIGINATING_IMS_SESSION");
+    ASSERT_EQ(mf.size(), 1U);
+    EXPECT_EQ(mf[0].first, "POST /contexts");
+    const auto& dc = mf[0].second.at("terminations").at(0).at("medias").at(0).at("dcMedia");
+    EXPECT_EQ(dc.at("mediaProxyConfig"), "DC_APPLICATION_PROXY");
+    EXPECT_EQ(dc.at("mdc2Info").at("remoteMdc2Endpoint").at("portNumber"), 9000);
+    EXPECT_NO_THROW(mf[0].second.get<sbi_gen::MediaContext>());
+    const auto& back = mf_endpoint->at("mediaInstructionSet").at("m1").at("dcMediaSpecification");
+    EXPECT_EQ(back.at("mdc2EndpointInfo").at("mdc2EndpointMf").at("portNumber"), 28001);
+
+    const auto offer = on();
+    EXPECT_EQ(offer->header(resip::h_To).param(resip::p_tag), "callee") << "bob, not alice";
+    EXPECT_TRUE(sdp_of(*offer)->contains("a=3gpp-req-app:\"draw\";1000-Server"));
+    EXPECT_TRUE(told.empty());
+    takes(*offer, 7100);
+    ASSERT_EQ(mf.size(), 2U);
+    EXPECT_EQ(mf[1].first, "PATCH https://mf/contexts/c1");
+    EXPECT_EQ(mf[1].second.at(0).at("value").at("ip").at("ipv4Addr"), "192.0.2.77");
+    EXPECT_EQ(mf[1].second.at(0).at("value").at("portNumber"), 7100);
+    EXPECT_EQ(mf[1].second.at(1).at("value").at("securitySetup"), "ACTIVE");
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_NO_THROW(told[0].get<sbi_gen::ImsSessionEventNotification>());
+    EXPECT_EQ(told[0].at("eventType"), "MEDIA_CHANGE_SUCCESS");
+    EXPECT_EQ(told[0].at("notifCorrelationId"), "c-1");
+    const auto& para = told[0].at("mediaInfoSet").at(0).at("dcMediaParas").at(0);
+    EXPECT_EQ(para.at("targetId"), kBob);
+    EXPECT_EQ(para.at("mdc2EndpointInfo").at("mdc2EndpointMf").at("portNumber"), 28001);
+
+    // It goes again.
+    sent.clear();
+    const auto less = sessions.put(id, with(id, json::array()));
+    ASSERT_TRUE(less.has_value());
+    EXPECT_FALSE(less->has_value()) << "204";
+    work();
+    const auto end = on();
+    EXPECT_TRUE(sdp_of(*end)->contains("m=application 0 "));
+    answer(*end, 200, kVoice + "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n");
+    work();
+    EXPECT_EQ(mf.back().first, "DELETE https://mf/contexts/c1");
+    EXPECT_EQ(told.back().at("eventType"), "MEDIA_CHANGE_SUCCESS");
+    EXPECT_FALSE(told.back().contains("mediaInfoSet"));
+    calls.request(parse(*in_dialog(resip::BYE, 2, route)));
+    work();
+    EXPECT_EQ(told.back().at("eventType"), "SESSION_TERMINATION");
+    EXPECT_EQ(sessions.size(), 0U);
+    EXPECT_EQ(sessions.get(id).error().cause, "SESSION_NOT_FOUND");
+}
+
+// AG.2.1.3: both phones and the application. When one does not want it, nobody has it.
+TEST_F(ImsSessions, BothPhonesOrNone) {
+    const auto id = a_call();
+    ASSERT_TRUE(sessions.put(id, with(id, json::array({application("P2A2P")}))).has_value());
+    work();
+    EXPECT_EQ(mf[0].second.at("terminations").size(), 2U);
+    const auto first = on();
+    EXPECT_EQ(first->header(resip::h_To).param(resip::p_tag), "caller") << "the served one";
+    takes(*first, 7100);
+    const auto second = invite_on();
+    EXPECT_EQ(second->header(resip::h_To).param(resip::p_tag), "callee");
+    answer(*second, 491); // bob's phone is changing something itself
+    work();
+    EXPECT_TRUE(sent.empty() || sent.back()->method() == resip::ACK);
+    sent.clear();
+    now += 2s;
+    sessions.tick();
+    work();
+    answer(*on(), 488);
+    work();
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_EQ(told[0].at("eventType"), "MEDIA_CHANGE_FAILURE");
+    EXPECT_TRUE(told[0].at("failureReason").get<std::string>().contains("488"));
+    EXPECT_EQ(mf.back().first, "DELETE https://mf/contexts/c1");
+    const auto back = invite_on();
+    EXPECT_EQ(back->header(resip::h_To).param(resip::p_tag), "caller");
+    EXPECT_TRUE(sdp_of(*back)->contains("m=application 0 ")) << "alice loses it again";
+}
+
+TEST_F(ImsSessions, TheRightsOfTheUserDecide) {
+    const auto id = a_call();
+    rights.applications.clear();
+    ASSERT_TRUE(sessions.put(id, with(id, json::array({application("P2P")}))).has_value());
+    work();
+    EXPECT_TRUE(sent.empty());
+    EXPECT_TRUE(mf.empty());
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_EQ(told[0].at("eventType"), "MEDIA_CHANGE_FAILURE");
+
+    auto wrong = application("P2A");
+    wrong["dcMediaParas"][0].erase("mdc2EndpointInfo");
+    const auto cause = [&](const json& media) {
+        const auto no = sessions.put(id, with(id, media));
+        return no.has_value() ? "taken" : std::to_string(no.error().status) + no.error().cause;
+    };
+    EXPECT_EQ(cause(json::array({wrong})), "400MANDATORY_IE_INCORRECT");
+    EXPECT_EQ(cause(json::array({application("P2A", {{{"calledIdentity", "sip:x@y.z"}}})})),
+              "400MANDATORY_IE_INCORRECT");
+    EXPECT_EQ(cause(json::array({application("P2P"), application("P2P")})),
+              "409MEDIA_CORRELATION_ID_CONFLICT");
+    EXPECT_EQ(sessions.put("none", json::object()).error().status, 404);
+    EXPECT_EQ(sessions.remove(id)->status, 403) << "a call of two people";
+}
+
+// AG.2.1.4: the phone gets the channel by which it finds its applications.
+TEST_F(ImsSessions, ABootstrapChannelLeadsToTheApplicationsOfItsUser) {
+    const auto id = a_call();
+    json bdc{{"mediaType", "DC"},
+             {"mediaCorrectionId", "b1"},
+             {"dcMediaParas", json::array({{{"dcType", "BDC"}}})}};
+    ASSERT_TRUE(sessions.put(id, with(id, json::array({bdc}))).has_value());
+    work();
+    const auto& dc = mf.at(0).second.at("terminations").at(0).at("medias").at(0).at("dcMedia");
+    EXPECT_EQ(dc.at("mediaProxyConfig"), "HTTP_PROXY");
+    EXPECT_EQ(dc.at("mdc1Info").at("remoteMdc1Endpoint").at("portNumber"), 7866);
+    EXPECT_EQ(dc.at("replaceHttpUrl").at("0").at("replaceHttpUrl"),
+              std::string("https://10.0.0.5:7866/") + kAlice);
+}
+
+// AG.2.2.2 and AG.2.3.
+TEST_F(ImsSessions, ACompanyStartsASessionAndEndsIt) {
+    json wanted{{"sessionInfo", {{"callingId", kBob}, {"calledId", kAlice}}},
+                {"mediaInfoSet", json::array({application("P2A")})},
+                {"notifUri", "https://nef.test/n"},
+                {"notifCorrelationId", "c-2"}};
+    auto nobody = wanted;
+    nobody["sessionInfo"]["calledId"] = "sip:carol@ims.test";
+    EXPECT_EQ(sessions.create(nobody).error().status, 404);
+    const auto made = sessions.create(wanted);
+    ASSERT_TRUE(made.has_value()) << made.error().detail;
+    EXPECT_NO_THROW(made->info.get<sbi_gen::ImsSessionInfo>());
+    EXPECT_NE(made->info.at("mediaInfoSet").at(0).at("mediaCorrectionId"), "m1")
+        << "5.4.2.2.2: the IMS AS names it";
+    work();
+    EXPECT_EQ(asked.at(0).at("sessionInfo").at("sessionCase"), "EXTERNAL_INITIATED_IMS_SESSION");
+    const auto call = on();
+    EXPECT_EQ(call->header(resip::h_RequestLine).uri().user(), "alice");
+    EXPECT_FALSE(call->header(resip::h_To).exists(resip::p_tag));
+    takes(*call, 7200);
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_EQ(told[0].at("eventType"), "SESSION_ESTABLISHMENT_SUCCESS");
+    sent.clear();
+    EXPECT_FALSE(sessions.remove(made->id).has_value());
+    work();
+    EXPECT_EQ(on()->method(), resip::BYE);
+    EXPECT_EQ(told.back().at("eventType"), "SESSION_TERMINATION");
+    EXPECT_EQ(mf.back().first, "DELETE https://mf/contexts/c1");
+    EXPECT_EQ(sessions.remove(made->id)->status, 404);
+}
+
+// MDC1: the list and one application, only with the path of a session.
+TEST(DcsfApplications, EachUserSeesItsOwn) {
+    std::vector<std::string> fetched;
+    dcsf::Applications all(
+        {.address = "127.0.0.1", .port = 0, .most_sessions = 2, .longest = 1h},
+        {.rights =
+             [](const std::string& user) {
+                 return std::optional(dcsf::Rights{.bootstrap = true,
+                                                   .all_applications = false,
+                                                   .applications = {user == kAlice ? "a<b" : "c"}});
+             },
+         .fetch =
+             [&](const std::string& id) {
+                 fetched.push_back(id);
+                 return dcsf::Applications::Page{.type = "text/javascript", .body = "x"};
+             }});
+    EXPECT_NE(all.port(), 0);
+    const auto root = all.open("s1", kAlice);
+    const auto list = all.answer("GET", root + "/");
+    EXPECT_EQ(list.status, 200);
+    EXPECT_TRUE(list.body.contains("<a href=\"applications/a%3Cb\">a&lt;b</a>")) << list.body;
+    EXPECT_EQ(all.answer("GET", root + "/applications/a%3Cb").body, "x");
+    EXPECT_EQ(all.answer("GET", root + "/applications/c").status, 404) << "not hers";
+    EXPECT_EQ(fetched, std::vector<std::string>{"a<b"});
+    EXPECT_EQ(all.answer("POST", root + "/").status, 405);
+    EXPECT_EQ(all.answer("GET", "/").status, 404);
+    EXPECT_EQ(all.answer("GET", "").status, 404);
+    EXPECT_EQ(all.answer("GET", "/guess/").status, 404);
+    EXPECT_FALSE(all.open("s2", kBob).empty());
+    EXPECT_TRUE(all.open("s3", kBob).empty()) << "full";
+    all.close("s1");
+    EXPECT_EQ(all.answer("GET", root + "/").status, 404);
 }
 
 TEST(ImsDcsf, TheOneOfTheUsersDomainIsTaken) {

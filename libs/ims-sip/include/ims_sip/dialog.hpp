@@ -28,6 +28,14 @@ public:
     bool confirmed() const { return confirmed_; } // a 2xx has passed
     const resip::Data& invite_id() const { return invite_id_; }
 
+    // A request as if the other party had sent it; its Contact is that party's. If more requests of
+    // that party follow, their CSeq has to go up by one for each of these.
+    std::unique_ptr<resip::SipMessage> make_request(resip::MethodTypes method, Party to);
+    // The ACK for a 2xx to an INVITE of make_request.
+    std::unique_ptr<resip::SipMessage> make_ack(const resip::SipMessage& invite, Party to) const;
+    // A target refresh of ours was answered: this party's Contact.
+    void refreshed(const resip::SipMessage& response, Party by);
+
     // A BYE as if the other party had sent it.
     std::unique_ptr<resip::SipMessage> make_bye(Party to, const resip::Token& reason);
 

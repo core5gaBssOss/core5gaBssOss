@@ -5,7 +5,10 @@ find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS system)
 find_package(spdlog CONFIG REQUIRED)
 find_package(Threads REQUIRED)
-add_library(data_channel STATIC src/engine.cpp src/certificate.cpp)
+add_library(media_certificate STATIC src/certificate.cpp)
+target_include_directories(media_certificate PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(media_certificate PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+add_library(data_channel STATIC src/engine.cpp)
 target_include_directories(data_channel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(data_channel PUBLIC Boost::system OpenSSL::SSL OpenSSL::Crypto Threads::Threads
+target_link_libraries(data_channel PUBLIC media_certificate Boost::system OpenSSL::SSL OpenSSL::Crypto Threads::Threads
     PRIVATE unofficial::usrsctp::usrsctp spdlog::spdlog)

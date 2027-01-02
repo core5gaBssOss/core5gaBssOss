@@ -51,6 +51,7 @@
 #include <cstdint>
 #include <functional>
 #include <latch>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -68,7 +69,9 @@
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
+#include "mf_client.hpp"
 #include "nf_config/nf_config.hpp"
+#include "sessions.hpp"
 
 namespace {
 
@@ -378,6 +381,49 @@ int main() {
             imsas::CallerCards::Clock::now);
     }
 
+    // ADR-1105: applications of companies in calls.
+    imsas::MfClient media(
+        imsas_tls(),
+        {.nrf_base = nrf_base,
+         .mf_base = nf_config::require<std::string>(config, "mf_base_url", "IMSAS_MF_BASE_URL")});
+    std::mutex scscf_mutex;
+    std::map<std::string, resip::Uri> scscf_of; // who registered which user here
+    std::optional<imsas::Sessions> sessions;
+    if (calls_config.controlled) { // without the DCSF nobody decides
+        sessions.emplace(
+            calls,
+            imsas::Sessions::Needs{
+                .ask = [&](const std::string& user,
+                           const json& notification) { return dcsf.notify(user, notification); },
+                .mf = [&](const std::string& method,
+                          const std::string& where,
+                          const json& body) { return media.send(method, where, body); },
+                .tell =
+                    [&](const std::string& uri, const json& notification) {
+                        http2::ClientRequest req;
+                        req.method = "POST";
+                        req.url = uri;
+                        req.headers.emplace("content-type", "application/json");
+                        req.body = notification.dump();
+                        for (int attempt = 0; attempt < 2; ++attempt) {
+                            const auto resp = consumer_client.send(req);
+                            if (resp.has_value() && resp->status < 500) {
+                                return notifications->Add(
+                                    1, {{"result", resp->status < 300 ? "sent" : "unknown"}});
+                            }
+                        }
+                        spdlog::warn("imsas: a notification to {} failed", uri);
+                        notifications->Add(1, {{"result", "failed"}});
+                    },
+                .scscf = [&](const std::string& user) -> std::optional<resip::Uri> {
+                    const std::scoped_lock lock(scscf_mutex);
+                    const auto it = scscf_of.find(user);
+                    return it == scscf_of.end() ? std::nullopt : std::optional(it->second);
+                },
+                .later = on_a_worker},
+            nf_config::require<std::size_t>(config, "max_network_sessions"));
+    }
+
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, imsas_tls());
     server.set_authorizer(std::make_shared<const http2::Authorizer>(
@@ -391,7 +437,10 @@ int main() {
         std::make_shared<sbi_core::jwt::Verifier>(CERTS_DIR "/nrf-jwt/public.pem",
                                                   kNrfInstanceId)));
     imsas::add_event_routes(server, events, self_base);
-    imsas::add_control_routes(server, control);
+    imsas::add_control_routes(server, control, sessions ? &*sessions : nullptr);
+    if (sessions) {
+        imsas::add_session_routes(server, *sessions, self_base);
+    }
     if (cards) {
         imsas::add_card_routes(server, *cards);
     }
@@ -421,6 +470,16 @@ int main() {
         if (!impu.empty()) {
             const bool done = leaves ? hss.remove(impu) : hss.put(impu);
             registers->Add(1, {{"result", done ? "taken" : "failed"}});
+            {
+                // TS 24.229 5.4.1.7: the Contact of a third-party REGISTER is the S-CSCF.
+                const std::scoped_lock lock(scscf_mutex);
+                if (leaves) {
+                    scscf_of.erase(impu);
+                } else if (m.exists(resip::h_Contacts) && !m.header(resip::h_Contacts).empty() &&
+                           (scscf_of.contains(impu) || scscf_of.size() < calls_config.max_calls)) {
+                    scscf_of.insert_or_assign(impu, m.header(resip::h_Contacts).front().uri());
+                }
+            }
             if (cards && !leaves) {
                 cards->read(impu);
             }
@@ -479,6 +538,9 @@ int main() {
         while (sbi_core::nrf::sleep_unless_stopped(stop, std::chrono::seconds(1))) {
             calls.tick();
             events.tick();
+            if (sessions) {
+                sessions->tick();
+            }
             if (const auto now = static_cast<std::int64_t>(calls.size()); now != shown_calls) {
                 calls_gauge->Add(now - shown_calls);
                 shown_calls = now;
@@ -492,6 +554,10 @@ int main() {
     if (cards) {
         services.push_back(
             sbi_core::nrf::service_entry("nimsas-ipp", "v1", "1.0.0", profile_ipv4, port));
+    }
+    if (sessions) {
+        services.push_back(
+            sbi_core::nrf::service_entry("nimsas-ism", "v1", "1.0.1", profile_ipv4, port));
     }
     const json profile{{"nfInstanceId", instance_id},
                        {"nfType", "IMS_AS"},

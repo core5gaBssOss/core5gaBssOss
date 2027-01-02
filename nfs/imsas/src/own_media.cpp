@@ -4,6 +4,8 @@
 #include <charconv>
 #include <ranges>
 #include <sstream>
+#include <string_view>
+#include <utility>
 
 namespace imsas {
 namespace {
@@ -140,7 +142,7 @@ std::string SideSdp::from_side(const std::string& sdp, bool offer) {
         if (now_.slots[i].passing.has_value()) {
             out.media.push_back(all.media[i]);
         } else {
-            answers_[now_.slots[i].own] = all.media[i];
+            heard(now_.slots[i].own, all.media[i], offer);
         }
     }
     return out.whole();
@@ -179,6 +181,39 @@ void SideSdp::own_refused() {
         now_ = std::move(*before_);
         before_.reset();
     }
+}
+
+void SideSdp::heard(const std::string& id, const std::string& text, bool offer) {
+    answers_[id] = text;
+    auto& own = now_.texts.at(id);
+    const auto port_of = [](const std::string& media) {
+        const auto from = media.find(' ') + 1;
+        return media.substr(from, media.find(' ', from) - from);
+    };
+    if (port_of(text) == "0") {
+        if (port_of(own) != "0") {
+            own = refused(own);
+            closed_.push_back(id);
+        }
+        return;
+    }
+    // RFC 8842 5.3, 5.5: with the first answer the roles are given, and they stay.
+    constexpr std::string_view kOpen = "a=setup:actpass";
+    if (const auto at = own.find(kOpen); at != std::string::npos && !offer) {
+        own.replace(at,
+                    kOpen.size(),
+                    text.contains("a=setup:active") ? "a=setup:passive" : "a=setup:active");
+    }
+}
+
+void SideSdp::back_to(const SideSdp& before) {
+    auto sent = std::move(last_sent_);
+    *this = before;
+    last_sent_ = std::move(sent);
+}
+
+std::vector<std::string> SideSdp::closed() {
+    return std::exchange(closed_, {});
 }
 
 std::string SideSdp::ours(const std::string& id) const {
