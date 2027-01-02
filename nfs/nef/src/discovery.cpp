@@ -11,10 +11,12 @@ using nlohmann::json;
 std::vector<std::string> service_roots(const MbsTmgis::Send& send,
                                        const std::string& nrf_base,
                                        const std::string& nf_type,
-                                       const std::string& service) {
+                                       const std::string& service,
+                                       const std::string& instance) {
     const auto found = send("GET",
                             nrf_base + "/nnrf-disc/v1/nf-instances?target-nf-type=" + nf_type +
-                                "&requester-nf-type=NEF&service-names=" + service,
+                                "&requester-nf-type=NEF&service-names=" + service +
+                                (instance.empty() ? "" : "&target-nf-instance-id=" + instance),
                             "");
     const auto search = found.has_value() && found->status == 200
                             ? json::parse(found->body, nullptr, false)

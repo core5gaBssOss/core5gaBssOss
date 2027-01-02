@@ -11,17 +11,18 @@
 #include <gtest/gtest.h>
 
 TEST(NrfBootstrappingDtos, StatusRoundTrips) {
-    sbi_gen::Status original{sbi_gen::Status::OPERATIVE};
+    sbi_gen::Status_Nnrf_Bootstrapping original{sbi_gen::Status_Nnrf_Bootstrapping::OPERATIVE};
 
     nlohmann::json j = original;
-    auto decoded = j.get<sbi_gen::Status>();
+    auto decoded = j.get<sbi_gen::Status_Nnrf_Bootstrapping>();
     EXPECT_EQ(decoded.value, "OPERATIVE");
     EXPECT_EQ(decoded, original);
 }
 
 TEST(NrfBootstrappingDtos, BootstrappingInfoRoundTrips) {
     sbi_gen::BootstrappingInfo original;
-    original.status = sbi_gen::Status{sbi_gen::Status::OPERATIVE};
+    original.status =
+        sbi_gen::Status_Nnrf_Bootstrapping{sbi_gen::Status_Nnrf_Bootstrapping::OPERATIVE};
     original.nrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
     original.oauth2Required = nlohmann::json{{"nnrf-nfm", false}, {"nnrf-disc", false}};
     original._links = nlohmann::json{{"self", nlohmann::json{{"href", "/bootstrapping"}}}};

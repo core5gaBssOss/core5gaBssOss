@@ -1489,6 +1489,13 @@ target_include_directories(nef_ims_events_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/
 target_link_libraries(nef_ims_events_tests PRIVATE sbi_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(nef_ims_events_tests PROPERTIES TIMEOUT 60)
 
+# ADR-1105: companies and calls. No ports.
+add_executable(nef_ims_sessions_tests test_nef_ims_sessions.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/ims_sessions.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/discovery.cpp)
+target_include_directories(nef_ims_sessions_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
+target_link_libraries(nef_ims_sessions_tests PRIVATE ue_tracking sbi_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(nef_ims_sessions_tests PROPERTIES TIMEOUT 60)
+
 # ADR-0937
 add_executable(nef_analytics_exposure_tests test_nef_analytics_exposure.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nef/src/analytics_exposure.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/stores.cpp)

@@ -1157,7 +1157,7 @@ TEST_F(ImsSessions, AnApplicationJoinsARunningCall) {
     work();
     const auto end = on();
     EXPECT_TRUE(sdp_of(*end)->contains("m=application 0 "));
-    answer(*end, 200, kVoice + "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n");
+    answer(*end, 500); // it goes all the same
     work();
     EXPECT_EQ(mf.back().first, "DELETE https://mf/contexts/c1");
     EXPECT_EQ(told.back().at("eventType"), "MEDIA_CHANGE_SUCCESS");
@@ -1221,6 +1221,19 @@ TEST_F(ImsSessions, TheRightsOfTheUserDecide) {
               "409MEDIA_CORRELATION_ID_CONFLICT");
     EXPECT_EQ(sessions.put("none", json::object()).error().status, 404);
     EXPECT_EQ(sessions.remove(id)->status, 403) << "a call of two people";
+}
+
+TEST_F(ImsSessions, APhoneThatRefusesTheChannelKeepsItsCall) {
+    const auto id = a_call();
+    ASSERT_TRUE(sessions.put(id, with(id, json::array({application("P2A")}))).has_value());
+    work();
+    answer(*on(), 200, kVoice + "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n");
+    work();
+    ASSERT_EQ(told.size(), 1U);
+    EXPECT_EQ(told[0].at("eventType"), "MEDIA_CHANGE_FAILURE");
+    EXPECT_FALSE(told[0].contains("mediaInfoSet"));
+    EXPECT_EQ(mf.back().first, "DELETE https://mf/contexts/c1");
+    EXPECT_EQ(calls.size(), 1U);
 }
 
 // AG.2.1.4: the phone gets the channel by which it finds its applications.

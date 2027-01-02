@@ -9,10 +9,11 @@
 // phones are asked with SIP, and the consumer is told how it ended.
 //
 // DISCLOSED: one DcMediaPara for each media. A media that is there cannot be changed, only taken
-// away. Whether the user has data channels at all only the DCSF knows, so a user without them is
-// told as a failure of the change, not in the first answer. The media that the phones have without
-// us (voice) are not shown. Sessions live as long as this process, like the calls. The phones are
-// not told that an application asked ("may", AG.2.1.0).
+// away, and one request adds or takes away, not both. Whether the user has data channels at all
+// only the DCSF knows, so a user without them is told as a failure of the change, not in the first
+// answer. The media that the phones have without us (voice) are not shown. Sessions live as long as
+// this process, like the calls. The phones are not told that an application asked ("may",
+// AG.2.1.0).
 
 #include <nlohmann/json.hpp>
 

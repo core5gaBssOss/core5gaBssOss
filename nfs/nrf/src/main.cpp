@@ -590,7 +590,8 @@ int main() {
         "/bootstrapping",
         [oauth2_required](const sbi_core::http2::Request& /*req*/) {
             sbi_gen::BootstrappingInfo info;
-            info.status = sbi_gen::Status{sbi_gen::Status::OPERATIVE};
+            info.status =
+                sbi_gen::Status_Nnrf_Bootstrapping{sbi_gen::Status_Nnrf_Bootstrapping::OPERATIVE};
             info.nrfInstanceId = std::string(kNrfInstanceId);
             // "whether the NRF requires Oauth2-based authorization for accessing its services"
             // (TS29510_Nnrf_Bootstrapping.yaml): nnrf-nfm and nnrf-disc follow `oauth2_required`

@@ -190,6 +190,12 @@ Sessions::plan(const Session& session, const json& wanted, Job& job, bool create
             job.removes.emplace(id, media);
         }
     }
+    if (!job.adds.empty() && !job.removes.empty()) { // one of them could fail
+        return Refusal{.status = 403,
+                       .cause = "MODIFICATION_NOT_ALLOWED",
+                       .detail = "one change adds media or takes some away, not both",
+                       .pointer = "/mediaInfoSet"};
+    }
     const auto keeps_application = std::ranges::any_of(
         wanted, [](const json& one) { return one.contains("dcMediaParas") && !is_bootstrap(one); });
     if (keeps_application && std::ranges::any_of(job.removes, [](const auto& one) {
@@ -676,9 +682,9 @@ void Sessions::outcome(const JobRef& job, const Calls::Outcome& what) {
                               [this, job] { advance(job); });
         return;
     }
-    if (what.code >= 300) {
+    if (what.code >= 300 && !job->adds.empty()) { // what goes, goes
         job->failure = "the phone answers " + std::to_string(what.code);
-        return job->quiet ? void() : finish(job);
+        return finish(job);
     }
     job->changed.push_back(job->leg);
     {
@@ -689,6 +695,7 @@ void Sessions::outcome(const JobRef& job, const Calls::Outcome& what) {
     }
     for (auto& [id, media] : job->adds) {
         if (std::ranges::contains(media.legs, job->leg) && !connect(media, job->leg, what, id)) {
+            job->failure = "the phone does not take the data channel";
             return finish(job);
         }
     }
@@ -770,14 +777,7 @@ void Sessions::finish(const JobRef& job) {
     if (job->quiet) {
         return;
     }
-    const bool good = job->failure.empty() && std::ranges::all_of(job->adds, [&](const auto& one) {
-                          return std::ranges::all_of(one.second.legs, [&](std::size_t leg) {
-                              return std::ranges::contains(job->changed, leg);
-                          });
-                      });
-    if (!good && job->failure.empty()) {
-        job->failure = "the phone does not take the data channel";
-    }
+    const bool good = job->failure.empty();
     Session session;
     bool over = false;
     auto media = json::array();

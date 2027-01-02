@@ -1854,7 +1854,7 @@ int main() {
                 if (notif.empty()) {
                     continue;
                 }
-                sbi_gen::TerminationInfo info{};
+                sbi_gen::TerminationInfo_Npcf_PolicyAuthorization info{};
                 info.termCause.value = "PDU_SESSION_TERMINATION";
                 info.resUri =
                     self_base_url + std::string(kPolicyAuthApiRoot) + "/app-sessions/" + app_id;

@@ -463,7 +463,9 @@ int main() {
         std::string(kPolicyCallback) + "/{call}/terminate",
         [&](const http2::Request& req) {
             http2::Response response;
-            const auto info = http2::parse_json_body<sbi_gen::TerminationInfo>(req, response);
+            const auto info =
+                http2::parse_json_body<sbi_gen::TerminationInfo_Npcf_PolicyAuthorization>(req,
+                                                                                          response);
             if (!info) {
                 return response;
             }
