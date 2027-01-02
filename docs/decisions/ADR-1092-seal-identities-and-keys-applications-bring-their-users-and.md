@@ -26,4 +26,4 @@
 - Nothing here signs a user in: the OpenID Connect part of TS 33.434 is between the SEAL client on a phone and the server, and this core has no such client.
 - A new encryption key does not open the old entries. There is no change of key in steps.
 
-**Verified.** 2027-01-02: @@TESTS@@
+**Verified.** 2027-01-02: `seal_tests`, 41 of 41 (35 of the rules, 6 with the real nrf and seal). A company brings a user, makes a group with them and leaves a key; after a restart of the server the key is still there, and when the company takes the user out, the key is not given any more. For the corrected NWDAF notification (ADR-1091): `nef_analytics_exposure_tests` (9), `nef_analytics_e2e_tests` (1), `li_nwdaf_e2e_integration_tests` (2), and `NwdafPhaseA.*`, `Mfaf*`, `Dccf*`, `Adrf.*` of `integration_tests` (21). Not tried: on the test machine.
