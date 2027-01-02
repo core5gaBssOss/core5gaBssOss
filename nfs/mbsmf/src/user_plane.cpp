@@ -248,12 +248,12 @@ std::optional<UserPlane::Wanted> UserPlane::wanted(const std::string& ref,
 }
 
 // With `working_`.
-std::optional<std::string> UserPlane::association(Time now) {
+std::optional<std::string> UserPlane::association(Time now, bool at_once) {
     bool check = false;
     bool any = false;
     {
         const std::lock_guard lock(mutex_);
-        check = now - checked_ >= settings_.check;
+        check = now - checked_ >= settings_.check || (at_once && !connected_);
         any =
             std::ranges::any_of(units_, [](const auto& unit) { return unit.second.at("up") != 0; });
         if (!connected_ && !check && checked_ != Time{}) {
@@ -550,7 +550,7 @@ tl::expected<json, Refusal> UserPlane::open(const std::string& ref, Time now) {
     if (!want.has_value()) {
         return json();
     }
-    const auto upf = association(now);
+    const auto upf = association(now, true);
     if (!upf.has_value()) {
         return tl::unexpected(Refusal{.status = 500,
                                       .cause = "INSUFFICIENT_RESOURCES",
@@ -594,7 +594,7 @@ void UserPlane::step(Time now) {
     if (refs.empty() && want.empty()) {
         return; // an MB-SMF without data has no need of a UPF
     }
-    const auto upf = association(now);
+    const auto upf = association(now, false);
     if (!upf.has_value()) {
         return;
     }

@@ -70,7 +70,7 @@ private:
     void change(const std::string& ref, const Wanted& wanted);
     void count(const std::string& ref);
     void end(const std::string& ref);
-    std::optional<std::string> association(Time now);
+    std::optional<std::string> association(Time now, bool at_once);
     void keep(const std::string& ref);
     void lost(const std::string& ref, const std::string& why); // established again
 

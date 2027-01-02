@@ -680,12 +680,13 @@ gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 add_executable(broadcast_tests test_broadcast.cpp ngap_test_gnb.cpp)
 target_link_libraries(broadcast_tests PRIVATE
     mbsmf_core sbi_generated ngap_core ngap_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(broadcast_tests nrf amf mbsmf)
+add_dependencies(broadcast_tests nrf amf mbsmf upf)
 target_compile_definitions(broadcast_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     AMF_PATH="$<TARGET_FILE:amf>"
+    UPF_PATH="$<TARGET_FILE:upf>"
     MBSMF_PATH="$<TARGET_FILE:mbsmf>")
 gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
 

@@ -27,6 +27,7 @@
 #include "TS29518_Namf_MBSCommunication.hpp"
 #include "TS29518_Namf_MT.hpp"
 #include "location_path.hpp"
+#include "ngap_core/broadcast.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -211,8 +212,20 @@ TEST(AmfMbsBroadcastIntegration, WhatCannotBeBroadcastIsRefused) {
         {"n2MbsSmInfo", {{"ngapIeType", "MBS_SES_REQ"}, {"ngapData", {{"contentId", "mbs-bc-1"}}}}},
         {"notifyUri", "https://example.com/mbs-bc-notify"},
         {"snssai", {{"sst", 1}}}};
-    const auto status = [&](const std::string& url, const json& body) {
-        const auto resp = client.send(make_multipart_request("POST", url, token, body));
+    const auto transfer = ngap::broadcast::encode(ngap::broadcast::Wanted{.flows = {{}}});
+    const auto status = [&](const std::string& url, const json& body, bool whole = true) {
+        auto request = make_multipart_request("POST", url, token, body);
+        if (whole) {
+            auto both =
+                sbi_core::multipart::encode({{"application/json", std::nullopt, body.dump()},
+                                             {"application/vnd.3gpp.ngap",
+                                              "mbs-bc-1",
+                                              std::string(transfer.begin(), transfer.end())}});
+            request.headers.erase("content-type");
+            request.headers.emplace("content-type", both.content_type_header);
+            request.body = std::move(both.body);
+        }
+        const auto resp = client.send(request);
         return resp.has_value() ? static_cast<int>(resp->status) : 0;
     };
     auto by_address = session;
@@ -223,6 +236,7 @@ TEST(AmfMbsBroadcastIntegration, WhatCannotBeBroadcastIsRefused) {
     auto nowhere = session;
     nowhere["mbsServiceArea"] = json::object();
     EXPECT_EQ(status(contexts, nowhere), 400);
+    EXPECT_EQ(status(contexts, session, false), 400) << "without its binary part";
     EXPECT_EQ(status(contexts, session), 500) << "no gNB is there";
     EXPECT_EQ(status(contexts + "/nonexistent/update", {{"n2MbsInfoChangeInd", true}}), 404);
     sbi_core::http2::ClientRequest remove;

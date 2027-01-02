@@ -8,15 +8,21 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <arpa/inet.h>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <netinet/in.h>
 #include <optional>
 #include <string>
 #include <sw/redis++/redis++.h>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #include "ngap_core/broadcast.hpp"
@@ -148,6 +154,61 @@ private:
     std::thread thread_;
 };
 
+// Where the stations get their data: the address that they all give, port 2152.
+class Air {
+public:
+    Air() : socket_(::socket(AF_INET, SOCK_DGRAM, 0)) {
+        const auto at = address("127.0.0.20", 2152);
+        const timeval wait{.tv_sec = 2, .tv_usec = 0};
+        ::setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+        EXPECT_EQ(::bind(socket_, reinterpret_cast<const sockaddr*>(&at), sizeof at), 0);
+    }
+    ~Air() { ::close(socket_); }
+    Air(const Air&) = delete;
+    Air& operator=(const Air&) = delete;
+
+    static sockaddr_in address(const std::string& ip, std::uint16_t port) {
+        sockaddr_in out{};
+        out.sin_family = AF_INET;
+        out.sin_port = htons(port);
+        ::inet_pton(AF_INET, ip.c_str(), &out.sin_addr);
+        return out;
+    }
+    // An application sends one packet, from 10.1.1.1 to 232.0.0.1, into its tunnel.
+    void send(const json& tunnel) const {
+        std::vector<std::uint8_t> packet{0x45, 0, 0,   128, 0, 1, 0, 0, 16,   17,   0, 0,   10, 1,
+                                         1,    1, 232, 0,   0, 1, 9, 9, 0x13, 0x88, 0, 108, 0,  0};
+        packet.resize(128, 0xCD);
+        const auto to = address(tunnel.at("ipv4Addr"), tunnel.at("portNumber"));
+        ::sendto(socket_,
+                 packet.data(),
+                 packet.size(),
+                 0,
+                 reinterpret_cast<const sockaddr*>(&to),
+                 sizeof to);
+    }
+    // The TEIDs of `packets` packets with the QFI `qfi`, in order; fewer when none comes for 2 s.
+    std::vector<std::uint32_t> hear(std::size_t packets, int qfi = 1) const {
+        std::vector<std::uint32_t> out;
+        std::array<std::uint8_t, 2048> got{};
+        while (out.size() < packets) {
+            const auto size = ::recv(socket_, got.data(), got.size(), 0);
+            if (size < 0) {
+                break;
+            }
+            EXPECT_EQ(size, 20 + 128);
+            EXPECT_EQ(got[14], qfi);
+            out.push_back((std::uint32_t{got[4]} << 24U) | (std::uint32_t{got[5]} << 16U) |
+                          (std::uint32_t{got[6]} << 8U) | got[7]);
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
+private:
+    int socket_;
+};
+
 class Broadcast : public ::testing::Test {
 protected:
     Broadcast() : client_(test_tls()), listener_(ioc_, "127.0.0.1", 0, test_tls()) {
@@ -165,6 +226,7 @@ protected:
     }
     ~Broadcast() override {
         mbsmf_.reset();
+        upf_.reset();
         amf_.reset(); // the stations end
         stations_.clear();
         guard_.reset();
@@ -197,6 +259,7 @@ protected:
                   {"policy_control", "own"},
                   {"broadcast_response_seconds", 2},
                   {"broadcast_retry_seconds", 2},
+                  {"mbs_user_plane", {{"check_seconds", 1}, {"count_seconds", 1}}},
                   {"sweep_interval_ms", 200}});
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
@@ -295,7 +358,7 @@ protected:
     http2::Server listener_;
     std::thread thread_;
     std::vector<std::unique_ptr<Station>> stations_;
-    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_;
+    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_;
 };
 
 TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
@@ -345,6 +408,64 @@ TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
     std::this_thread::sleep_for(500ms);
     EXPECT_EQ(second.heard().size(), 3U);
     EXPECT_EQ(news(), std::vector<std::string>{"STARTED"}) << "its maker ended it";
+}
+
+// ADR-1097: TS 23.247 7.1.1.2 steps 14 and 15, 7.3.1 steps 9 and 10.
+TEST_F(Broadcast, TheDataGoesToEachStation) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    const json wanted{{"serviceType", "BROADCAST"},
+                      {"tmgiAllocReq", true},
+                      {"ingressTunAddrReq", true},
+                      {"mbsServiceArea", area({"000001"})},
+                      {"mbsServInfo", service("radio")}};
+    const auto none = send("POST", kSessions, {{"mbsSession", wanted}});
+    EXPECT_EQ(none.status, 500) << "there is no UPF: " << none.body;
+
+    const auto start_upf = [&] {
+        upf_.emplace(UPF_PATH);
+        nf_test::wait_tcp_listening(7796);
+        ASSERT_TRUE(nf_test::wait_registered("UPF", "nupf-ee"));
+    };
+    start_upf();
+    const auto made = send("POST", kSessions, {{"mbsSession", wanted}});
+    ASSERT_EQ(made.status, 201) << made.body;
+    const auto tunnel = made.body.at("mbsSession").at("ingressTunAddr").at(0);
+    EXPECT_GE(tunnel.at("portNumber"), 30000);
+    const auto reaches = [&](const std::vector<std::uint32_t>& teids) {
+        return nf_test::wait_until_ready(
+            [&] {
+                air.send(tunnel);
+                return air.hear(teids.size()) == teids;
+            },
+            20s);
+    };
+    EXPECT_TRUE(reaches({0x100}));
+    EXPECT_EQ(change(made.location, "/mbsServiceArea", area({"000001", "000002"})), 204);
+    EXPECT_TRUE(reaches({0x100, 0x200})) << "a station more";
+
+    // The MB-SMF starts again: nothing stops meanwhile.
+    mbsmf_.reset();
+    air.send(tunnel);
+    EXPECT_EQ(air.hear(2), (std::vector<std::uint32_t>{0x100, 0x200}));
+    mbsmf_.emplace(MBSMF_PATH);
+    nf_test::wait_tcp_listening(7862);
+    std::this_thread::sleep_for(3s);
+    air.send(tunnel);
+    EXPECT_EQ(air.hear(2), (std::vector<std::uint32_t>{0x100, 0x200}));
+
+    // The UPF starts again: the application goes on with the same tunnel.
+    upf_.reset();
+    start_upf();
+    EXPECT_TRUE(reaches({0x100, 0x200}));
+
+    EXPECT_EQ(send("DELETE", made.location).status, 204);
+    std::this_thread::sleep_for(1s);
+    while (!air.hear(1).empty()) { // what came twice while it was tried
+    }
+    air.send(tunnel);
+    EXPECT_TRUE(air.hear(1).empty());
 }
 
 TEST_F(Broadcast, TheAreasOfOneServiceAreTogether) {
