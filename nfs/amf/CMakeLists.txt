@@ -10,7 +10,7 @@ add_executable(amf src/main.cpp src/ue_context_store.cpp src/ue_security_context
                    src/initial_context_setup.cpp src/am_policy.cpp src/told_messages.cpp src/v2x.cpp src/ue_policy_reports.cpp
                    src/nas_codec.cpp
     src/nas_algorithm_selection.cpp src/li_poi.cpp src/li_location.cpp
-                   src/event_exposure.cpp src/paging.cpp src/smf_selection.cpp src/slice_admission.cpp src/slice_availability.cpp src/amf_reallocation.cpp src/slice_authentication.cpp src/uuaa.cpp
+                   src/event_exposure.cpp src/positioning.cpp src/paging.cpp src/smf_selection.cpp src/slice_admission.cpp src/slice_availability.cpp src/amf_reallocation.cpp src/slice_authentication.cpp src/uuaa.cpp
                    src/equipment_check.cpp src/registration_charging.cpp
                    src/radio_capability.cpp src/radio_capability_ngap.cpp src/reduced_capability.cpp
                    src/warning_relay.cpp

@@ -8,11 +8,11 @@ What each setting does, where it is in the menu of the function, and the value t
 
 | Area | Functions | Settings |
 |---|---|---|
-| [Core network](core-network.md) | 5G-EIR, AANF, AMF, AUSF, BSF, BSF (GBA), CBCF, EASDF, Example NF, GMLC, LMF, MBSF, MBSMF, MBSTF, MMTEL, MSGGW, MSGIN5G, NRF, NSACF, NSSAAF, NSSF, PCF, SCP, SEPP, SMF, TSCTSF, UCMF, UDM, UDR, UDSF, UPF | 785 |
+| [Core network](core-network.md) | 5G-EIR, AANF, AMF, AUSF, BSF, BSF (GBA), CBCF, EASDF, Example NF, GMLC, LMF, MBSF, MBSMF, MBSTF, MMTEL, MSGGW, MSGIN5G, NRF, NSACF, NSSAAF, NSSF, PCF, SCP, SEPP, SMF, TSCTSF, UCMF, UDM, UDR, UDSF, UPF | 828 |
 | [Charging and business](charging-and-business.md) | Balance management, CHF, Product catalog, Provisioning, Roaming agreements, Subscriber management | 111 |
-| [Voice and messages](voice-and-messages.md) | DCSF, HSS, I-CSCF, IMS AS, IMS-GWF, IPSMGW, MF, MMSC, P-CSCF, S-CSCF, SMSC, SMSF, SMSROUTER | 308 |
+| [Voice and messages](voice-and-messages.md) | DCSF, HSS, I-CSCF, IMS AS, IMS-GWF, IPSMGW, MF, MMSC, P-CSCF, S-CSCF, SMSC, SMSF, SMSROUTER | 313 |
 | [Analytics and data](analytics-and-data.md) | ADRF, DCCF, MFAF, NWDAF | 122 |
 | [Exposure and verticals](exposure-and-verticals.md) | 5G DDNMF, ADAES, ADM, AIOTF, AKMA-AF, CAPIF, ECS, EES, NEF, SEAL, UAE, VAE | 365 |
 | [Wi-Fi and fixed access](wi-fi-and-fixed-access.md) | N3IWF, NSWOF, TNGF | 75 |
 | [Lawful interception](lawful-interception.md) | LI-ADMF, LI-MDF, LI-MDF3 | 49 |
-| [Management](management.md) | MCP server, Node configuration, NSMS, NSSMS, Operator console, Performance | 89 |
+| [Management](management.md) | MCP server, Node configuration, NSMS, NSSMS, Operator console, Performance | 91 |

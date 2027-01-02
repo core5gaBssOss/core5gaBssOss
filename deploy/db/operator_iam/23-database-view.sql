@@ -5,7 +5,7 @@ DO $$
 DECLARE
     d text;
 BEGIN
-    FOR d IN SELECT datname FROM pg_database WHERE datname IN ('charging', 'orchestration', 'udr', 'adrf', 'smsc', 'mmsc') LOOP
+    FOR d IN SELECT datname FROM pg_database WHERE datname IN ('charging', 'orchestration', 'udr', 'adrf', 'smsc', 'mmsc', 'settings') LOOP
         EXECUTE format('GRANT CONNECT ON DATABASE %I TO oam_gui_bff', d);
     END LOOP;
 END $$;

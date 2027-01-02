@@ -29,8 +29,8 @@ ME = {"userId": "u1", "username": "agent.a", "displayName": "Agent A", "orgUnit"
       "terminal": "terminal-shop-a",
       "permissions": ["customer_order:create", "customer_order:read", "product_offering:read",
                       "product_offering:create", "product_offering_price:read",
-                      "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage", "customer_consent:manage",
-                      "node_status:read", "nf_restart:request", "li_config:read", "purse:manage", "charging_fact:read", "charging_fact:set", "charge:read"]}
+                      "product_offering_price:create", "nf_config:read", "nf_config:change", "company_limit:manage", "customer_consent:manage", "subscriber_data:read",
+                      "node_status:read", "nf_restart:request", "li_config:read", "purse:manage", "charging_fact:read", "charging_fact:set", "charge:read", "function_table:read", "function_table:change"]}
 NOW = int(time.time() * 1000)
 
 
@@ -85,6 +85,8 @@ API = {
     "/api/nodes/udr/databases": {"node": "udr", "editable": True, "databases": [
         {"setting": "database_url", "kind": "PostgreSQL", "host": "postgres-udr", "port": 5432, "name": "udr",
          "user": "udr"}]},
+    "/api/nodes/udm/databases": {"node": "udm", "editable": True, "databases": [  # ADR-1110
+        {"setting": "settings", "kind": "PostgreSQL", "host": "postgres-chf", "port": 5432, "name": "settings", "user": "node_config"}]},
     "/api/nodes/udr/databases/database_url": {  # ADR-1068
         "kind": "PostgreSQL",
         "server": {"version": "18.1", "leads": True, "started": "2026-12-30T08:00:00+00:00", "bytes": 52428800, "connections": 41,
@@ -389,6 +391,71 @@ def change(page, posted: list, problems: list[str]) -> None:
     page.wait_for_selector("summary:has-text('Drone traffic')")
 
 
+TABLES = [dict(t, function=f["function"]) for p in sorted((Path(__file__).parents[3] / "bss/node-config/src/function_tables").glob("*.json"))
+          for f in [json.loads(p.read_text())] for t in f["tables"]]
+API["/api/tables"] = {"tables": TABLES}
+
+
+def sample(column: dict, i: int):
+    """A value that the column could have."""
+    if column["type"] == "choice":
+        return list(column["values"])[i % len(column["values"])]
+    example = {"subscriber": ["", "imsi-999700000000017", ""], "note": ["", "Report 2027-114", "Test phone"],
+               "name": ["One-time codes", "Advertising", "Premium numbers"], "number_begins": ["15550100", "15550200", "1900"]}
+    if column["name"] in example:
+        return example[column["name"]][i % 3]
+    return {"text": f"4370816112345{i}", "integer": i, "number": i + 0.5, "boolean": i % 2 == 0,
+            "time": f"2027-02-0{i}T12:00:00+00:00"}[column["type"]]
+
+
+def table_rows(path: str) -> dict:
+    table = next(t for t in TABLES if path == f"/api/tables/{t['function']}/{t['name']}/rows")
+    return {"more": False, "rows": [{c["name"]: sample(c, i) for c in table["columns"]}
+                                    | {"revision": 1, "changed_by": "cfg.engineer", "changed_at": "2027-01-02T12:00:00+00:00"} for i in (1, 2, 3)]}
+
+
+def business_tables(page, posted: list, problems: list[str]) -> None:
+    """ADR-1112: each table has its screen, and a device can be added, changed and read from a file."""
+    for t in TABLES:
+        API[f"/api/tables/{t['function']}/{t['name']}/history"] = {"changes": [
+            {"id": 1, "row_key": {"digits": "43708161"}, "row_before": None, "row_after": None, "changed_by": "a", "reason": "first",
+             "changed_at": "2027-01-02T12:00:00+00:00"}]}
+        page.goto("https://oam.test/#/")
+        page.locator("nav").get_by_role("link", name=t["title"], exact=True).click()
+        page.get_by_role("heading", name=t["title"], exact=True).wait_for()
+        page.locator("tbody tr").nth(2).wait_for()
+        page.get_by_text("Who changed what").click()
+        page.get_by_role("cell", name="first").wait_for()
+    sent = lambda: [b for path, b in posted if path == "/api/tables/eir/equipment"]
+    page.goto("https://oam.test/#/data/eir/equipment")
+    page.get_by_role("button", name="Add", exact=True).click()
+    page.get_by_label("IMEI, or its first digits").fill("1234")
+    page.get_by_label("May be used").select_option("BLACKLISTED")
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.locator("[role=alert]", has_text="does not have the right form").wait_for()
+    page.get_by_label("IMEI, or its first digits").fill("35209900123456")
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.locator("[role=alert]", has_text="A reason is required").wait_for()
+    page.get_by_label("Reason *").fill("stolen, report 12")
+    page.get_by_role("button", name="Save", exact=True).click()
+    page.get_by_text("The function has it after about two seconds.").wait_for()
+    if not sent() or sent()[-1]["rows"][0] | {"digits": "35209900123456", "status": "BLACKLISTED", "revision": 0} != sent()[-1]["rows"][0]:
+        problems.append(f"the new device was not sent as entered: {sent()}")
+    page.get_by_role("button", name="Change", exact=True).first.click()
+    if page.get_by_label("IMEI, or its first digits").is_enabled():
+        problems.append("the key of a row can be changed")
+    page.get_by_role("button", name="Cancel").click()
+    page.locator("input[type=file]").set_input_files({"name": "devices.csv", "mimeType": "text/csv", "buffer":
+        b'digits;status;note\n35209901;Prohibited;"two; words"\n35209902;GREYLISTED;\n'})
+    page.get_by_label("Reason *").fill("list of the police")
+    page.get_by_role("button", name="Save all").click()
+    page.get_by_text("2 rows are saved.").wait_for()
+    if [(r["status"], r["note"]) for r in sent()[-1]["rows"]] != [("BLACKLISTED", "two; words"), ("GREYLISTED", None)]:
+        problems.append(f"the file was not read as it is: {sent()[-1]}")
+    page.locator("input[type=file]").set_input_files({"name": "bad.csv", "mimeType": "text/csv", "buffer": b"digits,status\n12,Prohibited\n"})
+    page.locator("[role=alert]", has_text="Line 2").wait_for()
+
+
 def pictures(page, folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -399,7 +466,8 @@ def pictures(page, folder: Path) -> None:
         page.get_by_label("Colour theme").select_option(theme)
         for name, where in (("overview", ""), ("functions", "functions"), ("amf-status", "nf/amf"), ("amf-settings", "nf/amf/settings/security"),
                             ("chf-products", "nf/chf/products"), ("uae-products", "nf/uae/products"), ("ready", "products/ready"),
-                            ("new-product", "products/new"), ("points", "points")):
+                            ("new-product", "products/new"), ("points", "points"),
+                            *((f"table-{t['function']}-{t['name']}", f"data/{t['function']}/{t['name']}") for t in TABLES)):
             page.goto(f"https://oam.test/#/{where}")
             page.wait_for_timeout(150)
             page.locator(".sidebar").evaluate("e => e.scrollTo(0, 0)")
@@ -430,6 +498,9 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
             if path.startswith("/api/"):
                 if route.request.method == "POST":
                     posted.append((path, route.request.post_data_json))
+                    if path.startswith("/api/tables/"):
+                        return route.fulfill(status=200, content_type="application/json",
+                                             body=json.dumps(table_rows(path) if path.endswith("/rows") else {"changed": 1}))
                     return route.fulfill(status=202, content_type="application/json", body="{}")
                 if path == "/api/nodes":
                     next_report()
@@ -514,6 +585,7 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
         page.wait_for_selector("text=2 of 6 partitions miss a copy")
         page.goto("https://oam.test/#/nf/udr")
         menu(page, problems)
+        business_tables(page, posted, problems)
         change(page, posted, problems)
         page.goto("https://oam.test/#/overview")
         page.locator(".chart svg .line").wait_for(timeout=25_000, state="attached")
@@ -522,7 +594,7 @@ def session(dist: Path, part: int) -> tuple[list[str], int]:
         go(page, "TM Forum catalog")
         page.wait_for_selector("text=Propose a new productOffering")
         html = page.content()
-        go(page, "Company limits", "Customer consent", "Approvals", "Onboarding")
+        go(page, "Company limits", "Customer consent", "Subscriber data", "Approvals", "Onboarding")
         page.wait_for_selector("text=Submit order")
         html += page.content()
         page.get_by_label("SUPI", exact=True).last.fill("imsi-999700000000001")

@@ -50,10 +50,16 @@
     "rebalance_seconds": 10
   },
   "roaming_partners": [],
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "nsacf",
   "oauth2_required": true,
   "management": {
     "function_dn": "SubNetwork=core,ManagedElement=1,NsacfFunction=1",
-    "manager_certificate_names": ["nssms"]
+    "manager_certificate_names": [
+      "nssms"
+    ]
   },
   "max_tps": 0,
   "tps_burst": 0

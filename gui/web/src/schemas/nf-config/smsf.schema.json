@@ -514,6 +514,22 @@
           "type": "integer",
           "minimum": 0,
           "title": "An SMS that takes longer than this is late: the CHF is told, for prices that depend on it"
+        },
+        "repeats": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "title": "How often an SMS is sent again to a phone that does not say that it has it; a message type can have its own number"
+        },
+        "repeat_after_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "title": "Seconds until an SMS is sent again to a phone that does not answer"
+        },
+        "kept_for_urgent": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Places for SMS to phones that only urgent message types get"
         }
       },
       "x-parsed-by": "nfs/smsf/src/main.cpp",
@@ -565,6 +581,40 @@
       },
       "x-locked": "lawful interception: changed by the LI administration only",
       "title": "Interception point: switched on or off, and how the administration function reaches it"
+    },
+    "database_url": {
+      "type": "string",
+      "x-env-override": "SMSF_DATABASE_URL",
+      "x-cpp-type": "std::string",
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
+    },
+    "redis_url": {
+      "type": "string",
+      "pattern": "^(tcp|rediss?)://.+",
+      "title": "Valkey that keeps phones that use SMS",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_mode": {
+      "type": "string",
+      "title": "Valkey: one server or a cluster",
+      "enum": [
+        "single",
+        "cluster"
+      ],
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_pool_size": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Valkey: connections kept open",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "state_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of the kept state; must begin with \"smsf\"",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
     },
     "oauth2_required": {
       "type": "boolean",

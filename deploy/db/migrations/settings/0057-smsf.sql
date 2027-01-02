@@ -6,6 +6,8 @@ CREATE TABLE smsf.setting (
     node text NOT NULL UNIQUE REFERENCES common.node(node) ON DELETE CASCADE,
     node_config_base_url text,
     node_config_certs_dir text,
+    redis_user text,
+    redis_password_file text,
     port bigint NOT NULL,
     sbi_bind_address text NOT NULL,
     advertised_ipv4 text NOT NULL,
@@ -28,10 +30,12 @@ CREATE TABLE smsf.setting (
     charging_facts_set boolean NOT NULL DEFAULT false,
     mo_sms_set boolean NOT NULL DEFAULT false,
     mt_sms_set boolean NOT NULL DEFAULT false,
-    mt_sms_tr1n_seconds numeric,
-    mt_sms_max_concurrent bigint,
-    mt_sms_late_after_seconds bigint,
     li_poi_set boolean NOT NULL DEFAULT false,
+    database_url text,
+    redis_url text,
+    redis_mode text CHECK (redis_mode IN ('single', 'cluster')),
+    redis_pool_size bigint,
+    state_name text,
     oauth2_required boolean,
     max_tps numeric,
     tps_burst numeric
@@ -176,6 +180,17 @@ CREATE TABLE smsf.iwmsc (
     discovery_cache_seconds bigint,
     workers bigint,
     max_queued bigint,
+    UNIQUE (parent_id)
+);
+CREATE TABLE smsf.mt_sms (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsf.setting(id) ON DELETE CASCADE,
+    tr1n_seconds numeric,
+    max_concurrent bigint,
+    late_after_seconds bigint,
+    repeats bigint,
+    repeat_after_seconds bigint,
+    kept_for_urgent bigint,
     UNIQUE (parent_id)
 );
 CREATE TABLE smsf.li_poi (

@@ -617,8 +617,13 @@ public:
     void seed(const std::string& ue_id, nlohmann::json data);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
+    // ADR-1114: the rows of the business table udr.location_privacy, which count before the data
+    // above. Any thread.
+    void entered(const std::vector<nlohmann::json>& rows);
+
 private:
     std::mutex mutex_;
+    std::unordered_map<std::string, nlohmann::json> entered_;
     nf_config::PgPool& pool_;
 };
 
@@ -1929,6 +1934,10 @@ public:
     // ADR-0876: removes what `replace` wrote, the credentials included. The serving PLMNs that had
     // data; nullopt when nothing of the subscriber was there.
     std::optional<std::vector<std::string>> remove(const std::string& ue_id);
+
+    // ADR-1110: what `replace` takes, as it is now: an object for each serving PLMN, and the
+    // policies. Of the credentials only whether they are there. nullopt: no such subscriber.
+    std::optional<nlohmann::json> read(const std::string& ue_id);
 
 private:
     std::mutex mutex_;

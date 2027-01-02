@@ -5,7 +5,7 @@ namespace scp {
 std::string ScpEventSubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "scpsub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -26,11 +26,10 @@ std::optional<nlohmann::json> ScpEventSubscriptionStore::patch(const std::string
         return std::nullopt;
     }
     try {
-        it->second = it->second.patch(patch_ops);
+        return std::make_optional(subscriptions_.put(sub_id, it->second.patch(patch_ops)));
     } catch (const nlohmann::json::exception&) {
         return std::nullopt;
     }
-    return std::make_optional(it->second);
 }
 
 bool ScpEventSubscriptionStore::remove(const std::string& sub_id) {

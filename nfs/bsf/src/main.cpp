@@ -94,6 +94,7 @@
 
 #include "TS29521_Nbsf_Management.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -425,10 +426,14 @@ int main() {
     };
     sbi_core::http2::Client notify_client(std::move(notify_client_tls));
 
-    bsf::PcfBindingStore pcf_bindings;
-    bsf::BsfSubscriptionStore subscriptions;
-    bsf::PcfForUeBindingStore pcf_ue_bindings;
-    bsf::PcfMbsBindingStore pcf_mbs_bindings;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "BSF", "bsf"),
+        nf_config::optional<std::string>(config, "state_name", "BSF_STATE_NAME").value_or("bsf"));
+    bsf::PcfBindingStore pcf_bindings{state.map("pcf-bindings"), state.first_id()};
+    bsf::BsfSubscriptionStore subscriptions{state.map("subscriptions"), state.first_id()};
+    bsf::PcfForUeBindingStore pcf_ue_bindings{state.map("pcf-ue-bindings"), state.first_id()};
+    bsf::PcfMbsBindingStore pcf_mbs_bindings{state.map("pcf-mbs-bindings"), state.first_id()};
 
     auto meter = sbi_core::get_meter("bsf");
     auto create_binding_counter =

@@ -149,6 +149,7 @@
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -162,6 +163,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
@@ -609,6 +611,74 @@ std::optional<std::string> af_target_to_gpsi(const sbi_gen::MonitoringEventSubsc
     return std::nullopt;
 }
 
+// Every service with routes here, with info.version of its YAML.
+constexpr std::array<std::array<const char*, 3>, 64> kServices{{
+    {{"3gpp-5glan-pp", "v1", "1.3.0"}},
+    {{"3gpp-acs-pp", "v1", "1.1.2"}},
+    {{"3gpp-addr-pp", "v1", "1.0.1"}},
+    {{"3gpp-aiot", "v1", "1.0.1"}},
+    {{"3gpp-akma", "v1", "1.1.0"}},
+    {{"3gpp-am-influence", "v1", "1.2.1"}},
+    {{"3gpp-am-policyauthorization", "v1", "1.2.0"}},
+    {{"3gpp-analyticsexposure", "v1", "1.3.1"}},
+    {{"3gpp-applying-bdt-policy", "v1", "1.1.1"}},
+    {{"3gpp-as-session-with-qos", "v1", "1.4.1"}},
+    {{"3gpp-asti", "v1", "1.2.0"}},
+    {{"3gpp-bdt", "v1", "1.4.0"}},
+    {{"3gpp-caginfo-pp", "v1", "1.0.0"}},
+    {{"3gpp-chargeable-party", "v1", "1.4.1"}},
+    {{"3gpp-cp-parameter-provisioning", "v1", "1.4.0"}},
+    {{"3gpp-device-triggering", "v1", "1.3.0"}},
+    {{"3gpp-dnai-mapping", "v1", "1.0.0"}},
+    {{"3gpp-eas-deployment", "v1", "1.2.0"}},
+    {{"3gpp-ecr-control", "v1", "1.2.0"}},
+    {{"3gpp-ecs-address", "v1", "1.1.0"}},
+    {{"3gpp-ecs-address-provision", "v1", "1.2.0"}},
+    {{"3gpp-group-message-delivery-mb2", "v1", "1.4.0"}},
+    {{"3gpp-group-message-delivery-xmb", "v1", "1.4.0"}},
+    {{"3gpp-grp-pp", "v1", "1.1.0"}},
+    {{"3gpp-ims-ee", "v1", "1.0.1"}},
+    {{"3gpp-iptvconfiguration", "v1", "1.2.0"}},
+    {{"3gpp-lpi-pp", "v1", "1.2.0"}},
+    {{"3gpp-mbs-session", "v1", "1.3.0"}},
+    {{"3gpp-mbs-tmgi", "v1", "1.2.0"}},
+    {{"3gpp-mo-lcs-notify", "v1", "1.3.0"}},
+    {{"3gpp-monitoring-event", "v1", "1.4.0"}},
+    {{"3gpp-ms-event-exposure", "v1", "1.2.1"}},
+    {{"3gpp-musa", "v1", "1.1.0"}},
+    {{"3gpp-net-stat-report", "v1", "1.3.0"}},
+    {{"3gpp-network-parameter-configuration", "v1", "1.4.0"}},
+    {{"3gpp-nidd", "v1", "1.3.0"}},
+    {{"3gpp-pdtq-policy-negotiation", "v1", "1.1.0"}},
+    {{"3gpp-pfd-management", "v1", "1.4.0"}},
+    {{"3gpp-racs-pp", "v1", "1.2.0"}},
+    {{"3gpp-rslppi-pp", "v1", "1.0.0"}},
+    {{"3gpp-service-parameter", "v1", "1.3.1"}},
+    {{"3gpp-slice-pp", "v1", "1.0.0"}},
+    {{"3gpp-time-sync", "v1", "1.2.0"}},
+    {{"3gpp-traffic-influence", "v1", "1.4.1"}},
+    {{"3gpp-uav-fa", "v1", "1.0.0"}},
+    {{"3gpp-ue-address", "v1", "1.1.0"}},
+    {{"3gpp-ueid", "v1", "1.2.0"}},
+    {{"3gpp-vfl-inference", "v1", "1.0.1"}},
+    {{"3gpp-vfl-nf-discovery", "v1", "1.0.0"}},
+    {{"3gpp-vfl-training", "v1", "1.0.1"}},
+    {{"nnef-authentication", "v1", "1.2.0"}},
+    {{"nnef-dnai-mapping", "v1", "1.1.0"}},
+    {{"nnef-eas-deployment", "v1", "1.2.0"}},
+    {{"nnef-ecs-addr-cfg-info", "v1", "1.1.0"}},
+    {{"nnef-eventexposure", "v1", "1.4.1"}},
+    {{"nnef-inference", "v1", "1.0.1"}},
+    {{"nnef-pfdmanagement", "v1", "1.4.0"}},
+    {{"nnef-smcontext", "v1", "1.3.0"}},
+    {{"nnef-smservice", "v1", "1.2.0"}},
+    {{"nnef-traffic-influence-data", "v1", "1.1.1"}},
+    {{"nnef-training", "v1", "1.0.1"}},
+    {{"nnef-ueid", "v1", "1.1.1"}},
+    {{"nnef-vfl-inference", "v1", "1.0.1"}},
+    {{"nnef-vfl-training", "v1", "1.0.1"}},
+}};
+
 // Runs on a dedicated thread, never on the server's io_context -- same reasoning as
 // nfs/ausf/src/main.cpp's run_nrf_lifecycle (docs/DECISIONS.md ADR-0006/ADR-0019). The thread is a
 // std::jthread that main() stops and joins before it returns, as the UDR's (ADR-0757): detached, it
@@ -616,7 +686,8 @@ std::optional<std::string> af_target_to_gpsi(const sbi_gen::MonitoringEventSubsc
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& nef_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/nef/cert.pem",
         .key_path = CERTS_DIR "/nef/key.pem",
@@ -649,6 +720,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : kServices) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -716,6 +793,23 @@ sbi_core::http2::Response nef_store_refused(const sbi_core::http2::Request& req,
                     ? ": this NEF's store limit is reached"
                     : ": this consumer's share of this NEF's store is reached"),
         "INSUFFICIENT_RESOURCES");
+}
+
+// A JSON Patch body. One that is JSON and no list names the whole body as what is wrong (ADR-0623).
+tl::expected<json, sbi_core::http2::Response> parse_changes(const sbi_core::http2::Request& req) {
+    auto changes = sbi_core::http2::parse_json_patch_body(req);
+    if (!changes.has_value() && changes.error().status == 400) {
+        const auto body = json::parse(req.body, nullptr, false);
+        if (!body.is_discarded() && (!body.is_array() || body.empty())) {
+            return tl::unexpected(sbi_core::http2::problem_response(
+                400,
+                "Bad Request",
+                "JSON Patch body must be a non-empty array",
+                "MANDATORY_IE_INCORRECT",
+                {sbi_core::invalid_body_ie(json::json_pointer(""), "not a non-empty array")}));
+        }
+    }
+    return changes;
 }
 
 } // namespace
@@ -4584,7 +4678,7 @@ int main() {
     server.add_route("PATCH",
                      mbs_path + "/{mbsSessionRef}",
                      [&mbs_sessions](const sbi_core::http2::Request& req) {
-                         const auto changes = sbi_core::http2::parse_json_patch_body(req);
+                         const auto changes = parse_changes(req);
                          return changes ? mbs_sessions.update(req.token_sub,
                                                               req.path_params.at("mbsSessionRef"),
                                                               *changes)
@@ -5710,7 +5804,7 @@ int main() {
     // application/json-patch+json, RFC 6902.
     server.add_route(
         "PATCH", ims_pp + "/{ppId}", [&ims_parameters](const sbi_core::http2::Request& req) {
-            const auto changes = sbi_core::http2::parse_json_patch_body(req);
+            const auto changes = parse_changes(req);
             return changes
                        ? ims_parameters->patch(req.token_sub, req.path_params.at("ppId"), *changes)
                        : changes.error();
@@ -5741,7 +5835,7 @@ int main() {
                     : err;
     });
     server.add_route("PATCH", ims_session, [&ims_sessions](const sbi_core::http2::Request& req) {
-        const auto changes = sbi_core::http2::parse_json_patch_body(req);
+        const auto changes = parse_changes(req);
         return changes
                    ? ims_sessions->patch(req.token_sub, req.path_params.at("sessionId"), *changes)
                    : changes.error();
@@ -9608,7 +9702,7 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, nef_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, nef_instance_id, nrf_base, profile_ipv4, port);
 
     // ADR-1103: sends the messages that are due.
     std::jthread messenger([&group_messages, this_second](const std::stop_token& stop) {

@@ -170,9 +170,11 @@ void UeLocations::note(const UeEvent& event) {
     if (event.kind == UeEvent::Kind::Deregistered) {
         if (event.access == Access::ThreeGpp) {
             locations_.erase(event.supi);
+            since_.erase(event.supi);
         }
     } else if (event.location.has_value() && event.location->nrLocation.has_value()) {
         locations_[event.supi] = *event.location->nrLocation;
+        since_[event.supi] = event.at;
     }
 }
 
@@ -187,6 +189,13 @@ std::optional<sbi_gen::NrLocation> UeLocations::of(const std::string& supi) cons
     const std::lock_guard lock(mutex_);
     const auto found = locations_.find(supi);
     return found == locations_.end() ? std::nullopt : std::optional(found->second);
+}
+
+std::optional<std::chrono::system_clock::time_point>
+UeLocations::since(const std::string& supi) const {
+    const std::lock_guard lock(mutex_);
+    const auto found = since_.find(supi);
+    return found == since_.end() ? std::nullopt : std::optional(found->second);
 }
 
 std::vector<std::pair<std::string, sbi_gen::NrLocation>> UeLocations::all() const {

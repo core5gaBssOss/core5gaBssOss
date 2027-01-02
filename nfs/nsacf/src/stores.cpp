@@ -20,6 +20,67 @@ std::int64_t SliceAdmissionStore::Limit::available() const {
     return maximum - given - static_cast<std::int64_t>(entries.size());
 }
 
+namespace {
+
+const char* name_of(Kind kind) {
+    return kind == Kind::Ues ? "ues" : "pdus";
+}
+
+} // namespace
+
+// Entries are kept one by one, so that an admission writes one small value: the key is a JSON array
+// of the kind, what it is, the slice and its name; the value is the share, or 0.
+SliceAdmissionStore::SliceAdmissionStore(nf_config::StateMap* state) : state_(state) {
+    if (state_ == nullptr) {
+        return;
+    }
+    for (const auto& [key, value] : state_->load()) {
+        const auto of = nlohmann::json::parse(key);
+        auto& limit =
+            earlier_[of.at(2).get<std::string>()].of(of.at(0) == "ues" ? Kind::Ues : Kind::Pdus);
+        const auto name = of.at(3).get<std::string>();
+        if (of.at(1) == "entry") {
+            limit.entries.insert(name);
+        } else {
+            limit.shares[name] = {std::stoll(value), std::chrono::steady_clock::now()};
+        }
+    }
+}
+
+SliceAdmissionStore::Slice& SliceAdmissionStore::added(const std::string& slice) {
+    if (const auto it = slices_.find(slice); it != slices_.end()) {
+        return it->second;
+    }
+    auto earlier = earlier_.extract(slice);
+    return slices_.emplace(slice, earlier.empty() ? Slice{} : std::move(earlier.mapped()))
+        .first->second;
+}
+
+void SliceAdmissionStore::keep(Kind kind, const std::string& slice, const std::string& entry) {
+    if (state_ != nullptr) {
+        state_->put(nlohmann::json{name_of(kind), "entry", slice, entry}.dump(), "0");
+    }
+}
+
+void SliceAdmissionStore::keep_share(Kind kind,
+                                     const std::string& slice,
+                                     const std::string& holder,
+                                     std::int64_t maximum) {
+    if (state_ != nullptr) {
+        state_->put(nlohmann::json{name_of(kind), "share", slice, holder}.dump(),
+                    std::to_string(maximum));
+    }
+}
+
+void SliceAdmissionStore::forget(Kind kind,
+                                 const char* what,
+                                 const std::string& slice,
+                                 const std::string& name) {
+    if (state_ != nullptr) {
+        state_->remove(nlohmann::json{name_of(kind), what, slice, name}.dump());
+    }
+}
+
 SliceAdmissionStore::Limit* SliceAdmissionStore::find(Kind kind, const std::string& slice) {
     const auto it = slices_.find(slice);
     return it == slices_.end() ? nullptr : &it->second.of(kind);
@@ -29,19 +90,31 @@ void SliceAdmissionStore::configure(const std::string& slice,
                                     std::int64_t max_ues,
                                     std::int64_t max_pdus) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto& s = slices_[slice];
+    auto& s = added(slice);
     s.ues.maximum = max_ues;
     s.pdus.maximum = max_pdus;
 }
 
 void SliceAdmissionStore::set_maximum(Kind kind, const std::string& slice, std::int64_t maximum) {
     std::lock_guard<std::mutex> lock(mutex_);
-    slices_[slice].of(kind).maximum = maximum;
+    added(slice).of(kind).maximum = maximum;
 }
 
 void SliceAdmissionStore::remove(const std::string& slice) {
     std::lock_guard<std::mutex> lock(mutex_);
-    slices_.erase(slice);
+    const auto it = slices_.find(slice);
+    if (it == slices_.end()) {
+        return;
+    }
+    for (const auto kind : {Kind::Ues, Kind::Pdus}) {
+        for (const auto& entry : it->second.of(kind).entries) {
+            forget(kind, "entry", slice, entry);
+        }
+        for (const auto& [holder, given] : it->second.of(kind).shares) {
+            forget(kind, "share", slice, holder);
+        }
+    }
+    slices_.erase(it);
 }
 
 std::optional<std::pair<std::int64_t, std::int64_t>>
@@ -83,6 +156,7 @@ SliceAdmissionStore::admit(Kind kind, const std::string& slice, const std::strin
     result.admitted = limit->entries.contains(entry);
     if (!result.admitted && limit->available() > 0) {
         limit->entries.insert(entry);
+        keep(kind, slice, entry);
         result.admitted = true;
     }
     result.current = static_cast<std::int64_t>(limit->entries.size());
@@ -92,7 +166,11 @@ SliceAdmissionStore::admit(Kind kind, const std::string& slice, const std::strin
 bool SliceAdmissionStore::release(Kind kind, const std::string& slice, const std::string& entry) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto* limit = find(kind, slice);
-    return limit != nullptr && limit->entries.erase(entry) != 0;
+    if (limit == nullptr || limit->entries.erase(entry) == 0) {
+        return false;
+    }
+    forget(kind, "entry", slice, entry);
+    return true;
 }
 
 bool SliceAdmissionStore::holds(Kind kind, const std::string& slice, const std::string& entry) {
@@ -134,6 +212,7 @@ std::optional<std::int64_t> SliceAdmissionStore::grow_share(Kind kind,
         return std::nullopt;
     }
     limit->shares[holder] = {held + more, std::chrono::steady_clock::now()};
+    keep_share(kind, slice, holder, held + more);
     return held + more;
 }
 
@@ -154,6 +233,7 @@ bool SliceAdmissionStore::set_share(
         return false;
     }
     limit->shares[holder] = {maximum, std::chrono::steady_clock::now()};
+    keep_share(kind, slice, holder, maximum);
     return true;
 }
 
@@ -187,8 +267,11 @@ std::vector<SliceAdmissionStore::Share> SliceAdmissionStore::shares() {
 void SliceAdmissionStore::drop_holder(const std::string& holder) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto& [key, slice] : slices_) {
-        slice.ues.shares.erase(holder);
-        slice.pdus.shares.erase(holder);
+        for (const auto kind : {Kind::Ues, Kind::Pdus}) {
+            if (slice.of(kind).shares.erase(holder) != 0) {
+                forget(kind, "share", key, holder);
+            }
+        }
     }
 }
 
@@ -198,11 +281,66 @@ std::int64_t SliceAdmissionStore::available(Kind kind, const std::string& slice)
     return limit == nullptr ? 0 : limit->available();
 }
 
+void to_json(nlohmann::json& j, const SacSubscriptionRecord& r) {
+    const auto or_null = [](const auto& v) { return v.has_value() ? nlohmann::json(*v) : nullptr; };
+    auto slices = nlohmann::json::array();
+    for (const auto& [sst, sd] : r.slices) {
+        slices.push_back({{"sst", sst}, {"sd", or_null(sd)}});
+    }
+    j = {{"id", r.id},
+         {"notify_uri", r.notify_uri},
+         {"event_type", r.event_type},
+         {"event_trigger", r.event_trigger},
+         {"slices", slices},
+         {"threshold_absolute", or_null(r.threshold_absolute)},
+         {"threshold_percent", or_null(r.threshold_percent)},
+         {"remain_reports", or_null(r.remain_reports)},
+         {"period_seconds", r.period_seconds},
+         {"expires_at_ms", nullptr},
+         {"correlation_id", or_null(r.correlation_id)},
+         {"active", r.active},
+         {"raw", r.raw}};
+    if (r.expires_at.has_value()) {
+        j["expires_at_ms"] =
+            std::chrono::duration_cast<std::chrono::milliseconds>(r.expires_at->time_since_epoch())
+                .count();
+    }
+}
+
+void from_json(const nlohmann::json& j, SacSubscriptionRecord& r) {
+    const auto read = [&j](const char* name, auto& into) {
+        if (!j.at(name).is_null()) {
+            into = j.at(name).get<typename std::remove_reference_t<decltype(into)>::value_type>();
+        }
+    };
+    r.id = j.at("id");
+    r.notify_uri = j.at("notify_uri");
+    r.event_type = j.at("event_type");
+    r.event_trigger = j.at("event_trigger");
+    for (const auto& slice : j.at("slices")) {
+        r.slices.emplace_back(slice.at("sst").get<std::int64_t>(),
+                              slice.at("sd").is_null()
+                                  ? std::nullopt
+                                  : std::optional(slice.at("sd").get<std::string>()));
+    }
+    read("threshold_absolute", r.threshold_absolute);
+    read("threshold_percent", r.threshold_percent);
+    read("remain_reports", r.remain_reports);
+    r.period_seconds = j.at("period_seconds");
+    if (!j.at("expires_at_ms").is_null()) {
+        r.expires_at = std::chrono::system_clock::time_point(
+            std::chrono::milliseconds(j.at("expires_at_ms").get<std::int64_t>()));
+    }
+    read("correlation_id", r.correlation_id);
+    r.active = j.at("active");
+    r.raw = j.at("raw");
+}
+
 std::string SacSubscriptionStore::create(SacSubscriptionRecord record) {
     std::lock_guard<std::mutex> lock(mutex_);
     const std::string id = "sac-sub-" + std::to_string(next_id_++);
     record.id = id;
-    subscriptions_[id] = std::move(record);
+    subscriptions_.put(id, std::move(record));
     return id;
 }
 
@@ -222,16 +360,17 @@ bool SacSubscriptionStore::replace(const std::string& id, SacSubscriptionRecord 
         return false;
     }
     record.id = id;
-    it->second = std::move(record);
+    subscriptions_.put(id, std::move(record));
     return true;
 }
 
 std::vector<SacSubscriptionRecord> SacSubscriptionStore::active_snapshot() {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto now = std::chrono::system_clock::now();
-    std::erase_if(subscriptions_, [now](const auto& entry) {
-        return entry.second.expires_at.has_value() && *entry.second.expires_at <= now;
-    });
+    for (auto it = subscriptions_.begin(); it != subscriptions_.end();) {
+        const auto& ends = it->second.expires_at;
+        it = ends.has_value() && *ends <= now ? subscriptions_.erase(it) : std::next(it);
+    }
     std::vector<SacSubscriptionRecord> out;
     out.reserve(subscriptions_.size());
     for (const auto& [id, record] : subscriptions_) {
@@ -251,40 +390,42 @@ std::optional<std::int64_t> SacSubscriptionStore::record_report_sent(const std::
     if (!it->second.remain_reports.has_value()) {
         return std::nullopt; // no maxReports: reports are unbounded, which is legal
     }
-    auto& remaining = *it->second.remain_reports;
+    auto next = it->second;
+    auto& remaining = *next.remain_reports;
     if (remaining > 0) {
         --remaining;
     }
     if (remaining == 0) {
-        it->second.active = false;
+        next.active = false;
     }
-    return remaining;
+    return subscriptions_.put(id, std::move(next)).remain_reports;
 }
 
 std::optional<bool> EacModeStore::set_active(const std::string& slice, bool active) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = active_.find(slice);
-    const bool previous = it != active_.end() && it->second;
+    const bool previous = it != active_.end() && it->second.get<bool>();
     if (it != active_.end() && previous == active) {
         return std::nullopt;
     }
     if (it == active_.end() && !active) {
         // Never activated and still inactive: nothing changed, so nothing to notify.
-        active_[slice] = false;
+        active_.put(slice, false);
         return std::nullopt;
     }
-    active_[slice] = active;
+    active_.put(slice, active);
     return active;
 }
 
 void EacModeStore::remember_notification_uri(const std::string& uri) {
     std::lock_guard<std::mutex> lock(mutex_);
-    notification_uri_ = uri;
+    active_.put("", uri);
 }
 
 std::optional<std::string> EacModeStore::notification_uri() {
     std::lock_guard<std::mutex> lock(mutex_);
-    return notification_uri_;
+    const auto it = active_.find("");
+    return it == active_.end() ? std::nullopt : std::optional(it->second.get<std::string>());
 }
 
 bool SacSubscriptionStore::remove(const std::string& id) {

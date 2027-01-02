@@ -1,0 +1,56 @@
+{
+  "function": "gmlc",
+  "tables": [
+    {
+      "name": "client",
+      "title": "Who may locate phones",
+      "help": "The applications and services that may ask where a phone is. Who is not here is refused, unless the setting unknown_clients says something else. What the subscriber has allowed counts as well, except for emergency services.",
+      "spec": "ExternalClientType, ExternalClientIdentification and afId of TS29515_Ngmlc_Location.yaml; TS 23.273",
+      "writer": "operator",
+      "columns": [
+        {"name": "client", "title": "Identification", "type": "text", "key": true, "required": true, "pattern": "^[!-~]{1,100}$", "help": "What the client gives as afId or externalClientIdentification."},
+        {"name": "name", "title": "Name", "type": "text", "pattern": "^.{0,100}$", "help": "For example the name of the company."},
+        {"name": "kind", "title": "Kind", "type": "choice", "required": true, "values": {"VALUE_ADDED_SERVICES": "Service of a company", "EMERGENCY_SERVICES": "Emergency services", "PLMN_OPERATOR_SERVICES": "Our own service", "PLMN_OPERATOR_OM": "Our own operation and maintenance", "PLMN_OPERATOR_ANONYMOUS_STATISTICS": "Our own statistics without names", "PLMN_OPERATOR_BROADCAST_SERVICES": "Our own broadcasts", "PLMN_OPERATOR_TARGET_MS_SERVICE_SUPPORT": "Our own service for the phone itself"}, "help": "A request that gives another kind is refused. Emergency services get a position without the consent of the subscriber."},
+        {"name": "allowed", "title": "May ask", "type": "boolean", "required": true, "help": "No: every request is refused, and the row stays for later."},
+        {"name": "finest_m", "title": "Not more exact than, in metres", "type": "number", "minimum": 1, "maximum": 200000, "help": "The position is made coarser than this before the client gets it. Empty: as exact as the network knows it."},
+        {"name": "per_minute", "title": "Most requests in a minute", "type": "integer", "minimum": 1, "maximum": 100000, "help": "Empty: no limit."},
+        {"name": "valid_until", "title": "Valid until", "type": "time", "help": "Empty: for always. Afterwards the client is refused."},
+        {"name": "note", "title": "Note", "type": "text", "pattern": "^.{0,200}$", "help": "For example the number of the contract."}
+      ]
+    },
+    {
+      "name": "application_id",
+      "title": "Names of phones in applications",
+      "help": "Under which name an application knows a phone. With it an application can ask for a position by that name, and the network finds the number.",
+      "spec": "ApplicationlayerId and Gpsi of TS29515_Ngmlc_Location.yaml (PrivacyCheckIdMapping)",
+      "writer": "operator",
+      "columns": [
+        {"name": "application_id", "title": "Name in the application", "type": "text", "key": true, "required": true, "pattern": "^[!-~]{1,200}$", "help": "As the application gives it."},
+        {"name": "number", "title": "Phone", "type": "text", "required": true, "pattern": "^(msisdn-[0-9]{5,15}|extid-[^@]+@[^@]+)$", "help": "msisdn-... or extid-...@..."},
+        {"name": "note", "title": "Note", "type": "text", "pattern": "^.{0,200}$", "help": "For your own overview."}
+      ]
+    },
+    {
+      "name": "location_request",
+      "title": "Location requests and positions",
+      "help": "Each request to locate a phone: who asked, for whom, what they got, and the position. Rows are deleted after the days in the setting request_log_days. Each look at them is in the audit trail.",
+      "spec": "LocationData of TS29515_Ngmlc_Location.yaml; causes: TS 29.515 table 6.1.6.3-1",
+      "writer": "function",
+      "newest_first": true,
+      "personal": true,
+      "columns": [
+        {"name": "at", "title": "When", "type": "time", "key": true, "required": true, "help": "When the request came."},
+        {"name": "id", "title": "Number", "type": "text", "key": true, "required": true, "pattern": "^[0-9a-f-]{36}$", "help": "Number of the request."},
+        {"name": "client", "title": "Who asked", "type": "text", "pattern": "^.{0,100}$", "help": "Identification of the client."},
+        {"name": "subscriber", "title": "Subscriber", "type": "text", "pattern": "^.{0,200}$", "help": "Whose phone: imsi-... or msisdn-..."},
+        {"name": "result", "title": "Result", "type": "choice", "required": true, "values": {"located": "Located", "refused": "Refused", "failed": "No position"}, "help": "Refused: the client or the subscriber does not allow it."},
+        {"name": "cause", "title": "Cause", "type": "text", "pattern": "^.{0,100}$", "help": "Why there is no position, as the client got it."},
+        {"name": "latitude", "title": "Latitude", "type": "number", "help": "Degrees (WGS 84), as the client got it."},
+        {"name": "longitude", "title": "Longitude", "type": "number", "help": "Degrees (WGS 84), as the client got it."},
+        {"name": "uncertainty_m", "title": "Within metres", "type": "number", "help": "The phone is not further away from there than this."},
+        {"name": "method", "title": "Method", "type": "text", "pattern": "^.{0,50}$", "help": "CELLID: from the cell of the phone."},
+        {"name": "age_minutes", "title": "Age in minutes", "type": "integer", "help": "How old the position was when the client got it."}
+      ]
+    }
+  ]
+}

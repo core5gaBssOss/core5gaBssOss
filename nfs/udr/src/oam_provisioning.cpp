@@ -246,6 +246,21 @@ void register_routes(sbi_core::http2::Server& server,
         // ADR-0499).
         sbi_core::http2::RouteAuth::None);
 
+    // ADR-1110: what the subscriber has, for the operator console. Never the credentials.
+    server.add_route(
+        "GET",
+        std::string(kOamProvisioningRoot) + "/subscribers/{ueId}",
+        [&store, allowed = allowed_clients](const sbi_core::http2::Request& req) {
+            if (!peer_allowed(req, allowed)) {
+                return refuse_peer(req);
+            }
+            const auto found = store.read(req.path_params.at("ueId"));
+            return found.has_value() ? sbi_core::http2::Response::json(200, found->dump())
+                                     : sbi_core::http2::problem_response(
+                                           404, "Not Found", "no such subscriber", std::nullopt);
+        },
+        sbi_core::http2::RouteAuth::None);
+
     // ADR-0876: the subscription ends. The credentials go too, so the SIM is refused from then on.
     server.add_route(
         "DELETE",

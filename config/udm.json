@@ -22,8 +22,12 @@
   "sbi_alternatives": [],
   "udr_base_url": "https://127.0.0.1:7781",
   "self_base_url": "https://127.0.0.1:7780",
-  "smf_base_urls": ["https://127.0.0.1:7779"],
-  "amf_base_urls": ["https://127.0.0.1:7778"],
+  "smf_base_urls": [
+    "https://127.0.0.1:7779"
+  ],
+  "amf_base_urls": [
+    "https://127.0.0.1:7778"
+  ],
   "amf_deregistration_notice": {
     "enabled": true,
     "timeout_ms": 3000,
@@ -78,6 +82,10 @@
     }
   ],
   "sim_key_file": "udm/sim-keys",
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "udm",
   "oauth2_required": true,
   "store_max_entries": 1000000,
   "store_max_entries_per_consumer": 500000,

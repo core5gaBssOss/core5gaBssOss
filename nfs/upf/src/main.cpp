@@ -119,6 +119,7 @@
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 
 #ifndef CERTS_DIR
 #error "CERTS_DIR must be defined by CMake (see nfs/upf/CMakeLists.txt)"
@@ -3011,7 +3012,11 @@ int main() {
 
     // ADR-0203: outlives run_sbi_server's own thread (the process's entire lifetime, same as
     // teid_session_store below).
-    upf::EventSubscriptionStore event_subs;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "UPF", "upf"),
+        nf_config::optional<std::string>(config, "state_name", "UPF_STATE_NAME").value_or("upf"));
+    upf::EventSubscriptionStore event_subs{state.map("event-subscriptions"), state.first_id()};
     // ADR-0661: USER_DATA_USAGE_MEASURES reporting, and the UE IP -> session map it reads.
     upf::usage_exposure::Reporter usage_reporter;
     upf::usage_exposure::SessionByUeIp sessions_by_ue_ip;

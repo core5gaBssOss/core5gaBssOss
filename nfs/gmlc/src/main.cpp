@@ -9,6 +9,9 @@
 //   POST {apiRoot}/loc-update-subs                        LocationUpdateSubcribe
 //   POST {apiRoot}/perform-privacy-check-id-mapping        PrivacyCheckIdMapping
 //
+// ADR-1114: RequestLocation asks the UDM, the AMF of the phone and, through it, the LMF, and gives
+// one position now (location_requests.hpp). Later and repeated ones are still refused (501).
+//
 // Real, disclosed scope decision -- stated up front, not discovered in review: `RequestLocation`'s
 // real behavior (TS 23.273) is to obtain an actual UE position via this project's own LMF
 // (Nlmf_Location, TS 29.572) -- LMF is a separate Tier 2 NF this project has not built yet. This
@@ -46,6 +49,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -56,6 +60,8 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -70,7 +76,11 @@
 // $ref cycles with TS29572_Nlmf_Location.yaml force the merge, same mechanism already documented
 // project-wide, not specific to this NF).
 #include "TS26510_CommonData_grp.hpp"
+#include "location_requests.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/table_copy.hpp"
+#include "nf_config/table_log.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -105,7 +115,8 @@ void seed_id_mappings(gmlc::GpsiAppLayerIdMappingStore& store) {
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& gmlc_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/gmlc/cert.pem",
         .key_path = CERTS_DIR "/gmlc/key.pem",
@@ -138,6 +149,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"ngmlc-loc", "v1", "1.3.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -208,10 +225,19 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    gmlc::LocationContextStore location_contexts;
-    gmlc::LocUpdateSubscriptionStore loc_update_subs;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "GMLC", "gmlc"),
+        nf_config::optional<std::string>(config, "state_name", "GMLC_STATE_NAME").value_or("gmlc"));
+    gmlc::LocationContextStore location_contexts{state.map("location-contexts")};
+    gmlc::LocUpdateSubscriptionStore loc_update_subs{state.map("location-update-subscriptions"),
+                                                     state.first_id()};
     gmlc::GpsiAppLayerIdMappingStore id_mappings;
-    seed_id_mappings(id_mappings);
+    if (nf_config::optional<std::string>(config, "database_url", "GMLC_DATABASE_URL")
+            .value_or("")
+            .empty()) {
+        seed_id_mappings(id_mappings); // examples; with a database the operator's table counts
+    }
 
     auto meter = sbi_core::get_meter("gmlc");
     auto request_location_counter =
@@ -250,29 +276,79 @@ int main() {
                      tps_limit.burst > 0.0 ? tps_limit.burst : tps_limit.sustained_tps);
     }
 
+    // ADR-1114: who may ask, and what was asked, in PostgreSQL. Before the table was read once,
+    // nobody is known, and so nobody gets a position.
+    const auto setting = [&config](const char* name, const char* otherwise) {
+        return nf_config::optional<std::string>(config, name).value_or(otherwise);
+    };
+    std::atomic<std::shared_ptr<const gmlc::Clients>> clients{
+        std::make_shared<const gmlc::Clients>()};
+    std::optional<nf_config::TableCopy> client_table;
+    std::optional<nf_config::TableCopy> application_table;
+    std::optional<nf_config::TableLog> request_log;
+    if (const auto database =
+            nf_config::optional<std::string>(config, "database_url", "GMLC_DATABASE_URL")
+                .value_or("");
+        !database.empty()) {
+        client_table.emplace(database, "gmlc", "client", [&clients](const std::vector<json>& rows) {
+            clients.store(std::make_shared<const gmlc::Clients>(rows));
+        });
+        application_table.emplace(
+            database, "gmlc", "application_id", [&id_mappings](const std::vector<json>& rows) {
+                id_mappings.entered(rows);
+            });
+        request_log.emplace(
+            database,
+            "gmlc",
+            "location_request",
+            "at",
+            std::chrono::hours(
+                24 * nf_config::optional<std::int64_t>(config, "request_log_days").value_or(30)));
+    }
+    sbi_core::http2::Client location_client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/gmlc/cert.pem",
+        .key_path = CERTS_DIR "/gmlc/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    gmlc::LocationRequests location_requests(
+        {.nrf_base = nrf_base,
+         .unknown_clients_may = setting("unknown_clients", "refuse") == "allow",
+         .without_privacy_data = setting("without_privacy_data", "refuse") == "allow"},
+        location_client,
+        [&clients] { return clients.load(); },
+        [&request_log](json row) {
+            if (request_log) {
+                request_log->add(std::move(row));
+            }
+        });
+
     // --- Ngmlc_Location ---
 
-    server.add_route(
-        "POST",
-        std::string(kApiRoot) + "/provide-location",
-        [&request_location_counter](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::InputData_Ngmlc_Location>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            request_location_counter->Add(1);
-            // Real, disclosed -- see this file's own top comment: no real LMF positioning
-            // backend exists in this project. The real, documented 501 response, not a
-            // fabricated location.
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "GMLC RequestLocation requires a real Nlmf_Location backend (LMF), not yet "
-                "built in this project -- see docs/DECISIONS.md ADR-0189",
-                std::nullopt);
-        });
+    server.add_route("POST",
+                     std::string(kApiRoot) + "/provide-location",
+                     [&request_location_counter, &location_requests, &id_mappings](
+                         const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::InputData_Ngmlc_Location>(
+                                 req, err);
+                         if (!body.has_value()) {
+                             return err;
+                         }
+                         request_location_counter->Add(1);
+                         auto request = json(*body);
+                         if (body->appLayerId.has_value() && !body->supi && !body->gpsi) {
+                             if (const auto gpsi = id_mappings.gpsi_for(*body->appLayerId)) {
+                                 request["gpsi"] = *gpsi;
+                             }
+                         }
+                         const auto answer = location_requests.handle(request); // ADR-1114
+                         if (answer.status != 200) {
+                             return sbi_core::http2::problem_response(
+                                 answer.status, "No position", answer.detail, answer.cause);
+                         }
+                         return sbi_core::http2::Response::json(200, answer.body.dump());
+                     });
 
     server.add_route(
         "POST",
@@ -388,7 +464,7 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, gmlc_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, gmlc_instance_id, nrf_base, profile_ipv4, port);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

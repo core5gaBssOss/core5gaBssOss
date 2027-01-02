@@ -20,6 +20,7 @@
   },
   "scp_base_url": "",
   "sbi_alternatives": [],
+  "functions_database_url": "postgresql://udr@postgres-chf:5432,postgres-chf-2:5432/functions?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/udr/cert.pem&sslkey=/build/certs/udr/key.pem",
   "database_url": "postgresql://udr@postgres-chf:5432,postgres-chf-2:5432/udr?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/udr/cert.pem&sslkey=/build/certs/udr/key.pem",
   "db_pool_size": 8,
   "test_data": false,

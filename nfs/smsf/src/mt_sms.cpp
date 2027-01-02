@@ -47,17 +47,40 @@ sms_core::Bytes make_delivery_report_payload(const MtRequest& request,
 
 tl::expected<MtReport, MtFailure>
 MtTransactions::run(const std::string& supi,
-                    const std::function<void(std::uint8_t)>& send_downlink) {
-    const auto deadline = std::chrono::steady_clock::now() + policy_.tr1n;
+                    const std::function<void(std::uint8_t)>& send_downlink,
+                    const MtOptions& options) {
+    const auto deadline =
+        std::chrono::steady_clock::now() + options.report_within.value_or(policy_.tr1n);
+    const auto places = [&] {
+        const auto normal =
+            policy_.max_concurrent - std::min(policy_.kept_for_urgent, policy_.max_concurrent);
+        switch (options.priority) {
+            case Priority::Urgent:
+                return policy_.max_concurrent;
+            case Priority::Low:
+                return std::min(normal, std::max<std::size_t>(1, policy_.max_concurrent / 2));
+            case Priority::Normal:
+                break;
+        }
+        return normal;
+    }();
     std::uint8_t ti = 0;
     {
         std::unique_lock<std::mutex> lock(mutex_);
-        if (in_flight_ >= policy_.max_concurrent) {
+        if (in_flight_ >= places) {
             return tl::unexpected(MtFailure::Congestion);
         }
         ++in_flight_;
-        if (!cv_.wait_until(lock, deadline, [&] { return !slots_[supi].busy; })) {
+        const auto waits = slots_[supi].waiting.insert(options.priority);
+        const bool free = cv_.wait_until(lock, deadline, [&] {
+            const Slot& slot = slots_[supi];
+            return !slot.busy && *slot.waiting.rbegin() == options.priority;
+        });
+        slots_[supi].waiting.erase(waits);
+        if (!free) {
             --in_flight_;
+            lock.unlock();
+            cv_.notify_all(); // a less urgent one may have waited for this one
             return tl::unexpected(MtFailure::Timeout);
         }
         Slot& slot = slots_[supi];
@@ -70,11 +93,23 @@ MtTransactions::run(const std::string& supi,
         ti = slot.ti_value;
     }
 
+    const auto repeat_after = options.repeat_after.value_or(policy_.repeat_after);
     send_downlink(ti);
 
     std::unique_lock<std::mutex> lock(mutex_);
     Slot& slot = slots_[supi];
-    cv_.wait_until(lock, deadline, [&] { return slot.failure || slot.report; });
+    const auto over = [&slot] { return slot.failure || slot.report; };
+    for (auto left = options.repeats.value_or(policy_.repeats); left > 0; --left) {
+        const auto until = std::min(deadline, std::chrono::steady_clock::now() + repeat_after);
+        cv_.wait_until(lock, until, [&] { return over() || slot.cp_acked; });
+        if (over() || slot.cp_acked || std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+        lock.unlock();
+        send_downlink(ti);
+        lock.lock();
+    }
+    cv_.wait_until(lock, deadline, over);
     tl::expected<MtReport, MtFailure> result = tl::unexpected(MtFailure::Timeout);
     if (slot.report) {
         result = std::move(*slot.report);
@@ -128,7 +163,7 @@ bool MtTransactions::on_uplink(const std::string& supi,
         switch (cp.type) {
             case CpMessageType::Ack:
                 slot.cp_acked = true;
-                return true;
+                break;
             case CpMessageType::Error:
                 slot.failure = MtFailure::CpError;
                 break;

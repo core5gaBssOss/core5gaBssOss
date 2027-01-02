@@ -8,6 +8,7 @@
     "https://etcd-3:2379"
   ],
   "settings_database_url": "",
+  "function_tables_database_url": "",
   "operators": [
     "oam-gui-bff"
   ],

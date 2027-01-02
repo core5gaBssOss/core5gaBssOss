@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "function_tables.hpp"
 #include "nodes.hpp"
 
 namespace node_config {
@@ -17,5 +18,10 @@ namespace node_config {
 void register_routes(sbi_core::http2::Server& server,
                      Nodes& nodes,
                      const std::vector<std::string>& operators);
+
+// ADR-1112: the business tables of the functions, for the operators.
+void register_table_routes(sbi_core::http2::Server& server,
+                           FunctionTables& tables,
+                           const std::vector<std::string>& operators);
 
 } // namespace node_config

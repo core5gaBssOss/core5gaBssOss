@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // nfs/nsacf stores: the real state a Network Slice Admission Control Function has to hold to
 // answer at all -- per-S-NSSAI quotas, and the identities currently counted against them.
 //
@@ -39,6 +41,10 @@ struct AdmissionResult {
 
 class SliceAdmissionStore {
 public:
+    // With a StateMap the admitted UEs and sessions and the shares are there after a restart, each
+    // slice's as soon as the slice has a maximum again (ADR-1111).
+    explicit SliceAdmissionStore(nf_config::StateMap* state = nullptr);
+
     // Configured maxima for one slice. A slice with no entry is genuinely unknown to this NSACF
     // (AcuFailureReason::SLICE_NOT_FOUND), which is different from a slice whose quota is zero.
     void configure(const std::string& slice, std::int64_t max_ues, std::int64_t max_pdus);
@@ -109,9 +115,18 @@ private:
         Limit& of(Kind kind) { return kind == Kind::Ues ? ues : pdus; }
     };
     Limit* find(Kind kind, const std::string& slice);
+    Slice& added(const std::string& slice);
+    void keep(Kind kind, const std::string& slice, const std::string& entry);
+    void keep_share(Kind kind,
+                    const std::string& slice,
+                    const std::string& holder,
+                    std::int64_t maximum);
+    void forget(Kind kind, const char* what, const std::string& slice, const std::string& name);
 
     std::mutex mutex_;
     std::unordered_map<std::string, Slice> slices_;
+    std::unordered_map<std::string, Slice> earlier_; // slices of an earlier start, not added yet
+    nf_config::StateMap* state_;
 };
 
 // One subscribed slice event, reduced to what reporting actually needs. Deliberately NOT the
@@ -134,12 +149,17 @@ struct SacSubscriptionRecord {
     bool active = true;
     std::string raw;
 };
+void to_json(nlohmann::json& j, const SacSubscriptionRecord& r);
+void from_json(const nlohmann::json& j, SacSubscriptionRecord& r);
 
 // Nnsacf_SliceEventExposure subscriptions. In-memory and process-local, matching every other
 // event-exposure service this project has built; the ADR states that plainly rather than implying
 // durability this does not have.
 class SacSubscriptionStore {
 public:
+    explicit SacSubscriptionStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     // Returns the assigned subscriptionId.
     std::string create(SacSubscriptionRecord record);
     std::optional<std::string> get_raw(const std::string& id);
@@ -157,8 +177,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, SacSubscriptionRecord> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<SacSubscriptionRecord> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 // Which slices currently have Early Admission Control active, so a notification is sent only when
@@ -166,6 +186,8 @@ private:
 // serving AMF to switch to EAC as a slice approaches its maximum.
 class EacModeStore {
 public:
+    explicit EacModeStore(nf_config::StateMap* state = nullptr) : active_(state) {}
+
     // Returns the new mode when it changed (so the caller notifies), nullopt when unchanged.
     std::optional<bool> set_active(const std::string& slice, bool active);
 
@@ -176,8 +198,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, bool> active_;
-    std::optional<std::string> notification_uri_;
+    nf_config::KeptMap<nlohmann::json> active_; // by slice: a bool; under "": the notification URI
 };
 
 } // namespace nsacf

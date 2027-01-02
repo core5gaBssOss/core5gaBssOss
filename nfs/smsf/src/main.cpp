@@ -83,9 +83,12 @@
 #include "TS29577_Nipsmgw_SMService.hpp"
 #include "iwmsc_forwarder.hpp"
 #include "li_poi.hpp"
+#include "message_types.hpp"
 #include "mt_sms.hpp"
 #include "n1n2_sender.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/table_copy.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "sms_charging.hpp"
 #include "sms_procedures.hpp"
 #include "sms_subscription.hpp"
@@ -291,7 +294,11 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    smsf::UeSmsContextStore contexts;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "SMSF", "smsf"),
+        nf_config::optional<std::string>(config, "state_name", "SMSF_STATE_NAME").value_or("smsf"));
+    smsf::UeSmsContextStore contexts{state.map("contexts")};
     smsf::ActivationGate activation_gate;
 
     // ADR-0845: the UDM on N21. Off only where there is no UDM (tests of the SMSF alone): then
@@ -354,6 +361,25 @@ int main() {
         mt_sms_policy.tr1n = std::chrono::milliseconds(
             static_cast<long long>(mt.value("tr1n_seconds", 40.0) * 1000.0));
         mt_sms_policy.max_concurrent = mt.value("max_concurrent", mt_sms_policy.max_concurrent);
+        mt_sms_policy.repeats = mt.value("repeats", mt_sms_policy.repeats);
+        mt_sms_policy.repeat_after =
+            std::chrono::seconds(mt.value("repeat_after_seconds", std::int64_t{10}));
+        mt_sms_policy.kept_for_urgent = mt.value("kept_for_urgent", mt_sms_policy.kept_for_urgent);
+    }
+    // ADR-1113: the message types that the operator enters on the console. Until they are read
+    // once, every SMS is treated as without them: an SMS that arrives is worth more than a barring.
+    std::atomic<std::shared_ptr<const smsf::MessageTypes>> message_types{
+        std::make_shared<const smsf::MessageTypes>()};
+    smsf::MessageLimits message_limits;
+    std::optional<nf_config::TableCopy> message_type_table;
+    if (const auto database =
+            nf_config::optional<std::string>(config, "database_url", "SMSF_DATABASE_URL")
+                .value_or("");
+        !database.empty()) {
+        message_type_table.emplace(
+            database, "smsf", "message_type", [&message_types](const std::vector<json>& rows) {
+                message_types.store(std::make_shared<const smsf::MessageTypes>(rows));
+            });
     }
     smsf::MtTransactions mt_transactions(mt_sms_policy);
     // LI IRI-POI (ADR-0486), disabled unless config/smsf.json's li_poi.enabled is true; nullptr
@@ -664,6 +690,8 @@ int main() {
         [&contexts,
          &send_sms_counter,
          &mo_sms_policy,
+         &message_types,
+         &message_limits,
          &mt_transactions,
          &n1n2_sender,
          &iwmsc_forwarder,
@@ -734,6 +762,30 @@ int main() {
             }
             send_sms_counter->Add(1);
 
+            const auto refuse = [&outcome](std::uint8_t cause) {
+                outcome->forward = false;
+                sms_core::RpMessage reply;
+                reply.mti = sms_core::RpMti::ErrorNetworkToMs;
+                reply.message_reference = outcome->rp->message_reference;
+                reply.cause = cause;
+                outcome->downlink.push_back(smsf::rp_reply_payload(outcome->cp, reply));
+                outcome->rp_reply = std::move(reply);
+            };
+            // ADR-1113: the operator's message types, before anything is charged.
+            if (outcome->forward && outcome->rp && outcome->rp->user_data && outcome->tpdu &&
+                outcome->tpdu->type == sms_core::TpduType::Submit) {
+                const auto types = message_types.load();
+                const auto facts = smsf::facts_of(*outcome->rp->user_data, /*submit=*/true);
+                const auto* const type = facts ? types->of(*facts) : nullptr;
+                if (type != nullptr && type->refused) {
+                    spdlog::info("smsf: an SMS from {} is refused, type {}", supi, type->name);
+                    refuse(type->cause);
+                } else if (type != nullptr && !message_limits.take(*type, supi)) {
+                    spdlog::info("smsf: an SMS from {} is over the limit of {}", supi, type->name);
+                    refuse(kCongestion);
+                }
+            }
+
             // ADR-0848, TS 32.274 5.4.2.2 / 5.4.2.4 step 2ch: the CHF is asked before the SMS is
             // accepted. A refused SMS is answered RP-ERROR and goes nowhere.
             smsf::ChargingTicket charging;
@@ -761,15 +813,9 @@ int main() {
                 if (verdict) {
                     charging = std::move(*verdict);
                 } else {
-                    outcome->forward = false;
-                    sms_core::RpMessage reply;
-                    reply.mti = sms_core::RpMti::ErrorNetworkToMs;
-                    reply.message_reference = outcome->rp->message_reference;
-                    reply.cause = verdict.error() == smsf::ChargingRefusal::NotCovered
-                                      ? sms_charging->policy().refused_rp_cause
-                                      : sms_charging->policy().chf_failure_rp_cause;
-                    outcome->downlink.push_back(smsf::rp_reply_payload(outcome->cp, reply));
-                    outcome->rp_reply = std::move(reply);
+                    refuse(verdict.error() == smsf::ChargingRefusal::NotCovered
+                               ? sms_charging->policy().refused_rp_cause
+                               : sms_charging->policy().chf_failure_rp_cause);
                 }
             }
 
@@ -880,6 +926,8 @@ int main() {
          late_after,
          &activation_gate,
          &send_mt_sms_counter,
+         &message_types,
+         &message_limits,
          &mt_transactions,
          &n1n2_sender,
          &sms_charging,
@@ -946,6 +994,29 @@ int main() {
                                           "SERVICE_NOT_ALLOWED");
             }
 
+            // ADR-1113: the operator's message types, before anything is charged.
+            smsf::MtOptions delivery;
+            if (request->tpdu.type == sms_core::TpduType::Deliver) {
+                const auto types = message_types.load();
+                const auto facts = smsf::facts_of(*request->rp.user_data, /*submit=*/false);
+                const auto* const type = facts ? types->of(*facts) : nullptr;
+                if (type != nullptr && type->refused) {
+                    return problem_with_cause(403,
+                                              "Forbidden",
+                                              "SMS of the type " + type->name + " are refused",
+                                              "SERVICE_NOT_ALLOWED");
+                }
+                if (type != nullptr && !message_limits.take(*type, supi)) {
+                    return problem_with_cause(503,
+                                              "Service Unavailable",
+                                              "too many SMS of the type " + type->name,
+                                              "NF_CONGESTION");
+                }
+                if (type != nullptr) {
+                    delivery = type->delivery();
+                }
+            }
+
             // ADR-0848, TS 32.274 5.4.2.3 / 5.4.2.4a: the CHF is asked for an SMS-DELIVER; the
             // SMS-STATUS-REPORT of an SMS already charged is free.
             smsf::ChargingTicket charging;
@@ -1009,7 +1080,7 @@ int main() {
             }
 
             // Steps 5a-6b: CP-DATA to the UE; wait for its delivery report (TR1N).
-            auto outcome = mt_transactions.run(supi, [&](std::uint8_t ti) {
+            const auto send_cp_data = [&](std::uint8_t ti) {
                 smsf::N1n2Sender::Job job;
                 job.supi = supi;
                 job.payloads.push_back(smsf::make_mt_cp_data(*request, ti));
@@ -1017,7 +1088,8 @@ int main() {
                     mt_transactions.downlink_result(supi, ti, accepted);
                 };
                 n1n2_sender.enqueue(std::move(job));
-            });
+            };
+            auto outcome = mt_transactions.run(supi, send_cp_data, delivery);
             if (!outcome) {
                 switch (outcome.error()) {
                     case smsf::MtFailure::Congestion:

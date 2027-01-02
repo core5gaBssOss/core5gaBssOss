@@ -8,7 +8,6 @@ namespace eir {
 
 namespace {
 
-constexpr std::size_t kTypeDigits = 8;    // TAC
 constexpr std::size_t kDeviceDigits = 14; // TAC and serial number, the same in IMEI and IMEISV
 
 bool only_digits(const std::string& text) {
@@ -47,7 +46,7 @@ tl::expected<EquipmentLists, std::string> EquipmentLists::parse(const nlohmann::
     return out;
 }
 
-std::optional<std::string> EquipmentLists::status_of(const std::string& pei) const {
+std::optional<std::string> device_digits(const std::string& pei) {
     const bool imei = pei.starts_with("imei-") && pei.size() == 5 + 15;
     const bool imeisv = pei.starts_with("imeisv-") && pei.size() == 7 + 16;
     if (!imei && !imeisv) {
@@ -57,8 +56,14 @@ std::optional<std::string> EquipmentLists::status_of(const std::string& pei) con
     if (!only_digits(digits)) {
         return std::nullopt;
     }
-    for (digits.resize(kDeviceDigits); digits.size() >= kTypeDigits; digits.pop_back()) {
-        if (const auto it = status_by_digits_.find(digits); it != status_by_digits_.end()) {
+    digits.resize(kDeviceDigits);
+    return digits;
+}
+
+std::optional<std::string> EquipmentLists::status_of(const std::string& pei) const {
+    auto digits = device_digits(pei);
+    for (; digits && digits->size() >= kTypeDigits; digits->pop_back()) {
+        if (const auto it = status_by_digits_.find(*digits); it != status_by_digits_.end()) {
             return it->second;
         }
     }

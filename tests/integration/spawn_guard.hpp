@@ -110,6 +110,17 @@ public:
             // ADR-0873: a test must not find the state of the test before.
             setenv("SMF_REDIS_URL", "", /*overwrite=*/0);
             setenv("NRF_REDIS_URL", "", /*overwrite=*/0);
+            // ADR-1111: each test begins without what an earlier one left.
+            setenv("UDM_REDIS_URL", "", /*overwrite=*/0);
+            setenv("PCF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("BSF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("NSACF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("SMSF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("LMF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("GMLC_REDIS_URL", "", /*overwrite=*/0);
+            setenv("NSSF_REDIS_URL", "", /*overwrite=*/0);
+            setenv("SCP_REDIS_URL", "", /*overwrite=*/0);
+            setenv("UPF_REDIS_URL", "", /*overwrite=*/0);
             setenv("AMF_KEEP_UE_CONTEXTS", "false", /*overwrite=*/0);
             execl(path, path, static_cast<char*>(nullptr));
             _exit(127); // only reached if execl fails

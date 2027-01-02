@@ -490,7 +490,7 @@ int main() {
         },
         sbi_core::http2::RouteAuth::None);
 
-    auto service = sbi_core::nrf::service_entry("naiotf-aiot", "v1", "1.0.0", profile_ipv4, port);
+    auto service = sbi_core::nrf::service_entry("naiotf-aiot", "v1", "1.0.1", profile_ipv4, port);
     service["allowedNfTypes"] = {"NEF", "AF"}; // TS 23.369 table 7.2.1-1
     auto areas = json::array();                // for the NEF's discovery (ADR-0797)
     for (const auto& node : *nodes) {

@@ -31,6 +31,17 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   is in the IMS, as with calls over Wi-Fi, gets SMS there ([ADR-1106](docs/decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md)).
 - **Messages for machines:** an application sends in one way to phones, other devices, groups, topics and areas, gets their answers, and
   learns what has arrived ([ADR-1107](docs/decisions/ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md)).
+- **Business screens for the network's own data:** under **Network data** an operator keeps stolen and tracked devices, and says how each
+  kind of SMS is treated: allowed or not, how urgent, how many, how often repeated. With search, files and a history of who changed
+  what. Each later function gets its screens in the same way ([ADR-1112](docs/decisions/ADR-1112-each-function-has-business-tables-with-a-screen-of-their-own.md),
+  [ADR-1113](docs/decisions/ADR-1113-the-operator-decides-how-each-kind-of-sms-is-treated.md)).
+- **The network says where a phone is,** from its cell: for emergency services and for companies, when the operator and the subscriber
+  allow it. Five screens: positions of the cells, who may locate phones, who may locate a subscriber, names of phones in applications,
+  and each request with its result ([ADR-1114](docs/decisions/ADR-1114-the-network-says-where-a-phone-is-from-its-cell-to-those.md)).
+- **Nothing is forgotten after a crash:** registrations, policies, session bindings, slice counts and SMS contexts are still there when
+  UDM, PCF, BSF, NSACF, SMSF, NSSF, SCP, GMLC, LMF or UPF (its event subscriptions) start again ([ADR-1111](docs/decisions/ADR-1111-what-a-function-learns-while-it-runs-is-still-there-after-a.md)).
+- **The console shows what a subscriber has in the network,** and the settings tables of each function
+  ([ADR-1110](docs/decisions/ADR-1110-the-console-shows-the-settings-tables-of-each-function-and.md)).
 - **Calls from your app:** a company gives its application to the network, calls a phone with one request, and the phone opens the
   application in the call ([ADR-1108](docs/decisions/ADR-1108-an-application-calls-a-phone-and-brings-itself-into-the.md)).
 - **One message to all devices of a town:** a company gives a text, an area and a time to the NEF, and the network broadcasts it and

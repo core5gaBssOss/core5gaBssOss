@@ -7,8 +7,10 @@ namespace udm {
 namespace {
 
 // The quota key of a (ue_id, sub-id) pair in the two nested registration stores.
+constexpr char kPairMark = '\x1f';
+
 std::string pair_key(const std::string& a, const std::string& b) {
-    return a + '\x1f' + b;
+    return a + kPairMark + b;
 }
 
 // The AMF ID is hexadecimal (TS 29.571 AmfId), in either case.
@@ -26,7 +28,58 @@ bool same_guami(const nlohmann::json& a, const nlohmann::json& b) {
     return !guami.is_null() && guami == normal(b);
 }
 
+// How many of `entries` were over at `now`; they are gone.
+template <typename V>
+std::size_t
+drop_expired(nf_config::KeptMap<V>& entries, sbi_core::StoreQuota& quota, Clock::time_point now) {
+    std::size_t dropped = 0;
+    for (auto it = entries.begin(); it != entries.end();) {
+        if (it->second.expires_at > now) {
+            ++it;
+            continue;
+        }
+        quota.release(it->first);
+        it = entries.erase(it);
+        ++dropped;
+    }
+    return dropped;
+}
+
 } // namespace
+
+nlohmann::json to_json_time(Clock::time_point at) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count();
+}
+
+Clock::time_point from_json_time(const nlohmann::json& at) {
+    return Clock::time_point(std::chrono::milliseconds(at.get<std::int64_t>()));
+}
+
+void to_json(nlohmann::json& j, const SdmSubscriptionEntry& e) {
+    j = {{"ue_id", e.ue_id}, {"data", e.data}, {"expires_at", to_json_time(e.expires_at)}};
+}
+
+void from_json(const nlohmann::json& j, SdmSubscriptionEntry& e) {
+    e = {.ue_id = j.at("ue_id"),
+         .data = j.at("data"),
+         .expires_at = from_json_time(j.at("expires_at"))};
+}
+
+void to_json(nlohmann::json& j, const EeSubscriptionEntry& e) {
+    j = {{"ue_identity", e.ue_identity},
+         {"data", e.data},
+         {"expires_at", to_json_time(e.expires_at)},
+         {"resolved_supi", e.resolved_supi},
+         {"at_nfs", e.at_nfs}};
+}
+
+void from_json(const nlohmann::json& j, EeSubscriptionEntry& e) {
+    e = {.ue_identity = j.at("ue_identity"),
+         .data = j.at("data"),
+         .expires_at = from_json_time(j.at("expires_at")),
+         .resolved_supi = j.at("resolved_supi"),
+         .at_nfs = j.at("at_nfs")};
+}
 
 bool AmfRegistrationStore::put(const std::string& ue_id,
                                nlohmann::json registration,
@@ -46,12 +99,12 @@ bool AmfRegistrationStore::put(const std::string& ue_id,
             registration["pei"] = it->second.at("pei");
         }
         if (before != nullptr) {
-            *before = std::move(it->second);
+            *before = it->second;
         }
-        it->second = std::move(registration);
+        registrations_.put(it->first, std::move(registration));
         return true;
     }
-    registrations_.emplace(ue_id, std::move(registration));
+    registrations_.put(ue_id, std::move(registration));
     return true;
 }
 
@@ -71,7 +124,9 @@ AmfRegistrationStore::Change AmfRegistrationStore::patch_by_amf(const std::strin
     if (!same_guami(it->second, patch)) {
         return Change::OtherAmf;
     }
-    it->second.merge_patch(patch);
+    auto next = it->second;
+    next.merge_patch(patch);
+    registrations_.put(it->first, std::move(next));
     return Change::Done;
 }
 
@@ -82,7 +137,9 @@ std::optional<nlohmann::json> AmfRegistrationStore::purge(const std::string& ue_
         return std::nullopt;
     }
     auto before = it->second;
-    it->second["purgeFlag"] = true;
+    auto purged = before;
+    purged["purgeFlag"] = true;
+    registrations_.put(ue_id, std::move(purged));
     return before;
 }
 
@@ -102,8 +159,9 @@ std::optional<nlohmann::json> AmfRegistrationStore::merge_patch(const std::strin
     if (it == registrations_.end()) {
         return std::nullopt;
     }
-    it->second.merge_patch(patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(patch);
+    return std::make_optional(registrations_.put(it->first, std::move(next)));
 }
 
 bool AmfRegistrationStore::remove(const std::string& ue_id) {
@@ -119,7 +177,7 @@ bool SmsfRegistrationStore::put(const std::string& ue_id,
     if (!quota_.admit(ue_id, consumer)) {
         return false;
     }
-    registrations_[ue_id] = std::move(registration);
+    registrations_.put(ue_id, std::move(registration));
     return true;
 }
 
@@ -139,8 +197,9 @@ std::optional<nlohmann::json> SmsfRegistrationStore::merge_patch(const std::stri
     if (it == registrations_.end()) {
         return std::nullopt;
     }
-    it->second.merge_patch(patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(patch);
+    return std::make_optional(registrations_.put(it->first, std::move(next)));
 }
 
 bool SmsfRegistrationStore::remove(const std::string& ue_id) {
@@ -156,7 +215,7 @@ bool IpSmGwRegistrationStore::put(const std::string& ue_id,
     if (!quota_.admit(ue_id, consumer)) {
         return false;
     }
-    registrations_[ue_id] = std::move(registration);
+    registrations_.put(ue_id, std::move(registration));
     return true;
 }
 
@@ -182,7 +241,7 @@ bool RoamingInfoUpdateStore::put(const std::string& ue_id,
     if (!quota_.admit(ue_id, consumer)) {
         return false;
     }
-    info_[ue_id] = std::move(info);
+    info_.put(ue_id, std::move(info));
     return true;
 }
 
@@ -195,144 +254,68 @@ std::optional<nlohmann::json> RoamingInfoUpdateStore::get(const std::string& ue_
     return std::make_optional(it->second);
 }
 
-bool SmfRegistrationStore::put(const std::string& ue_id,
-                               const std::string& pdu_session_id,
-                               nlohmann::json registration,
-                               const std::string& consumer) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!quota_.admit(pair_key(ue_id, pdu_session_id), consumer)) {
-        return false;
+PerUeRegistrationStore::PerUeRegistrationStore(sbi_core::StoreLimits limits,
+                                               nf_config::StateMap* state)
+    : registrations_(state), quota_(limits) {
+    readmit(registrations_, quota_);
+    for (const auto& [key, registration] : registrations_) {
+        keys_of_ue_[key.substr(0, key.find(kPairMark))].insert(key);
     }
-    registrations_[ue_id][pdu_session_id] = std::move(registration);
-    return true;
 }
 
-std::optional<nlohmann::json> SmfRegistrationStore::get(const std::string& ue_id,
-                                                        const std::string& pdu_session_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return std::nullopt;
-    }
-    auto session_it = ue_it->second.find(pdu_session_id);
-    if (session_it == ue_it->second.end()) {
-        return std::nullopt;
-    }
-    return std::make_optional(session_it->second);
-}
-
-std::optional<nlohmann::json> SmfRegistrationStore::merge_patch(const std::string& ue_id,
-                                                                const std::string& pdu_session_id,
-                                                                const nlohmann::json& patch) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return std::nullopt;
-    }
-    auto session_it = ue_it->second.find(pdu_session_id);
-    if (session_it == ue_it->second.end()) {
-        return std::nullopt;
-    }
-    session_it->second.merge_patch(patch);
-    return std::make_optional(session_it->second);
-}
-
-bool SmfRegistrationStore::remove(const std::string& ue_id, const std::string& pdu_session_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return false;
-    }
-    quota_.release(pair_key(ue_id, pdu_session_id));
-    const bool removed = ue_it->second.erase(pdu_session_id) > 0;
-    if (ue_it->second.empty()) {
-        registrations_.erase(ue_it);
-    }
-    return removed;
-}
-
-std::vector<nlohmann::json> SmfRegistrationStore::list_for_ue(const std::string& ue_id) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<nlohmann::json> result;
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return result;
-    }
-    result.reserve(ue_it->second.size());
-    for (const auto& [pdu_session_id, registration] : ue_it->second) {
-        result.push_back(registration);
-    }
-    return result;
-}
-
-bool NwdafRegistrationStore::put(const std::string& ue_id,
-                                 const std::string& nwdaf_registration_id,
+bool PerUeRegistrationStore::put(const std::string& ue_id,
+                                 const std::string& registration_id,
                                  nlohmann::json registration,
                                  const std::string& consumer) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!quota_.admit(pair_key(ue_id, nwdaf_registration_id), consumer)) {
+    const auto key = pair_key(ue_id, registration_id);
+    if (!quota_.admit(key, consumer)) {
         return false;
     }
-    registrations_[ue_id][nwdaf_registration_id] = std::move(registration);
+    registrations_.put(key, std::move(registration));
+    keys_of_ue_[ue_id].insert(key);
     return true;
 }
 
-std::optional<nlohmann::json>
-NwdafRegistrationStore::get(const std::string& ue_id, const std::string& nwdaf_registration_id) {
+std::optional<nlohmann::json> PerUeRegistrationStore::get(const std::string& ue_id,
+                                                          const std::string& registration_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return std::nullopt;
-    }
-    auto reg_it = ue_it->second.find(nwdaf_registration_id);
-    if (reg_it == ue_it->second.end()) {
-        return std::nullopt;
-    }
-    return std::make_optional(reg_it->second);
+    const auto it = registrations_.find(pair_key(ue_id, registration_id));
+    return it == registrations_.end() ? std::nullopt : std::make_optional(it->second);
 }
 
-std::optional<nlohmann::json>
-NwdafRegistrationStore::merge_patch(const std::string& ue_id,
-                                    const std::string& nwdaf_registration_id,
-                                    const nlohmann::json& patch) {
+std::optional<nlohmann::json> PerUeRegistrationStore::merge_patch(
+    const std::string& ue_id, const std::string& registration_id, const nlohmann::json& patch) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
+    const auto it = registrations_.find(pair_key(ue_id, registration_id));
+    if (it == registrations_.end()) {
         return std::nullopt;
     }
-    auto reg_it = ue_it->second.find(nwdaf_registration_id);
-    if (reg_it == ue_it->second.end()) {
-        return std::nullopt;
-    }
-    reg_it->second.merge_patch(patch);
-    return std::make_optional(reg_it->second);
+    auto next = it->second;
+    next.merge_patch(patch);
+    return std::make_optional(registrations_.put(it->first, std::move(next)));
 }
 
-bool NwdafRegistrationStore::remove(const std::string& ue_id,
-                                    const std::string& nwdaf_registration_id) {
+bool PerUeRegistrationStore::remove(const std::string& ue_id, const std::string& registration_id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return false;
+    const auto key = pair_key(ue_id, registration_id);
+    quota_.release(key);
+    if (const auto keys = keys_of_ue_.find(ue_id); keys != keys_of_ue_.end()) {
+        keys->second.erase(key);
+        if (keys->second.empty()) {
+            keys_of_ue_.erase(keys);
+        }
     }
-    quota_.release(pair_key(ue_id, nwdaf_registration_id));
-    const bool removed = ue_it->second.erase(nwdaf_registration_id) > 0;
-    if (ue_it->second.empty()) {
-        registrations_.erase(ue_it);
-    }
-    return removed;
+    return registrations_.erase(key) > 0;
 }
 
-std::vector<nlohmann::json> NwdafRegistrationStore::list_for_ue(const std::string& ue_id) {
+std::vector<nlohmann::json> PerUeRegistrationStore::list_for_ue(const std::string& ue_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<nlohmann::json> result;
-    auto ue_it = registrations_.find(ue_id);
-    if (ue_it == registrations_.end()) {
-        return result;
-    }
-    result.reserve(ue_it->second.size());
-    for (const auto& [nwdaf_registration_id, registration] : ue_it->second) {
-        result.push_back(registration);
+    if (const auto keys = keys_of_ue_.find(ue_id); keys != keys_of_ue_.end()) {
+        for (const auto& key : keys->second) {
+            result.push_back(registrations_.at(key));
+        }
     }
     return result;
 }
@@ -345,7 +328,7 @@ std::optional<std::string> SdmSubscriptionStore::create(SdmSubscriptionEntry ent
         return std::nullopt;
     }
     ++next_id_;
-    subscriptions_.emplace(id, std::move(entry));
+    subscriptions_.put(id, std::move(entry));
     return id;
 }
 
@@ -377,20 +360,15 @@ SdmSubscriptionStore::merge_patch(const std::string& subscription_id,
     nlohmann::json data = it->second.data;
     data.merge_patch(patch);
     const auto expires_at = finish(data); // may throw: nothing changed yet
-    it->second.data = std::move(data);
-    it->second.expires_at = expires_at;
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.data = std::move(data);
+    next.expires_at = expires_at;
+    return std::make_optional(subscriptions_.put(it->first, std::move(next)));
 }
 
 std::size_t SdmSubscriptionStore::remove_expired(Clock::time_point now) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return std::erase_if(subscriptions_, [&](const auto& kv) {
-        if (kv.second.expires_at > now) {
-            return false;
-        }
-        quota_.release(kv.first);
-        return true;
-    });
+    return drop_expired(subscriptions_, quota_, now);
 }
 
 std::vector<std::pair<std::string, SdmSubscriptionEntry>>
@@ -415,7 +393,7 @@ std::optional<std::string> SharedDataSubscriptionStore::create(nlohmann::json da
         return std::nullopt;
     }
     ++next_id_;
-    subscriptions_.emplace(id, Entry{.data = std::move(data), .expires_at = expires_at});
+    subscriptions_.put(id, Entry{.data = std::move(data), .expires_at = expires_at});
     return id;
 }
 
@@ -444,20 +422,15 @@ std::optional<nlohmann::json> SharedDataSubscriptionStore::merge_patch(
     nlohmann::json data = it->second.data;
     data.merge_patch(patch);
     const auto expires_at = finish(data); // may throw: nothing changed yet
-    it->second.data = std::move(data);
-    it->second.expires_at = expires_at;
-    return std::make_optional(it->second.data);
+    auto next = it->second;
+    next.data = std::move(data);
+    next.expires_at = expires_at;
+    return std::make_optional(subscriptions_.put(it->first, std::move(next)).data);
 }
 
 std::size_t SharedDataSubscriptionStore::remove_expired(Clock::time_point now) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return std::erase_if(subscriptions_, [&](const auto& kv) {
-        if (kv.second.expires_at > now) {
-            return false;
-        }
-        quota_.release(kv.first);
-        return true;
-    });
+    return drop_expired(subscriptions_, quota_, now);
 }
 
 std::optional<std::string>
@@ -468,7 +441,7 @@ AuthEventStore::create(const std::string& supi, nlohmann::json event, const std:
         return std::nullopt;
     }
     ++next_id_;
-    events_.emplace(id, Entry{.supi = supi, .event = std::move(event)});
+    events_.put(id, Entry{.supi = supi, .event = std::move(event)});
     return id;
 }
 
@@ -501,7 +474,7 @@ std::optional<std::string> EeSubscriptionStore::create(EeSubscriptionEntry entry
         return std::nullopt;
     }
     ++next_id_;
-    subscriptions_.emplace(id, std::move(entry));
+    subscriptions_.put(id, std::move(entry));
     return id;
 }
 
@@ -524,9 +497,10 @@ std::optional<nlohmann::json> EeSubscriptionStore::apply_patch(const std::string
     }
     nlohmann::json data = it->second.data.patch(patch_ops);
     const auto expires_at = finish(data); // may throw: nothing changed yet
-    it->second.data = std::move(data);
-    it->second.expires_at = expires_at;
-    return std::make_optional(it->second.data);
+    auto next = it->second;
+    next.data = std::move(data);
+    next.expires_at = expires_at;
+    return std::make_optional(subscriptions_.put(it->first, std::move(next)).data);
 }
 
 bool EeSubscriptionStore::remove(const std::string& subscription_id) {
@@ -569,13 +543,7 @@ EeSubscriptionStore::take_for_event(const std::string& supi, const std::string& 
 
 std::size_t EeSubscriptionStore::remove_expired(Clock::time_point now) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return std::erase_if(subscriptions_, [&](const auto& kv) {
-        if (kv.second.expires_at > now) {
-            return false;
-        }
-        quota_.release(kv.first);
-        return true;
-    });
+    return drop_expired(subscriptions_, quota_, now);
 }
 
 std::optional<nlohmann::json> PpDataStore::get(const std::string& ue_id) {
@@ -602,11 +570,12 @@ std::optional<nlohmann::json> PpDataStore::merge_patch(const std::string& ue_id,
         // project (e.g. AMF's own N1N2 subscription creation-on-demand shape).
         nlohmann::json doc = nlohmann::json::object();
         doc.merge_patch(patch);
-        pp_data_[ue_id] = doc;
+        pp_data_.put(ue_id, doc);
         return std::make_optional(doc);
     }
-    it->second.merge_patch(patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(patch);
+    return std::make_optional(pp_data_.put(it->first, std::move(next)));
 }
 
 } // namespace udm

@@ -18,6 +18,8 @@
 #include <thread>
 #include <tl/expected.hpp>
 
+#include "nf_config/kept_map.hpp"
+
 namespace pcf {
 
 // The session bindings of this PCF at the BSF (TS 29.521 Nbsf_Management, TS 23.503 6.1.1.2.2):
@@ -33,7 +35,8 @@ public:
     BsfBindings(std::string bsf_base_url,
                 std::chrono::milliseconds retry,
                 Send send,
-                const std::string& resource = "pcfBindings");
+                const std::string& resource = "pcfBindings",
+                nf_config::StateMap* state = nullptr);
 
     // Tries once before it returns: the UE may start a call at once.
     void add(const std::string& sm_policy_id, nlohmann::json binding);
@@ -49,6 +52,20 @@ private:
         nlohmann::json binding;                // until the BSF has it
         std::optional<std::string> binding_id; // the BSF's, once it has it
         bool refused = false;                  // the BSF said no; asking again changes nothing
+
+        friend void to_json(nlohmann::json& j, const Entry& e) {
+            j = {{"binding", e.binding}, {"refused", e.refused}};
+            if (e.binding_id.has_value()) {
+                j["binding_id"] = *e.binding_id;
+            }
+        }
+        friend void from_json(const nlohmann::json& j, Entry& e) {
+            e.binding = j.at("binding");
+            e.refused = j.at("refused");
+            if (j.contains("binding_id")) {
+                e.binding_id = j.at("binding_id").get<std::string>();
+            }
+        }
     };
     Result try_once(const std::string& sm_policy_id);
     void delete_at_bsf(const std::string& binding_id);
@@ -59,10 +76,10 @@ private:
     const Send send_;
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
-    std::map<std::string, Entry> entries_; // by smPolicyId or SUPI
-    std::deque<std::string> fresh_;        // not tried yet
-    std::set<std::string> again_;          // tried, to be tried again
-    std::jthread worker_;                  // last: stops before the rest goes away
+    nf_config::KeptMap<Entry> entries_; // by smPolicyId or SUPI
+    std::deque<std::string> fresh_;     // not tried yet
+    std::set<std::string> again_;       // tried, to be tried again
+    std::jthread worker_;               // last: stops before the rest goes away
 };
 
 } // namespace pcf

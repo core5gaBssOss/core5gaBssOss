@@ -60,7 +60,7 @@
   "mt_sms": {
     "tr1n_seconds": 40,
     "max_concurrent": 4,
-    "late_after_seconds": 60
+    "late_after_seconds": 60, "repeats": 2, "repeat_after_seconds": 10, "kept_for_urgent": 0
   },
   "li_poi": {
     "enabled": false,
@@ -77,6 +77,11 @@
     "x1_keepalive_p3_seconds": 300,
     "x1_allow_deactivate_all": true
   },
+  "database_url": "",
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "smsf",
   "oauth2_required": true,
   "max_tps": 0,
   "tps_burst": 0

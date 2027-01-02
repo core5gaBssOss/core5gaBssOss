@@ -6,10 +6,12 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
+
+#include "nf_config/kept_map.hpp"
 
 // Private to nfs/gmlc -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store built so far.
+// NF's private headers" rule. Kept in Valkey over a restart (ADR-1111).
 
 namespace gmlc {
 
@@ -22,12 +24,14 @@ namespace gmlc {
 // kept for future introspection/tests, not because a live route calls it this turn.
 class LocationContextStore {
 public:
+    explicit LocationContextStore(nf_config::StateMap* state = nullptr) : contexts_(state) {}
+
     void put(const std::string& key, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& key);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> contexts_;
+    nf_config::KeptMap<nlohmann::json> contexts_;
 };
 
 // Backs Ngmlc_Location's `/loc-update-subs` operation. Real, disclosed structural gap (not a
@@ -37,12 +41,16 @@ private:
 // reads it back either, for the same reason.
 class LocUpdateSubscriptionStore {
 public:
+    explicit LocUpdateSubscriptionStore(nf_config::StateMap* state = nullptr,
+                                        std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 // Backs Ngmlc_Location's `/perform-privacy-check-id-mapping` operation -- a real, pure
@@ -53,6 +61,8 @@ private:
 class GpsiAppLayerIdMappingStore {
 public:
     void seed(const std::string& gpsi, const std::string& app_layer_id);
+    // ADR-1114: the rows of the business table gmlc.application_id, in place of all before.
+    void entered(const std::vector<nlohmann::json>& rows);
     std::optional<std::string> gpsi_for(const std::string& app_layer_id);
     std::optional<std::string> app_layer_id_for(const std::string& gpsi);
 

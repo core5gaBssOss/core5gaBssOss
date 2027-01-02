@@ -315,6 +315,13 @@
       "type": "string",
       "title": "Address at which others send their notices to this function"
     },
+    "database_url": {
+      "type": "string",
+      "x-env-override": "EIR_DATABASE_URL",
+      "x-cpp-type": "std::string",
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
+    },
     "equipment_lists": {
       "type": "object",
       "additionalProperties": false,

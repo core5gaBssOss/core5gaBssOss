@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-#include "TS29549_SS_NetworkResourceAdaptation.hpp"
+#include "TS29548_SDD_PolicyConfiguration_grp.hpp" // the group with TS29549_SS_NetworkResourceAdaptation
 #include "TS29549_SS_NetworkResourceMonitoring.hpp"
 #include "answers.hpp"
 #include "quality.hpp"

@@ -254,6 +254,18 @@ UdrAdapter::provision_network(const std::string& supi,
     return out;
 }
 
+tl::expected<json, int> UdrAdapter::subscriber(const std::string& supi) {
+    sbi_core::http2::ClientRequest req;
+    req.method = "GET";
+    req.url = config_.udr_base_url + "/oam-provisioning/v1/subscribers/" + supi;
+    const auto resp = client_.send(req);
+    if (!resp.has_value() || resp->status != 200) {
+        return tl::unexpected(resp.has_value() ? static_cast<int>(resp->status) : 0);
+    }
+    auto body = json::parse(resp->body, nullptr, /*allow_exceptions=*/false);
+    return body.is_object() ? tl::expected<json, int>(std::move(body)) : tl::unexpected(0);
+}
+
 tl::expected<json, int> UdrAdapter::consent(const std::string& supi, const json& change) {
     sbi_core::http2::ClientRequest req;
     req.method = change.is_null() ? "GET" : "PATCH";

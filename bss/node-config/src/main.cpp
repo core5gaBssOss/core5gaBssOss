@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "function_tables.hpp"
 #include "nf_config/nf_config.hpp"
 #include "routes.hpp"
 #include "settings_tables.hpp"
@@ -99,10 +100,17 @@ int main() {
         }
     });
 
+    // ADR-1112: empty: there are no business tables, and the console says so.
+    node_config::FunctionTables function_tables(
+        nf_config::optional<std::string>(
+            config, "function_tables_database_url", "NODE_CONFIG_FUNCTIONS_DATABASE_URL")
+            .value_or(""));
+
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, tls);
 
     node_config::register_routes(server, nodes, operators);
+    node_config::register_table_routes(server, function_tables, operators);
     const auto tps_limit = sbi_core::read_tps_limit(config);
     server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
     const auto live_common_settings =

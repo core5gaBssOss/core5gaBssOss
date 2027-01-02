@@ -49,6 +49,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -61,6 +62,7 @@
 #include <openssl/rand.h>
 #include <spdlog/spdlog.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <fstream>
@@ -249,6 +251,7 @@ std::pair<std::string, std::string> split_api_root(const std::string& api_root) 
 void run_nrf_lifecycle(const std::string& instance_id,
                        const std::string& nrf_base,
                        const std::string& profile_ipv4,
+                       unsigned short port,
                        const std::string& fqdn,
                        const std::string& mcc,
                        const std::string& mnc,
@@ -259,7 +262,7 @@ void run_nrf_lifecycle(const std::string& instance_id,
     sbi_core::TokenSource nrf_tokens(http_client, nrf_base + "/oauth2/token", instance_id);
     sbi_core::attach_tokens(http_client, nrf_tokens);
     constexpr int kHeartbeatSeconds = 30;
-    const json profile{
+    json profile{
         {"nfInstanceId", instance_id},
         {"nfType", "SEPP"},
         {"nfStatus", "REGISTERED"},
@@ -268,6 +271,12 @@ void run_nrf_lifecycle(const std::string& instance_id,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"nsepp-telescopic", "v1", "1.3.1"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
     const auto pause = [&](int seconds) {
         for (int i = 0; i < seconds * 10 && running.load(); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1369,6 +1378,7 @@ int main() {
                            instance_id,
                            nrf_base,
                            profile_ipv4,
+                           port,
                            policy.own_fqdn,
                            policy.own_mcc,
                            policy.own_mnc,

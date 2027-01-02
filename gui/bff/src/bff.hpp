@@ -34,8 +34,11 @@ struct Config {
     std::string product_catalog_base_url; // e.g. https://127.0.0.1:7785 (no trailing path)
     std::string provisioning_base_url;    // e.g. https://127.0.0.1:7790
     std::string chf_base_url;             // empty: the console has no charging screen (ADR-1043)
-    std::string own_database_url;         // the login that the console looks at databases with
-    std::string static_dir;               // directory holding index.html + assets/
+    // ADR-1110: the database on the same server where node-config keeps all settings; empty:
+    // elsewhere.
+    std::string settings_database;
+    std::string own_database_url; // the login that the console looks at databases with
+    std::string static_dir;       // directory holding index.html + assets/
     // No upstream timeout: sbi_core::http2::Client sets none (a hung service holds one BFF worker
     // thread). Disclosed in ADR-0422, not papered over here.
 };

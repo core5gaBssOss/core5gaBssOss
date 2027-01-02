@@ -9,9 +9,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // Private to nfs/bsf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store built so far (see e.g. nfs/pcf/src/stores.hpp's own
+// NF's private headers" rule. With a StateMap the entries are there after a restart
+// (ADR-1111).
 // header for the full reasoning: these hold plain nlohmann::json rather than a generated struct
 // because every route handler already builds/reads the full JSON representation directly).
 
@@ -26,6 +28,9 @@ namespace bsf {
 // main.cpp's own `matches_pcf_binding_filter` for the full filter set).
 class PcfBindingStore {
 public:
+    explicit PcfBindingStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : bindings_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json binding);
     std::optional<nlohmann::json> get(const std::string& binding_id);
     // Returns the patched value (RFC 7396 merge-patch via nlohmann::json::merge_patch()), or
@@ -43,14 +48,17 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> bindings_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> bindings_;
+    std::uint64_t next_id_;
 };
 
 // Backs Nbsf_Management's `/subscriptions` collection + `/subscriptions/{subId}` individual
 // resource. Keyed by a BSF-generated subId. Value is the raw `BsfSubscription` (TS29521) as JSON.
 class BsfSubscriptionStore {
 public:
+    explicit BsfSubscriptionStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> get(const std::string& sub_id);
     bool put(const std::string& sub_id, nlohmann::json subscription);
@@ -63,8 +71,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 // Backs Nbsf_Management's `/pcf-ue-bindings` collection + `/pcf-ue-bindings/{bindingId}`
@@ -75,6 +83,13 @@ private:
 // enforce and part of `GetPCFForUeBindings`' own supi/gpsi filter.
 class PcfForUeBindingStore {
 public:
+    explicit PcfForUeBindingStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : bindings_(state), next_id_(first_id) {
+        for (const auto& [id, binding] : bindings_) {
+            by_supi_[binding.value("supi", "")] = id;
+        }
+    }
+
     std::string create(nlohmann::json binding);
     std::optional<nlohmann::json> get(const std::string& binding_id);
     std::optional<nlohmann::json> patch(const std::string& binding_id,
@@ -85,9 +100,9 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> bindings_;
+    nf_config::KeptMap<nlohmann::json> bindings_;
     std::unordered_map<std::string, std::string> by_supi_; // bindingId; one for each UE
-    std::uint64_t next_id_ = 1;
+    std::uint64_t next_id_;
 };
 
 // Backs Nbsf_Management's `/pcf-mbs-bindings` collection + `/pcf-mbs-bindings/{bindingId}`
@@ -97,6 +112,9 @@ private:
 // GetPCFMbsBinding's own required `mbs-session-id` query.
 class PcfMbsBindingStore {
 public:
+    explicit PcfMbsBindingStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : bindings_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json binding);
     std::optional<nlohmann::json> patch(const std::string& binding_id,
                                         const nlohmann::json& merge_patch);
@@ -106,8 +124,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> bindings_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> bindings_;
+    std::uint64_t next_id_;
 };
 
 } // namespace bsf

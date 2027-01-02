@@ -16,6 +16,7 @@ CREATE TABLE udr.setting (
     told_parameters_set boolean NOT NULL DEFAULT false,
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
+    functions_database_url text,
     database_url text NOT NULL,
     db_pool_size bigint,
     test_data boolean,

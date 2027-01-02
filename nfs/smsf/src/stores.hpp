@@ -11,11 +11,12 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "nf_config/kept_map.hpp"
 #include "sms_subscription.hpp"
 
 // Private to nfs/smsf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store built so far.
+// NF's private headers" rule. With a StateMap the contexts are there after a restart
+// (ADR-1111).
 
 namespace smsf {
 
@@ -26,6 +27,8 @@ namespace smsf {
 // genuine content-hash ETag source.
 class UeSmsContextStore {
 public:
+    explicit UeSmsContextStore(nf_config::StateMap* state = nullptr) : contexts_(state) {}
+
     // Returns true if this created a brand-new context (caller responds 201), false if it
     // replaced an existing one (caller responds 204). etag_out always receives the new ETag.
     bool put(const std::string& supi, nlohmann::json context, std::string& etag_out);
@@ -51,9 +54,29 @@ private:
         std::uint64_t version = 1;
         SmsAuthorization authorization;
         bool mt_missed = false;
+
+        friend void to_json(nlohmann::json& j, const Entry& e) {
+            j = {{"context", e.context},
+                 {"version", e.version},
+                 {"mt_allowed", e.authorization.mt_allowed},
+                 {"mt_missed", e.mt_missed}};
+            if (e.authorization.mo_refusal_rp_cause.has_value()) {
+                j["mo_refusal_rp_cause"] = *e.authorization.mo_refusal_rp_cause;
+            }
+        }
+        friend void from_json(const nlohmann::json& j, Entry& e) {
+            e.context = j.at("context");
+            e.version = j.at("version");
+            e.authorization.mt_allowed = j.at("mt_allowed");
+            if (j.contains("mo_refusal_rp_cause")) {
+                e.authorization.mo_refusal_rp_cause =
+                    j.at("mo_refusal_rp_cause").get<std::uint8_t>();
+            }
+            e.mt_missed = j.at("mt_missed");
+        }
     };
     std::mutex mutex_;
-    std::unordered_map<std::string, Entry> contexts_;
+    nf_config::KeptMap<Entry> contexts_;
 };
 
 // ADR-0845: one Activate / Deactivate at a time per user, since each spans several UDM calls. An

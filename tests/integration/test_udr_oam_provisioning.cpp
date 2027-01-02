@@ -328,6 +328,19 @@ TEST(UdrOamProvisioningIntegration, OnlyProvisioningIdentityWritesAndNudrReadsIt
     const json sms_data = get_json(other_nf, ue + "/99970/provisioned-data/sms-data", token);
     EXPECT_EQ(sms_data["smsSubscribed"], true);
 
+    // ADR-1110: the same for the operator console, without a key; and for nobody else.
+    const auto shown = adapter.subscriber(kSupi);
+    ASSERT_TRUE(shown.has_value()) << shown.error();
+    EXPECT_EQ(shown->at("networks").at(0).at("amData"), am);
+    EXPECT_TRUE(shown->at("smPolicyData").contains("smPolicySnssaiData"));
+    EXPECT_TRUE(shown->at("hasCredentials").get<bool>());
+    EXPECT_EQ(shown->dump().find("encPermanentKey"), std::string::npos);
+    EXPECT_EQ(adapter.subscriber("imsi-999700000009123").error(), 404);
+    sbi_core::http2::ClientRequest read;
+    read.method = "GET";
+    read.url = std::string("https://127.0.0.1:7781/oam-provisioning/v1/subscribers/") + kSupi;
+    EXPECT_EQ(other_nf.send(read)->status, 403);
+
     // ADR-0852: an SMS to the number finds the subscriber, also after the number changes or moves.
     const auto leads_to = [&](const std::string& number) {
         const auto r =

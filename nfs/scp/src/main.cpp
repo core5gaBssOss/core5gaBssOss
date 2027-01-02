@@ -30,6 +30,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -40,6 +41,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -50,6 +52,7 @@
 
 #include "TS29570_Nscp_EventExposure.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "relay.hpp"
 #include "stores.hpp"
 
@@ -78,7 +81,8 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& scp_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/scp/cert.pem",
         .key_path = CERTS_DIR "/scp/key.pem",
@@ -111,6 +115,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"nscp-ee", "v1", "1.0.1"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -181,7 +191,11 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    scp::ScpEventSubscriptionStore subscriptions;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "SCP", "scp"),
+        nf_config::optional<std::string>(config, "state_name", "SCP_STATE_NAME").value_or("scp"));
+    scp::ScpEventSubscriptionStore subscriptions{state.map("subscriptions"), state.first_id()};
 
     auto meter = sbi_core::get_meter("scp");
     auto sub_create_counter =
@@ -328,7 +342,7 @@ int main() {
     ::setenv("SBI_WORKER_THREADS", std::to_string(relay_threads).c_str(), 0);
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, scp_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, scp_instance_id, nrf_base, profile_ipv4, port);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

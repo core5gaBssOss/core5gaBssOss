@@ -17,6 +17,10 @@
 //   PATCH  /nlmf-dataexposure/v1/subscriptions/{id}        ModifySubscription
 //   DELETE /nlmf-dataexposure/v1/subscriptions/{id}        DeleteSubscription
 //
+// ADR-1114: DetermineLocation answers with the area of the phone's cell (method CELLID), from the
+// operator's table lmf.cell. Of what follows, only the measurements of the radio and of the phone
+// are still missing.
+//
 // Real, disclosed scope decision -- stated up front, not discovered in review, and the direct
 // continuation of GMLC's own disclosed gap (ADR-0189): `DetermineLocation`'s real behavior (TS
 // 23.273/38.305) is to obtain an actual UE position via real LPP (LTE Positioning Protocol, TS
@@ -79,6 +83,7 @@
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -89,6 +94,8 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -107,7 +114,10 @@
 // header above).
 #include "TS26510_CommonData_grp.hpp" // was TS29572_Nlmf_DataExposure.hpp; merged into the group by ADR-0358's regeneration
 #include "TS29572_Nlmf_Broadcast.hpp"
+#include "cells.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/table_copy.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "stores.hpp"
 
 namespace {
@@ -158,7 +168,8 @@ std::optional<sbi_core::jwt::VerifyResult> check_bearer(const sbi_core::http2::R
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& lmf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/lmf/cert.pem",
         .key_path = CERTS_DIR "/lmf/key.pem",
@@ -191,6 +202,14 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"nlmf-loc", "v1", "1.4.1"},
+                                              std::array{"nlmf-broadcast", "v1", "1.3.0"},
+                                              std::array{"nlmf-dataexposure", "v1", "1.0.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -261,10 +280,15 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    lmf::UpSubscriptionStore up_subscriptions;
-    lmf::LocationContextStore location_contexts;
-    lmf::UpConfigStore up_configs;
-    lmf::DataExposureSubscriptionStore data_exposure_subscriptions;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "LMF", "lmf"),
+        nf_config::optional<std::string>(config, "state_name", "LMF_STATE_NAME").value_or("lmf"));
+    lmf::UpSubscriptionStore up_subscriptions{state.map("up-subscriptions"), state.first_id()};
+    lmf::LocationContextStore location_contexts{state.map("location-contexts")};
+    lmf::UpConfigStore up_configs{state.map("up-configs")};
+    lmf::DataExposureSubscriptionStore data_exposure_subscriptions{
+        state.map("data-exposure-subscriptions"), state.first_id()};
 
     auto meter = sbi_core::get_meter("lmf");
     auto determine_location_counter =
@@ -320,12 +344,25 @@ int main() {
                      tps_limit.burst > 0.0 ? tps_limit.burst : tps_limit.sustained_tps);
     }
 
+    // ADR-1114: where the cells are, as the operator has entered it on the console. Before the
+    // table was read once, no position is known, and that is the answer.
+    std::atomic<std::shared_ptr<const lmf::Cells>> cells{std::make_shared<const lmf::Cells>()};
+    std::optional<nf_config::TableCopy> cell_table;
+    if (const auto database =
+            nf_config::optional<std::string>(config, "database_url", "LMF_DATABASE_URL")
+                .value_or("");
+        !database.empty()) {
+        cell_table.emplace(database, "lmf", "cell", [&cells](const std::vector<json>& rows) {
+            cells.store(std::make_shared<const lmf::Cells>(rows));
+        });
+    }
+
     // --- Nlmf_Location ---
 
     server.add_route(
         "POST",
         std::string(kApiRoot) + "/determine-location",
-        [&determine_location_counter](const sbi_core::http2::Request& req) {
+        [&determine_location_counter, &cells](const sbi_core::http2::Request& req) {
             std::string json_body_str = req.body;
             if (const auto content_type_it = req.headers.find("content-type");
                 content_type_it != req.headers.end() &&
@@ -364,16 +401,13 @@ int main() {
                                                          "UNSPECIFIED_MSG_FAILURE");
             }
             determine_location_counter->Add(1);
-            // Real, disclosed -- see this file's own top comment: no real LPP/GNSS positioning
-            // capability exists in this project. The real, documented 501 response, not a
-            // fabricated location.
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "LMF DetermineLocation requires a real LPP (TS 37.355) UE positioning exchange "
-                "or real GNSS assistance data, neither implemented in this project -- see "
-                "docs/DECISIONS.md ADR-0190",
-                std::nullopt);
+            // ADR-1114: the position of the phone's cell.
+            auto answer = lmf::locate(*cells.load(), json(body));
+            if (answer.status != 200) {
+                return sbi_core::http2::problem_response(
+                    answer.status, "No position", answer.detail, answer.cause);
+            }
+            return sbi_core::http2::Response::json(200, answer.body.dump());
         });
 
     server.add_route(
@@ -619,7 +653,7 @@ int main() {
                      });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, lmf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, lmf_instance_id, nrf_base, profile_ipv4, port);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

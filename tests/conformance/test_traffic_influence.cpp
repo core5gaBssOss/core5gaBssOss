@@ -178,8 +178,8 @@ struct Pcf {
     json reports = json::array();
     bool smf_takes = true;
     std::string notif_id;
-    pcf::SmPolicyStore sm_policies;
-    pcf::AppSessionBindings bindings;
+    pcf::SmPolicyStore sm_policies{};
+    pcf::AppSessionBindings bindings{};
     pcf::influence::Service service{
         policies(),
         {.udr_base_url = "https://udr",

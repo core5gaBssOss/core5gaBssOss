@@ -1,0 +1,20 @@
+{
+  "function": "eir",
+  "tables": [
+    {
+      "name": "equipment",
+      "title": "Devices",
+      "help": "Which devices may use the network. The longest number that fits wins: a whole IMEI is stronger than its first 8 digits, which stand for a model. A row for one subscriber is stronger than one for all. A device that is in no row gets the answer of the setting equipment_lists, or none.",
+      "spec": "EquipmentStatus of TS29511_N5g-eir_EquipmentIdentityCheck.yaml; the IMEI: TS 23.003 6.2",
+      "writer": "operator",
+      "columns": [
+        {"name": "digits", "title": "IMEI, or its first digits", "type": "text", "key": true, "required": true, "pattern": "^[0-9]{8,14}$", "help": "8 digits (a model) to 14 digits (one device). The last digit of an IMEI, its check digit, is left out."},
+        {"name": "subscriber", "title": "Only for this subscriber", "type": "text", "key": true, "pattern": "^(imsi-[0-9]{5,15})?$", "help": "imsi-... Empty: for every subscriber."},
+        {"name": "status", "title": "May be used", "type": "choice", "required": true, "values": {"WHITELISTED": "Permitted", "BLACKLISTED": "Prohibited", "GREYLISTED": "Permitted and tracked"}, "help": "What the network is told when this device registers."},
+        {"name": "reason", "title": "Reason", "type": "choice", "values": {"stolen": "Stolen", "lost": "Lost", "faulty": "Faulty", "not_approved": "Model is not approved", "copied": "The IMEI was copied", "unpaid": "Not paid", "other": "Other"}, "help": "Why the row is there."},
+        {"name": "valid_until", "title": "Valid until", "type": "time", "help": "Empty: for always. Afterwards the row is as if it were not there."},
+        {"name": "note", "title": "Note", "type": "text", "pattern": "^.{0,200}$", "help": "For example the number of the police report."}
+      ]
+    }
+  ]
+}

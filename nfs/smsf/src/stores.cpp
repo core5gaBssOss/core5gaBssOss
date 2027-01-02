@@ -12,11 +12,13 @@ bool UeSmsContextStore::put(const std::string& supi,
         Entry entry;
         entry.context = std::move(context);
         etag_out = std::to_string(entry.version);
-        contexts_.emplace(supi, std::move(entry));
+        contexts_.put(supi, std::move(entry));
     } else {
-        it->second.context = std::move(context);
-        it->second.version += 1;
-        etag_out = std::to_string(it->second.version);
+        auto next = it->second;
+        next.context = std::move(context);
+        next.version += 1;
+        etag_out = std::to_string(next.version);
+        contexts_.put(supi, std::move(next));
     }
     return is_new;
 }
@@ -37,13 +39,14 @@ std::optional<nlohmann::json> UeSmsContextStore::patch(const std::string& supi,
     if (it == contexts_.end()) {
         return std::nullopt;
     }
+    auto next = it->second;
     try {
-        it->second.context = it->second.context.patch(patch_ops);
+        next.context = next.context.patch(patch_ops);
     } catch (const nlohmann::json::exception&) {
         return std::nullopt;
     }
-    it->second.version += 1;
-    return std::make_optional(it->second.context);
+    next.version += 1;
+    return std::make_optional(contexts_.put(supi, std::move(next)).context);
 }
 
 bool UeSmsContextStore::remove(const std::string& supi) {
@@ -54,7 +57,9 @@ bool UeSmsContextStore::remove(const std::string& supi) {
 void UeSmsContextStore::set_authorization(const std::string& supi, SmsAuthorization authorization) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (const auto it = contexts_.find(supi); it != contexts_.end()) {
-        it->second.authorization = authorization;
+        auto next = it->second;
+        next.authorization = authorization;
+        contexts_.put(supi, std::move(next));
     }
 }
 
@@ -67,7 +72,9 @@ SmsAuthorization UeSmsContextStore::authorization(const std::string& supi) {
 void UeSmsContextStore::set_mt_missed(const std::string& supi, bool missed) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (const auto it = contexts_.find(supi); it != contexts_.end()) {
-        it->second.mt_missed = missed;
+        auto next = it->second;
+        next.mt_missed = missed;
+        contexts_.put(supi, std::move(next));
     }
 }
 

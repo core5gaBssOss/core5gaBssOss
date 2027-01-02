@@ -134,6 +134,7 @@
 #include "ngap_task.hpp"
 #include "paging.hpp"
 #include "pdu_session_resource_setup.hpp"
+#include "positioning.hpp"
 #include "slice_availability.hpp"
 #include "subscriptions.hpp"
 #include "told_messages.hpp"
@@ -2243,29 +2244,49 @@ int main() {
 
     // ---- TS29518_Namf_Location.yaml (ADR-0199) ----
 
-    server.add_route("POST",
-                     std::string(kLocationApiRoot) + "/{ueContextId}/provide-pos-info",
-                     [&provide_pos_info_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = parse_json_body<sbi_gen::RequestPosInfo>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         provide_pos_info_counter->Add(1);
-                         // Disclosed gap (same class as LMF's DetermineLocation, ADR-0191): no real
-                         // LPP/GNSS/PRU positioning capability exists anywhere in this build to
-                         // answer this request from.
-                         return problem_response(
-                             501,
-                             "Not Implemented",
-                             "No positioning capability (LPP/GNSS/PRU) implemented in this build",
-                             std::nullopt);
-                     });
+    sbi_core::http2::Client location_client(sbi_core::http2::TlsConfig{
+        .cert_path = CERTS_DIR "/amf/cert.pem",
+        .key_path = CERTS_DIR "/amf/key.pem",
+        .ca_path = CERTS_DIR "/ca/ca.crt",
+    });
+    server.add_route(
+        "POST",
+        std::string(kLocationApiRoot) + "/{ueContextId}/provide-pos-info",
+        [&](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            auto body = parse_json_body<sbi_gen::RequestPosInfo>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            provide_pos_info_counter->Add(1);
+            const auto& supi = req.path_params.at("ueContextId");
+            const auto location = ue_locations.of(supi);
+            if (!location.has_value()) {
+                return problem_response(
+                    404, "Not Found", "no location is known of this UE here", "CONTEXT_NOT_FOUND");
+            }
+            const auto position = amf::ask_lmf(location_client,
+                                               nrf_base,
+                                               amf_instance_id,
+                                               supi,
+                                               json(*body),
+                                               json(*location),
+                                               ue_locations.since(supi));
+            if (position.status != 200) {
+                return problem_response(position.status,
+                                        "No position",
+                                        position.detail,
+                                        position.cause.empty() ? std::nullopt
+                                                               : std::optional(position.cause));
+            }
+            return sbi_core::http2::Response::json(200, position.body.dump());
+        });
 
     server.add_route(
         "POST",
         std::string(kLocationApiRoot) + "/{ueContextId}/provide-loc-info",
-        [&ue_contexts, &provide_loc_info_counter](const sbi_core::http2::Request& req) {
+        [&ue_contexts, &ue_locations, &provide_loc_info_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = parse_json_body<sbi_gen::RequestLocInfo>(req, err);
             if (!body.has_value()) {
@@ -2279,12 +2300,9 @@ int main() {
                                         "CONTEXT_NOT_FOUND");
             }
             provide_loc_info_counter->Add(1);
-            // Disclosed simplification: an honestly-empty ProvideLocInfo -- UeContextStore only
-            // ever persists {"ueContextId": ...} (see CreateUEContext above), so there is no real
-            // RAT-type/location/timezone data anywhere in this AMF to populate the response from.
-            sbi_gen::ProvideLocInfo resp_data;
-            json j = resp_data;
-            return sbi_core::http2::Response::json(200, j.dump());
+            const auto location = ue_locations.of(ue_context_id);
+            return sbi_core::http2::Response::json(
+                200, amf::location_info(json(*body), location ? json(*location) : json()).dump());
         });
 
     server.add_route("POST",

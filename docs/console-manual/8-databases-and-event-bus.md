@@ -9,6 +9,9 @@ Three kinds of stores hold the data of the network, and one bus carries events b
 Menu **Monitoring > Databases and event bus**. Each store is there once, with all functions that use it. The same view is on the page of each function
 under **Databases**.
 
+The database `settings` has the settings of every function, in tables of its own for each. On the page of a function you see only its tables. A function
+such as the UDM keeps no data of its own, and the page says where the data is. You change settings on the other pages of the function, not here.
+
 ![Databases and event bus](images/databases.jpg)
 
 The console shows figures and the structure. It never shows a row of a table or a message, and it changes nothing in a database.

@@ -683,6 +683,7 @@
 // nf_config.hpp's own comment.
 #include "nf_config/nf_config.hpp"
 #include "nf_config/pg_pool.hpp"
+#include "nf_config/table_copy.hpp"
 
 // TS29505_Subscription_Data's own types now live in TS26510_CommonData_grp.hpp -- see
 // nfs/chf/src/stores.hpp's own comment (ADR-0072).
@@ -1309,6 +1310,17 @@ int main() {
     udr::CoverageRestrictionDataStore coverage_restriction_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0103).
     udr::LcsPrivacyDataStore lcs_privacy_data(db_pool);
+    // ADR-1114: who may locate a subscriber, as the operator has entered it on the console.
+    std::optional<nf_config::TableCopy> location_privacy_table;
+    if (const auto database = nf_config::optional<std::string>(
+                                  config, "functions_database_url", "UDR_FUNCTIONS_DATABASE_URL")
+                                  .value_or("");
+        !database.empty()) {
+        location_privacy_table.emplace(
+            database, "udr", "location_privacy", [&lcs_privacy_data](const auto& rows) {
+                lcs_privacy_data.entered(rows);
+            });
+    }
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0104).
     udr::LcsSubscriptionDataStore lcs_subscription_data(db_pool);
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #106, ADR-0105).

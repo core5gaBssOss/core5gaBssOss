@@ -21,6 +21,11 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://127.0.0.1:7795",
+  "database_url": "",
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "lmf",
   "oauth2_required": true,
   "max_tps": 0,
   "tps_burst": 0

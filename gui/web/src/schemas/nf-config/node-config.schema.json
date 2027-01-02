@@ -40,6 +40,13 @@
       "x-sensitivity": "credential",
       "title": "Address of the database with the settings"
     },
+    "function_tables_database_url": {
+      "type": "string",
+      "x-env-override": "NODE_CONFIG_FUNCTIONS_DATABASE_URL",
+      "x-cpp-type": "std::string",
+      "x-sensitivity": "credential",
+      "title": "Address of the database with the business tables of the functions"
+    },
     "operators": {
       "type": "array",
       "items": {

@@ -87,6 +87,10 @@
   ],
   "bsf_base_url": "https://bsf:7789",
   "bsf_retry_seconds": 5,
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "pcf",
   "oauth2_required": true,
   "amf_base_url": "https://amf:7778",
   "udm_base_url": "https://udm:7780",
@@ -336,6 +340,8 @@
   "mbs_session_max_mbit_per_s": 50,
   "max_tps": 0,
   "tps_burst": 0,
+  "redis_user": "pcf",
+  "redis_password_file": "/build/certs/pcf/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
   "node_config_certs_dir": "/build/certs"
 }

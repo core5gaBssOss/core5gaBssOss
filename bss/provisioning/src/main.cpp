@@ -259,6 +259,17 @@ int main() {
                          return consent_answer(req.path_params.at("supi"), nullptr);
                      });
 
+    // ADR-1110: what a subscriber may use in the network, from the UDR.
+    server.add_route(
+        "GET", "/provisioning/v1/subscriber/{supi}", [&udr](const sbi_core::http2::Request& req) {
+            const auto now = udr.subscriber(req.path_params.at("supi"));
+            if (now.has_value()) {
+                return sbi_core::http2::Response::json(200, now->dump());
+            }
+            return now.error() == 404 ? provisioning::order_api::customer_not_found()
+                                      : provisioning::order_api::udr_unavailable();
+        });
+
     // ADR-1006: what is left of the included amounts.
     server.add_route(
         "GET", "/provisioning/v1/included/{supi}", [&store](const sbi_core::http2::Request& req) {

@@ -12,7 +12,22 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/tables_json.hpp @ONLY CONTENT
 "#pragma once
 inline constexpr char kTablesJson[] = R\"json(@TABLES_JSON@)json\";
 ")
-add_library(node_config_store STATIC src/etcd.cpp src/nodes.cpp src/routes.cpp src/settings_tables.cpp)
+# ADR-1112: the declarations of the functions' business tables, in the same way.
+file(GLOB function_tables CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/function_tables/*.json)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${function_tables})
+set(FUNCTION_TABLES_JSON "")
+foreach(one ${function_tables})
+    file(READ ${one} content)
+    string(APPEND FUNCTION_TABLES_JSON "${separator}${content}")
+    set(separator ",")
+endforeach()
+string(REPLACE "\n" "\n)json\"\nR\"json(" FUNCTION_TABLES_JSON "${FUNCTION_TABLES_JSON}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/function_tables_json.hpp @ONLY CONTENT
+"#pragma once
+inline constexpr char kFunctionTablesJson[] = R\"json([@FUNCTION_TABLES_JSON@])json\";
+")
+add_library(node_config_store STATIC src/etcd.cpp src/nodes.cpp src/routes.cpp src/settings_tables.cpp
+    src/function_tables.cpp)
 target_link_libraries(node_config_store PUBLIC sbi_core nf_config aka_crypto libpqxx::pqxx OpenSSL::Crypto)
 target_include_directories(node_config_store PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 

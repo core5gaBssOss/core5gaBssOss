@@ -20,6 +20,7 @@
   },
   "scp_base_url": "",
   "sbi_alternatives": [],
+  "functions_database_url": "",
   "database_url": "postgresql://udr:udr@postgres-chf:5432/udr",
   "db_pool_size": 8,
   "test_data": true,

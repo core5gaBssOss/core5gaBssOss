@@ -9,6 +9,10 @@
 
 namespace eir {
 
+inline constexpr std::size_t kTypeDigits = 8; // TAC
+// The 14 digits of TAC and serial number, the same in IMEI and IMEISV; nullopt: it is neither.
+std::optional<std::string> device_digits(const std::string& pei);
+
 // ADR-0894: the operator's `equipment_lists`. An entry is the beginning of an IMEI: 8 digits are a
 // type of phone (the TAC, TS 23.003 6.2), 14 digits one phone, anything between a range of serial
 // numbers. The longest entry that fits decides, so one phone of a permitted type can be prohibited.

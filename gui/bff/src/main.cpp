@@ -106,6 +106,8 @@ int main() {
     const auto iam_url =
         nf_config::require<std::string>(config, "iam_database_url", "OAM_GUI_BFF_IAM_DATABASE_URL");
     bff.own_database_url = iam_url;
+    bff.settings_database =
+        nf_config::optional<std::string>(config, "settings_database_name").value_or("settings");
     const auto iam_pool =
         nf_config::require<int>(config, "iam_db_pool_size", "OAM_GUI_BFF_IAM_DB_POOL_SIZE");
     const auto chain_key =

@@ -121,6 +121,9 @@ public:
     tl::expected<UdrProvisionOutcome, UdrWriteError>
     provision_credentials(const std::string& supi, const SimCredentials& sim);
 
+    // ADR-1110: what the subscriber has in the UDR, without credentials. The error as of `consent`.
+    tl::expected<nlohmann::json, int> subscriber(const std::string& supi);
+
     // ADR-1065: what the customer agrees to (UcSubscriptionData): changed by `change`, or only
     // read when it is null. The error is the UDR's status; 0: no answer.
     tl::expected<nlohmann::json, int> consent(const std::string& supi,

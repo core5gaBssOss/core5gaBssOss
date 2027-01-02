@@ -266,7 +266,16 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
   };
   return (
     <>
-      {list?.length === 0 && <p>This node has no database.</p>}
+      {list && !list.some((d) => d.setting !== 'settings') && (
+        <p>
+          {/^(udm|ausf|hss)$/.test(node.node)
+            ? 'This function keeps no data of its own: the data of its subscribers is in the UDR.'
+            : 'This function keeps no data of its own.'}
+        </p>
+      )}
+      {list?.some((d) => d.setting === 'settings') && (
+        <p className="note">The database "{list.find((d) => d.setting === 'settings')?.name}" has the settings of this function. You change them on its other pages.</p>
+      )}
       {list && list.length > 0 && (
         <table>
           <thead>
@@ -288,14 +297,14 @@ export function Databases({ node, canChange }: { node: NodeRow; canChange: boole
                 </td>
                 <td>{d.name}</td>
                 <td>{d.user || '-'}</td>
-                <td>{reach(d.setting)}</td>
+                <td>{d.setting === 'settings' ? 'Used by node-config' : reach(d.setting)}</td>
                 <td>
                   {d.kind !== 'Valkey' && (
                     <button aria-expanded={open?.setting === d.setting} onClick={() => setOpen(open?.setting === d.setting ? null : d)}>
                       {open?.setting === d.setting ? 'Close' : d.kind === 'Kafka' ? 'Topics and load' : 'Tables and load'}
                     </button>
                   )}
-                  {editable && canChange && d.kind !== 'Kafka' && <button onClick={() => setEdit({ ...d, password: '' })}>Change address</button>}
+                  {editable && canChange && d.kind !== 'Kafka' && d.setting !== 'settings' && <button onClick={() => setEdit({ ...d, password: '' })}>Change address</button>}
                 </td>
               </tr>
             ))}

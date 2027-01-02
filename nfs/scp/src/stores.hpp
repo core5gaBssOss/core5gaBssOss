@@ -8,9 +8,10 @@
 #include <string>
 #include <unordered_map>
 
+#include "nf_config/kept_map.hpp"
+
 // Private to nfs/scp -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store built so far.
+// NF's private headers" rule. Kept in Valkey over a restart (ADR-1111).
 
 namespace scp {
 
@@ -23,6 +24,10 @@ namespace scp {
 // fired -- same disclosed-gap shape as nfs/nef's own `PfdSubscriptionStore` (ADR-0185).
 class ScpEventSubscriptionStore {
 public:
+    explicit ScpEventSubscriptionStore(nf_config::StateMap* state = nullptr,
+                                       std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> get(const std::string& sub_id);
     // Returns the patched value (RFC 6902 JSON Patch via nlohmann::json::patch(), same precedent
@@ -33,8 +38,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 } // namespace scp

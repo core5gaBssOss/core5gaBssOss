@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // Private to nfs/nssf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
 // NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
 // simplification as every other NF's store built so far (e.g. nfs/pcf's AmPolicyStore/
@@ -35,6 +37,8 @@ enum class PatchFailure {
 // apply_patch), DELETE removes it.
 class NssaiAvailabilityStore {
 public:
+    explicit NssaiAvailabilityStore(nf_config::StateMap* state = nullptr) : data_(state) {}
+
     // False when the same was there already.
     bool put(const std::string& nf_id, nlohmann::json info);
     std::optional<nlohmann::json> get(const std::string& nf_id);
@@ -53,7 +57,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> data_;
+    nf_config::KeptMap<nlohmann::json> data_;
 };
 
 // Backs Nnssf_NSSAIAvailability's `/nssai-availability/subscriptions` collection +
@@ -62,6 +66,10 @@ private:
 // (TS29531) as JSON -- same store shape as NssaiAvailabilityStore above, same reasoning.
 class NssaiAvailabilitySubscriptionStore {
 public:
+    explicit NssaiAvailabilitySubscriptionStore(nf_config::StateMap* state = nullptr,
+                                                std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> get(const std::string& subscription_id);
     std::expected<nlohmann::json, PatchFailure>
@@ -76,8 +84,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 } // namespace nssf

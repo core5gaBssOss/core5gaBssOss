@@ -10,9 +10,11 @@
 #include <unordered_map>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // Private to nfs/pcf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store so far. See docs/DECISIONS.md ADR-0028.
+// NF's private headers" rule. With a StateMap the entries are there after a restart (ADR-1111).
+// See docs/DECISIONS.md ADR-0028.
 //
 // Both stores hold plain nlohmann::json rather than a generated struct: PolicyAssociation and
 // SmPolicyControl are large DTOs (dozens of optional fields each) and every route handler already
@@ -26,6 +28,9 @@ namespace pcf {
 // polAssoId. Value is a full `PolicyAssociation` (TS29507) serialized as JSON.
 class AmPolicyStore {
 public:
+    explicit AmPolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : associations_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json policy_association);
     std::optional<nlohmann::json> get(const std::string& pol_asso_id);
     // Returns false if pol_asso_id doesn't exist.
@@ -34,8 +39,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> associations_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> associations_;
+    std::uint64_t next_id_;
 };
 
 // Backs Npcf_SMPolicyControl's individual SM Policy resource. Keyed by a PCF-generated
@@ -43,6 +48,8 @@ private:
 // GetSMPolicy returns both; Create/Update only return `policy`, so callers slice what they need.
 class SmPolicyStore {
 public:
+    explicit SmPolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1);
+
     std::string create(nlohmann::json sm_policy_control);
     std::optional<nlohmann::json> get(const std::string& sm_policy_id);
     bool put(const std::string& sm_policy_id, nlohmann::json sm_policy_control);
@@ -59,9 +66,9 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> policies_;
+    nf_config::KeptMap<nlohmann::json> policies_;
     std::unordered_map<std::string, std::set<std::string>> ids_by_supi_;
-    std::uint64_t next_id_ = 1;
+    std::uint64_t next_id_;
 };
 
 // ADR-0526: which Individual Application Session Context is bound to which SM policy (session
@@ -69,6 +76,9 @@ private:
 // its GET representation.
 class AppSessionBindings {
 public:
+    explicit AppSessionBindings(nf_config::StateMap* bound = nullptr,
+                                nf_config::StateMap* rules = nullptr);
+
     void bind(const std::string& app_session_id, const std::string& sm_policy_id);
     void unbind_app(const std::string& app_session_id);
     // Removes and returns every app session bound to `sm_policy_id`.
@@ -94,9 +104,9 @@ private:
     void forget(const std::string& app_session_id); // under mutex_
 
     std::mutex mutex_;
-    std::unordered_map<std::string, std::string> sm_policy_of_;
+    nf_config::KeptMap<std::string> sm_policy_of_;
     std::unordered_map<std::string, std::set<std::string>> apps_of_; // the other way round
-    std::unordered_map<std::string, nlohmann::json> rules_of_;       // ADR-0837: by app session
+    nf_config::KeptMap<nlohmann::json> rules_of_;                    // ADR-0837: by app session
 };
 
 // ADR-0072 (gap-closure: real N28 end-to-end). Backs PCF's own real subscription lifecycle with
@@ -106,6 +116,8 @@ private:
 // only, same disclosed simplification as every other PCF store (see this file's own header).
 class SpendingLimitTrackingStore {
 public:
+    explicit SpendingLimitTrackingStore(nf_config::StateMap* state = nullptr) : entries_(state) {}
+
     struct Entry {
         std::string chf_subscription_id;
         std::string supi;
@@ -113,6 +125,9 @@ public:
                                        // response, updated by later statusNotification pushes)
         nlohmann::json own_sess_rules; // ADR-0833: the session rules before any policy-counter
                                        // action, given back when no action applies any more
+
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(
+            Entry, chf_subscription_id, supi, last_status, own_sess_rules)
     };
 
     void put(const std::string& sm_policy_id, Entry entry);
@@ -127,7 +142,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, Entry> entries_;
+    nf_config::KeptMap<Entry> entries_;
 };
 
 // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #103, ADR-0080). Backs
@@ -138,6 +153,9 @@ private:
 // JSON directly).
 class AppSessionStore {
 public:
+    explicit AppSessionStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : sessions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json app_session_context);
     std::optional<nlohmann::json> get(const std::string& app_session_id);
     // Returns false if app_session_id doesn't exist.
@@ -146,8 +164,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> sessions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> sessions_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0204 (gap-closure task #163). Backs Npcf_UEPolicyControl's individual UE Policy Association
@@ -157,6 +175,9 @@ private:
 // serialized as JSON, same store-shape precedent as AmPolicyStore/SmPolicyStore above.
 class UePolicyStore {
 public:
+    explicit UePolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : associations_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json policy_association);
     std::optional<nlohmann::json> get(const std::string& pol_asso_id);
     bool put(const std::string& pol_asso_id, nlohmann::json policy_association);
@@ -164,8 +185,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> associations_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> associations_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0204 (gap-closure task #163). Backs Npcf_EventExposure's individual Policy Control Events
@@ -173,6 +194,9 @@ private:
 // `PcEventExposureSubsc` serialized as JSON, same store-shape precedent as the stores above.
 class PcEventExposureStore {
 public:
+    explicit PcEventExposureStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> get(const std::string& subscription_id);
     bool put(const std::string& subscription_id, nlohmann::json subscription);
@@ -180,8 +204,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0205 (gap-closure task #163, second PCF slice). Backs Npcf_AMPolicyAuthorization's
@@ -192,6 +216,9 @@ private:
 // `AppSessionStore`.
 class AppAmContextStore {
 public:
+    explicit AppAmContextStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : contexts_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& app_am_context_id);
     bool put(const std::string& app_am_context_id, nlohmann::json context);
@@ -199,8 +226,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> contexts_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> contexts_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0205 (gap-closure task #163, second PCF slice). Backs Npcf_MBSPolicyAuthorization's
@@ -208,6 +235,9 @@ private:
 // contextId.
 class MbsAppSessionStore {
 public:
+    explicit MbsAppSessionStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : contexts_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& context_id);
     bool put(const std::string& context_id, nlohmann::json context);
@@ -218,14 +248,17 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> contexts_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> contexts_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0205 (gap-closure task #163, second PCF slice). Backs Npcf_MBSPolicyControl's individual
 // MBS Policy resource (TS29537). Keyed by a PCF-generated mbsPolicyId.
 class MbsPolicyStore {
 public:
+    explicit MbsPolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : policies_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json policy);
     std::optional<nlohmann::json> get(const std::string& mbs_policy_id);
     bool put(const std::string& mbs_policy_id, nlohmann::json policy);
@@ -233,14 +266,17 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> policies_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> policies_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0206 (gap-closure task #163, third and final PCF slice). Backs Npcf_PDTQPolicyControl's
 // individual PDTQ policy resource (TS29543). Keyed by a PCF-generated pdtqPolicyId.
 class PdtqPolicyStore {
 public:
+    explicit PdtqPolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : policies_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json policy);
     std::optional<nlohmann::json> get(const std::string& pdtq_policy_id);
     bool put(const std::string& pdtq_policy_id, nlohmann::json policy);
@@ -248,14 +284,17 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> policies_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> policies_;
+    std::uint64_t next_id_;
 };
 
 // ADR-0206 (gap-closure task #163, third and final PCF slice). Backs Npcf_BDTPolicyControl's
 // individual BDT policy resource (TS29554). Keyed by a PCF-generated bdtPolicyId.
 class BdtPolicyStore {
 public:
+    explicit BdtPolicyStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : policies_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json policy);
     std::optional<nlohmann::json> get(const std::string& bdt_policy_id);
     bool put(const std::string& bdt_policy_id, nlohmann::json policy);
@@ -263,8 +302,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> policies_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> policies_;
+    std::uint64_t next_id_;
 };
 
 } // namespace pcf

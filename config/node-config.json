@@ -6,6 +6,7 @@
     "https://127.0.0.1:2379"
   ],
   "settings_database_url": "",
+  "function_tables_database_url": "",
   "operators": [
     "oam-gui-bff"
   ],

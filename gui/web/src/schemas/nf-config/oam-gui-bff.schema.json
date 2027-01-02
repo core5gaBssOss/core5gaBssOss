@@ -95,6 +95,11 @@
       "x-locked": "decides who may use this console: changed in its own configuration only",
       "title": "File with the authority of the functions' certificates"
     },
+    "settings_database_name": {
+      "type": "string",
+      "x-cpp-type": "std::string",
+      "title": "Database with the settings of all functions, on the server of the console's own database; empty when it is on another server"
+    },
     "iam_database_url": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_IAM_DATABASE_URL",

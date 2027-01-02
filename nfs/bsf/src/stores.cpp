@@ -5,7 +5,7 @@ namespace bsf {
 std::string PcfBindingStore::create(nlohmann::json binding) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pcfbinding-" + std::to_string(next_id_++);
-    bindings_.emplace(id, std::move(binding));
+    bindings_.put(id, std::move(binding));
     return id;
 }
 
@@ -25,8 +25,9 @@ std::optional<nlohmann::json> PcfBindingStore::patch(const std::string& binding_
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    it->second.merge_patch(merge_patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(merge_patch);
+    return std::make_optional(bindings_.put(it->first, std::move(next)));
 }
 
 std::optional<nlohmann::json> PcfBindingStore::remove(const std::string& binding_id) {
@@ -35,7 +36,7 @@ std::optional<nlohmann::json> PcfBindingStore::remove(const std::string& binding
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    auto removed = std::move(it->second);
+    auto removed = it->second;
     bindings_.erase(it);
     return std::make_optional(std::move(removed));
 }
@@ -65,7 +66,7 @@ std::vector<nlohmann::json> PcfBindingStore::list_all() {
 std::string BsfSubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "bsfsub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -84,7 +85,7 @@ bool BsfSubscriptionStore::put(const std::string& sub_id, nlohmann::json subscri
     if (it == subscriptions_.end()) {
         return false;
     }
-    it->second = std::move(subscription);
+    subscriptions_.put(it->first, std::move(subscription));
     return true;
 }
 
@@ -94,7 +95,7 @@ std::optional<nlohmann::json> BsfSubscriptionStore::remove(const std::string& su
     if (it == subscriptions_.end()) {
         return std::nullopt;
     }
-    auto removed = std::move(it->second);
+    auto removed = it->second;
     subscriptions_.erase(it);
     return std::make_optional(std::move(removed));
 }
@@ -113,7 +114,7 @@ std::string PcfForUeBindingStore::create(nlohmann::json binding) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pcfuebinding-" + std::to_string(next_id_++);
     by_supi_[binding.value("supi", "")] = id;
-    bindings_.emplace(id, std::move(binding));
+    bindings_.put(id, std::move(binding));
     return id;
 }
 
@@ -133,8 +134,9 @@ std::optional<nlohmann::json> PcfForUeBindingStore::patch(const std::string& bin
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    it->second.merge_patch(merge_patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(merge_patch);
+    return std::make_optional(bindings_.put(it->first, std::move(next)));
 }
 
 std::optional<nlohmann::json> PcfForUeBindingStore::remove(const std::string& binding_id) {
@@ -143,7 +145,7 @@ std::optional<nlohmann::json> PcfForUeBindingStore::remove(const std::string& bi
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    auto removed = std::move(it->second);
+    auto removed = it->second;
     bindings_.erase(it);
     if (const auto of_ue = by_supi_.find(removed.value("supi", ""));
         of_ue != by_supi_.end() && of_ue->second == binding_id) {
@@ -175,7 +177,7 @@ std::vector<nlohmann::json> PcfForUeBindingStore::list_all() {
 std::string PcfMbsBindingStore::create(nlohmann::json binding) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pcfmbsbinding-" + std::to_string(next_id_++);
-    bindings_.emplace(id, std::move(binding));
+    bindings_.put(id, std::move(binding));
     return id;
 }
 
@@ -186,8 +188,9 @@ std::optional<nlohmann::json> PcfMbsBindingStore::patch(const std::string& bindi
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    it->second.merge_patch(merge_patch);
-    return std::make_optional(it->second);
+    auto next = it->second;
+    next.merge_patch(merge_patch);
+    return std::make_optional(bindings_.put(it->first, std::move(next)));
 }
 
 std::optional<nlohmann::json> PcfMbsBindingStore::remove(const std::string& binding_id) {
@@ -196,7 +199,7 @@ std::optional<nlohmann::json> PcfMbsBindingStore::remove(const std::string& bind
     if (it == bindings_.end()) {
         return std::nullopt;
     }
-    auto removed = std::move(it->second);
+    auto removed = it->second;
     bindings_.erase(it);
     return std::make_optional(std::move(removed));
 }

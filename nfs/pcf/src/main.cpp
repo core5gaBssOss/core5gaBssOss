@@ -173,6 +173,7 @@
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 
 namespace {
 
@@ -864,8 +865,12 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    pcf::AmPolicyStore am_policies;
-    pcf::SmPolicyStore sm_policies;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "PCF", "pcf"),
+        nf_config::optional<std::string>(config, "state_name", "PCF_STATE_NAME").value_or("pcf"));
+    pcf::AmPolicyStore am_policies{state.map("am-policies"), state.first_id()};
+    pcf::SmPolicyStore sm_policies{state.map("sm-policies"), state.first_id()};
 
     // ADR-0286: the operator-owned status->policy mapping, and PCF's own client for pushing it.
     sbi_core::http2::TlsConfig sm_notify_tls{
@@ -883,7 +888,8 @@ int main() {
     }
     pcf::AccessPolicies access_policies(std::move(access_settings),
                                         self_base_url + std::string(pcf::updp::kNotifyRoot) +
-                                            "/am-policies");
+                                            "/am-policies",
+                                        state.map("access-policies"));
     pcf::Notifier notifier([&sm_policy_notify_client](const sbi_core::http2::ClientRequest& req) {
         const auto resp = sm_policy_notify_client.send(req);
         if (resp.has_value() && resp->status != 204 && resp->status != 200) {
@@ -891,7 +897,7 @@ int main() {
         }
         return resp.has_value() && resp->status < 500;
     });
-    pcf::AccessTime access_time; // ADR-0921
+    pcf::AccessTime access_time{state.map("access-time")}; // ADR-0921
     // TS 29.507 4.2.4.2: a new policy for the AMF.
     const auto tell_amf = [&notifier, self_base_url](const std::string& notification_uri,
                                                      const std::string& association_id,
@@ -929,16 +935,17 @@ int main() {
     if (const auto name = sbi_core::nrf::own_fqdn(); !name.empty()) {
         own_address["pcfFqdn"] = name;
     }
-    pcf::SpendingLimitTrackingStore spending_limit_tracking;
-    pcf::AppSessionStore app_sessions;
-    pcf::AppSessionBindings app_bindings; // ADR-0526
-    pcf::UePolicyStore ue_policies;
-    pcf::PcEventExposureStore pc_event_subs;
-    pcf::AppAmContextStore app_am_contexts;
-    pcf::MbsAppSessionStore mbs_app_sessions;
-    pcf::MbsPolicyStore mbs_policies;
-    pcf::PdtqPolicyStore pdtq_policies;
-    pcf::BdtPolicyStore bdt_policies;
+    pcf::SpendingLimitTrackingStore spending_limit_tracking{state.map("spending-limit-tracking")};
+    pcf::AppSessionStore app_sessions{state.map("app-sessions"), state.first_id()};
+    pcf::AppSessionBindings app_bindings{state.map("app-bindings"),
+                                         state.map("app-rules")}; // ADR-0526
+    pcf::UePolicyStore ue_policies{state.map("ue-policies"), state.first_id()};
+    pcf::PcEventExposureStore pc_event_subs{state.map("pc-event-subs"), state.first_id()};
+    pcf::AppAmContextStore app_am_contexts{state.map("app-am-contexts"), state.first_id()};
+    pcf::MbsAppSessionStore mbs_app_sessions{state.map("mbs-app-sessions"), state.first_id()};
+    pcf::MbsPolicyStore mbs_policies{state.map("mbs-policies"), state.first_id()};
+    pcf::PdtqPolicyStore pdtq_policies{state.map("pdtq-policies"), state.first_id()};
+    pcf::BdtPolicyStore bdt_policies{state.map("bdt-policies"), state.first_id()};
 
     // ADR-0072 (gap-closure: real N28 end-to-end) -- PCF's own client identity + token source for
     // calling UDR and CHF, same separate-http2::Client-per-target-NF pattern this project already
@@ -1228,14 +1235,17 @@ int main() {
     if (bsf_retry_seconds < 1) {
         nf_config::fatal("pcf: bsf_retry_seconds must be at least 1");
     }
-    pcf::BsfBindings bsf_bindings(bsf_base_url,
-                                  std::chrono::seconds(bsf_retry_seconds),
-                                  [&bsf_client, &bsf_oauth](sbi_core::http2::ClientRequest req) {
-                                      if (auto token = bsf_oauth.get_bearer_token()) {
-                                          req.headers.emplace("authorization", "Bearer " + *token);
-                                      }
-                                      return bsf_client.send(req);
-                                  });
+    pcf::BsfBindings bsf_bindings(
+        bsf_base_url,
+        std::chrono::seconds(bsf_retry_seconds),
+        [&bsf_client, &bsf_oauth](sbi_core::http2::ClientRequest req) {
+            if (auto token = bsf_oauth.get_bearer_token()) {
+                req.headers.emplace("authorization", "Bearer " + *token);
+            }
+            return bsf_client.send(req);
+        },
+        "pcfBindings",
+        state.map("bsf-bindings"));
     // ADR-0921: this PCF as the PCF for the UE, TS 23.502 4.15.9.4 step 7.
     pcf::BsfBindings ue_bindings(
         bsf_base_url,
@@ -1246,7 +1256,8 @@ int main() {
             }
             return bsf_ue_client.send(req);
         },
-        "pcf-ue-bindings");
+        "pcf-ue-bindings",
+        state.map("bsf-ue-bindings"));
     const auto register_binding = [&](const std::string& sm_policy_id,
                                       const sbi_gen::SmPolicyContextData& ctx) {
         if (bsf_base_url.empty() || (!ctx.ipv4Address && !ctx.ipv6AddressPrefix)) {

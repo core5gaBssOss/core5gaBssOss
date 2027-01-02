@@ -1001,6 +1001,12 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1106](decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md) Nobody who sends an SMS learns where a private customer is, and an SMS reaches a phone in the IMS
 - [1107](decisions/ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md) Applications and machines send each other messages, by SMS, over device platforms and by cell broadcast
 - [1108](decisions/ADR-1108-an-application-calls-a-phone-and-brings-itself-into-the.md) An application calls a phone and brings itself into the call through the MMTel enabler server
+- [1109](decisions/ADR-1109-applications-send-data-through-servers-near-the-phone-with.md) Applications send data through servers near the phone with SEALDD
+- [1110](decisions/ADR-1110-the-console-shows-the-settings-tables-of-each-function-and.md) The console shows the settings tables of each function and what a subscriber has in the UDR
+- [1111](decisions/ADR-1111-what-a-function-learns-while-it-runs-is-still-there-after-a.md) What a function learns while it runs is still there after a crash
+- [1112](decisions/ADR-1112-each-function-has-business-tables-with-a-screen-of-their-own.md) Each function has business tables with a screen of their own
+- [1113](decisions/ADR-1113-the-operator-decides-how-each-kind-of-sms-is-treated.md) The operator decides how each kind of SMS is treated
+- [1114](decisions/ADR-1114-the-network-says-where-a-phone-is-from-its-cell-to-those.md) The network says where a phone is from its cell, to those who may know
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -38,6 +38,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -51,6 +52,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <ctime>
@@ -196,18 +198,25 @@ std::string af_fqdn(const std::string& af_id) {
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     http2::Client http_client(aanf_tls());
     // ADR-0499 phase 3: every client of this NF sends each API's token from here on; until the
     // NRF issues one (after NFRegister, TS 33.501 13.4.1.1.2) requests go without.
     sbi_core::install_default_token_source(
         http_client.tls(), nrf_base + "/oauth2/token", instance_id);
     constexpr int kHeartbeatSeconds = 30;
-    const json profile{{"nfInstanceId", instance_id},
+    json profile{{"nfInstanceId", instance_id},
                        {"nfType", "AANF"},
                        {"nfStatus", "REGISTERED"},
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", kHeartbeatSeconds}};
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"naanf-akma", "v1", "1.2.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
     while (!stop.stop_requested()) {
         http2::ClientRequest put;
         put.method = "PUT";
@@ -592,7 +601,7 @@ int main() {
         http2::RouteAuth::None);
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4, port);
     const auto tps_limit = sbi_core::read_tps_limit(config);
     server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
     const auto live_common_settings =

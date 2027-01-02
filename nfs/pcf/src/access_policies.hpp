@@ -14,6 +14,8 @@
 #include <thread>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // N43 (ADR-0917): the PCF of a UE and the PCF of its PDU session. TS 23.502 4.16.14.2, TS 29.507
 // 4.2.2.2, TS 29.514 4.2.5.22, feature AMInfluence.
 namespace pcf {
@@ -39,8 +41,11 @@ AccessPolicySettings parse_access_policies(const nlohmann::json& config);
 // The PCF of the UE: which sessions each AM policy association has, and what follows for the AMF.
 class AccessPolicies {
 public:
-    AccessPolicies(AccessPolicySettings settings, std::string callback_root)
-        : settings_(std::move(settings)), callback_root_(std::move(callback_root)) {}
+    AccessPolicies(AccessPolicySettings settings,
+                   std::string callback_root,
+                   nf_config::StateMap* state = nullptr)
+        : settings_(std::move(settings)), callback_root_(std::move(callback_root)),
+          associations_(state) {}
 
     // Asks the AMF, in the PolicyAssociation, to have the sessions reported here.
     void ask_for_sessions(const std::string& association_id, nlohmann::json& association) const;
@@ -65,11 +70,14 @@ private:
         std::map<std::string, std::size_t> sessions; // by UE address: its rule
         int without_session = 0;
         int rfsp = 0;
+
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(
+            Association, notification_uri, sessions, without_session, rfsp)
     };
     const AccessPolicySettings settings_;
     const std::string callback_root_;
     std::mutex mutex_;
-    std::map<std::string, Association> associations_;
+    nf_config::KeptMap<Association> associations_;
 };
 
 // The PCF of the session: what it reports of an SM policy (SmPolicyContextData), nullopt when the

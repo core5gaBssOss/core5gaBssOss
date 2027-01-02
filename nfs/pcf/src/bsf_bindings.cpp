@@ -19,14 +19,22 @@ bool temporary(int status) {
 BsfBindings::BsfBindings(std::string bsf_base_url,
                          std::chrono::milliseconds retry,
                          Send send,
-                         const std::string& resource)
+                         const std::string& resource,
+                         nf_config::StateMap* state)
     : url_(std::move(bsf_base_url) + "/nbsf-management/v1/" + resource), retry_(retry),
-      send_(std::move(send)), worker_([this](const std::stop_token& stop) { run(stop); }) {}
+      send_(std::move(send)), entries_(state) {
+    for (const auto& [id, entry] : entries_) {
+        if (!entry.binding_id.has_value() && !entry.refused) {
+            fresh_.push_back(id); // the last start ended before the BSF had it
+        }
+    }
+    worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+}
 
 void BsfBindings::add(const std::string& sm_policy_id, nlohmann::json binding) {
     {
         const std::lock_guard lock(mutex_);
-        entries_[sm_policy_id] = Entry{std::move(binding), std::nullopt, false};
+        entries_.put(sm_policy_id, Entry{std::move(binding), std::nullopt, false});
     }
     if (try_once(sm_policy_id) == Result::Again) {
         changed_.notify_all();
@@ -36,7 +44,7 @@ void BsfBindings::add(const std::string& sm_policy_id, nlohmann::json binding) {
 void BsfBindings::add_later(const std::string& id, nlohmann::json binding) {
     {
         const std::lock_guard lock(mutex_);
-        entries_[id] = Entry{std::move(binding), std::nullopt, false};
+        entries_.put(id, Entry{std::move(binding), std::nullopt, false});
         fresh_.push_back(id);
     }
     changed_.notify_all();
@@ -68,12 +76,15 @@ BsfBindings::Result BsfBindings::try_once(const std::string& sm_policy_id) {
         const std::lock_guard lock(mutex_);
         if (const auto it = entries_.find(sm_policy_id); it != entries_.end()) {
             if (!id.empty()) {
-                it->second.binding_id = id;
-                it->second.binding = nullptr;
+                entries_.put(sm_policy_id, Entry{nullptr, id, false});
                 again_.erase(sm_policy_id);
                 return Result::Done;
             }
-            it->second.refused = !again;
+            if (!again) {
+                auto next = it->second;
+                next.refused = true;
+                entries_.put(sm_policy_id, std::move(next));
+            }
             if (again) {
                 again_.insert(sm_policy_id);
             } else {

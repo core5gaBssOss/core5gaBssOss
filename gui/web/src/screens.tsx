@@ -279,6 +279,96 @@ export function ConsentScreen() {
   );
 }
 
+// ---- what a subscriber has in the network (ADR-1110) ---------------------------------------------
+
+interface Slice {
+  sst: number;
+  sd?: string;
+}
+interface SubscriberNetwork {
+  servingPlmnId: string;
+  amData?: {
+    gpsis?: string[];
+    subscribedUeAmbr?: { uplink: string; downlink: string };
+    nssai?: { defaultSingleNssais?: Slice[]; singleNssais?: Slice[] };
+    odbPacketServices?: string;
+  };
+  smsMngData?: { moSmsSubscribed?: boolean; mtSmsSubscribed?: boolean };
+}
+interface Subscriber {
+  networks?: SubscriberNetwork[];
+  smPolicyData?: { smPolicySnssaiData?: Record<string, { smPolicyDnnData?: Record<string, unknown> }> };
+  hasCredentials: boolean;
+}
+
+const sliceName = (s: Slice) => (s.sd ? `${s.sst}-${s.sd}` : String(s.sst));
+const yes = (v: boolean | undefined) => (v === undefined ? 'Not set' : v ? 'Yes' : 'No');
+
+function SubscriberRows({ of }: { of: Subscriber }) {
+  const dataNetworks = Object.entries(of.smPolicyData?.smPolicySnssaiData ?? {}).map(
+    ([slice, d]) => `${slice}: ${Object.keys(d.smPolicyDnnData ?? {}).join(', ') || 'any'}`,
+  );
+  return (
+    <>
+      <p>{of.hasCredentials ? 'The keys of the SIM are there. They are never shown.' : 'There are no SIM keys: the phone cannot register.'}</p>
+      {(of.networks ?? []).map((n) => {
+        const ambr = n.amData?.subscribedUeAmbr;
+        const slices = [...(n.amData?.nssai?.defaultSingleNssais ?? []), ...(n.amData?.nssai?.singleNssais ?? [])];
+        const rows: [string, string][] = [
+          ['Numbers', (n.amData?.gpsis ?? []).join(', ') || '-'],
+          ['Slices', [...new Set(slices.map(sliceName))].join(', ') || '-'],
+          ['Data networks', dataNetworks.join('; ') || '-'],
+          ['Most speed, up', ambr?.uplink ?? 'No limit'],
+          ['Most speed, down', ambr?.downlink ?? 'No limit'],
+          ['Data is barred', n.amData?.odbPacketServices ?? 'No'],
+          ['May send SMS', yes(n.smsMngData?.moSmsSubscribed)],
+          ['May get SMS', yes(n.smsMngData?.mtSmsSubscribed)],
+        ];
+        return (
+          <table key={n.servingPlmnId}>
+            <caption>In network {n.servingPlmnId}</caption>
+            <tbody>
+              {rows.map(([name, value]) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  <td>{value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
+      })}
+    </>
+  );
+}
+
+export function SubscriberScreen() {
+  const [supi, setSupi] = useState('');
+  const [result, setResult] = useState<ApiResult | null>(null);
+  return (
+    <section>
+      <h2>Subscriber data</h2>
+      <p className="note">
+        What one subscriber may use in the network, as the UDR has it. Slices, data networks, speeds and SMS come from the network
+        profile of the product: you set the profiles on the page of the function <b>Provisioning</b>, and change the product of a
+        customer under <b>Onboarding</b>.
+      </p>
+      <input aria-label="Subscriber" value={supi} onChange={(e) => setSupi(e.target.value)} placeholder="imsi-..." />
+      <button disabled={supi === ''} onClick={() => void call('GET', `/api/provisioning/subscriber/${encodeURIComponent(supi)}`).then(setResult)}>
+        Show
+      </button>
+      {result?.ok && <SubscriberRows of={result.body as Subscriber} />}
+      {result?.ok && (
+        <details>
+          <summary>All of it</summary>
+          <Result r={result} />
+        </details>
+      )}
+      {result && !result.ok && <Result r={result} />}
+    </section>
+  );
+}
+
 // ---- catalog ----------------------------------------------------------------------------------
 
 const catalogResources = {

@@ -147,6 +147,7 @@
 
 // docs/DECISIONS.md ADR-0077 -- no hardcoded deployment literal in source.
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 
 namespace {
 
@@ -693,7 +694,11 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    udm::AmfRegistrationStore amf_registrations{store_limits};
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "UDM", "udm"),
+        nf_config::optional<std::string>(config, "state_name", "UDM_STATE_NAME").value_or("udm"));
+    udm::AmfRegistrationStore amf_registrations{store_limits, state.map("amf-registrations")};
     // ADR-0896: tells an AMF that it no longer serves a UE.
     const auto notice_settings =
         udm::parse_deregistration_notice(config.value("amf_deregistration_notice", json::object()));
@@ -728,22 +733,30 @@ int main() {
                      hlr_number_digits);
     }
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0215).
-    udm::RoamingInfoUpdateStore roaming_info_updates{store_limits};
+    udm::RoamingInfoUpdateStore roaming_info_updates{store_limits,
+                                                     state.map("roaming-info-updates")};
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0216).
-    udm::AmfNon3GppRegistrationStore amf_non3gpp_registrations{store_limits};
+    udm::AmfNon3GppRegistrationStore amf_non3gpp_registrations{
+        store_limits, state.map("amf-non3gpp-registrations")};
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0217).
-    udm::SmsfRegistrationStore smsf_3gpp_registrations{store_limits};
-    udm::SmsfRegistrationStore smsf_non3gpp_registrations{store_limits};
+    udm::SmsfRegistrationStore smsf_3gpp_registrations{store_limits,
+                                                       state.map("smsf-3gpp-registrations")};
+    udm::SmsfRegistrationStore smsf_non3gpp_registrations{store_limits,
+                                                          state.map("smsf-non3gpp-registrations")};
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0218).
-    udm::IpSmGwRegistrationStore ip_sm_gw_registrations{store_limits};
+    udm::IpSmGwRegistrationStore ip_sm_gw_registrations{store_limits,
+                                                        state.map("ip-sm-gw-registrations")};
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0219).
-    udm::NwdafRegistrationStore nwdaf_registrations{store_limits};
-    udm::SmfRegistrationStore smf_registrations{store_limits};
-    udm::SdmSubscriptionStore sdm_subscriptions{store_limits};
-    udm::SharedDataSubscriptionStore shared_data_subscriptions{store_limits};
-    udm::AuthEventStore auth_events{store_limits};
-    udm::EeSubscriptionStore ee_subscriptions{store_limits};
-    udm::PpDataStore pp_data{store_limits};
+    udm::NwdafRegistrationStore nwdaf_registrations{store_limits, state.map("nwdaf-registrations")};
+    udm::SmfRegistrationStore smf_registrations{store_limits, state.map("smf-registrations")};
+    udm::SdmSubscriptionStore sdm_subscriptions{
+        store_limits, state.map("sdm-subscriptions"), state.first_id()};
+    udm::SharedDataSubscriptionStore shared_data_subscriptions{
+        store_limits, state.map("shared-data-subscriptions"), state.first_id()};
+    udm::AuthEventStore auth_events{store_limits, state.map("auth-events"), state.first_id()};
+    udm::EeSubscriptionStore ee_subscriptions{
+        store_limits, state.map("ee-subscriptions"), state.first_id()};
+    udm::PpDataStore pp_data{store_limits, state.map("pp-data")};
     // ADR-0535: drops subscriptions once their confirmed expiry has passed (TS 29.503 5.5.2.2.2:
     // the subscription then "becomes invalid"). Declared after the stores, so it stops first.
     std::jthread expiry_sweeper(

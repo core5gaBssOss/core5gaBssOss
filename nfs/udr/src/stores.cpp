@@ -7,6 +7,8 @@
 #include <iterator>
 #include <utility>
 
+#include "location_privacy.hpp"
+
 namespace udr {
 
 // ADR-0564 (REVIEW-5ae0ef1 SUS-02). The counts are those udr_store_quota_count() keeps
@@ -826,8 +828,17 @@ void LcsPrivacyDataStore::seed(const std::string& ue_id, nlohmann::json data) {
     txn.commit();
 }
 
+void LcsPrivacyDataStore::entered(const std::vector<nlohmann::json>& rows) {
+    auto data = privacy_of(rows);
+    const std::lock_guard lock(mutex_);
+    entered_ = std::move(data);
+}
+
 std::optional<nlohmann::json> LcsPrivacyDataStore::get(const std::string& ue_id) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (const auto it = entered_.find(ue_id); it != entered_.end()) {
+        return it->second;
+    }
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());
     const auto result =
@@ -4028,6 +4039,33 @@ SubscriberProvisioningStore::remove(const std::string& ue_id) {
     write_identities(txn, ue_id, nlohmann::json::object()); // the number leads to nobody
     txn.commit();
     return plmns;
+}
+
+std::optional<nlohmann::json> SubscriberProvisioningStore::read(const std::string& ue_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto lease = pool_.acquire();
+    pqxx::read_transaction txn(lease.conn());
+    const auto rows = txn.exec(
+        "SELECT jsonb_build_object("
+        "'networks', (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object("
+        "'servingPlmnId', serving_plmn_id, 'amData', am_data, 'smfSelectionData', smf_sel_data, "
+        "'smData', sm_data, 'smsData', sms_data, 'smsMngData', sms_mng_data)) "
+        "ORDER BY serving_plmn_id) FROM udr_provisioned_data WHERE ue_id = $1), "
+        "'amPolicyData', (SELECT policy_data FROM udr_am_policy_data WHERE ue_id = $1), "
+        "'smPolicyData', (SELECT policy_data FROM udr_sm_policy_data WHERE ue_id = $1), "
+        "'hasCredentials', EXISTS (SELECT 1 FROM udr_authentication_subscription "
+        "WHERE ue_id = $1))",
+        pqxx::params{ue_id});
+    auto out = nlohmann::json::parse(rows.at(0).at(0).as<std::string>());
+    if (out.at("networks").is_null() && !out.at("hasCredentials").get<bool>()) {
+        return std::nullopt;
+    }
+    for (const char* name : {"networks", "amPolicyData", "smPolicyData"}) {
+        if (out.at(name).is_null()) {
+            out.erase(name);
+        }
+    }
+    return out;
 }
 
 } // namespace udr

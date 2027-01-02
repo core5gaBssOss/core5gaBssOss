@@ -237,3 +237,13 @@ add_executable(capif_access_tests test_capif_access.cpp)
 target_link_libraries(capif_access_tests PRIVATE capif_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(capif_access_tests)
 target_compile_definitions(conformance_tests PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+
+# ADR-1112: the business tables of the functions, in a real PostgreSQL.
+add_executable(function_tables_tests test_function_tables.cpp test_location.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/lmf/src/cells.cpp ${CMAKE_SOURCE_DIR}/nfs/gmlc/src/clients.cpp test_smsf_message_types.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/smsf/src/message_types.cpp ${CMAKE_SOURCE_DIR}/nfs/smsf/src/mt_sms.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/eir/src/devices.cpp ${CMAKE_SOURCE_DIR}/nfs/eir/src/equipment_lists.cpp)
+target_link_libraries(function_tables_tests PRIVATE
+    node_config_store sbi_core nf_config sms_core GTest::gtest GTest::gtest_main)
+target_compile_definitions(function_tables_tests PRIVATE SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+gtest_discover_tests(function_tables_tests PROPERTIES TIMEOUT 60)

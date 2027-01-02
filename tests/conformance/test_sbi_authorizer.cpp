@@ -241,7 +241,7 @@ TEST(SbiApiCatalog, NamesAndProducersComeFromTheYamls) {
     EXPECT_EQ(find("nnef-smservice")->scope, "nnef-smcontext");
     EXPECT_EQ(find("3gpp-akma")->nf_type, "");         // TS29522_AKMA.yaml: no N<nf> service name
     EXPECT_EQ(find("nmbsmf-tmgi")->nf_type, "MB_SMF"); // TS29532_Nmbsmf_TMGI.yaml, "_" dropped
-    EXPECT_EQ(find("nrouter-smservice")->nf_type, ""); // SMS_ROUTER only by prefix: not guessed
+    EXPECT_EQ(find("nrouter-smservice")->nf_type, "SMS_ROUTER"); // named by the generator
     // `scopes: {}` too, but its text names the scope of an AF inside the network (ADR-1099).
     EXPECT_EQ(find("nmbsf-mbs-us")->scope, "nmbsf-mbs-us");
     EXPECT_EQ(find("nmbsf-mbs-ud-ingest")->scope, "nmbsf-mbs-ud-ingest");

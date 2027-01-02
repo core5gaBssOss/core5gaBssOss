@@ -199,6 +199,10 @@ jobs:
           "$RUNNER_TEMP/pw/bin/python" gui/schema-gen/derive_charging_parameters.py . gui/web/src/schemas/charging-parameters.json --check
           "$RUNNER_TEMP/pw/bin/python" gui/schema-gen/derive_told_parameters.py . gui/web/src/schemas/told-parameters.json --check
           "$RUNNER_TEMP/pw/bin/python" tools/nrm/settings_tables.py write --check
+          python3 tools/capabilities/capability_map.py --check
+          python3 tools/tables/function_tables.py check
+          python3 scripts/check_settings_on_screen.py
+          python3 scripts/check_services_registered.py
 
   build:
     # ADR-0469: after `lint` (fast, catches formatting/tidy/diagram drift first) and only when code changed.
@@ -630,6 +634,7 @@ jobs:
           MMSC_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
           # ADR-1053: test_settings_tables.cpp makes schemas of its own there.
           NODE_CONFIG_TEST_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
+          FUNCTION_TABLES_TEST_DATABASE_URL: postgresql://postgres@localhost:15434/functions
           # ADR-0365: the MFAF test spawns two MFAF replicas on the CI Kafka; under TSan the test skips itself.
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1
@@ -1140,6 +1145,7 @@ jobs:
           MMSC_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
           # ADR-1053: test_settings_tables.cpp makes schemas of its own there.
           NODE_CONFIG_TEST_DATABASE_URL: postgresql://smsc:smsc@localhost:15440/smsc
+          FUNCTION_TABLES_TEST_DATABASE_URL: postgresql://postgres@localhost:15434/functions
           # ADR-0365: the MFAF test spawns two MFAF replicas on the CI Kafka; under TSan the test skips itself.
           MFAF_EVENT_BUS_BROKERS: 127.0.0.1:19092
           NWDAF_FEATURE_STORE_HOST: 127.0.0.1

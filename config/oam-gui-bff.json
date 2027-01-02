@@ -13,6 +13,7 @@
   "client_cert_path": "certs/oam-gui-bff/cert.pem",
   "client_key_path": "certs/oam-gui-bff/key.pem",
   "service_ca_path": "certs/ca/ca.crt",
+  "settings_database_name": "settings",
   "iam_database_url": "postgresql://oam_gui_bff@127.0.0.1:5434/operator_iam",
   "iam_db_pool_size": 8,
   "audit_chain_key": "oam-gui-bff-1",

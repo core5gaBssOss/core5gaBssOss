@@ -1,0 +1,20 @@
+{
+  "function": "udr",
+  "tables": [
+    {
+      "name": "location_privacy",
+      "title": "Who may locate a subscriber",
+      "help": "What a subscriber has agreed to. One row for each client, and one without a client for all others. A subscriber without any row: the setting without_privacy_data of the GMLC decides, which refuses as it is shipped.",
+      "spec": "LcsPrivacyData, UnrelatedClass, AfExternal and PrivacyCheckRelatedAction of TS29503_Nudm_SDM.yaml; TS 23.273 5.4",
+      "writer": "operator",
+      "columns": [
+        {"name": "subscriber", "title": "Subscriber", "type": "text", "key": true, "required": true, "pattern": "^imsi-[0-9]{5,15}$", "help": "imsi-..."},
+        {"name": "client", "title": "Client", "type": "text", "key": true, "pattern": "^[!-~]{0,100}$", "help": "Identification as in the table Who may locate phones. Empty: all clients without a row of their own."},
+        {"name": "action", "title": "May locate", "type": "choice", "required": true, "values": {"LOCATION_ALLOWED_WITHOUT_NOTIFICATION": "Yes", "LOCATION_NOT_ALLOWED": "No"}, "help": "Asking the subscriber on the phone each time is not possible yet."},
+        {"name": "valid_from", "title": "From", "type": "time", "help": "Empty: from now on."},
+        {"name": "valid_until", "title": "Until", "type": "time", "help": "Empty: for always."},
+        {"name": "note", "title": "Note", "type": "text", "pattern": "^.{0,200}$", "help": "For example how the subscriber agreed."}
+      ]
+    }
+  ]
+}

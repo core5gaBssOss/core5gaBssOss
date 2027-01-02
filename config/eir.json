@@ -21,6 +21,7 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://127.0.0.1:7792",
+  "database_url": "",
   "equipment_lists": { "permitted": ["43708161"], "prohibited": [], "tracked": [] },
   "oauth2_required": true,
   "max_tps": 0,

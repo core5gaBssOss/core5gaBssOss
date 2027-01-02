@@ -351,7 +351,7 @@ SMS centre. 20 settings.
 
 ## SMSF
 
-SMS over NAS. 24 settings.
+SMS over NAS. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -367,6 +367,11 @@ SMS over NAS. 24 settings.
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7793"` |
 | `udm_base_url` | Address of the UDM | Connections to other functions | text | `"https://127.0.0.1:7780"` |
+| `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps phones that use SMS | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "smsf" | Databases and state | text | `"smsf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |

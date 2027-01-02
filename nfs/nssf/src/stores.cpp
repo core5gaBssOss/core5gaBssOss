@@ -4,11 +4,10 @@ namespace nssf {
 
 bool NssaiAvailabilityStore::put(const std::string& nf_id, nlohmann::json info) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto& known = data_[nf_id];
-    if (known == info) {
+    if (const auto known = data_.find(nf_id); known != data_.end() && known->second == info) {
         return false;
     }
-    known = std::move(info);
+    data_.put(nf_id, std::move(info));
     return true;
 }
 
@@ -48,7 +47,7 @@ NssaiAvailabilityStore::patch(const std::string& nf_id,
     try {
         auto patched = it->second.patch(patch_ops);
         check(patched);
-        it->second = std::move(patched);
+        data_.put(it->first, std::move(patched));
     } catch (const nlohmann::json::exception&) {
         return std::unexpected(PatchFailure::Unappliable);
     }
@@ -63,7 +62,7 @@ bool NssaiAvailabilityStore::remove(const std::string& nf_id) {
 std::string NssaiAvailabilitySubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "nssai-avail-sub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -89,7 +88,7 @@ NssaiAvailabilitySubscriptionStore::patch(const std::string& subscription_id,
     try {
         auto patched = it->second.patch(patch_ops);
         check(patched);
-        it->second = std::move(patched);
+        subscriptions_.put(it->first, std::move(patched));
     } catch (const nlohmann::json::exception&) {
         return std::unexpected(PatchFailure::Unappliable);
     }

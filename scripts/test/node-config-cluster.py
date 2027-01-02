@@ -92,10 +92,10 @@ def until(what, condition, seconds):
     check(what, False)
 
 
-def sql(text):
+def sql(text, database='settings'):
     """In the database with the settings (ADR-1053)."""
     out = subprocess.run(['docker', 'exec', '-i', f'{NAME}-pg', 'psql', '-U', 'postgres', '-h', '127.0.0.1', '-p',
-                          str(POSTGRES_PORT), '-v', 'ON_ERROR_STOP=1', '-qAt', 'settings'],
+                          str(POSTGRES_PORT), '-v', 'ON_ERROR_STOP=1', '-qAt', database],
                          input=text, capture_output=True, text=True)
     return out.stdout.strip() if out.returncode == 0 else None
 
@@ -160,11 +160,18 @@ def main():
         check('it has the tables of the settings',
               all(sql(p.read_text()) is not None
                   for p in sorted((SOURCE / 'deploy/db/migrations/settings').glob('*.sql'))))
+        tables = [json.loads(p.read_text()) for p in sorted((SOURCE / 'bss/node-config/src/function_tables').glob('*.json'))]
+        check('and a database with the business tables (ADR-1112)', all(
+            sql(text, database) is not None for database, text in (
+                ('settings', 'CREATE DATABASE functions'),
+                *(('settings', f"CREATE ROLE {t['function'].replace('-', '_')} LOGIN") for t in tables),
+                *(('functions', p.read_text()) for p in sorted((SOURCE / 'deploy/db/migrations/functions').glob('*.sql'))))))
         endpoints = [f'https://127.0.0.1:{c}' for c, _ in MEMBERS]
         for i, port in enumerate(SERVICES):
             config = json.loads((SOURCE / 'config/node-config.json').read_text())
             config |= {'port': port, 'metrics_bind_address': f'127.0.0.1:{port + 100}', 'etcd_endpoints': endpoints,
-                       'settings_database_url': f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/settings'}
+                       'settings_database_url': f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/settings',
+                       'function_tables_database_url': f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/functions'}
             (work / f'node-config-{i}.json').write_text(json.dumps(config))
             program(f'node-config-{i}', 'bss/node-config/node-config',
                     {'NODE-CONFIG_CONFIG_FILE': str(work / f'node-config-{i}.json')})
@@ -231,6 +238,7 @@ def main():
         config |= {'port': EIR_PORT, 'metrics_bind_address': '127.0.0.1:23892', 'oauth2_required': False,
                    'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
                    'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+        config['database_url'] = f'postgresql://eir@127.0.0.1:{POSTGRES_PORT}/functions'  # its own login
         (work / 'eir.json').write_text(json.dumps(config))
         program('eir', 'nfs/eir/eir', {'EIR_CONFIG_FILE': str(work / 'eir.json')})
 
@@ -252,6 +260,20 @@ def main():
             'equipment_lists' in i.get('refused', {}) for i in ask(b, 'GET', '/eir')[1]['instances']), 15)
         check('which keeps the one before', 'BLACKLISTED' in phone())
         check('no restart with it, the EIR would not start', ask(b, 'POST', '/eir/restart', {'by': 'test'})[0] == 409)
+        # ADR-1112: the table of devices is stronger than that setting.
+        def devices(row=None, remove=None):
+            return ask(a, 'POST', '/eir/tables/equipment', {'by': 'test', 'reason': 'test', 'rows': [row] if row else [],
+                                                            'remove': [remove] if remove else []})[0]
+        device = {'digits': '43708161000001'}
+        check('an operator permits the phone in the table of devices', devices(device | {'status': 'GREYLISTED'}) == 200)
+        until('and the EIR knows it after a moment', lambda: 'GREYLISTED' in phone(), 10)
+        check('a wrong row is refused', devices(device | {'status': 'maybe'}) == 400)
+        check('the other functions may not look', ask(a, 'GET', '/eir/tables', who='udr')[0] == 403)
+        subprocess.run(['docker', 'pause', f'{NAME}-pg'], check=True, stdout=subprocess.DEVNULL)
+        check('without PostgreSQL the EIR goes on with its devices', 'GREYLISTED' in phone())
+        subprocess.run(['docker', 'unpause', f'{NAME}-pg'], check=True, stdout=subprocess.DEVNULL)
+        check('the row is deleted', devices(remove=device) == 200)
+        until('and the setting counts again', lambda: 'BLACKLISTED' in phone(), 15)
         # The services of a partner network, while the SEPP runs.
         config = json.loads((SOURCE / 'config/sepp.json').read_text())
         config |= {'metrics_bind_address': '127.0.0.1:23893', 'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',

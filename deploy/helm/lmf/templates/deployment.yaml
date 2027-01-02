@@ -79,6 +79,9 @@ spec:
                 path: ca/ca.crt
               - key: cert.pem
                 path: lmf/cert.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: lmf/valkey.password
               - key: key.pem
                 path: lmf/key.pem
               - key: nrf-jwt-public.pem

@@ -370,6 +370,12 @@ protected:
                 rec(r);
                 return Response::json(200, json{{"company", "c-1"}}.dump());
             });
+        us.add_route(
+            "GET", std::string(kProvisioningRoot) + "/subscriber/{supi}", [](const Request& r) {
+                return Response::json(
+                    r.path_params.at("supi") == "imsi-999700000000001" ? 200 : 404,
+                    R"({"hasCredentials":true,"networks":[{"servingPlmnId":"99970"}]})");
+            });
         us.add_route("POST", std::string(kProvisioningRoot) + "/consent", [rec](const Request& r) {
             rec(r);
             return Response::json(200, r.body);
@@ -456,13 +462,17 @@ protected:
             central ? central_.get() : nullptr);
         chf_token_ = std::make_unique<sbi_core::OAuth2Client>(
             *services_, upstream + "/oauth2/token", "console", "chf-admin", "CHF");
-        deps_ = std::make_unique<Deps>(
-            Deps{*services_,
-                 *iam_,
-                 *auth_,
-                 *configs_,
-                 Config{upstream, upstream, upstream, db.bff_url(), static_dir_.string()},
-                 chf_token_.get()});
+        deps_ = std::make_unique<Deps>(Deps{*services_,
+                                            *iam_,
+                                            *auth_,
+                                            *configs_,
+                                            Config{.product_catalog_base_url = upstream,
+                                                   .provisioning_base_url = upstream,
+                                                   .chf_base_url = upstream,
+                                                   .settings_database = db.name,
+                                                   .own_database_url = db.bff_url(),
+                                                   .static_dir = static_dir_.string()},
+                                            chf_token_.get()});
         bff_ = std::make_unique<RunningServer>(kBffPort, tls("bff", "operator"));
         register_routes(bff_->server(), *deps_, load_static_files(static_dir_.string()));
         bff_->start();
@@ -862,6 +872,16 @@ TEST_F(BffSecurity, OnlyTheBackOfficeSetsTheLimitsOfACompany) {
 TEST_F(BffSecurity, OnlyTheBackOfficeRecordsWhatACustomerAgreesTo) {
     const auto shop = session_for("sub-agent-a", "terminal-shop-a");
     const auto office = session_for("sub-bo", "terminal-shop-a");
+    // ADR-1110: what a subscriber has in the UDR.
+    const std::string subscriber = "/api/provisioning/subscriber/imsi-999700000000001";
+    EXPECT_EQ(call("GET", subscriber, "", as(shop))->status, 403);
+    EXPECT_EQ(call("GET", subscriber + "9", "", as(office))->status, 404);
+    const auto has = call("GET", subscriber, "", as(office));
+    ASSERT_EQ(has->status, 200) << has->body;
+    EXPECT_TRUE(json::parse(has->body).at("hasCredentials").get<bool>());
+    EXPECT_EQ(count_audit("user_id = 'u-bo' AND action = 'subscriber_data:read' AND "
+                          "outcome = 'ALLOWED'"),
+              1);
     const std::string consent = R"({"supi":"imsi-999700000000001","location":true})";
     const auto before = seen().size();
     EXPECT_EQ(call("POST", "/api/provisioning/consent", consent, as(shop, true))->status, 403);
@@ -1245,6 +1265,7 @@ protected:
         BffSecurity::SetUp();
         node_config_ = std::make_unique<RunningServer>(kNodeConfigPort, tls("upstream", "lab"));
         node_config::register_routes(node_config_->server(), nodes_, operators_);
+        node_config::register_table_routes(node_config_->server(), *tables_, operators_);
         node_config_->start();
         start_bff("https://127.0.0.1:" + std::to_string(kUpstreamPort), /*central=*/true);
         begin("product-catalog", "pc-1", catalog_);
@@ -1300,6 +1321,9 @@ protected:
     node_config_test::Memory store_;
     node_config::Nodes nodes_{store_, node_config_test::test_ring(), [this] { return now_; }};
     const std::vector<std::string> operators_{"bff"};
+    // ADR-1112: with its tables only in the test that needs them.
+    std::unique_ptr<node_config::FunctionTables> tables_ =
+        std::make_unique<node_config::FunctionTables>(db.admin_url());
     std::unique_ptr<RunningServer> node_config_;
     std::string eng_, appr_, li_, last_;
 };
@@ -1370,7 +1394,7 @@ TEST_F(Console, ANodesOwnAddressAndAnUnstartedNodeAreNotChanged) {
 TEST_F(Console, ADatabaseMovesAndItsPasswordIsNeverShown) {
     const auto path = "/api/nodes/product-catalog/databases";
     const auto before = get(path, eng_);
-    ASSERT_EQ(before.at("databases").size(), 1U);
+    ASSERT_EQ(before.at("databases").size(), 2U); // the second one has its settings (ADR-1110)
     EXPECT_EQ(before.at("databases").at(0),
               (json{{"setting", "database_url"},
                     {"kind", "PostgreSQL"},
@@ -1392,6 +1416,64 @@ TEST_F(Console, ADatabaseMovesAndItsPasswordIsNeverShown) {
     for (const auto& row : audit_rows())
         everything += row.dump();
     EXPECT_EQ(everything.find("s3cr3t"), std::string::npos);
+}
+
+// ADR-1112: an operator keeps the devices of the EIR on the console.
+TEST_F(Console, TheBusinessTablesOfTheFunctions) {
+    {
+        pqxx::connection c(db.admin_url());
+        pqxx::work txn(c);
+        txn.exec("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'eir') THEN"
+                 " CREATE ROLE eir LOGIN; END IF; END $$");
+        const fs::path ddl = fs::path(IAM_DDL_DIR).parent_path() / "migrations/functions";
+        txn.exec(slurp(ddl / "0001-common.sql"));
+        txn.exec(slurp(ddl / "0002-eir-equipment.sql"));
+        txn.exec("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gmlc') THEN"
+                 " CREATE ROLE gmlc LOGIN; END IF; END $$");
+        txn.exec(slurp(ddl / "0005-gmlc-location-request.sql"));
+        txn.commit();
+    }
+    const auto send = [this](const std::string& path,
+                             const json& body,
+                             const std::string& who,
+                             const std::string& reason = {}) {
+        auto headers = as(who, true);
+        if (!reason.empty())
+            headers.emplace("x-oam-reason", reason);
+        return call("POST", "/api/tables/" + path, body.dump(), headers);
+    };
+    const auto all = get("/api/tables", appr_).at("tables");
+    EXPECT_TRUE(std::any_of(all.begin(), all.end(), [](const json& t) {
+        return t.at("function") == "eir" && t.at("name") == "equipment" && !t.at("help").empty();
+    }));
+    const json change{
+        {"by", "somebody else"},
+        {"reason", "invented"},
+        {"rows", json::array({{{"digits", "35209900123456"}, {"status", "BLACKLISTED"}}})}};
+    const auto shop = session_for("sub-agent-a", "terminal-shop-a");
+    EXPECT_EQ(call("GET", "/api/tables", "", as(shop))->status, 403);
+    EXPECT_EQ(send("eir/equipment", change, shop, "r")->status, 403);
+    EXPECT_EQ(send("eir/equipment", change, appr_, "r")->status, 403); // may read only
+    EXPECT_EQ(send("eir/equipment", change, eng_)->status, 400);       // why?
+    EXPECT_EQ(call("POST", "/api/tables/eir/equipment", change.dump(), as(eng_))->status, 403);
+    EXPECT_EQ(send("eir/other", change, eng_, "r")->status, 404);
+    EXPECT_EQ(send("li-admf/warrant", change, eng_, "r")->status, 400); // never of interception
+    const auto taken = send("eir/equipment", change, eng_, "report%2012");
+    ASSERT_EQ(taken->status, 200) << taken->body;
+
+    // ADR-1114: where somebody was is not for everybody who may see tables, whatever they send.
+    const auto where = send("gmlc/location_request/rows", {{"personal", true}}, eng_);
+    EXPECT_EQ(where->status, 403) << where->body;
+
+    const auto found = send("eir/equipment/rows", {{"find", "352099"}}, appr_);
+    ASSERT_EQ(found->status, 200) << found->body;
+    const auto row = json::parse(found->body).at("rows").at(0);
+    EXPECT_EQ(row.at("changed_by"), "cfg.engineer");
+    EXPECT_EQ(get("/api/tables/eir/equipment/history", appr_).at("changes").at(0).at("reason"),
+              "report 12");
+    EXPECT_EQ(count_audit("action = 'function_table:change' AND outcome = 'ALLOWED' AND "
+                          "resource_ref = 'tables/eir/tables/equipment' AND user_id = 'u-cfg'"),
+              1U);
 }
 
 // ADR-1068: the structure and the figures of a database, and nothing of what is in it.
@@ -1430,6 +1512,34 @@ TEST_F(Console, ShowsADatabaseAsItsAdministratorSeesItButNoRowOfIt) {
     const auto other = get("/api/nodes/product-catalog/databases/database_url", eng_, 502);
     EXPECT_NE(other.dump().find("a server of its own"), std::string::npos);
     EXPECT_EQ(other.dump().find("s3cr3t"), std::string::npos);
+}
+
+TEST_F(Console, ShowsTheSettingsTablesOfAFunctionOnItsOwnPageOnly) { // ADR-1110
+    {
+        pqxx::connection admin(db.admin_url());
+        pqxx::nontransaction n(admin);
+        n.exec("CREATE SCHEMA udm; CREATE TABLE udm.setting (id bigint PRIMARY KEY);"
+               "CREATE SCHEMA li_admf; CREATE TABLE li_admf.setting (id bigint PRIMARY KEY)");
+    }
+    begin("udm", "u-1", {{"port", 1}}); // it opens no database itself
+    const auto list = get("/api/nodes/udm/databases", eng_).at("databases");
+    ASSERT_EQ(list.size(), 1U) << list;
+    EXPECT_EQ(list.at(0).at("setting"), "settings");
+    EXPECT_EQ(list.at(0).at("name"), db.name);
+    const std::string path = "/api/nodes/udm/databases/settings";
+    const auto tables = get(path, eng_).at("tables");
+    ASSERT_EQ(tables.size(), 1U) << tables;
+    EXPECT_EQ(tables.at(0).at("schema"), "udm");
+    EXPECT_FALSE(get(path + "/tables/udm.setting", eng_).at("columns").empty());
+    get(path + "/tables/li_admf.setting", eng_, 404);
+    get("/api/nodes/li-admf/databases/settings", eng_, 403);
+    EXPECT_EQ(get("/api/nodes/li-admf/databases/settings", li_).at("tables").size(), 1U);
+    const auto all = get("/api/databases", eng_).at("databases");
+    const auto it =
+        std::ranges::find_if(all, [](const json& d) { return d.at("setting") == "settings"; });
+    ASSERT_NE(it, all.end());
+    EXPECT_GE(it->at("usedBy").size(), 60U);
+    EXPECT_EQ(std::ranges::count(it->at("usedBy"), json("li-admf")), 0);
 }
 
 TEST_F(Console, ShowsHowHardADatabaseWorksAndWhatWouldMakeItBetter) {

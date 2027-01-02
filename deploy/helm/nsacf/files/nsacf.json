@@ -49,6 +49,10 @@
     "rebalance_seconds": 10
   },
   "roaming_partners": [],
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "nsacf",
   "oauth2_required": true,
   "management": {
     "function_dn": "SubNetwork=core,ManagedElement=1,NsacfFunction=1",
@@ -58,6 +62,8 @@
   },
   "max_tps": 0,
   "tps_burst": 0,
+  "redis_user": "nsacf",
+  "redis_password_file": "/build/certs/nsacf/valkey.password",
   "node_config_base_url": "https://node-config:7857",
   "node_config_certs_dir": "/build/certs"
 }

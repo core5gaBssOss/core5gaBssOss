@@ -48,7 +48,7 @@
 #include <utility>
 
 #include "TS29522_AnalyticsExposure.hpp"
-#include "TS29549_SS_Events.hpp"
+#include "TS29548_SDD_PolicyConfiguration_grp.hpp" // the group with TS29549_SS_Events
 #include "TS29549_SS_GroupManagement.hpp"
 #include "TS29549_SS_UserProfileRetrieval.hpp"
 #include "answers.hpp"

@@ -9,16 +9,18 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "aka_crypto/milenage.hpp"
+#include "nf_config/kept_map.hpp"
 
 // Private to nfs/udm -- not shared with any other NF, per CLAUDE.md's "no NF includes another NF's
-// private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store so far (ADR-0015).
+// private headers" rule. With a StateMap the entries are there after a restart
+// (ADR-1111).
 //
 // ADR-0535 (REVIEW-5ae0ef1 SUS-02): every store is bounded by an sbi_core::StoreQuota -- at most
 // `max_entries` keys, and `max_per_consumer` keys created by one access-token sub. An insert of a
@@ -52,12 +54,28 @@ struct AuthenticationSubscription {
     bool nswo_allowed = false; // ADR-0912: AuthenticationSubscription.nswoAllowed
 };
 
+// The entries of an earlier start count for the store, no longer for the one that made them.
+template <typename V>
+void readmit(const nf_config::KeptMap<V>& entries, sbi_core::StoreQuota& quota) {
+    for (const auto& [key, value] : entries) {
+        quota.admit(key, {});
+    }
+}
+
+nlohmann::json to_json_time(Clock::time_point at);
+Clock::time_point from_json_time(const nlohmann::json& at);
+
 // Backs Nudm_UEAU's ConfirmAuth (create) and DeleteAuth (remove). Keyed by a UDM-generated
 // authEventId; also tracks the owning supi so DeleteAuth can be scoped correctly, same pattern as
 // nfs/udm's own SdmSubscriptionStore.
 class AuthEventStore {
 public:
-    explicit AuthEventStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit AuthEventStore(sbi_core::StoreLimits limits,
+                            nf_config::StateMap* state = nullptr,
+                            std::uint64_t first_id = 1)
+        : events_(state), next_id_(first_id), quota_(limits) {
+        readmit(events_, quota_);
+    }
     // std::nullopt: the store is full.
     std::optional<std::string>
     create(const std::string& supi, nlohmann::json event, const std::string& consumer);
@@ -74,10 +92,12 @@ private:
     struct Entry {
         std::string supi;
         nlohmann::json event;
+
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Entry, supi, event)
     };
     std::mutex mutex_;
-    std::unordered_map<std::string, Entry> events_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<Entry> events_;
+    std::uint64_t next_id_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -89,7 +109,11 @@ class AmfRegistrationStore {
 public:
     enum class Change { Done, NotRegistered, OtherAmf };
 
-    explicit AmfRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit AmfRegistrationStore(sbi_core::StoreLimits limits,
+                                  nf_config::StateMap* state = nullptr)
+        : registrations_(state), quota_(limits) {
+        readmit(registrations_, quota_);
+    }
     // Replaces the registration. false: a new ue_id and the store is full; nothing stored. `before`
     // becomes the one that was replaced. A registration without a PEI keeps the known one, and what
     // tells only of this request is not stored (TS 29.503 table 6.2.6.2.2-1).
@@ -113,7 +137,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> registrations_;
+    nf_config::KeptMap<nlohmann::json> registrations_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -128,14 +152,18 @@ using AmfNon3GppRegistrationStore = AmfRegistrationStore;
 // document itself).
 class RoamingInfoUpdateStore {
 public:
-    explicit RoamingInfoUpdateStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit RoamingInfoUpdateStore(sbi_core::StoreLimits limits,
+                                    nf_config::StateMap* state = nullptr)
+        : info_(state), quota_(limits) {
+        readmit(info_, quota_);
+    }
     // false: a new ue_id and the store is full; nothing stored.
     bool put(const std::string& ue_id, nlohmann::json info, const std::string& consumer);
     std::optional<nlohmann::json> get(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> info_;
+    nf_config::KeptMap<nlohmann::json> info_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -149,7 +177,11 @@ private:
 // ueId, in-memory, same shape as `AmfRegistrationStore` above.
 class SmsfRegistrationStore {
 public:
-    explicit SmsfRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit SmsfRegistrationStore(sbi_core::StoreLimits limits,
+                                   nf_config::StateMap* state = nullptr)
+        : registrations_(state), quota_(limits) {
+        readmit(registrations_, quota_);
+    }
     // false: a new ue_id and the store is full; nothing stored.
     bool put(const std::string& ue_id, nlohmann::json registration, const std::string& consumer);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -159,7 +191,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> registrations_;
+    nf_config::KeptMap<nlohmann::json> registrations_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -169,7 +201,11 @@ private:
 // in-memory, same shape as `AmfRegistrationStore` above minus `merge_patch`.
 class IpSmGwRegistrationStore {
 public:
-    explicit IpSmGwRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit IpSmGwRegistrationStore(sbi_core::StoreLimits limits,
+                                     nf_config::StateMap* state = nullptr)
+        : registrations_(state), quota_(limits) {
+        readmit(registrations_, quota_);
+    }
     // false: a new ue_id and the store is full; nothing stored.
     bool put(const std::string& ue_id, nlohmann::json registration, const std::string& consumer);
     std::optional<nlohmann::json> get(const std::string& ue_id);
@@ -177,7 +213,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> registrations_;
+    nf_config::KeptMap<nlohmann::json> registrations_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -188,58 +224,32 @@ private:
 // needs to list every registration for a given ueId
 // (`/{ueId}/registrations/smf-registrations`), hence the nested-map shape rather than a single
 // flat map keyed by a composed string.
-class SmfRegistrationStore {
+class PerUeRegistrationStore {
 public:
-    explicit SmfRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
-    // false: a new (ue_id, pdu_session_id) and the store is full; nothing stored.
+    explicit PerUeRegistrationStore(sbi_core::StoreLimits limits,
+                                    nf_config::StateMap* state = nullptr);
+    // False when the quota refuses a new entry.
     bool put(const std::string& ue_id,
-             const std::string& pdu_session_id,
+             const std::string& registration_id,
              nlohmann::json registration,
              const std::string& consumer);
-    std::optional<nlohmann::json> get(const std::string& ue_id, const std::string& pdu_session_id);
+    std::optional<nlohmann::json> get(const std::string& ue_id, const std::string& registration_id);
     std::optional<nlohmann::json> merge_patch(const std::string& ue_id,
-                                              const std::string& pdu_session_id,
+                                              const std::string& registration_id,
                                               const nlohmann::json& patch);
-    bool remove(const std::string& ue_id, const std::string& pdu_session_id);
-    // All registrations for ue_id, in no particular order. Empty if ue_id has none.
+    bool remove(const std::string& ue_id, const std::string& registration_id);
     std::vector<nlohmann::json> list_for_ue(const std::string& ue_id);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, std::unordered_map<std::string, nlohmann::json>> registrations_;
+    nf_config::KeptMap<nlohmann::json> registrations_; // by UE and registration
+    std::unordered_map<std::string, std::set<std::string>> keys_of_ue_;
     sbi_core::StoreQuota quota_;
 };
 
-// Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0219). Backs Nudm_UECM's NWDAF
-// registration group (NwdafRegistration/GetNwdafRegistration/NwdafDeregistration/
-// UpdateNwdafRegistration). Keyed by (ueId, nwdafRegistrationId) -- a UE can be served by multiple
-// NWDAF instances concurrently, each registered under its own `nwdafRegistrationId`
-// (`/{ueId}/registrations/nwdaf-registrations/{nwdafRegistrationId}`), while
-// `GetNwdafRegistration` retrieves the whole list for a ueId
-// (`/{ueId}/registrations/nwdaf-registrations`) -- same nested-map + `list_for_ue` shape as
-// `SmfRegistrationStore` above.
-class NwdafRegistrationStore {
-public:
-    explicit NwdafRegistrationStore(sbi_core::StoreLimits limits) : quota_(limits) {}
-    // false: a new (ue_id, nwdaf_registration_id) and the store is full; nothing stored.
-    bool put(const std::string& ue_id,
-             const std::string& nwdaf_registration_id,
-             nlohmann::json registration,
-             const std::string& consumer);
-    std::optional<nlohmann::json> get(const std::string& ue_id,
-                                      const std::string& nwdaf_registration_id);
-    std::optional<nlohmann::json> merge_patch(const std::string& ue_id,
-                                              const std::string& nwdaf_registration_id,
-                                              const nlohmann::json& patch);
-    bool remove(const std::string& ue_id, const std::string& nwdaf_registration_id);
-    // All registrations for ue_id, in no particular order. Empty if ue_id has none.
-    std::vector<nlohmann::json> list_for_ue(const std::string& ue_id);
-
-private:
-    std::mutex mutex_;
-    std::unordered_map<std::string, std::unordered_map<std::string, nlohmann::json>> registrations_;
-    sbi_core::StoreQuota quota_;
-};
+// By PDU session ID, and by nwdafRegistrationId.
+using SmfRegistrationStore = PerUeRegistrationStore;
+using NwdafRegistrationStore = PerUeRegistrationStore;
 
 // Backs Nudm_SDM's Subscribe/Unsubscribe (`/{ueId}/sdm-subscriptions`). Same
 // assign-id/store/remove shape as nfs/nrf's SubscriptionRegistry and nfs/amf's IdKeyedStore --
@@ -252,10 +262,17 @@ struct SdmSubscriptionEntry {
     nlohmann::json data;
     Clock::time_point expires_at; // the confirmed `expires` (ADR-0535)
 };
+void to_json(nlohmann::json& j, const SdmSubscriptionEntry& e);
+void from_json(const nlohmann::json& j, SdmSubscriptionEntry& e);
 
 class SdmSubscriptionStore {
 public:
-    explicit SdmSubscriptionStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit SdmSubscriptionStore(sbi_core::StoreLimits limits,
+                                  nf_config::StateMap* state = nullptr,
+                                  std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id), quota_(limits) {
+        readmit(subscriptions_, quota_);
+    }
     // std::nullopt: the store is full.
     std::optional<std::string> create(SdmSubscriptionEntry entry, const std::string& consumer);
     std::optional<SdmSubscriptionEntry> get(const std::string& subscription_id);
@@ -277,8 +294,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, SdmSubscriptionEntry> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<SdmSubscriptionEntry> subscriptions_;
+    std::uint64_t next_id_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -289,7 +306,12 @@ private:
 // by), same real `SdmSubscription` schema and create/id-assign/merge-patch shape otherwise.
 class SharedDataSubscriptionStore {
 public:
-    explicit SharedDataSubscriptionStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit SharedDataSubscriptionStore(sbi_core::StoreLimits limits,
+                                         nf_config::StateMap* state = nullptr,
+                                         std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id), quota_(limits) {
+        readmit(subscriptions_, quota_);
+    }
     // std::nullopt: the store is full. `expires_at` is the confirmed `expires` (ADR-0535).
     std::optional<std::string>
     create(nlohmann::json data, Clock::time_point expires_at, const std::string& consumer);
@@ -306,10 +328,17 @@ private:
     struct Entry {
         nlohmann::json data;
         Clock::time_point expires_at;
+
+        friend void to_json(nlohmann::json& j, const Entry& e) {
+            j = {{"data", e.data}, {"expires_at", to_json_time(e.expires_at)}};
+        }
+        friend void from_json(const nlohmann::json& j, Entry& e) {
+            e = {.data = j.at("data"), .expires_at = from_json_time(j.at("expires_at"))};
+        }
     };
     std::mutex mutex_;
-    std::unordered_map<std::string, Entry> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<Entry> subscriptions_;
+    std::uint64_t next_id_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -330,10 +359,17 @@ struct EeSubscriptionEntry {
     // ADR-0901: the URIs of the subscriptions at the SMFs made for it.
     std::vector<std::string> at_nfs = {};
 };
+void to_json(nlohmann::json& j, const EeSubscriptionEntry& e);
+void from_json(const nlohmann::json& j, EeSubscriptionEntry& e);
 
 class EeSubscriptionStore {
 public:
-    explicit EeSubscriptionStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit EeSubscriptionStore(sbi_core::StoreLimits limits,
+                                 nf_config::StateMap* state = nullptr,
+                                 std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id), quota_(limits) {
+        readmit(subscriptions_, quota_);
+    }
     // std::nullopt: the store is full.
     std::optional<std::string> create(EeSubscriptionEntry entry, const std::string& consumer);
     std::optional<EeSubscriptionEntry> get(const std::string& subscription_id);
@@ -357,8 +393,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, EeSubscriptionEntry> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<EeSubscriptionEntry> subscriptions_;
+    std::uint64_t next_id_;
     sbi_core::StoreQuota quota_;
 };
 
@@ -369,7 +405,10 @@ private:
 // TS29503_Nudm_PP.yaml directly.
 class PpDataStore {
 public:
-    explicit PpDataStore(sbi_core::StoreLimits limits) : quota_(limits) {}
+    explicit PpDataStore(sbi_core::StoreLimits limits, nf_config::StateMap* state = nullptr)
+        : pp_data_(state), quota_(limits) {
+        readmit(pp_data_, quota_);
+    }
     std::optional<nlohmann::json> get(const std::string& ue_id);
     // Creates the document when absent (see stores.cpp). std::nullopt: it was absent and the store
     // is full (ADR-0535); nothing stored.
@@ -378,7 +417,7 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> pp_data_;
+    nf_config::KeptMap<nlohmann::json> pp_data_;
     sbi_core::StoreQuota quota_;
 };
 

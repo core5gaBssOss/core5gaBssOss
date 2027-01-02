@@ -12,7 +12,8 @@ import { stateOf } from './nodes';
 import { DatabasesScreen } from './load';
 import { FunctionsScreen, OverviewScreen, PointsScreen, useNetwork } from './overview';
 import { ProductsScreen, PursesScreen, type ProductsView } from './products';
-import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConsentScreen, OnboardingScreen } from './screens';
+import { TableScreen, useBusinessTables } from './tables';
+import { ApprovalsScreen, CatalogScreen, CompanyLimitsScreen, ConsentScreen, OnboardingScreen, SubscriberScreen } from './screens';
 
 const parts = () => window.location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
 
@@ -67,6 +68,7 @@ function Console({ me }: { me: Me }) {
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
   const taken = useCallback(() => setDraft(null), []);
   const network = useNetwork(has('node_status:read'));
+  const tables = useBusinessTables(has('function_table:read'));
   const states = new Map((network.view?.nodes ?? []).map((n) => [n.node, stateOf(n)]));
 
   // The group of a function that I opened stays open when I go on.
@@ -98,6 +100,11 @@ function Console({ me }: { me: Me }) {
       ],
     },
     {
+      icon: 'functions',
+      label: 'Network data',
+      entries: tables.map((t): Entry => [`data/${t.function}/${t.name}`, t.title, true]),
+    },
+    {
       icon: 'products',
       label: 'Products and prices',
       entries: [
@@ -116,13 +123,14 @@ function Console({ me }: { me: Me }) {
         ['onboarding', 'Onboarding', has('customer_order:create') || has('customer_order:read')],
         ['company', 'Company limits', has('company_limit:manage')],
         ['consent', 'Customer consent', has('customer_consent:manage')],
+        ['subscriber', 'Subscriber data', has('subscriber_data:read')],
       ],
     },
     { icon: 'approvals', label: 'Control', entries: [['approvals', 'Approvals', approves]] },
   ];
   const allowed = areas.flatMap((a) => a.entries).filter(([, , ok]) => ok);
   const here = area === 'nf' ? 'functions' : area || (allowed[0]?.[0] ?? '');
-  const path = area === 'products' && second ? `products/${second}` : here;
+  const path = area === 'products' && second ? `products/${second}` : area === 'data' ? `data/${second}/${third}` : here;
   const wanted = search.trim().toLowerCase();
   const fits = (...text: string[]) => wanted === '' || text.join(' ').toLowerCase().includes(wanted);
   const may = (id: string) => allowed.some(([p]) => p === id);
@@ -146,7 +154,7 @@ function Console({ me }: { me: Me }) {
         <nav aria-label="Main menu" onClick={(e) => (e.target as HTMLElement).closest('a') && setMenu(false)}>
           {areas.map(({ icon, label, entries }) => {
             const shown = entries.filter(([, l, ok]) => ok && fits(l, label));
-            const tree = icon === 'functions' ? GROUPS.map((g) => ({ g, list: functions.filter((f) => f.group === g && fits(f.id, f.name, f.title, f.full, f.spec, g)) })).filter((x) => x.list.length > 0) : [];
+            const tree = label === 'Network functions' ? GROUPS.map((g) => ({ g, list: functions.filter((f) => f.group === g && fits(f.id, f.name, f.title, f.full, f.spec, g)) })).filter((x) => x.list.length > 0) : [];
             if (shown.length === 0 && tree.length === 0) return null;
             return (
               <div key={label} className="area">
@@ -250,6 +258,11 @@ function Console({ me }: { me: Me }) {
           {here === 'onboarding' && may('onboarding') && <OnboardingScreen />}
           {here === 'company' && may('company') && <CompanyLimitsScreen />}
           {here === 'consent' && may('consent') && <ConsentScreen />}
+          {here === 'subscriber' && may('subscriber') && <SubscriberScreen />}
+          {area === 'data' &&
+            tables
+              .filter((t) => t.function === second && t.name === third)
+              .map((t) => <TableScreen key={`${second}/${third}`} table={t} canChange={has('function_table:change')} />)}
           {here === 'approvals' && may('approvals') && <ApprovalsScreen />}
           {allowed.length === 0 && <p>Your account has no permissions here. Contact your security administrator.</p>}
         </main>

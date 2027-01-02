@@ -82,6 +82,10 @@
     }
   ],
   "sim_key_file": "udm/sim-keys",
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "udm",
   "oauth2_required": true,
   "store_max_entries": 1000000,
   "store_max_entries_per_consumer": 500000,
@@ -93,6 +97,8 @@
   },
   "max_tps": 0,
   "tps_burst": 0,
+  "redis_user": "udm",
+  "redis_password_file": "/build/certs/udm/valkey.password",
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
   "node_config_certs_dir": "/build/certs"
 }

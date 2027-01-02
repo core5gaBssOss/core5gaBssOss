@@ -1,0 +1,28 @@
+{
+  "function": "smsf",
+  "tables": [
+    {
+      "name": "message_type",
+      "title": "SMS message types",
+      "help": "Which kinds of SMS there are, and how the SMSF treats each: is it allowed, how urgent is it, how many are taken, and how often is it sent to a phone that does not answer. The first type that fits a message, by its place, decides. A message that fits none is allowed, with normal priority and no limit.",
+      "spec": "TS 23.040 9.2.3.9 and 9.2.3.10 (protocol, coding), TS 24.011 5.3.2.2 and 8.2.5.4 (repeats, causes)",
+      "writer": "operator",
+      "columns": [
+        {"name": "name", "title": "Name", "type": "text", "key": true, "required": true, "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$", "help": "For example: one-time codes."},
+        {"name": "place", "title": "Place", "type": "integer", "required": true, "minimum": 1, "maximum": 10000, "help": "The type with the lowest number is looked at first."},
+        {"name": "direction", "title": "Direction", "type": "choice", "values": {"from_phone": "From a phone", "to_phone": "To a phone"}, "help": "Not set: both."},
+        {"name": "number_begins", "title": "Number of the other side begins with", "type": "text", "pattern": "^[0-9*#]{0,20}$", "help": "Of the receiver for an SMS from a phone, of the sender for one to a phone. Without +. Empty: any, also a name instead of a number."},
+        {"name": "protocol", "title": "Protocol identifier", "type": "integer", "minimum": 0, "maximum": 255, "help": "TP-PID: 0 is an ordinary message, 64 a silent one, 127 is for the SIM. Empty: any."},
+        {"name": "message_class", "title": "Message class", "type": "choice", "values": {"0": "0: shown at once", "1": "1: for the phone", "2": "2: for the SIM", "3": "3: for other equipment", "none": "No class"}, "help": "From TP-DCS. Not set: any."},
+        {"name": "action", "title": "Is it allowed", "type": "choice", "required": true, "values": {"permit": "Allowed", "refuse": "Refused"}, "help": "A refused SMS from a phone is answered with the cause below, one to a phone is refused to the network that sends it."},
+        {"name": "cause", "title": "Cause when refused", "type": "choice", "values": {"8": "8: operator barring", "21": "21: short message rejected", "50": "50: not subscribed"}, "help": "RP-Cause that the phone is told. Not set: 21."},
+        {"name": "priority", "title": "Priority", "type": "choice", "values": {"urgent": "Urgent", "normal": "Normal", "low": "Low"}, "help": "For SMS to phones. An urgent one may use the places that are kept for urgent ones (setting mt_sms.kept_for_urgent) and is first at a phone that is busy. Low ones get at most half of the places."},
+        {"name": "per_second", "title": "Most each second", "type": "integer", "minimum": 1, "maximum": 1000000, "help": "For this type at each running SMSF. The rest is refused as congestion. Empty: no limit."},
+        {"name": "per_subscriber_minute", "title": "Most each minute for one subscriber", "type": "integer", "minimum": 1, "maximum": 100000, "help": "Against a phone that sends, or gets, a flood. Empty: no limit."},
+        {"name": "repeats", "title": "Repeats", "type": "integer", "minimum": 1, "maximum": 3, "help": "How often an SMS to a phone is sent again when the phone does not say that it has it. 1, 2 or 3 (TS 24.011). Empty: as in the setting mt_sms.repeats."},
+        {"name": "repeat_after_seconds", "title": "Seconds until a repeat", "type": "integer", "minimum": 1, "maximum": 300, "help": "Empty: as in the setting mt_sms.repeat_after_seconds."},
+        {"name": "report_within_seconds", "title": "Seconds for the phone's report", "type": "integer", "minimum": 1, "maximum": 600, "help": "Then the SMS counts as not delivered, and the SMS centre sends it later. Empty: as in the setting mt_sms.tr1n_seconds."}
+      ]
+    }
+  ]
+}

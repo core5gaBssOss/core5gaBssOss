@@ -278,6 +278,27 @@ std::vector<nf_config::Database> stores_of(const json& settings) {
     std::ranges::move(event_buses_of(settings), std::back_inserter(all));
     return all;
 }
+// ADR-1110: the tables with the settings of `node`, which node-config keeps for every function
+// (ADR-1053). A function never opens them itself, so they are not in its settings.
+constexpr const char* kSettingsStore = "settings";
+std::optional<nf_config::Database> settings_store(Deps& d, const std::string& node) {
+    const auto own = nf_config::database_of_url("iam_database_url", d.config.own_database_url);
+    if (!own || d.config.settings_database.empty() || d.configs.central() == nullptr ||
+        !d.configs.schema(node)) {
+        return std::nullopt;
+    }
+    auto out = *own;
+    out.setting = kSettingsStore;
+    out.name = d.config.settings_database;
+    out.user = "node_config";
+    return out;
+}
+// Of node-config itself: the tables that are for all. The schema of a function has its name.
+bool is_settings_of(const std::string& schema, const std::string& node) {
+    auto name = node == "node-config" ? std::string("common") : node;
+    std::ranges::replace(name, '-', '_');
+    return schema == name;
+}
 json shown(const nf_config::Database& db) {
     return {{"setting", db.setting},
             {"kind", db.kind},
@@ -1168,6 +1189,107 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                              return consent_call(c, c.req.path_params.at("supi"), nullptr);
                          }));
 
+    // ADR-1110: what one subscriber has in the UDR.
+    server.add_route(
+        "GET",
+        "/api/provisioning/subscriber/{supi}",
+        api(d, "/api/provisioning/subscriber/{supi}", "subscriber_data:read", [](Ctx& c) {
+            constexpr const char* kPerm = "subscriber_data:read";
+            const auto& supi = c.req.path_params.at("supi");
+            if (!c.can(kPerm, c.who.active_unit))
+                return c.deny(kPerm, 403, "missing permission");
+            if (!is_safe_id(supi))
+                return c.deny(kPerm, 400, "supi missing or malformed");
+            const auto r = c.upstream("GET",
+                                      c.d.config.provisioning_base_url + kProvisioningRoot +
+                                          "/subscriber/" + supi,
+                                      {});
+            const auto status = r ? static_cast<int>(r->status) : 502;
+            c.audit(
+                kPerm, status < 300 ? "ALLOWED" : "ERROR", status, {}, "subscriber/" + supi, supi);
+            if (!r)
+                return problem(502, "Bad Gateway", "provisioning unreachable");
+            const auto resp = json::parse(r->body, nullptr, false);
+            return json_resp(status, resp.is_discarded() ? json::object() : resp);
+        }));
+
+    // ADR-1112: the business tables of the functions (the devices of the EIR, for example), which
+    // node-config keeps. Who changed which row is there too, with what was in it before.
+    const auto table_call = [](Ctx& c,
+                               const char* perm,
+                               const std::string& method,
+                               const std::string& path,
+                               const json& body,
+                               const std::string& reason = {}) {
+        if (!c.can(perm, c.who.active_unit))
+            return c.deny(perm, 403, "missing permission", "tables" + path);
+        auto* const central = c.d.configs.central();
+        if (central == nullptr)
+            return problem(503, "Service Unavailable", "there is no node-config service");
+        const auto got = central->ask(method, path, body);
+        const auto status = got.status == 0 ? 502 : static_cast<int>(got.status);
+        c.audit(perm, status < 300 ? "ALLOWED" : "ERROR", status, reason, "tables" + path);
+        if (status == 502)
+            return problem(502, "Bad Gateway", "node-config does not answer");
+        return json_resp(status, got.body.is_discarded() ? json::object() : got.body);
+    };
+    const auto table_path = [](Ctx& c) -> std::optional<std::string> {
+        const auto& node = c.req.path_params.at("node");
+        const auto& table = c.req.path_params.at("table");
+        if (!is_safe_id(node) || !is_safe_id(table) || is_li(node))
+            return std::nullopt;
+        return "/" + node + "/tables/" + table;
+    };
+    server.add_route(
+        "GET", "/api/tables", api(d, "/api/tables", "function_table:read", [table_call](Ctx& c) {
+            return table_call(c, "function_table:read", "GET", "/-/tables", nullptr);
+        }));
+    server.add_route("POST",
+                     "/api/tables/{node}/{table}/rows",
+                     api(d,
+                         "/api/tables/{node}/{table}/rows",
+                         "function_table:read",
+                         [table_call, table_path](Ctx& c) {
+                             const auto path = table_path(c);
+                             auto body = parse_body(c.req);
+                             if (!path || !body)
+                                 return c.deny("function_table:read", 400, "invalid table or body");
+                             // Never what the browser says (ADR-1114).
+                             (*body)["personal"] = c.can("personal_data:read", c.who.active_unit);
+                             return table_call(
+                                 c, "function_table:read", "POST", *path + "/rows", *body);
+                         }));
+    server.add_route("GET",
+                     "/api/tables/{node}/{table}/history",
+                     api(d,
+                         "/api/tables/{node}/{table}/history",
+                         "function_table:read",
+                         [table_call, table_path](Ctx& c) {
+                             const auto path = table_path(c);
+                             if (!path)
+                                 return c.deny("function_table:read", 400, "invalid table");
+                             return table_call(
+                                 c, "function_table:read", "GET", *path + "/history", nullptr);
+                         }));
+    server.add_route("POST",
+                     "/api/tables/{node}/{table}",
+                     api(d,
+                         "/api/tables/{node}/{table}",
+                         "function_table:change",
+                         [table_call, table_path](Ctx& c) {
+                             constexpr const char* kPerm = "function_table:change";
+                             const auto path = table_path(c);
+                             auto body = parse_body(c.req);
+                             const auto reason = url_decode(header(c.req, "x-oam-reason"));
+                             if (!path || !body)
+                                 return c.deny(kPerm, 400, "invalid table or body");
+                             if (reason.empty())
+                                 return c.deny(kPerm, 400, "a reason (x-oam-reason) is required");
+                             (*body)["by"] = c.who.username; // never what the browser says
+                             (*body)["reason"] = reason;
+                             return table_call(c, kPerm, "POST", *path, *body, reason);
+                         }));
+
     // ADR-1043: purses (ADR-1002). Who takes part is in the trail, as with the limits of a company.
     const auto purse_call =
         [](Ctx& c, const char* method, const std::string& path, const json& body) {
@@ -1494,6 +1616,8 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                          json out = json::array();
                          for (const auto& db : stores_of(now->content))
                              out.push_back(shown(db));
+                         if (const auto kept = settings_store(c.d, node))
+                             out.push_back(shown(*kept));
                          c.audit(perm, "ALLOWED", 200, {}, "databases/" + node);
                          return json_resp(
                              200,
@@ -1551,6 +1675,16 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                 }
             }
             json out = json::array();
+            if (const auto kept = settings_store(c.d, "node-config")) {
+                auto one = shown(*kept);
+                one["node"] = "node-config";
+                one["usedBy"] = json::array();
+                for (const auto& node : c.d.configs.components()) {
+                    if (!is_li(node) || li)
+                        one["usedBy"].push_back(node);
+                }
+                out.push_back(std::move(one));
+            }
             for (auto& [_, one] : found)
                 out.push_back(std::move(one));
             c.audit(kPerm, "ALLOWED", 200, {}, "databases");
@@ -1568,7 +1702,10 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
         if (!c.d.iam.allowed_anywhere(c.who.user_id, perm))
             return c.deny(perm, 403, "missing permission", what);
         const auto now = c.d.configs.current(node);
-        const auto all = now ? stores_of(now->content) : std::vector<nf_config::Database>{};
+        auto all = now ? stores_of(now->content) : std::vector<nf_config::Database>{};
+        const bool of_settings = setting == kSettingsStore;
+        if (const auto kept = of_settings ? settings_store(c.d, node) : std::nullopt)
+            all.push_back(*kept);
         const auto it = std::ranges::find(all, setting, &nf_config::Database::setting);
         if (it == all.end())
             return c.deny(perm, 404, "no such database", what);
@@ -1582,10 +1719,21 @@ void register_routes(sbi_core::http2::Server& server, Deps& d, StaticFiles stati
                 out = database_pulse(*it, now->content, own);
             } else if (part == "load") {
                 out = database_load(*it, now->content, own);
+            } else if (of_settings && part == "tables" &&
+                       !is_settings_of(table.substr(0, table.find('.')), node)) {
+                out = nullptr;
             } else if (part == "tables") {
                 out = database_table(*it, now->content, own, table);
             } else {
                 out = database_overview(*it, now->content, own);
+                if (of_settings) { // those of the other functions are on their own pages
+                    json tables = json::array();
+                    for (auto& one : out["tables"]) {
+                        if (is_settings_of(one.at("schema").get<std::string>(), node))
+                            tables.push_back(std::move(one));
+                    }
+                    out["tables"] = std::move(tables);
+                }
             }
             if (out.is_null())
                 return c.deny(perm, 404, "no such table", what);

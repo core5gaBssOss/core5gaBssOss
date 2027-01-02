@@ -67,6 +67,12 @@
       "initdb_through": null,
       "dir": "deploy/db/migrations/settings"
     },
+    "functions": {
+      "database": "functions",
+      "url_env": "MIGRATE_URL_FUNCTIONS",
+      "initdb_through": null,
+      "dir": "deploy/db/migrations/functions"
+    },
     "keycloak": {
       "database": "keycloak",
       "url_env": "MIGRATE_URL_KEYCLOAK",

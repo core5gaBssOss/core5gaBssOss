@@ -219,6 +219,12 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml
     TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     TS29549_SS_ADCCF_DataCollection.yaml
+    TS29548_SDD_BDT.yaml
+    TS29548_SDD_DDContext.yaml
+    TS29548_SDD_DataStorage.yaml
+    TS29548_SDD_PolicyConfiguration.yaml
+    TS29548_SDD_TransmissionQualityMeasurement.yaml
+    TS29548_SDD_Transmission.yaml
     TS29549_SS_Events.yaml
     TS29549_SS_LocationHistoryInfoEvent.yaml
     TS29549_SS_LocationReporting.yaml
@@ -514,6 +520,12 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADCCF_DataCollection.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_BDT.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_DDContext.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_DataStorage.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_PolicyConfiguration.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_TransmissionQualityMeasurement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29548_SDD_Transmission.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_Events.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_LocationHistoryInfoEvent.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_LocationReporting.yaml

@@ -8,9 +8,10 @@
 #include <string>
 #include <unordered_map>
 
+#include "nf_config/kept_map.hpp"
+
 // Private to nfs/lmf -- not shared with any other NF, per CLAUDE.md's "no NF includes another
-// NF's private headers" rule. In-memory only, no persistence across restarts -- same disclosed
-// simplification as every other NF's store built so far.
+// NF's private headers" rule. Kept in Valkey over a restart (ADR-1111).
 
 namespace lmf {
 
@@ -26,13 +27,16 @@ namespace lmf {
 // usability, not as content the YAML itself declares.
 class UpSubscriptionStore {
 public:
+    explicit UpSubscriptionStore(nf_config::StateMap* state = nullptr, std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     bool remove(const std::string& subscription_id);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 // Backs Nlmf_Location's `/location-context-transfer` operation -- a real LMF-to-LMF (or
@@ -42,12 +46,14 @@ private:
 // reads it back this turn.
 class LocationContextStore {
 public:
+    explicit LocationContextStore(nf_config::StateMap* state = nullptr) : contexts_(state) {}
+
     void put(const std::string& ldr_reference, nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& ldr_reference);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> contexts_;
+    nf_config::KeptMap<nlohmann::json> contexts_;
 };
 
 // Backs Nlmf_Location's `/configure-up` operation -- a real secure-LCS-UP-connection
@@ -57,13 +63,15 @@ private:
 // (`lcsUpConnectionInd: TERMINATION`); `put()` creates/updates it otherwise (SETUP or unspecified).
 class UpConfigStore {
 public:
+    explicit UpConfigStore(nf_config::StateMap* state = nullptr) : configs_(state) {}
+
     void put(const std::string& key, nlohmann::json config);
     void terminate(const std::string& key);
     std::optional<nlohmann::json> get(const std::string& key);
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> configs_;
+    nf_config::KeptMap<nlohmann::json> configs_;
 };
 
 // Backs Nlmf_DataExposure's `/subscriptions` collection + `/subscriptions/{subscriptionId}`
@@ -73,6 +81,10 @@ private:
 // (nlohmann::json's own `.patch()`).
 class DataExposureSubscriptionStore {
 public:
+    explicit DataExposureSubscriptionStore(nf_config::StateMap* state = nullptr,
+                                           std::uint64_t first_id = 1)
+        : subscriptions_(state), next_id_(first_id) {}
+
     std::string create(nlohmann::json subscription);
     std::optional<nlohmann::json> apply_patch(const std::string& subscription_id,
                                               const nlohmann::json& patch_ops);
@@ -80,8 +92,8 @@ public:
 
 private:
     std::mutex mutex_;
-    std::unordered_map<std::string, nlohmann::json> subscriptions_;
-    std::uint64_t next_id_ = 1;
+    nf_config::KeptMap<nlohmann::json> subscriptions_;
+    std::uint64_t next_id_;
 };
 
 } // namespace lmf

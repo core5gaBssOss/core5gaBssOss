@@ -85,6 +85,7 @@
 #include "managed_slices.hpp"
 #include "mns_core/managed_function.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "peers.hpp"
 #include "stores.hpp"
 
@@ -556,7 +557,12 @@ int main() {
 
     sbi_core::jwt::Verifier verifier(CERTS_DIR "/nrf-jwt/public.pem", kNrfInstanceId);
 
-    nsacf::SliceAdmissionStore slices;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "NSACF", "nsacf"),
+        nf_config::optional<std::string>(config, "state_name", "NSACF_STATE_NAME")
+            .value_or("nsacf"));
+    nsacf::SliceAdmissionStore slices{state.map("slices")};
     nsacf::HierarchySettings hierarchy;
     try {
         hierarchy = nsacf::parse_hierarchy(config);
@@ -567,8 +573,8 @@ int main() {
         spdlog::info("nsacf: the primary NSACF is {}", hierarchy.primary_base_url);
     }
     configure_slices_from_config(config, !hierarchy.primary_base_url.empty(), slices);
-    nsacf::SacSubscriptionStore subscriptions;
-    nsacf::EacModeStore eac;
+    nsacf::SacSubscriptionStore subscriptions{state.map("subscriptions"), state.first_id()};
+    nsacf::EacModeStore eac{state.map("eac")};
 
     // Local policy, not a 3GPP field -- see this file's own header disclosure.
     std::atomic eac_activation_percent{

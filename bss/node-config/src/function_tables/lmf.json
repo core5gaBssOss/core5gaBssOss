@@ -1,0 +1,20 @@
+{
+  "function": "lmf",
+  "tables": [
+    {
+      "name": "cell",
+      "title": "Positions of the cells",
+      "help": "Where each cell is, and how far it reaches. From this the LMF says where a phone is: in the area of its cell. A cell that is not here gives no position.",
+      "spec": "Ncgi of TS29571_CommonData.yaml, GeographicalCoordinates and Uncertainty of TS29572_Nlmf_Location.yaml, method CELLID; TS 38.305 (cell ID positioning)",
+      "writer": "operator",
+      "columns": [
+        {"name": "network", "title": "Network code", "type": "text", "key": true, "required": true, "pattern": "^[0-9]{5,6}$", "help": "MCC and MNC of the cell, 5 or 6 digits, for example 99970."},
+        {"name": "cell", "title": "NR cell identity", "type": "text", "key": true, "required": true, "pattern": "^[0-9a-f]{9}$", "help": "9 hexadecimal digits in small letters, as the base station sends it, for example 000000010."},
+        {"name": "name", "title": "Name of the place", "type": "text", "pattern": "^.{0,100}$", "help": "For your own overview, for example the name of the site."},
+        {"name": "latitude", "title": "Latitude", "type": "number", "required": true, "minimum": -90, "maximum": 90, "help": "Degrees (WGS 84) of the middle of the area that the cell serves. South is negative."},
+        {"name": "longitude", "title": "Longitude", "type": "number", "required": true, "minimum": -180, "maximum": 180, "help": "Degrees (WGS 84) of the middle of the area that the cell serves. West is negative."},
+        {"name": "radius_m", "title": "Radius in metres", "type": "number", "required": true, "minimum": 1, "maximum": 200000, "help": "How far the cell reaches from there. It is told as the uncertainty of each position."}
+      ]
+    }
+  ]
+}

@@ -21,6 +21,7 @@
   "scp_base_url": "",
   "sbi_alternatives": [],
   "self_base_url": "https://eir:7792",
+  "database_url": "postgresql://eir@postgres-chf:5432,postgres-chf-2:5432/functions?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/eir/cert.pem&sslkey=/build/certs/eir/key.pem",
   "equipment_lists": {
     "permitted": [
       "43708161"

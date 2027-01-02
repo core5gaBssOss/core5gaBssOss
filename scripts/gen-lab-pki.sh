@@ -517,7 +517,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf mbstf mbsf msgin5g msggw mmtel nef uae vae ddnmf nssms nsms aiotf)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf mbstf mbsf msgin5g msggw mmtel nef uae vae ddnmf nssms nsms aiotf udm pcf bsf nsacf smsf lmf gmlc nssf scp upf)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()

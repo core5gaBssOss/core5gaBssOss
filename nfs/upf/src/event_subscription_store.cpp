@@ -5,7 +5,7 @@ namespace upf {
 std::string EventSubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string subscription_id = "upfeesub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(subscription_id, std::move(subscription));
+    subscriptions_.put(subscription_id, std::move(subscription));
     return subscription_id;
 }
 
@@ -25,7 +25,7 @@ bool EventSubscriptionStore::update(const std::string& subscription_id,
     if (it == subscriptions_.end()) {
         return false;
     }
-    it->second = std::move(subscription);
+    subscriptions_.put(it->first, std::move(subscription));
     return true;
 }
 

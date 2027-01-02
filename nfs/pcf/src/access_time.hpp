@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "nf_config/kept_map.hpp"
+
 // ADR-0921: network time over the radio, as asked through Npcf_AMPolicyAuthorization
 // (AppAmContextData.asTimeDisParam, TS 29.534 4.2.2.2) and given to the AMF in the AM policy (TS
 // 29.507 4.2.2.2 f, feature 5GAccessStratumTime). TS 23.502 4.15.9.4 steps 9 and 10: of several
@@ -21,6 +23,8 @@ inline constexpr unsigned kAccessStratumTime = 13; // Npcf_AMPolicyControl, TS 2
 
 class AccessTime {
 public:
+    explicit AccessTime(nf_config::StateMap* state = nullptr);
+
     // An AM policy association of an AMF with the feature.
     struct Associated {
         nlohmann::json param; // asTimeDisParam for the association; null: none
@@ -58,18 +62,23 @@ private:
     struct Request {
         std::string termination_uri;
         nlohmann::json param;
+
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Request, termination_uri, param)
     };
     struct Ue {
         std::vector<std::pair<std::string, std::string>> associations; // id, URI; newest last
         std::map<std::string, Request> requests;                       // by context id
         nlohmann::json given;
+
+        NLOHMANN_DEFINE_TYPE_INTRUSIVE(Ue, associations, requests, given)
     };
     static nlohmann::json decision(const Ue& ue);
     std::optional<Update> decide(Ue& ue);
-    void forget_if_empty(const std::string& supi);
+    Ue of(const std::string& supi) const;
+    void keep(const std::string& supi, Ue ue); // or forget it when nothing is left
 
     mutable std::mutex mutex_;
-    std::map<std::string, Ue> ues_;
+    nf_config::KeptMap<Ue> ues_;
     std::map<std::string, std::string> supi_of_association_;
     std::map<std::string, std::string> supi_of_context_;
 };

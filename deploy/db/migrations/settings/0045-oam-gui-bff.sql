@@ -20,6 +20,7 @@ CREATE TABLE oam_gui_bff.setting (
     client_cert_path text NOT NULL,
     client_key_path text NOT NULL,
     service_ca_path text NOT NULL,
+    settings_database_name text,
     iam_database_url text NOT NULL,
     iam_db_pool_size bigint NOT NULL,
     audit_chain_key text NOT NULL,

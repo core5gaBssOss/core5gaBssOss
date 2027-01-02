@@ -311,6 +311,13 @@
       "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
       "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
+    "functions_database_url": {
+      "type": "string",
+      "x-env-override": "UDR_FUNCTIONS_DATABASE_URL",
+      "x-cpp-type": "std::string",
+      "x-sensitivity": "credential",
+      "title": "Address of the database with the business tables that operators edit for this function"
+    },
     "database_url": {
       "type": "string",
       "x-env-override": "UDR_DATABASE_URL",

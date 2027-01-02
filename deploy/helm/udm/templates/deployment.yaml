@@ -83,6 +83,9 @@ spec:
                 path: ca/ca.crt
               - key: cert.pem
                 path: udm/cert.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: udm/valkey.password
               - key: key.pem
                 path: udm/key.pem
               # ADR-1018: encrypts K and OPc of the SIMs at rest; the UDR's and the UDM's are the same.

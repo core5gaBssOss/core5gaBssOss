@@ -554,6 +554,33 @@
       "type": "string",
       "title": "File with the keys that encrypt the SIM keys"
     },
+    "redis_url": {
+      "type": "string",
+      "pattern": "^(tcp|rediss?)://.+",
+      "title": "Valkey that keeps registrations and subscriptions",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_mode": {
+      "type": "string",
+      "title": "Valkey: one server or a cluster",
+      "enum": [
+        "single",
+        "cluster"
+      ],
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "redis_pool_size": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Valkey: connections kept open",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
+    "state_name": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of the kept state; must begin with \"udm\"",
+      "x-parsed-by": "libs/nf-config/include/nf_config/valkey_state.hpp"
+    },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "UDM_OAUTH2_REQUIRED",

@@ -25,8 +25,8 @@
 //   UE's RP-ACK / RP-ERROR unchanged. The RP-DATA (RP-MR, RP-OA = SC address, TPDU) is relayed to
 //   the UE as received; only the CM-layer TI is the SMSF's own.
 // - TR1N. TS 24.011 clause 10 sets TR1M (35-45 s) for the MS but no network-side value; TR1N is
-//   configuration (config/smsf.json `mt_sms.tr1n_seconds`, default 40). TC1* retransmission of
-//   the CP-DATA is not implemented: a missing CP-ACK simply runs into TR1N.
+//   configuration (config/smsf.json `mt_sms.tr1n_seconds`, default 40). TC1* is configuration too:
+//   without a CP-ACK the CP-DATA is sent again, with the same TI (ADR-1113).
 // - TS 24.011 clause 3.2: "parallel message transfer in the same direction is prohibited", so a
 //   second MT SMS for
 //   a UE waits for the first (within its own TR1N) rather than running alongside it.
@@ -37,6 +37,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <tl/expected.hpp>
@@ -49,6 +50,20 @@ namespace smsf {
 struct MtSmsPolicy {
     std::chrono::milliseconds tr1n{std::chrono::seconds(40)};
     std::size_t max_concurrent = 4;
+    // TS 24.011 5.3.2.2, TC1*: how often the CP-DATA is sent again without a CP-ACK, and when.
+    std::size_t repeats = 0;
+    std::chrono::milliseconds repeat_after{std::chrono::seconds(10)};
+    std::size_t kept_for_urgent = 0; // places of max_concurrent that only urgent SMS get
+};
+
+enum class Priority { Low, Normal, Urgent };
+
+// What a message type (message_types.hpp) changes for one SMS; the policy decides the rest.
+struct MtOptions {
+    Priority priority = Priority::Normal;
+    std::optional<std::size_t> repeats;
+    std::optional<std::chrono::milliseconds> repeat_after;
+    std::optional<std::chrono::milliseconds> report_within;
 };
 
 // The MtForwardSm payload, validated.
@@ -90,9 +105,11 @@ public:
     // Runs one MT transfer for `supi`: reserves the UE's MT slot, calls `send_downlink(ti)` (which
     // must hand the CP-DATA to the AMF and arrange for downlink_result() to be called), then waits
     // for the UE's delivery report or a failure. Blocks for at most TR1N (plus the wait for an
-    // earlier MT transfer to the same UE, inside the same TR1N budget).
+    // earlier MT transfer to the same UE, inside the same TR1N budget). `send_downlink` is called
+    // again for each repeat. Of several SMS that wait for one UE, the most urgent goes first.
     tl::expected<MtReport, MtFailure> run(const std::string& supi,
-                                          const std::function<void(std::uint8_t)>& send_downlink);
+                                          const std::function<void(std::uint8_t)>& send_downlink,
+                                          const MtOptions& options = {});
 
     // The AMF's answer to the downlink CP-DATA.
     void downlink_result(const std::string& supi, std::uint8_t ti_value, bool accepted);
@@ -113,6 +130,7 @@ private:
         std::uint8_t ti_value = 0;
         std::uint8_t next_ti = 0;
         bool cp_acked = false;
+        std::multiset<Priority> waiting;
         std::optional<MtFailure> failure;
         std::optional<MtReport> report;
     };

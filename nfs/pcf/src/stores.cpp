@@ -17,7 +17,7 @@ std::string supi_of(const nlohmann::json& sm_policy_control) {
 std::string AmPolicyStore::create(nlohmann::json policy_association) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "polasso-" + std::to_string(next_id_++);
-    associations_.emplace(id, std::move(policy_association));
+    associations_.put(id, std::move(policy_association));
     return id;
 }
 
@@ -36,7 +36,7 @@ bool AmPolicyStore::put(const std::string& pol_asso_id, nlohmann::json policy_as
     if (it == associations_.end()) {
         return false;
     }
-    it->second = std::move(policy_association);
+    associations_.put(it->first, std::move(policy_association));
     return true;
 }
 
@@ -45,11 +45,18 @@ bool AmPolicyStore::remove(const std::string& pol_asso_id) {
     return associations_.erase(pol_asso_id) > 0;
 }
 
+SmPolicyStore::SmPolicyStore(nf_config::StateMap* state, std::uint64_t first_id)
+    : policies_(state), next_id_(first_id) {
+    for (const auto& [id, policy] : policies_) {
+        ids_by_supi_[supi_of(policy)].insert(id);
+    }
+}
+
 std::string SmPolicyStore::create(nlohmann::json sm_policy_control) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "smpolicy-" + std::to_string(next_id_++);
     ids_by_supi_[supi_of(sm_policy_control)].insert(id);
-    policies_.emplace(id, std::move(sm_policy_control));
+    policies_.put(id, std::move(sm_policy_control));
     return id;
 }
 
@@ -90,10 +97,17 @@ std::optional<std::string> SmPolicyStore::find_binding(const std::string& ue_ip,
     return found;
 }
 
+AppSessionBindings::AppSessionBindings(nf_config::StateMap* bound, nf_config::StateMap* rules)
+    : sm_policy_of_(bound), rules_of_(rules) {
+    for (const auto& [app, sm_policy] : sm_policy_of_) {
+        apps_of_[sm_policy].insert(app);
+    }
+}
+
 void AppSessionBindings::bind(const std::string& app_session_id, const std::string& sm_policy_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     forget(app_session_id);
-    sm_policy_of_[app_session_id] = sm_policy_id;
+    sm_policy_of_.put(app_session_id, sm_policy_id);
     apps_of_[sm_policy_id].insert(app_session_id);
 }
 
@@ -118,7 +132,7 @@ void AppSessionBindings::unbind_app(const std::string& app_session_id) {
 void AppSessionBindings::restore_rules(const std::string& app_session_id, nlohmann::json before) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (sm_policy_of_.contains(app_session_id)) {
-        rules_of_[app_session_id] = std::move(before);
+        rules_of_.put(app_session_id, std::move(before));
     }
 }
 
@@ -147,7 +161,7 @@ std::optional<AppSessionBindings::RuleUpdate> AppSessionBindings::change_rules(
     const auto installed = rules_of_.find(app_session_id);
     auto before = installed == rules_of_.end() ? nlohmann::json::object() : installed->second;
     auto change = media_policy::change_rules(before, std::move(wanted), std::move(used));
-    rules_of_[app_session_id] = std::move(change.installed);
+    rules_of_.put(app_session_id, std::move(change.installed));
     if (change.update.empty()) {
         return std::nullopt;
     }
@@ -195,7 +209,7 @@ bool SmPolicyStore::put(const std::string& sm_policy_id, nlohmann::json sm_polic
     if (it == policies_.end()) {
         return false;
     }
-    it->second = std::move(sm_policy_control);
+    policies_.put(it->first, std::move(sm_policy_control));
     return true;
 }
 
@@ -217,7 +231,7 @@ bool SmPolicyStore::remove(const std::string& sm_policy_id) {
 
 void SpendingLimitTrackingStore::put(const std::string& sm_policy_id, Entry entry) {
     std::lock_guard<std::mutex> lock(mutex_);
-    entries_[sm_policy_id] = std::move(entry);
+    entries_.put(sm_policy_id, std::move(entry));
 }
 
 std::optional<SpendingLimitTrackingStore::Entry>
@@ -237,7 +251,9 @@ bool SpendingLimitTrackingStore::update_status(const std::string& sm_policy_id,
     if (it == entries_.end()) {
         return false;
     }
-    it->second.last_status = std::move(status);
+    auto next = it->second;
+    next.last_status = std::move(status);
+    entries_.put(sm_policy_id, std::move(next));
     return true;
 }
 
@@ -248,7 +264,7 @@ SpendingLimitTrackingStore::remove(const std::string& sm_policy_id) {
     if (it == entries_.end()) {
         return std::nullopt;
     }
-    auto entry = std::move(it->second);
+    auto entry = it->second;
     entries_.erase(it);
     return std::make_optional(std::move(entry));
 }
@@ -256,7 +272,7 @@ SpendingLimitTrackingStore::remove(const std::string& sm_policy_id) {
 std::string AppSessionStore::create(nlohmann::json app_session_context) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "appsess-" + std::to_string(next_id_++);
-    sessions_.emplace(id, std::move(app_session_context));
+    sessions_.put(id, std::move(app_session_context));
     return id;
 }
 
@@ -275,7 +291,7 @@ bool AppSessionStore::put(const std::string& app_session_id, nlohmann::json app_
     if (it == sessions_.end()) {
         return false;
     }
-    it->second = std::move(app_session_context);
+    sessions_.put(it->first, std::move(app_session_context));
     return true;
 }
 
@@ -287,7 +303,7 @@ bool AppSessionStore::remove(const std::string& app_session_id) {
 std::string UePolicyStore::create(nlohmann::json policy_association) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "uepolasso-" + std::to_string(next_id_++);
-    associations_.emplace(id, std::move(policy_association));
+    associations_.put(id, std::move(policy_association));
     return id;
 }
 
@@ -306,7 +322,7 @@ bool UePolicyStore::put(const std::string& pol_asso_id, nlohmann::json policy_as
     if (it == associations_.end()) {
         return false;
     }
-    it->second = std::move(policy_association);
+    associations_.put(it->first, std::move(policy_association));
     return true;
 }
 
@@ -318,7 +334,7 @@ bool UePolicyStore::remove(const std::string& pol_asso_id) {
 std::string PcEventExposureStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pceesub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -337,7 +353,7 @@ bool PcEventExposureStore::put(const std::string& subscription_id, nlohmann::jso
     if (it == subscriptions_.end()) {
         return false;
     }
-    it->second = std::move(subscription);
+    subscriptions_.put(it->first, std::move(subscription));
     return true;
 }
 
@@ -349,7 +365,7 @@ bool PcEventExposureStore::remove(const std::string& subscription_id) {
 std::string AppAmContextStore::create(nlohmann::json context) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "appamctx-" + std::to_string(next_id_++);
-    contexts_.emplace(id, std::move(context));
+    contexts_.put(id, std::move(context));
     return id;
 }
 
@@ -368,7 +384,7 @@ bool AppAmContextStore::put(const std::string& app_am_context_id, nlohmann::json
     if (it == contexts_.end()) {
         return false;
     }
-    it->second = std::move(context);
+    contexts_.put(it->first, std::move(context));
     return true;
 }
 
@@ -380,7 +396,7 @@ bool AppAmContextStore::remove(const std::string& app_am_context_id) {
 std::string MbsAppSessionStore::create(nlohmann::json context) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "mbsappsess-" + std::to_string(next_id_++);
-    contexts_.emplace(id, std::move(context));
+    contexts_.put(id, std::move(context));
     return id;
 }
 
@@ -411,7 +427,7 @@ bool MbsAppSessionStore::put(const std::string& context_id, nlohmann::json conte
     if (it == contexts_.end()) {
         return false;
     }
-    it->second = std::move(context);
+    contexts_.put(it->first, std::move(context));
     return true;
 }
 
@@ -423,7 +439,7 @@ bool MbsAppSessionStore::remove(const std::string& context_id) {
 std::string MbsPolicyStore::create(nlohmann::json policy) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "mbspolicy-" + std::to_string(next_id_++);
-    policies_.emplace(id, std::move(policy));
+    policies_.put(id, std::move(policy));
     return id;
 }
 
@@ -442,7 +458,7 @@ bool MbsPolicyStore::put(const std::string& mbs_policy_id, nlohmann::json policy
     if (it == policies_.end()) {
         return false;
     }
-    it->second = std::move(policy);
+    policies_.put(it->first, std::move(policy));
     return true;
 }
 
@@ -454,7 +470,7 @@ bool MbsPolicyStore::remove(const std::string& mbs_policy_id) {
 std::string PdtqPolicyStore::create(nlohmann::json policy) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "pdtqpolicy-" + std::to_string(next_id_++);
-    policies_.emplace(id, std::move(policy));
+    policies_.put(id, std::move(policy));
     return id;
 }
 
@@ -473,7 +489,7 @@ bool PdtqPolicyStore::put(const std::string& pdtq_policy_id, nlohmann::json poli
     if (it == policies_.end()) {
         return false;
     }
-    it->second = std::move(policy);
+    policies_.put(it->first, std::move(policy));
     return true;
 }
 
@@ -485,7 +501,7 @@ bool PdtqPolicyStore::remove(const std::string& pdtq_policy_id) {
 std::string BdtPolicyStore::create(nlohmann::json policy) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "bdtpolicy-" + std::to_string(next_id_++);
-    policies_.emplace(id, std::move(policy));
+    policies_.put(id, std::move(policy));
     return id;
 }
 
@@ -504,7 +520,7 @@ bool BdtPolicyStore::put(const std::string& bdt_policy_id, nlohmann::json policy
     if (it == policies_.end()) {
         return false;
     }
-    it->second = std::move(policy);
+    policies_.put(it->first, std::move(policy));
     return true;
 }
 

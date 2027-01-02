@@ -8,6 +8,17 @@ namespace pcf {
 
 using nlohmann::json;
 
+AccessTime::AccessTime(nf_config::StateMap* state) : ues_(state) {
+    for (const auto& [supi, ue] : ues_) {
+        for (const auto& [id, uri] : ue.associations) {
+            supi_of_association_[id] = supi;
+        }
+        for (const auto& [id, request] : ue.requests) {
+            supi_of_context_[id] = supi;
+        }
+    }
+}
+
 json AccessTime::decision(const Ue& ue) {
     if (ue.requests.empty()) {
         return nullptr;
@@ -38,10 +49,16 @@ std::optional<AccessTime::Update> AccessTime::decide(Ue& ue) {
     return Update{.association_id = id, .notification_uri = uri, .param = std::move(param)};
 }
 
-void AccessTime::forget_if_empty(const std::string& supi) {
-    if (const auto ue = ues_.find(supi);
-        ue != ues_.end() && ue->second.associations.empty() && ue->second.requests.empty()) {
-        ues_.erase(ue);
+AccessTime::Ue AccessTime::of(const std::string& supi) const {
+    const auto ue = ues_.find(supi);
+    return ue == ues_.end() ? Ue{} : ue->second;
+}
+
+void AccessTime::keep(const std::string& supi, Ue ue) {
+    if (ue.associations.empty() && ue.requests.empty()) {
+        ues_.erase(supi);
+    } else {
+        ues_.put(supi, std::move(ue));
     }
 }
 
@@ -50,10 +67,12 @@ AccessTime::Associated AccessTime::associated(const std::string& association_id,
                                               std::string notification_uri) {
     const std::lock_guard lock(mutex_);
     supi_of_association_[association_id] = supi;
-    auto& ue = ues_[supi];
+    auto ue = of(supi);
     ue.associations.emplace_back(association_id, std::move(notification_uri));
     ue.given = decision(ue);
-    return {.param = ue.given, .first = ue.associations.size() == 1};
+    Associated out{.param = ue.given, .first = ue.associations.size() == 1};
+    keep(supi, std::move(ue));
+    return out;
 }
 
 void AccessTime::set_notification_uri(const std::string& association_id,
@@ -63,11 +82,13 @@ void AccessTime::set_notification_uri(const std::string& association_id,
     if (supi == supi_of_association_.end()) {
         return;
     }
-    for (auto& [id, uri] : ues_.at(supi->second).associations) {
+    auto ue = of(supi->second);
+    for (auto& [id, uri] : ue.associations) {
         if (id == association_id) {
             uri = notification_uri;
         }
     }
+    keep(supi->second, std::move(ue));
 }
 
 AccessTime::Ended AccessTime::ended(const std::string& association_id) {
@@ -78,7 +99,7 @@ AccessTime::Ended AccessTime::ended(const std::string& association_id) {
     }
     Ended out{.supi = found->second, .last = false, .contexts = {}};
     supi_of_association_.erase(found);
-    auto& ue = ues_.at(out.supi);
+    auto ue = of(out.supi);
     std::erase_if(ue.associations, [&](const auto& one) { return one.first == association_id; });
     if (ue.associations.empty()) {
         out.last = true;
@@ -86,8 +107,9 @@ AccessTime::Ended AccessTime::ended(const std::string& association_id) {
             supi_of_context_.erase(id);
             out.contexts.emplace_back(id, std::move(request.termination_uri));
         }
-        ues_.erase(out.supi);
+        ue.requests.clear();
     }
+    keep(out.supi, std::move(ue));
     return out;
 }
 
@@ -106,9 +128,11 @@ std::optional<AccessTime::Update> AccessTime::set(const std::string& context_id,
     }
     const std::lock_guard lock(mutex_);
     supi_of_context_[context_id] = supi;
-    auto& ue = ues_[supi];
+    auto ue = of(supi);
     ue.requests[context_id] = {.termination_uri = std::move(termination_uri), .param = param};
-    return decide(ue);
+    auto update = decide(ue);
+    keep(supi, std::move(ue));
+    return update;
 }
 
 std::optional<AccessTime::Update> AccessTime::remove(const std::string& context_id) {
@@ -119,10 +143,10 @@ std::optional<AccessTime::Update> AccessTime::remove(const std::string& context_
     }
     const auto supi = found->second;
     supi_of_context_.erase(found);
-    auto& ue = ues_.at(supi);
+    auto ue = of(supi);
     ue.requests.erase(context_id);
     auto update = decide(ue);
-    forget_if_empty(supi);
+    keep(supi, std::move(ue));
     return update;
 }
 

@@ -90,17 +90,20 @@ void AccessPolicies::add(const std::string& association_id,
     }
     const int rfsp = subscribed_rfsp.value_or(settings_.default_rfsp);
     const std::lock_guard lock(mutex_);
-    associations_[association_id] = {.notification_uri = std::move(notification_uri),
-                                     .sessions = {},
-                                     .without_session = rfsp,
-                                     .rfsp = rfsp};
+    associations_.put(association_id,
+                      {.notification_uri = std::move(notification_uri),
+                       .sessions = {},
+                       .without_session = rfsp,
+                       .rfsp = rfsp});
 }
 
 void AccessPolicies::set_notification_uri(const std::string& association_id,
                                           std::string notification_uri) {
     const std::lock_guard lock(mutex_);
     if (const auto found = associations_.find(association_id); found != associations_.end()) {
-        found->second.notification_uri = std::move(notification_uri);
+        auto next = found->second;
+        next.notification_uri = std::move(notification_uri);
+        associations_.put(association_id, std::move(next));
     }
 }
 
@@ -118,7 +121,10 @@ bool AccessPolicies::session_event(const std::string& association_id,
     if (found == associations_.end()) {
         return false;
     }
-    auto& association = found->second;
+    auto association = found->second;
+    // The rules may have become fewer since an earlier start.
+    std::erase_if(association.sessions,
+                  [&](const auto& session) { return session.second >= settings_.rules.size(); });
     if (notification.value("status", "") == "ESTABLISHED") {
         const auto slice =
             notification.contains("snssai") ? slice_of(notification.at("snssai")) : json();
@@ -140,6 +146,7 @@ bool AccessPolicies::session_event(const std::string& association_id,
         association.rfsp = rfsp;
         change = Change{.notification_uri = association.notification_uri, .rfsp = rfsp};
     }
+    associations_.put(association_id, std::move(association));
     return true;
 }
 

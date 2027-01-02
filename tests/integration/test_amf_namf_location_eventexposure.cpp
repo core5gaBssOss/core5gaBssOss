@@ -127,9 +127,10 @@ TEST(AmfLocationIntegration, ProvidePositioningInfoIs501) {
         json{{"lcsClientType", "EMERGENCY_SERVICES"}, {"lcsLocation", "CURRENT_LOCATION"}}.dump();
     auto resp = client.send(req);
     ASSERT_TRUE(resp.has_value());
-    EXPECT_EQ(resp->status, 501);
+    EXPECT_EQ(resp->status, 404) << "this AMF knows no such phone (ADR-1114): " << resp->body;
+    EXPECT_EQ(json::parse(resp->body).value("cause", ""), "CONTEXT_NOT_FOUND");
 
-    // Missing required field (lcsLocation) must 400, not 501 -- structural validation still runs.
+    // Missing required field (lcsLocation) must 400, not 404 -- structural validation still runs.
     sbi_core::http2::ClientRequest bad_req;
     bad_req.method = "POST";
     bad_req.url = "https://127.0.0.1:7778/namf-loc/v1/imsi-999700000000201/provide-pos-info";

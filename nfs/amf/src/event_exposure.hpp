@@ -76,11 +76,14 @@ public:
     // UEs whose last known location is in one of the areas (tracking areas or NR cells).
     std::int64_t count_in(const std::vector<sbi_gen::AmfEventArea>& areas) const;
     std::optional<sbi_gen::NrLocation> of(const std::string& supi) const;
+    // Since when that location is known (ADR-1114).
+    std::optional<std::chrono::system_clock::time_point> since(const std::string& supi) const;
     std::vector<std::pair<std::string, sbi_gen::NrLocation>> all() const;
 
 private:
     mutable std::mutex mutex_;
     std::unordered_map<std::string, sbi_gen::NrLocation> locations_;
+    std::unordered_map<std::string, std::chrono::system_clock::time_point> since_;
 };
 
 // ADR-0921, TS 29.518 table 6.2.6.3.3-1 PRESENCE_IN_AOI_REPORT, TS 23.502 Annex D.1: what each

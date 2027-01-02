@@ -1,0 +1,86 @@
+[
+ [
+  "amf",
+  "Own network codes (MCC, MNC), more than one",
+  "TS 23.501 5.18, TS 28.541 pLMNInfoList",
+  "settings: served networks",
+  "change the code; a phone of that network registers"
+ ],
+ [
+  "amf",
+  "Total speed of a subscriber at the radio",
+  "TS 23.501 5.7.2.6, subscribedUeAmbr of TS 29.503",
+  "UDR am_data (exists)",
+  "the gNB gets the subscriber's value"
+ ],
+ [
+  "amf",
+  "Areas where a subscriber may not use services",
+  "TS 23.501 5.3.4.1, serviceAreaRestriction of TS 29.503",
+  "UDR am_data (exists)",
+  "a phone outside its area is refused a session"
+ ],
+ [
+  "amf",
+  "Radio types a subscriber may not use",
+  "TS 23.501 5.3.4.1, ratRestrictions of TS 29.503",
+  "UDR am_data (exists)",
+  "registration over a barred radio type is refused"
+ ],
+ [
+  "lmf",
+  "Position measured with the radio (NRPPa) and the phone (LPP)",
+  "TS 38.455, TS 37.355",
+  "Valkey: running requests",
+  "not before the cell position works; decided separately"
+ ],
+ [
+  "gmlc",
+  "Location requests for later, again and again, or when a phone enters an area",
+  "TS 23.273, TS 29.515",
+  "PostgreSQL: location request, location report",
+  "request, result and report are there after a restart"
+ ],
+ [
+  "hss",
+  "Subscribers in a database, not in the settings",
+  "TS 29.562, TS 29.563",
+  "PostgreSQL: HSS subscriber",
+  "a new subscriber without a change of settings; there after a restart"
+ ],
+ [
+  "udm",
+  "Own network code instead of the fixed 99970",
+  "TS 29.503 plmn-id",
+  "settings: home_plmns (exists)",
+  "a request without plmn-id gives the data of the set network"
+ ],
+ [
+  "smf",
+  "Speed of a session without a policy",
+  "TS 23.501 5.7.2.6",
+  "settings: default session speed",
+  "the value set is given to phone and UPF"
+ ],
+ [
+  "pcf",
+  "Speed of a session without a policy",
+  "TS 23.503",
+  "settings: default session speed",
+  "the value set is in the decision"
+ ],
+ [
+  "eir",
+  "Which prohibited devices tried to register, when and where",
+  "TS 29.511; what professional EIRs keep",
+  "PostgreSQL: eir.refused_device (written by the EIR)",
+  "a prohibited phone registers; the screen shows it"
+ ],
+ [
+  "smsf",
+  "Times of day for a message type, for example no advertising at night",
+  "operator's choice; no 3GPP rule",
+  "smsf.message_type: more columns",
+  "an SMS of the type outside its time is refused or waits"
+ ]
+]

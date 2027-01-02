@@ -17,7 +17,8 @@
 //   GET {apiRoot}/equipment-status  GetEquipmentStatus
 //
 // The YAML has no operation that writes an equipment's status, so the lists are the operator's
-// setting `equipment_lists` (ADR-0894, equipment_lists.hpp). The AMF asks during the initial
+// table of devices (ADR-1112, devices.hpp) and, for what is not in it, the setting
+// `equipment_lists` (ADR-0894). The AMF asks during the initial
 // registration when its `equipment_check` is on (TS 23.502 4.2.2.2.2 step 12, N17).
 
 #include "sbi_core/advertised_address.hpp"
@@ -31,6 +32,7 @@
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -41,6 +43,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -52,8 +55,10 @@
 #include <vector>
 
 #include "TS29511_N5g-eir_EquipmentIdentityCheck.hpp"
+#include "devices.hpp"
 #include "equipment_lists.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/table_copy.hpp"
 
 namespace {
 
@@ -83,7 +88,8 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& eir_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       unsigned short port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/eir/cert.pem",
         .key_path = CERTS_DIR "/eir/key.pem",
@@ -116,6 +122,12 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
     };
+    // Every service with routes here, with info.version of its YAML: others find this NF by them,
+    // and the NRF grants a token only for a service in the list.
+    for (const auto& [name, version, full] : {std::array{"n5g-eir-eic", "v1", "1.4.0"}}) {
+        profile["nfServices"].push_back(
+            sbi_core::nrf::service_entry(name, version, full, profile_ipv4, port));
+    }
 
     while (!stop.stop_requested()) {
         sbi_core::http2::ClientRequest put_req;
@@ -191,6 +203,21 @@ int main() {
     // ADR-1029: a phone is blocked without a restart.
     const auto live_lists = nf_config::on_change({"equipment_lists"}, take_lists);
 
+    // ADR-1112: the devices that the operator enters on the console. Without a database there are
+    // the lists above only.
+    std::atomic<std::shared_ptr<const eir::Devices>> devices{
+        std::make_shared<const eir::Devices>()};
+    std::optional<nf_config::TableCopy> device_table;
+    if (const auto database =
+            nf_config::optional<std::string>(config, "database_url", "EIR_DATABASE_URL")
+                .value_or("");
+        !database.empty()) {
+        device_table.emplace(
+            database, "eir", "equipment", [&devices](const std::vector<json>& rows) {
+                devices.store(std::make_shared<const eir::Devices>(rows));
+            });
+    }
+
     sbi_core::init_metrics(metrics_bind_address);
 
     const std::string eir_instance_id = sbi_core::generate_uuid_v4();
@@ -238,7 +265,8 @@ int main() {
     server.add_route(
         "GET",
         std::string(kApiRoot) + "/equipment-status",
-        [&equipment, &get_status_counter](const sbi_core::http2::Request& req) {
+        [&equipment, &devices, &device_table, &get_status_counter](
+            const sbi_core::http2::Request& req) {
             auto pei_it = req.query_params.find("pei");
             if (pei_it == req.query_params.end()) {
                 // TS 29.500 Table 5.2.7.2-1 NOTE 1 (ADR-0633): invalidParams names the absent
@@ -252,7 +280,19 @@ int main() {
             }
             get_status_counter->Add(1);
 
-            auto status = equipment.load()->status_of(pei_it->second);
+            // A prohibited phone must not get through because the table was not read yet.
+            if (device_table && !device_table->ready()) {
+                return sbi_core::http2::problem_response(503,
+                                                         "Service Unavailable",
+                                                         "the table of devices is not read yet",
+                                                         "NF_CONGESTION");
+            }
+            const auto supi = req.query_params.find("supi");
+            auto status = devices.load()->status_of(
+                pei_it->second, supi == req.query_params.end() ? std::string() : supi->second);
+            if (!status) {
+                status = equipment.load()->status_of(pei_it->second);
+            }
             if (!status.has_value()) {
                 // TS 29.511 6.1.3.2.3.1 / table 6.1.5.3-1: equipment unknown to the EIR.
                 return sbi_core::http2::problem_response(404,
@@ -268,7 +308,7 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, eir_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, eir_instance_id, nrf_base, profile_ipv4, port);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

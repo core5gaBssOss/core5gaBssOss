@@ -18,6 +18,7 @@ The pictures are from the preview with sample data.
 | [9. Complete examples](9-complete-examples.md) | A company, a slice, calls, a roaming partner and drones, from nothing to the check at the end |
 | [10. Running the network](10-running-the-network.md) | What to do each day, week and month, a planned change, and what to do when something breaks |
 | [11. Glossary](11-glossary.md) | All short names and words on the screens |
+| [12. Network data](12-network-data.md) | Block a stolen phone, say how each kind of SMS is treated, bring many rows from a file |
 | [Settings of every function](settings/README.md) | What each setting does, its kind and the value it is shipped with |
 
 **In a hurry?** [First start](1-first-start.md), then [your first product](5-products.md#example-1-a-day-pass), then

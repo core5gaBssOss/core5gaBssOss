@@ -25,7 +25,7 @@ Assistant access. 12 settings.
 
 ## Node configuration
 
-Settings of all nodes. 8 settings.
+Settings of all nodes. 9 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@ Settings of all nodes. 8 settings.
 | `operators` | Certificates that count as operators here | Behaviour | list | `["oam-gui-bff"]` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `function_tables_database_url` | Address of the database with the business tables of the functions | Databases and state | text | a secret, never shown |
 | `settings_database_url` | Address of the database with the settings | Databases and state | text | a secret, never shown |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9563"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7857` |
@@ -87,7 +88,7 @@ Slice subnet management. 17 settings.
 
 ## Operator console
 
-This console. 19 settings.
+This console. 20 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -101,6 +102,7 @@ This console. 19 settings.
 | `provisioning_base_url` | Address of the provisioning | Connections to other functions | text | `"https://127.0.0.1:7802"` |
 | `iam_database_url` | Address of the database with operators, rights and the audit trail | Databases and state | text | a secret, never shown |
 | `iam_db_pool_size` | Connections to that database that are kept open | Databases and state | whole number | `8` |
+| `settings_database_name` | Database with the settings of all functions, on the server of the console's own database; empty when it is on another server | Databases and state | text | `"settings"` |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"127.0.0.1:9510"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `8710` |
 | `audit_chain_key` | Name of this console's chain in the audit trail; each console that runs at the same time needs its own | Security and access | text | `"oam-gui-bff-1"` |

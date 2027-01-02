@@ -5,7 +5,7 @@ namespace lmf {
 std::string UpSubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "upsub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -16,7 +16,7 @@ bool UpSubscriptionStore::remove(const std::string& subscription_id) {
 
 void LocationContextStore::put(const std::string& ldr_reference, nlohmann::json context) {
     std::lock_guard<std::mutex> lock(mutex_);
-    contexts_[ldr_reference] = std::move(context);
+    contexts_.put(ldr_reference, std::move(context));
 }
 
 std::optional<nlohmann::json> LocationContextStore::get(const std::string& ldr_reference) {
@@ -30,7 +30,7 @@ std::optional<nlohmann::json> LocationContextStore::get(const std::string& ldr_r
 
 void UpConfigStore::put(const std::string& key, nlohmann::json config) {
     std::lock_guard<std::mutex> lock(mutex_);
-    configs_[key] = std::move(config);
+    configs_.put(key, std::move(config));
 }
 
 void UpConfigStore::terminate(const std::string& key) {
@@ -50,7 +50,7 @@ std::optional<nlohmann::json> UpConfigStore::get(const std::string& key) {
 std::string DataExposureSubscriptionStore::create(nlohmann::json subscription) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::string id = "dexpsub-" + std::to_string(next_id_++);
-    subscriptions_.emplace(id, std::move(subscription));
+    subscriptions_.put(id, std::move(subscription));
     return id;
 }
 
@@ -62,8 +62,7 @@ DataExposureSubscriptionStore::apply_patch(const std::string& subscription_id,
     if (it == subscriptions_.end()) {
         return std::nullopt;
     }
-    it->second = it->second.patch(patch_ops);
-    return std::make_optional(it->second);
+    return std::make_optional(subscriptions_.put(subscription_id, it->second.patch(patch_ops)));
 }
 
 bool DataExposureSubscriptionStore::remove(const std::string& subscription_id) {

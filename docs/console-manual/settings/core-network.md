@@ -6,7 +6,7 @@
 
 ## 5G-EIR
 
-Equipment register. 15 settings.
+Equipment register. 16 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Equipment register. 15 settings.
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7792"` |
+| `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
@@ -148,7 +149,7 @@ Authentication server. 17 settings.
 
 ## BSF
 
-Session binding. 14 settings.
+Session binding. 18 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -158,6 +159,10 @@ Session binding. 14 settings.
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7789"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps bindings of sessions to PCFs | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "bsf" | Databases and state | text | `"bsf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
@@ -267,16 +272,24 @@ Example network function. 1 settings.
 
 ## GMLC
 
-Location gateway. 14 settings.
+Location gateway. 22 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `request_log_days` | Days for which location requests and positions are kept | Behaviour | whole number, 1 to 3650 | `30` |
+| `unknown_clients` | A company that is not in the table Who may locate phones: refuse it, or allow it when the subscriber agrees | Behaviour | one of `refuse`, `allow` | `"refuse"` |
+| `without_privacy_data` | A subscriber who has said nothing about being located: refuse it, or allow it | Behaviour | one of `refuse`, `allow` | `"refuse"` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7794"` |
+| `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps location contexts and subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "gmlc" | Databases and state | text | `"gmlc"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
@@ -288,7 +301,7 @@ Location gateway. 14 settings.
 
 ## LMF
 
-Location management. 14 settings.
+Location management. 19 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -298,6 +311,11 @@ Location management. 14 settings.
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7795"` |
+| `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps subscriptions and location contexts | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "lmf" | Databases and state | text | `"lmf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
@@ -555,7 +573,7 @@ Repository: knows every network function. 16 settings.
 
 ## NSACF
 
-Network slice admission. 21 settings.
+Network slice admission. 25 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -567,6 +585,10 @@ Network slice admission. 21 settings.
 | `primary_nsacf_base_url` | N99: the primary NSACF (empty: this one is the primary, or the only one). With it, the numbers under Slices are not used | Connections to other functions | text | `""` |
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps phones and sessions counted in each slice | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "nsacf" | Databases and state | text | `"nsacf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `home_plmns` | This network's PLMNs | Identity and addresses | list | `[{"mcc": "999", "mnc": "70"}]` |
@@ -614,7 +636,7 @@ Slice-specific authentication. 24 settings.
 
 ## NSSF
 
-Network slice selection. 25 settings.
+Network slice selection. 29 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -625,6 +647,10 @@ Network slice selection. 25 settings.
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7801"` |
 | `sepp_base_url` | N31: this network's SEPP, for requests to other networks (empty: straight to the other NSSF) | Connections to other functions | text | `""` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the slices of each AMF and who wants to hear of changes | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "nssf" | Databases and state | text | `"nssf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `home_plmns` | This network's PLMNs | Identity and addresses | list | `[{"mcc": "999", "mnc": "70"}]` |
@@ -646,7 +672,7 @@ Network slice selection. 25 settings.
 
 ## PCF
 
-Policy. 43 settings.
+Policy. 47 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -670,6 +696,10 @@ Policy. 43 settings.
 | `sepp_base_url` | N24: this network's SEPP, for requests to other networks (empty: straight to the other PCF) | Connections to other functions | text | `""` |
 | `udm_base_url` | Address of the UDM | Connections to other functions | text | `"https://127.0.0.1:7780"` |
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps policies and application sessions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "pcf" | Databases and state | text | `"pcf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `home_plmns` | This network's PLMNs | Identity and addresses | list | `[{"mcc": "999", "mnc": "70"}]` |
@@ -696,7 +726,7 @@ Policy. 43 settings.
 
 ## SCP
 
-Service communication proxy. 13 settings.
+Service communication proxy. 17 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -706,6 +736,10 @@ Service communication proxy. 13 settings.
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7791"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "scp" | Databases and state | text | `"scp"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
@@ -875,7 +909,7 @@ Radio capability store. 24 settings.
 
 ## UDM
 
-Subscriber data management. 33 settings.
+Subscriber data management. 37 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -892,6 +926,10 @@ Subscriber data management. 33 settings.
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7780"` |
 | `smf_base_urls` | SMFs that report the status of PDU sessions to the NEF (N29); empty: not offered | Connections to other functions | list | `["https://127.0.0.1:7779"]` |
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps registrations and subscriptions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "udm" | Databases and state | text | `"udm"` |
 | `store_max_entries` | Most subscriptions of other functions | Databases and state | whole number | `1000000` |
 | `store_max_entries_per_consumer` | Most subscriptions of one other function | Databases and state | whole number | `500000` |
 | `store_sweep_interval_seconds` | Seconds between two looks for subscriptions that have ended | Databases and state | whole number | `60` |
@@ -915,7 +953,7 @@ Subscriber data management. 33 settings.
 
 ## UDR
 
-Subscriber data store. 22 settings.
+Subscriber data store. 23 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -929,6 +967,7 @@ Subscriber data store. 22 settings.
 | `sbi_alternatives` | Instances that take over from each other: when one does not answer, the next is asked | Connections to other functions | list | `[]` |
 | `scp_base_url` | SCP that this NF sends its requests through (empty: straight to the other NF) | Connections to other functions | text | `""` |
 | `database_url` | Address of the function's database, with login | Databases and state | text | a secret, never shown |
+| `functions_database_url` | Address of the database with the business tables that operators edit for this function | Databases and state | text | a secret, never shown |
 | `store_max_entries` | Most subscriptions of other functions | Databases and state | whole number | `1000000` |
 | `store_max_entries_per_consumer` | Most subscriptions of one other function | Databases and state | whole number | `1000000` |
 | `store_sweep_interval_seconds` | Seconds between two looks for subscriptions that have ended | Databases and state | whole number | `60` |
@@ -974,7 +1013,7 @@ Unstructured data store. 23 settings.
 
 ## UPF
 
-User plane: carries the data. 27 settings.
+User plane: carries the data. 31 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -987,6 +1026,10 @@ User plane: carries the data. 27 settings.
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `vn_max_remote_members` | N19: most members of 5G VN groups at other UPFs (0: this UPF serves no groups) | Capacity and timers | whole number, 0 to 1000000 | `10000` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps subscriptions to events | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "upf" | Databases and state | text | `"upf"` |
 | `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"auto"` |
 | `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |

@@ -97,6 +97,7 @@
 #include "mns_core/live.hpp"
 #include "mns_core/managed_function.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "selection.hpp"
 #include "slice_load.hpp"
 #include "stores.hpp"
@@ -387,8 +388,13 @@ int main() {
         [&notify_client](const auto& request) { return notify_client.send(request); });
     const auto partner_nrf = config.value("inter_plmn_nrf_api_root", std::string{});
 
-    nssf::NssaiAvailabilityStore availability_store;
-    nssf::NssaiAvailabilitySubscriptionStore subscription_store;
+    // ADR-1111: what this function knows is there after a restart.
+    nf_config::NfState state(
+        nf_config::state_valkey(config, "NSSF", "nssf"),
+        nf_config::optional<std::string>(config, "state_name", "NSSF_STATE_NAME").value_or("nssf"));
+    nssf::NssaiAvailabilityStore availability_store{state.map("slices-of-amfs")};
+    nssf::NssaiAvailabilitySubscriptionStore subscription_store{state.map("subscriptions"),
+                                                                state.first_id()};
     // ADR-0870: the slices of this network and, for each, the NRF and the NSI ID that serve it. A
     // manager can change them (ADR-0935).
     mns::Live<SliceTable> slice_table(

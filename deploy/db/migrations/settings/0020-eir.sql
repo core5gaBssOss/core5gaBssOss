@@ -17,6 +17,7 @@ CREATE TABLE eir.setting (
     scp_base_url text,
     sbi_alternatives_set boolean NOT NULL DEFAULT false,
     self_base_url text,
+    database_url text,
     equipment_lists_set boolean NOT NULL DEFAULT false,
     oauth2_required boolean,
     max_tps numeric,
