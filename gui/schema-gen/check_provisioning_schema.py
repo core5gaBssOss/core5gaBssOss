@@ -97,7 +97,8 @@ def check_change(repo: Path) -> int:
     for field, name in (("supi", "kImsiSupi"), ("idempotencyKey", "kKey")):
         if props[field].get("pattern") != literals.get(name):
             fail(f"customerChange.{field}: pattern differs from {name}")
-    actions = re.findall(r'\{"(\w+)", \{\{', src)
+    table = re.search(r"transitions\(\) \{(.*?)\n\}", src, re.S)
+    actions = re.findall(r'\{"(\w+)", \{\{', table.group(1) if table else "")
     if not actions or sorted(props["action"]["enum"]) != sorted(actions):
         fail(f"customerChange.action: schema {props['action']['enum']} != service {actions}")
     if sorted(schema["required"]) != ["action", "idempotencyKey", "supi"]:

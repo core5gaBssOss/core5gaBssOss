@@ -16,8 +16,7 @@ namespace balance_management {
 
 class OrderBalances {
 public:
-    OrderBalances(const std::string& conninfo, std::size_t pool_size)
-        : pool_(conninfo, pool_size) {}
+    explicit OrderBalances(nf_config::PgPool& pool) : pool_(pool) {}
 
     // The first balance of a customer, or the amount added for one who comes back:
     //   { "order", "balance": the SUPI, "account", "msisdn"?, "returns": bool,
@@ -46,7 +45,7 @@ public:
     nlohmann::json included(const nlohmann::json& request);
 
 private:
-    nf_config::PgPool pool_;
+    nf_config::PgPool& pool_;
 };
 
 //   POST /internal-balance/v1/opening, /purchase, /purchase/keep, /included,

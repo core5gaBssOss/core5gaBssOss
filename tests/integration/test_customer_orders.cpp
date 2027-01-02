@@ -111,6 +111,9 @@ protected:
         nf_test::wait_tcp_listening(7777);
         udr_.emplace(UDR_PATH);
         nf_test::wait_tcp_listening(7781);
+        // The PostgreSQL of a test has 100 connections.
+        ::setenv("PRODUCT_CATALOG_DB_POOL_SIZE", "2", 1);
+        ::setenv("BALANCE_MANAGEMENT_DB_POOL_SIZE", "8", 1);
         start_catalogue();
         start_customers();
         start_balances();
@@ -827,9 +830,9 @@ TEST(ProductOfTheCatalogue, IsAskedOncePerTimeAndByItsWholeId) {
     status = 404;
     EXPECT_EQ(catalog.product("gone"), nullptr);
     status = 500;
-    EXPECT_THROW(catalog.product("other"), provisioning::ProductCatalog::Unavailable);
+    EXPECT_THROW(catalog.product("other"), provisioning::Unavailable);
     const auto before = asked.size();
-    EXPECT_THROW(catalog.product("third"), provisioning::ProductCatalog::Unavailable);
+    EXPECT_THROW(catalog.product("third"), provisioning::Unavailable);
     EXPECT_EQ(asked.size(), before) << "a silent catalogue is asked by everyone";
 }
 

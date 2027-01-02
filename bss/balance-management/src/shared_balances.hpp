@@ -23,8 +23,7 @@ struct SharedOutcome {
 
 class SharedBalances {
 public:
-    SharedBalances(const std::string& conninfo, std::size_t pool_size)
-        : pool_(conninfo, pool_size) {}
+    explicit SharedBalances(nf_config::PgPool& pool) : pool_(pool) {}
 
     // ADR-0987: how much of a company's shared balance a department or an employee may spend. Our
     // own API; writes the whole of it, so a repeat changes nothing:
@@ -58,7 +57,7 @@ public:
     std::size_t end_purses();
 
 private:
-    nf_config::PgPool pool_;
+    nf_config::PgPool& pool_;
 };
 
 // Our own API, so its errors are ProblemDetails without a `cause` (ADR-0612 Q5):

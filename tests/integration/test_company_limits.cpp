@@ -90,7 +90,8 @@ protected:
     std::string charging_ =
         env_or("TEST_BALANCE_POSTGRES_URL", "postgresql://postgres@127.0.0.1:5434/charging");
     std::string company_, first_, second_;
-    balance_management::SharedBalances shared_{charging_, 4};
+    nf_config::PgPool pool_{charging_, 4};
+    balance_management::SharedBalances shared_{pool_};
     balance_management::BalanceStore balance_{"https://127.0.0.1", charging_, 8};
 };
 

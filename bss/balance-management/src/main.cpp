@@ -128,8 +128,9 @@ int main() {
     const auto db_pool_size = static_cast<std::size_t>(
         nf_config::require<int>(config, "db_pool_size", "BALANCE_MANAGEMENT_DB_POOL_SIZE"));
     balance_management::BalanceStore store(self_base + kApiRoot, conninfo, db_pool_size);
-    // Connections of their own, so that changes of purses cannot take those of the charging.
-    balance_management::SharedBalances shared(conninfo, std::min<std::size_t>(db_pool_size, 8));
+    // Connections of their own, so that orders and purses cannot take those of the charging.
+    nf_config::PgPool order_pool(conninfo, std::min<std::size_t>(db_pool_size, 8));
+    balance_management::SharedBalances shared(order_pool);
     spdlog::info("balance-management: connected to PostgreSQL");
 
     auto meter = sbi_core::get_meter("balance-management");
@@ -406,7 +407,7 @@ int main() {
                      }));
 
     balance_management::add_shared_balance_routes(server, shared);
-    balance_management::OrderBalances orders(conninfo, std::min<std::size_t>(db_pool_size, 8));
+    balance_management::OrderBalances orders(order_pool);
     balance_management::add_order_balance_routes(server, orders);
 
     // ADR-1002: a purse ends by itself, and its rest goes back.
