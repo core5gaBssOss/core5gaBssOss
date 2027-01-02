@@ -42,6 +42,8 @@ CREATE TABLE amf.setting (
     nef_base_url text NOT NULL,
     uas_set boolean NOT NULL DEFAULT false,
     aiot_max_sessions bigint NOT NULL,
+    broadcast_first_answer_ms bigint NOT NULL,
+    broadcast_max_sessions bigint NOT NULL,
     ucmf_base_url text NOT NULL,
     radio_capability_ids_set boolean NOT NULL DEFAULT false,
     radio_capability_ids_enabled boolean,

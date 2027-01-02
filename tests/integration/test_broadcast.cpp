@@ -404,8 +404,11 @@ TEST_F(Broadcast, ASilentStationDoesNotStopTheOthers) {
     EXPECT_TRUE(told({"STARTED"})) << "after broadcast_response_seconds";
     silent.now(Station::Does::Say_yes);
     EXPECT_EQ(silent.hear(1).procedure, bc::kSetup) << "it is asked again";
+    std::this_thread::sleep_for(3s); // the second request can have come before its change of mind
+    const auto asked = silent.heard().size();
+    EXPECT_LE(asked, 3U);
     std::this_thread::sleep_for(3s);
-    EXPECT_EQ(silent.heard().size(), 2U) << "and then no more";
+    EXPECT_EQ(silent.heard().size(), asked) << "and then no more";
     EXPECT_EQ(first.heard().size(), 1U);
 }
 

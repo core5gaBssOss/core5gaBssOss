@@ -28,6 +28,9 @@ enum class Cause : std::uint8_t {
     SessionContextNotFound = 65,
     MandatoryIeMissing = 66,
     NoEstablishedAssociation = 72,
+    NoResourcesAvailable = 75,
+    // "PFCP session restoration failure due to requested resource not available" (ADR-1097)
+    RestorationFailure = 86,
 };
 
 std::vector<std::uint8_t> encode_cause(Cause cause);

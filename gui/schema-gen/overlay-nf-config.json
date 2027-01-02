@@ -4096,6 +4096,34 @@
     "maximum": 1000000,
     "title": "N19: most members of 5G VN groups at other UPFs (0: this UPF serves no groups)"
    }
+  },
+  "mbs": {
+   "source": "nfs/upf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Broadcast and multicast data (N4mb, N3mb, N6mb)",
+    "additionalProperties": false,
+    "properties": {
+     "max_sessions": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000,
+      "title": "Most sessions at a time (0: this UPF takes none)"
+     },
+     "first_ingress_port": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 65535,
+      "title": "First UDP port that the makers of the data send to, one for each session"
+     },
+     "max_base_stations": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "Most base stations of a session"
+     }
+    }
+   }
   }
  },
  "balance-management": {

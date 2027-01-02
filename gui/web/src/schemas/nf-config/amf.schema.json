@@ -582,6 +582,19 @@
       "title": "Most Ambient IoT sessions at a time",
       "x-parsed-by": "nfs/amf/src/main.cpp"
     },
+    "broadcast_first_answer_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 10000,
+      "title": "Longest wait for the first base station of a broadcast (ms)",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
+    "broadcast_max_sessions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most broadcast sessions at a time",
+      "x-parsed-by": "nfs/amf/src/main.cpp"
+    },
     "ucmf_base_url": {
       "type": "string",
       "pattern": "^https://.+$",
@@ -1159,6 +1172,8 @@
     "amf_region_id",
     "amf_set_id",
     "ausf_base_url",
+    "broadcast_first_answer_ms",
+    "broadcast_max_sessions",
     "eir_base_url",
     "metrics_bind_address",
     "nef_base_url",

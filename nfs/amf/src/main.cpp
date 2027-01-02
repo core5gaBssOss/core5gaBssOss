@@ -2607,9 +2607,13 @@ int main() {
         mbs_contexts_path + "/{mbsContextRef}/update",
         [&broadcasts, &mbs_context_update_counter, n2_part](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            const auto body =
-                parse_multipart_json_body<sbi_gen::ContextUpdateReqData_Namf_MBSBroadcast>(req,
-                                                                                           err);
+            using Changes = sbi_gen::ContextUpdateReqData_Namf_MBSBroadcast;
+            const auto type = req.headers.find("content-type");
+            // A change without N2 information is plain JSON (TS29518_Namf_MBSBroadcast.yaml).
+            const bool multipart = type != req.headers.end() &&
+                                   sbi_core::multipart::is_multipart_related(type->second);
+            const auto body = multipart ? parse_multipart_json_body<Changes>(req, err)
+                                        : sbi_core::http2::parse_json_body<Changes>(req, err);
             if (!body.has_value()) {
                 return err;
             }

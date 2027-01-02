@@ -104,6 +104,7 @@
 #include "datapath.hpp"
 #include "event_subscription_store.hpp"
 #include "li_poi.hpp"
+#include "mbs.hpp"
 #include "n6_config.hpp"
 #include "pfcp_core/common_ies.hpp"
 #include "pfcp_core/header.hpp"
@@ -744,22 +745,29 @@ std::vector<std::uint8_t> build_heartbeat_response_ies(std::time_t start_time) {
 // function is supported by the UP function" -- true now that Stage 3 (ADR-0042) actually allocates
 // F-TEIDs on CH request, so this must say so honestly rather than staying the all-zero
 // "no optional features" bitmask Stage 1 originally sent.
-std::vector<std::uint8_t> encode_up_function_features(bool vn_groups) {
+std::vector<std::uint8_t> encode_up_function_features(bool vn_groups, bool mbs) {
     constexpr std::uint8_t kFtupBit = 0x10; // octet 5, bit 5
     constexpr std::uint8_t kEmpuBit = 0x01; // octet 6, bit 1: sends End Markers (ADR-0882)
     constexpr std::uint8_t kPdiuBit = 0x02; // octet 6, bit 2: Traffic Endpoints (ADR-0883)
     constexpr std::uint8_t kGcomBit = 0x80; // octet 7, bit 8: 5G VN groups (ADR-0929)
+    constexpr std::size_t kMbschOctet = 9;  // octet 14, bit 1: counts MBS data (ADR-1097)
+    std::vector<std::uint8_t> out{kFtupBit, kEmpuBit | kPdiuBit};
     if (vn_groups) {
-        return {kFtupBit, kEmpuBit | kPdiuBit, kGcomBit};
+        out.push_back(kGcomBit);
     }
-    return {kFtupBit, kEmpuBit | kPdiuBit};
+    if (mbs) {
+        out.resize(kMbschOctet + 1);
+        out[kMbschOctet] = 0x01;
+    }
+    return out;
 }
 
 std::vector<std::uint8_t>
 build_association_setup_response_ies(std::time_t start_time,
                                      std::array<std::uint8_t, 4> node_ipv4,
                                      bool sessions_retained,
-                                     bool vn_groups) {
+                                     bool vn_groups,
+                                     bool mbs) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -772,7 +780,7 @@ build_association_setup_response_ies(std::time_t start_time,
                          pfcp_core::encode_recovery_time_stamp(start_time));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features(vn_groups));
+                         encode_up_function_features(vn_groups, mbs));
     if (sessions_retained) {
         pfcp_core::encode_ie(ies,
                              static_cast<std::uint16_t>(pfcp_core::IeType::PfcpAsRspFlags),
@@ -793,8 +801,8 @@ build_association_setup_response_ies(std::time_t start_time,
 // (RequestAccepted) -- this lab has no real per-feature negotiation state machine, same
 // disclosed simplification AssociationSetupResponse's own encode_up_function_features
 // already carries.
-std::vector<std::uint8_t>
-build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4, bool vn_groups) {
+std::vector<std::uint8_t> build_association_update_response_ies(
+    std::array<std::uint8_t, 4> node_ipv4, bool vn_groups, bool mbs) {
     std::vector<std::uint8_t> ies;
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
@@ -804,7 +812,7 @@ build_association_update_response_ies(std::array<std::uint8_t, 4> node_ipv4, boo
                          pfcp_core::encode_cause(pfcp_core::Cause::RequestAccepted));
     pfcp_core::encode_ie(ies,
                          static_cast<std::uint16_t>(pfcp_core::IeType::UpFunctionFeatures),
-                         encode_up_function_features(vn_groups));
+                         encode_up_function_features(vn_groups, mbs));
     return ies;
 }
 
@@ -2518,7 +2526,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
                         std::uint16_t pfcp_bind_port,
                         const std::string& pfcp_bind_address,
                         const sbi_core::Ipv4& node_ipv4,
-                        std::size_t vn_max_remote_members) {
+                        std::size_t vn_max_remote_members,
+                        upf::mbs::Sessions* mbs) {
     boost::asio::io_context ioc;
     // pfcp_bind_address (config/upf.json `pfcp_bind_address`, env UPF_PFCP_BIND_ADDRESS): the local
     // IPv4 PFCP listens on; 0.0.0.0 means every interface. An unparsable value is fatal at start.
@@ -2574,6 +2583,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
     VnGroupSessions vn_sessions; // ADR-0929
     auto& vn_table = datapath != nullptr ? datapath->vn_groups() : vn_sessions.without_datapath;
     vn_table.set_limit(vn_max_remote_members);
+    std::map<std::uint64_t, VnGroupSessions::Owner> mbs_sessions; // ADR-1097, by this UPF's SEID
     PfdStore pfd_store;
     std::set<boost::asio::ip::udp::endpoint> associations; // the CP functions (ADR-0873)
 
@@ -2632,7 +2642,7 @@ void run_pfcp_lifecycle(std::time_t start_time,
                                    static_cast<std::uint16_t>(
                                        pfcp_core::IeType::SessionRetentionInformation)) != nullptr;
             resp_ies = build_association_setup_response_ies(
-                start_time, kNodeIpv4, retain, vn_max_remote_members > 0);
+                start_time, kNodeIpv4, retain, vn_max_remote_members > 0, mbs != nullptr);
             if (retain) {
                 spdlog::info("upf: Sx Association Setup accepted from {}, its sessions are kept",
                              sender.address().to_string());
@@ -2648,6 +2658,9 @@ void run_pfcp_lifecycle(std::time_t start_time,
             if (!retain) { // ADR-0929
                 ended += std::erase_if(vn_sessions.by_seid, [&](const auto& session) {
                     return session.second.smf == sender && vn_table.remove_group(session.first);
+                });
+                ended += std::erase_if(mbs_sessions, [&](const auto& session) { // ADR-1097
+                    return session.second.smf == sender && mbs->remove(session.first).accepted;
                 });
             }
             for (const auto& [seid, teid] : seid_to_teid_store.all()) {
@@ -2666,7 +2679,44 @@ void run_pfcp_lifecycle(std::time_t start_time,
                          ended);
         } else if (header->message_type == pfcp_core::MessageType::SessionEstablishmentRequest) {
             n4_estab_req_counter->Add(1);
-            if (upf::vn::is_group_session(ie_bytes)) { // ADR-0929
+            if (upf::mbs::is_mbs_session(ie_bytes)) { // ADR-1097
+                const auto ies = pfcp_core::decode_ies(ie_bytes);
+                const auto* cp_ie =
+                    pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
+                const auto cp_f_seid =
+                    cp_ie != nullptr ? pfcp_core::decode_f_seid_ipv4(cp_ie->value) : std::nullopt;
+                if (!cp_f_seid.has_value()) {
+                    spdlog::warn("upf: broadcast session without a usable CP F-SEID, ignoring");
+                    continue;
+                }
+                resp_header.message_type = pfcp_core::MessageType::SessionEstablishmentResponse;
+                resp_header.has_seid = true;
+                resp_header.seid = cp_f_seid->seid;
+                pfcp_core::encode_ie(resp_ies,
+                                     static_cast<std::uint16_t>(pfcp_core::IeType::NodeId),
+                                     pfcp_core::encode_node_id_ipv4(kNodeIpv4));
+                const std::uint64_t seid = next_seid++;
+                if (mbs == nullptr) {
+                    pfcp_core::encode_ie(
+                        resp_ies,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                        pfcp_core::encode_cause(pfcp_core::Cause::NoResourcesAvailable));
+                } else if (!associations.contains(sender)) { // 6.2.6.1: first an association
+                    pfcp_core::encode_ie(
+                        resp_ies,
+                        static_cast<std::uint16_t>(pfcp_core::IeType::Cause),
+                        pfcp_core::encode_cause(pfcp_core::Cause::NoEstablishedAssociation));
+                } else {
+                    const auto answer = mbs->establish(seid, ie_bytes);
+                    resp_ies.insert(resp_ies.end(), answer.ies.begin(), answer.ies.end());
+                    if (answer.accepted) {
+                        mbs_sessions[seid] = {sender, cp_f_seid->seid};
+                        pfcp_core::encode_ie(resp_ies,
+                                             static_cast<std::uint16_t>(pfcp_core::IeType::FSeid),
+                                             pfcp_core::encode_f_seid_ipv4({seid, kNodeIpv4}));
+                    }
+                }
+            } else if (upf::vn::is_group_session(ie_bytes)) { // ADR-0929
                 const auto ies = pfcp_core::decode_ies(ie_bytes);
                 const auto* cp_ie =
                     pfcp_core::find_ie(*ies, static_cast<std::uint16_t>(pfcp_core::IeType::FSeid));
@@ -2741,6 +2791,21 @@ void run_pfcp_lifecycle(std::time_t start_time,
                     }
                 }
             }
+        } else if (const auto broadcast = mbs_sessions.find(header->seid);
+                   header->has_seid && broadcast != mbs_sessions.end() &&
+                   (header->message_type == pfcp_core::MessageType::SessionModificationRequest ||
+                    header->message_type == pfcp_core::MessageType::SessionDeletionRequest)) {
+            // ADR-1097: a multicast or broadcast session.
+            resp_header.has_seid = true;
+            resp_header.seid = broadcast->second.cp_seid;
+            if (header->message_type == pfcp_core::MessageType::SessionModificationRequest) {
+                resp_header.message_type = pfcp_core::MessageType::SessionModificationResponse;
+                resp_ies = mbs->modify(header->seid, ie_bytes).ies;
+            } else {
+                resp_header.message_type = pfcp_core::MessageType::SessionDeletionResponse;
+                resp_ies = mbs->remove(header->seid).ies;
+                mbs_sessions.erase(broadcast);
+            }
         } else if (const auto group = vn_sessions.by_seid.find(header->seid);
                    header->has_seid && group != vn_sessions.by_seid.end() &&
                    (header->message_type == pfcp_core::MessageType::SessionModificationRequest ||
@@ -2798,7 +2863,8 @@ void run_pfcp_lifecycle(std::time_t start_time,
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationUpdateRequest) {
             resp_header.message_type = pfcp_core::MessageType::AssociationUpdateResponse;
-            resp_ies = build_association_update_response_ies(kNodeIpv4, vn_max_remote_members > 0);
+            resp_ies = build_association_update_response_ies(
+                kNodeIpv4, vn_max_remote_members > 0, mbs != nullptr);
             spdlog::info("upf: Sx Association Update accepted from {}",
                          sender.address().to_string());
         } else if (header->message_type == pfcp_core::MessageType::AssociationReleaseRequest) {
@@ -3237,6 +3303,43 @@ int main() {
             dp));
     }
 
+    // ADR-1097: the data of multicast and broadcast sessions.
+    std::unique_ptr<upf::mbs::Sessions> mbs;
+    std::vector<opentelemetry::nostd::shared_ptr<opentelemetry::metrics::ObservableInstrument>>
+        mbs_instruments;
+    if (const auto settings = config.value("mbs", json::object());
+        settings.value("max_sessions", std::size_t{0}) > 0) {
+        mbs = std::make_unique<upf::mbs::Sessions>(upf::mbs::Settings{
+            .advertised = *advertised_ipv4,
+            .bind = n3_bind,
+            .first_port = settings.value("first_ingress_port", std::uint16_t{30000}),
+            .most = settings.at("max_sessions").get<std::size_t>(),
+            .most_stations = settings.value("max_base_stations", std::size_t{1024}),
+            .receive_buffer_octets = static_cast<int>(*n3_receive_buffer)});
+        auto meter = sbi_core::get_meter("upf");
+        const auto observe = [&]<auto Field>(const char* name, const char* description) {
+            auto counter = meter->CreateInt64ObservableCounter(name, description);
+            counter->AddCallback(
+                [](opentelemetry::metrics::ObserverResult result, void* state) {
+                    const auto counts = static_cast<upf::mbs::Sessions*>(state)->counts();
+                    if (auto one = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
+                            opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&result)) {
+                        (*one)->Observe(static_cast<std::int64_t>(counts.*Field));
+                    }
+                },
+                mbs.get());
+            mbs_instruments.push_back(std::move(counter));
+        };
+        using Counts = upf::mbs::Sessions::Counts;
+        observe.operator()<&Counts::octets_in>("upf_mbs_in_octets_total",
+                                               "Octets of broadcast data received");
+        observe.operator()<&Counts::octets_out>(
+            "upf_mbs_out_octets_total", "Octets of broadcast data sent, one for each base station");
+        observe.operator()<&Counts::dropped>(
+            "upf_mbs_dropped_packets_total",
+            "Packets of broadcast data without a rule or a base station, or over the rate");
+    }
+
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     const Serving serving{.slices = config.value("served_slices", json::array()),
                           .tais = config.value("served_tais", json::array()),
@@ -3291,7 +3394,8 @@ int main() {
         nf_config::require<std::uint16_t>(config, "pfcp_bind_port", "UPF_PFCP_BIND_PORT"),
         nf_config::require<std::string>(config, "pfcp_bind_address", "UPF_PFCP_BIND_ADDRESS"),
         *advertised_ipv4,
-        vn_max_remote_members); // blocks forever
+        vn_max_remote_members,
+        mbs.get()); // blocks forever
     sbi_server_thread.join();
     return 0;
 }

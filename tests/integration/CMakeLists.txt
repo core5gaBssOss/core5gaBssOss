@@ -1272,7 +1272,8 @@ find_package(nlohmann_json CONFIG REQUIRED) # ADR-0661: usage_exposure.cpp
 # ADR-0645: the userspace downlink's pure logic (downlink.cpp) is tested here too, same reasons.
 add_executable(upf_datapath_internal_tests test_upf_datapath_internal.cpp test_upf_downlink.cpp
     test_upf_usage_meter.cpp test_upf_uplink.cpp test_upf_measurements.cpp test_upf_sdf_classifier.cpp
-    test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp
+    test_upf_usage_exposure.cpp test_upf_rate_limiter.cpp test_upf_n6_config.cpp test_upf_mbs.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/upf/src/mbs.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/datapath.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/n6_config.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/downlink.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/uplink.cpp
     ${CMAKE_SOURCE_DIR}/nfs/upf/src/n9.cpp ${CMAKE_SOURCE_DIR}/nfs/upf/src/vn.cpp

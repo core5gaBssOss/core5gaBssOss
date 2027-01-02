@@ -705,7 +705,7 @@
         },
         "rating_groups": {
           "type": "object",
-          "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot)",
+          "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot; 3gpp-mbs-session:NOTIFICATION for its notifications alone)",
           "additionalProperties": {
             "type": "integer",
             "minimum": 1,

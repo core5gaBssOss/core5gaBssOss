@@ -129,6 +129,20 @@ enum class IeType : std::uint16_t {
     TrafficEndpointId = 131,         // 8.2.92, one octet
     PdnType = 113,                   // 8.2.79, one octet
     InterfaceType3gpp = 160,         // 8.2.118, one octet
+    // ADR-1097, TS 29.244 V19.6.0: multicast and broadcast sessions over N4mb (mbs_ies.hpp).
+    QueryUrr = 77,                          // Table 7.5.4.10-1
+    IpMulticastAddressingInfo = 188,        // Table 7.5.2.2-4
+    IpMulticastAddress = 191,               // 8.2.137
+    SourceIpAddress = 192,                  // 8.2.138
+    QerControlIndications = 251,            // 8.2.174
+    MbsSessionN4mbControlInformation = 300, // Table 7.5.2.1-4
+    AddMbsUnicastParameters = 302,          // Table 7.5.2.3-6
+    RemoveMbsUnicastParameters = 304,       // Table 7.5.4.3-4
+    MbsSessionIdentifier = 305,             // 8.2.206
+    MbsN4mbReqFlags = 307,                  // 8.2.208
+    LocalIngressTunnel = 308,               // 8.2.209
+    MbsUnicastParametersId = 309,           // 8.2.210
+    AreaSessionId = 314,                    // 8.2.213
 };
 
 struct Ie {

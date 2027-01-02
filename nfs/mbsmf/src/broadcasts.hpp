@@ -106,7 +106,12 @@ private:
     Settings settings_;
     // By TMGI: {"amfs": {id: {"at", "has", "done", "lost"}}, "nodes": as nodes()}.
     std::map<std::string, nlohmann::json> units_;
-    std::map<std::string, Time> next_; // try
+    struct Try {
+        nlohmann::json context; // what was wanted then
+        Time next;
+        Time since; // this context is wanted
+    };
+    std::map<std::string, Try> tries_;
     std::condition_variable_any woken_;
     bool awake_ = false;
 };

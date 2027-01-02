@@ -57,7 +57,7 @@ AKMA anchor. 22 settings.
 
 ## AMF
 
-Access and mobility. 58 settings.
+Access and mobility. 60 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -66,6 +66,8 @@ Access and mobility. 58 settings.
 | `slice_admission` | Slices a phone may use: those of its subscription, or all that are served | Behaviour | one of `subscription`, `all` | `"subscription"` |
 | `smf_selection` | How the SMF of a session is chosen: the configured one, or by slice and DNN | Behaviour | one of `configured`, `nrf` | `"configured"` |
 | `aiot_max_sessions` | Most Ambient IoT sessions at a time | Capacity and timers | whole number, 1 to any | `1000` |
+| `broadcast_first_answer_ms` | Longest wait for the first base station of a broadcast (ms) | Capacity and timers | whole number, 100 to 10000 | `3000` |
+| `broadcast_max_sessions` | Most broadcast sessions at a time | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `ngap_workers` | Messages of different UEs handled at the same time | Capacity and timers | whole number, 1 to 1024 | `64` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
@@ -307,12 +309,16 @@ Location management. 14 settings.
 
 ## MBSMF
 
-Broadcast and multicast sessions. 31 settings.
+Broadcast and multicast sessions. 36 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `default_five_qi` | 5QI of a broadcast without a quality | Behaviour | whole number, 1 to 254 | `9` |
+| `default_priority` | Priority of a broadcast without a quality (1 is the highest) | Behaviour | whole number, 1 to 15 | `15` |
 | `nid` | Network ID (NID) of a private network; empty: a public one | Behaviour | text | `""` |
 | `policy_control` | Who decides the quality of a session: the PCF, or this function by its own qualities | Behaviour | one of `pcf`, `own` | `"pcf"` |
+| `broadcast_response_seconds` | Time after which the AMF reports silent base stations (s) | Capacity and timers | whole number, 1 to any | `10` |
+| `broadcast_retry_seconds` | Time until an AMF or a base station is tried again (s) | Capacity and timers | whole number, 1 to any | `30` |
 | `max_sessions` | Most sessions at one time | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_subscription_seconds` | Longest time of a subscription, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
 | `max_subscriptions` | Most subscriptions to news of sessions | Capacity and timers | whole number, 1 to any | `1000` |
@@ -337,6 +343,7 @@ Broadcast and multicast sessions. 31 settings.
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7862` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `default_snssai` | Network slice of a broadcast that names none | its own entry in the menu | group | `{"sst": 1, "sd": "000001"}` |
 | `frequency_selection_areas` | Frequency selection areas (FSA) of broadcast sessions, one row for each tracking area | its own entry in the menu | list | `[]` |
 | `mbs_qualities` | Qualities of broadcast and multicast services | its own entry in the menu | list | see the screen |
 | `service_areas` | Tracking areas that it serves; empty: all of the network | its own entry in the menu | list | `[]` |

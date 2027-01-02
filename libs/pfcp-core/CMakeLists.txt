@@ -14,6 +14,7 @@ add_library(pfcp_core STATIC
     src/pfd_ies.cpp
     src/sdf_filter.cpp
     src/gtpu.cpp
+    src/mbs_ies.cpp
     src/pfcp_json.cpp
     src/pfcp_names.cpp
 )

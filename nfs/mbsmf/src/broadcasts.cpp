@@ -152,7 +152,7 @@ void Broadcasts::set(Settings settings) {
     {
         const std::lock_guard lock(mutex_);
         settings_ = std::move(settings);
-        next_.clear();
+        tries_.clear();
     }
     wake();
 }
@@ -195,7 +195,14 @@ std::map<std::string, Broadcasts::Wanted> Broadcasts::wanted(Time now) const {
         std::set<std::string> frequency_areas;
     };
     std::map<std::string, Making> making;
-    for (const auto& [ref, kept] : sessions_.all()) {
+    // By area number, so that a new area does not number the flows on the air anew.
+    const auto sessions = sessions_.all();
+    std::multimap<int, std::pair<std::string, json>> ordered;
+    for (const auto& [ref, kept] : sessions) {
+        ordered.emplace(kept.value("areaSessionId", 0), std::pair{ref, kept});
+    }
+    for (const auto& [number, entry] : ordered) {
+        const auto& [ref, kept] = entry;
         const auto& session = kept.at("session");
         if (session.at("serviceType") != "BROADCAST") {
             continue;
@@ -317,16 +324,14 @@ void Broadcasts::step(Time now) {
             }
         }
         for (const auto& [unit, one] : all) {
-            const auto at = next_.find(unit);
-            const auto state = units_.find(unit);
-            const bool changed =
-                state == units_.end() ||
-                std::ranges::any_of(state->second.at("amfs").items(), [&](const auto& amf) {
-                    return amf.value().at("has") != one.context;
-                });
-            if (changed || at == next_.end() || at->second <= now) {
+            const auto last = tries_.find(unit);
+            if (last == tries_.end() || last->second.context != one.context ||
+                last->second.next <= now) {
                 due.push_back(unit);
-                next_[unit] = now + settings_.retry;
+                const bool same = last != tries_.end() && last->second.context == one.context;
+                tries_[unit] = {.context = one.context,
+                                .next = now + settings_.retry,
+                                .since = same ? last->second.since : now};
             }
         }
     }
@@ -343,14 +348,11 @@ void Broadcasts::step(Time now) {
         }
         const std::lock_guard lock(mutex_);
         units_.erase(unit);
-        next_.erase(unit);
+        tries_.erase(unit);
         kept_.remove(unit);
         spdlog::info("mbsmf: broadcast {} ended at {} AMFs", unit, at.size());
     }
-    if (due.empty()) {
-        return;
-    }
-    const auto found = amfs();
+    const auto found = due.empty() ? std::nullopt : amfs();
     for (const auto& unit : due) {
         const auto& one = all.at(unit);
         {
@@ -385,10 +387,20 @@ void Broadcasts::step(Time now) {
                 change(unit, one, amf);
             }
         }
-        tell(unit, one.refs, now);
     }
-    // What the AMFs have told since.
+    // Also what the AMFs have told since.
     for (const auto& [unit, one] : all) {
+        {
+            // A report of an AMF can be lost: its time is over then.
+            const std::lock_guard lock(mutex_);
+            const auto last = tries_.find(unit);
+            if (last != tries_.end() &&
+                now - last->second.since > settings_.response + std::chrono::seconds(5)) {
+                for (auto& state : units_.at(unit).at("amfs")) {
+                    state["done"] = true;
+                }
+            }
+        }
         tell(unit, one.refs, now);
     }
 }
@@ -454,8 +466,10 @@ void Broadcasts::change(const std::string& unit, const Wanted& wanted, const std
         }
         before = state.at(amf);
         state[amf]["has"] = wanted.context;
-        state[amf]["done"] = false;
         state[amf]["lost"] = json::array();
+        if (before.at("has") != wanted.context) {
+            state[amf]["done"] = false;
+        }
         response = settings_.response;
     }
     const bool other = before.at("has") != wanted.context;
@@ -478,12 +492,13 @@ void Broadcasts::change(const std::string& unit, const Wanted& wanted, const std
         }
         if (status == 404) { // it has lost the session: started again in the next round
             forget(state, amf);
-            next_.erase(unit);
+            tries_.erase(unit);
             awake_ = true;
         } else if (status != 200 && status != 204) {
             spdlog::warn(
                 "mbsmf: AMF {} did not change broadcast {} (status={})", amf, unit, status);
-            state["amfs"][amf]["has"] = json::object(); // tried again
+            state["amfs"][amf]["has"] = before.at("has"); // tried again
+            state["amfs"][amf]["done"] = before.at("done");
         } else if (status == 200) {
             const auto type = resp->headers.find("content-type");
             if (const auto answer =

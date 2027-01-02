@@ -425,7 +425,12 @@ def main():
         check('two qualities with one name are stored', slices('mbsmf', 2, 'mbs_qualities', [cinema, cinema]) == 200)
         until('and refused by the MB-SMF', lambda: ['mbs_qualities'] in [i[2] for i in running('mbsmf')], 15)
         check('the good one is stored again', slices('mbsmf', 3, 'mbs_qualities', [cinema]) == 200)
-        check('a lifetime that is none is stored', slices('mbsmf', 4, 'tmgi_lifetime_seconds', -5) == 200)
+        # ADR-1096: a broadcast without a quality can have no guaranteed rate.
+        check('a default quality with a guaranteed rate is stored', slices('mbsmf', 4, 'default_five_qi', 1) == 200)
+        until('and refused by the MB-SMF', lambda: ['default_five_qi'] in [i[2] for i in running('mbsmf')], 15)
+        check('another one is stored', slices('mbsmf', 5, 'default_five_qi', 7) == 200)
+        until('and taken', lambda: [i[2] for i in running('mbsmf')] == [[]], 15)
+        check('a lifetime that is none is stored', slices('mbsmf', 6, 'tmgi_lifetime_seconds', -5) == 200)
         until('and refused by the MB-SMF', lambda: [i[2] for i in running('mbsmf')] != [[]], 15)
 
         # ADR-1093: functions that phones and other networks talk to. Each takes a good change, and refuses a bad one.

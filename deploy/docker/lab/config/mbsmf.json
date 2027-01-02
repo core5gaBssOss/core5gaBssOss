@@ -71,6 +71,14 @@
   ],
   "mbs_session_max_mbit_per_s": 50,
   "frequency_selection_areas": [],
+  "default_snssai": {
+    "sst": 1,
+    "sd": "000001"
+  },
+  "default_five_qi": 9,
+  "default_priority": 15,
+  "broadcast_response_seconds": 10,
+  "broadcast_retry_seconds": 30,
   "max_sessions": 1000,
   "max_subscriptions": 1000,
   "max_subscription_seconds": 86400,
