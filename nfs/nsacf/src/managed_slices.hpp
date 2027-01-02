@@ -27,6 +27,8 @@ public:
     // All of them. A slice that stays keeps what was admitted to it; a missing one is not known
     // here any more.
     mns::Result<void> set(const nlohmann::json& list);
+    // The setting `slices`, in the same way (ADR-1087). Else why it cannot be.
+    tl::expected<void, std::string> set_configured(const nlohmann::json& slices);
 
 private:
     SliceAdmissionStore& store_;

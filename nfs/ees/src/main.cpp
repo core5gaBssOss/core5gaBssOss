@@ -81,6 +81,7 @@
 #include "identities.hpp"
 #include "influences.hpp"
 #include "load_reports.hpp"
+#include "mns_core/live.hpp"
 #include "moves.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
@@ -259,14 +260,14 @@ int main() {
     const auto watch_longest =
         std::chrono::seconds(nf_config::require<int>(config, "subscription_max_lifetime_seconds"));
     // Which API callers may register servers of a provider. Empty: not checked.
-    const auto providers =
-        nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
-    const auto location_providers =
-        nf_config::require<std::set<std::string>>(config, "location_providers");
-    const auto client_info_providers =
-        nf_config::require<std::set<std::string>>(config, "client_info_providers");
-    const auto influence_providers =
-        nf_config::require<std::set<std::string>>(config, "influence_providers");
+    mns::Live providers(
+        nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers"));
+    mns::Live location_providers(
+        nf_config::require<std::set<std::string>>(config, "location_providers"));
+    mns::Live client_info_providers(
+        nf_config::require<std::set<std::string>>(config, "client_info_providers"));
+    mns::Live influence_providers(
+        nf_config::require<std::set<std::string>>(config, "influence_providers"));
     const auto most_influenced =
         nf_config::require<std::size_t>(config, "max_influenced_phones"); // in one request
     auto charging_settings = ees::parse_charging(nf_config::require<json>(config, "edge_charging"));
@@ -298,7 +299,7 @@ int main() {
         return 1;
     }
     // Who may hear how many phones and applications are here. Empty: everybody with a token.
-    const auto load_consumers = nf_config::require<std::set<std::string>>(config, "load_consumers");
+    mns::Live load_consumers(nf_config::require<std::set<std::string>>(config, "load_consumers"));
     auto peers = ees::parse_peers(nf_config::require<json>(config, "peer_ees"));
     if (!peers.has_value()) {
         spdlog::critical("ees: the setting peer_ees cannot be used: {}", peers.error());
@@ -475,11 +476,12 @@ int main() {
         return asked.has_value() ? std::min(*asked, latest) : latest;
     };
     const auto allowed = [&](const Request& req, const json& profile) {
-        if (providers.empty()) {
+        const auto known = providers.now();
+        if (known->empty()) {
             return true;
         }
-        const auto provider = providers.find(profile.value("provId", ""));
-        return provider != providers.end() && provider->second.contains(req.token_sub);
+        const auto provider = known->find(profile.value("provId", ""));
+        return provider != known->end() && provider->second.contains(req.token_sub);
     };
     // A new content of a registration: checks it and stores it.
     const auto update = [&](const Request& req, Registration registration, const json& wanted) {
@@ -652,7 +654,7 @@ int main() {
         std::optional<Registration> out;
         for (auto& one : registrations->all()) {
             if (one.owner == owner && one.profile.at("easId") == eas_id &&
-                client_info_providers.contains(one.profile.value("provId", ""))) {
+                client_info_providers.now()->contains(one.profile.value("provId", ""))) {
                 out = std::move(one);
             }
         }
@@ -2116,7 +2118,7 @@ int main() {
     const auto may_influence = [&](const std::string& owner, const std::string& eas_id) {
         std::optional<Registration> out;
         for (auto& one : server_of(owner, eas_id)) {
-            if (influence_providers.contains(one.profile.value("provId", ""))) {
+            if (influence_providers.now()->contains(one.profile.value("provId", ""))) {
                 out = std::move(one);
             }
         }
@@ -2308,7 +2310,7 @@ int main() {
         std::optional<Registration> out;
         for (auto& one : registrations->all()) {
             if (one.owner == owner && (eas_id.empty() || one.profile.at("easId") == eas_id) &&
-                location_providers.contains(one.profile.value("provId", ""))) {
+                location_providers.now()->contains(one.profile.value("provId", ""))) {
                 out = std::move(one);
             }
         }
@@ -2864,7 +2866,7 @@ int main() {
     const auto load_representation = [](const json& kept) { return kept.at("content"); };
     const auto check_load = [&](const Request& req,
                                 const json& wanted) -> tl::expected<json, Response> {
-        if (!load_consumers.empty() && !load_consumers.contains(req.token_sub)) {
+        if (const auto may = load_consumers.now(); !may->empty() && !may->contains(req.token_sub)) {
             return tl::make_unexpected(not_theirs("the caller may not hear the load"));
         }
         if (const auto error = ees::load_subscription_error(wanted)) {
@@ -3161,6 +3163,30 @@ int main() {
     if (capif_exposer) {
         capif_exposer->start(server);
     }
+    // ADR-1087: who may do what, from the next request on. All lists or none.
+    const auto live_lists = nf_config::on_change(
+        {"providers",
+         "location_providers",
+         "client_info_providers",
+         "influence_providers",
+         "load_consumers"},
+        [&](const json& settings) {
+            auto providers_now =
+                settings.at("providers").get<std::map<std::string, std::set<std::string>>>();
+            auto location_providers_now =
+                settings.at("location_providers").get<std::set<std::string>>();
+            auto client_info_providers_now =
+                settings.at("client_info_providers").get<std::set<std::string>>();
+            auto influence_providers_now =
+                settings.at("influence_providers").get<std::set<std::string>>();
+            auto load_consumers_now = settings.at("load_consumers").get<std::set<std::string>>();
+            providers.set(std::move(providers_now));
+            location_providers.set(std::move(location_providers_now));
+            client_info_providers.set(std::move(client_info_providers_now));
+            influence_providers.set(std::move(influence_providers_now));
+            load_consumers.set(std::move(load_consumers_now));
+            spdlog::info("ees: the lists of who may do what are new");
+        });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);

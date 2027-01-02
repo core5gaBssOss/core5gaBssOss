@@ -44,6 +44,10 @@ setting "$fe" enable_fqdn_mode true
 setting "$fe" priority_networks "$address/32"
 sed -i '/^ *\(force_olap_table_replication_num\|disable_balance\) *=/d' "$fe"
 setting "$be" priority_networks "$address/32"
+# Copies are made again in minutes, not hours: 400 days make 14,000 small parts.
+setting "$fe" schedule_slot_num_per_hdd_path 16
+setting "$fe" schedule_slot_num_per_ssd_path 16
+setting "$be" clone_worker_count 8
 setting "$be" mem_limit "${BE_MEMORY:-40%}"
 
 fe_pid='' be_pid=''

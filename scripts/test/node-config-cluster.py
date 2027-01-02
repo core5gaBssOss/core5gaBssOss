@@ -33,6 +33,8 @@ PCF_PORT = 23797
 SMF_PORT = 23880
 NSSF_PORT = 23882
 AMF_PORT = 23884
+NSACF_PORT = 23886
+ADAES_PORT = 23888
 passed = failed = 0
 
 
@@ -350,9 +352,46 @@ def main():
         until('and has taken it', lambda: running('amf') == [(1, [], [])], 15)
         check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
         until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
+        # ADR-1087: the limits of slices, and the lists of who may do what.
+        for name, own in (('nsacf', NSACF_PORT), ('adaes', ADAES_PORT)):
+            config = json.loads((SOURCE / f'config/{name}.json').read_text())
+            config |= {'port': own, 'metrics_bind_address': f'127.0.0.1:{own + 1}', 'sbi_bind_address': '127.0.0.1',
+                       'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                       'oauth2_required': False, 'node_config_base_url': f'https://127.0.0.1:{b}',
+                       'node_config_certs_dir': str(CERTS)}
+            if name == 'adaes':
+                config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'config-test', 'consumers': []}
+            (work / f'{name}.json').write_text(json.dumps(config))
+            program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
+
+        def answer(url, body):
+            out = subprocess.run(['curl', '-s', '-m', '5', '--http2', '--cacert', CERTS / 'ca/ca.crt', '--cert',
+                                  CERTS / 'amf/cert.pem', '--key', CERTS / 'amf/key.pem', '-w', '\n%{http_code}', '-H',
+                                  'content-type: application/json', '-d', json.dumps(body), url],
+                                 capture_output=True, text=True).stdout.rpartition('\n')
+            return out[2], out[0]
+
+        def phones_of(sst):
+            code, text = answer(f'https://127.0.0.1:{NSACF_PORT}/nnsacf-nsac/v1/slices/roaming-quotas/query',
+                                {'snssai': {'sst': sst}, 'plmnId': {'mcc': '999', 'mnc': '70'}, 'quotaType': 'MAX_UE_NUM'})
+            return json.loads(text)['maxUesNumber'] if code == '200' else code
+        until('the NSACF runs', lambda: running('nsacf') and phones_of(2) == 10, 30)
+        check('slice 2 is for 11 phones, slice 9 is new', slices('nsacf', 0, 'slices', [
+            {'sst': 2, 'max_ues': 11, 'max_pdus': 20}, {'sst': 9, 'max_ues': 3, 'max_pdus': 4}]) == 200)
+        until('both count without a restart', lambda: (phones_of(2), phones_of(9)) == (11, 3), 15)
+        check('a limit that is none is stored', slices('nsacf', 1, 'slices', [{'sst': 2, 'max_ues': -1, 'max_pdus': 1}]) == 200)
+        until('and refused by the NSACF', lambda: [i[2] for i in running('nsacf')] == [['slices']], 15)
+        check('which keeps the one before', (phones_of(2), phones_of(9)) == (11, 3))
+
+        def may_ask():
+            return answer(f'https://127.0.0.1:{ADAES_PORT}/ss-adae-el/v1/edge-load', {})[0] != '403'
+        until('the ADAES runs and answers everybody', lambda: running('adaes') and may_ask(), 30)
+        check('only one may ask now', slices('adaes', 0, 'consumers', ['somebody-else']) == 200)
+        until('and the others are refused without a restart', lambda: not may_ask(), 15)
+
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'amf,eir,nrf,nssf,pcf,sepp,smf', 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,eir,nrf,nsacf,nssf,pcf,sepp,smf', 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

@@ -7,5 +7,5 @@ target_link_libraries(adaes_core
     PUBLIC sbi_core sbi_generated nf_config ue_tracking redis++::redis++_static)
 
 add_executable(adaes src/main.cpp)
-target_link_libraries(adaes PRIVATE adaes_core capif_aef)
+target_link_libraries(adaes PRIVATE adaes_core mns_core capif_aef)
 target_compile_definitions(adaes PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs" CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")

@@ -571,8 +571,8 @@ int main() {
     nsacf::EacModeStore eac;
 
     // Local policy, not a 3GPP field -- see this file's own header disclosure.
-    const auto eac_activation_percent =
-        nf_config::require<std::int64_t>(config, "eac_activation_percent");
+    std::atomic eac_activation_percent{
+        nf_config::require<std::int64_t>(config, "eac_activation_percent")};
 
     // Notifications are sent on the server's own threads (a route handler delivers the reports its
     // own admission decision triggered), so this client is shared and must outlive them.
@@ -1084,6 +1084,21 @@ int main() {
         [&managed_slices] { return json{{"nsacfInfoSnssai", managed_slices.list()}}; },
         [&managed_slices](const json& attributes) {
             return managed_slices.set(attributes.at("nsacfInfoSnssai"));
+        });
+    // ADR-1087: the limits of the slices, as a slice manager sets them. What is admitted stays.
+    const auto live_slices = nf_config::on_change({"slices"}, [&](const json& settings) {
+        if (const auto taken = managed_slices.set_configured(settings.at("slices"));
+            !taken.has_value()) {
+            throw std::runtime_error("slices: " + taken.error());
+        }
+    });
+    const auto live_early =
+        nf_config::on_change({"eac_activation_percent"}, [&](const json& settings) {
+            const auto percent = settings.at("eac_activation_percent").get<std::int64_t>();
+            if (percent < 0 || percent > 100) {
+                throw std::runtime_error("eac_activation_percent: 0 to 100");
+            }
+            eac_activation_percent = percent;
         });
     if (!management.managers.empty()) {
         mns::add_prov_routes(server,

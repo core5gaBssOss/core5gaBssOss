@@ -36,6 +36,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **A full edge site sheds load:** a new function, the analytics server `nfs/adaes`, tells how loaded edge sites and their
   applications are. The operator sets a limit, and above it some applications move to the next site
   ([ADR-1078](docs/decisions/ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md)).
+- **A permission that is taken away ends at once:** the limits of slices and the lists of which providers may do what are taken
+  by the running functions ([ADR-1087](docs/decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md)).
 - **How long will this file take?** The analytics function tells how long a given volume takes to or from which phones
   ([ADR-1086](docs/decisions/ADR-1086-nwdaf-e2e-data-vol-trans-time-how-long-a-volume-takes-to-or.md)).
 - An application server can subscribe to the data rates of its phones, the load of its slice over the

@@ -57,6 +57,7 @@
 #include "TS29558_Eecs_ECSServiceProvisioning.hpp"
 #include "TS29558_Eecs_EESRegistration_grp.hpp"
 #include "capif_aef/exposer.hpp"
+#include "mns_core/live.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "overload.hpp"
@@ -288,9 +289,9 @@ int main() {
     const auto valid =
         std::chrono::seconds(nf_config::require<int>(config, "answer_lifetime_seconds"));
     // Which callers may register servers of a provider, and which may ask. Empty: not checked.
-    const auto providers =
-        nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers");
-    const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
+    mns::Live providers(
+        nf_config::require<std::map<std::string, std::set<std::string>>>(config, "providers"));
+    mns::Live consumers(nf_config::require<std::set<std::string>>(config, "consumers"));
     const auto edns = ecs::parse_edns(nf_config::require<json>(config, "edge_data_networks"));
     auto partners = ecs::parse_partners(nf_config::require<json>(config, "partners")); // ADR-1045
     if (!partners.has_value()) {
@@ -431,9 +432,9 @@ int main() {
         if (const auto error = ecs::profile_error(profile)) {
             return tl::make_unexpected(wrong(*error, "MANDATORY_IE_INCORRECT", "/eesProf"));
         }
-        if (!providers.empty()) {
-            const auto provider = providers.find(profile.value("provId", ""));
-            if (provider == providers.end() || !provider->second.contains(req.token_sub)) {
+        if (const auto known = providers.now(); !known->empty()) {
+            const auto provider = known->find(profile.value("provId", ""));
+            if (provider == known->end() || !provider->second.contains(req.token_sub)) {
                 return tl::make_unexpected(forbidden("the caller may not act for this provider"));
             }
         }
@@ -553,7 +554,8 @@ int main() {
 
     // Eecs_ServiceProvisioning, TS 24.558 7.2.
     const auto may_ask = [&](const Request& req) {
-        return consumers.empty() || consumers.contains(req.token_sub);
+        const auto may = consumers.now();
+        return may->empty() || may->contains(req.token_sub);
     };
     const auto refusal = [](const json& body) -> std::optional<Response> {
         if (const auto name = ecs::not_supported(body)) {
@@ -1216,6 +1218,16 @@ int main() {
     if (capif_exposer) {
         capif_exposer->start(server);
     }
+    // ADR-1087: who may do what, from the next request on. All lists or none.
+    const auto live_lists =
+        nf_config::on_change({"providers", "consumers"}, [&](const json& settings) {
+            auto providers_now =
+                settings.at("providers").get<std::map<std::string, std::set<std::string>>>();
+            auto consumers_now = settings.at("consumers").get<std::set<std::string>>();
+            providers.set(std::move(providers_now));
+            consumers.set(std::move(consumers_now));
+            spdlog::info("ecs: the lists of who may do what are new");
+        });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);

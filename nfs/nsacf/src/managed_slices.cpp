@@ -104,7 +104,7 @@ mns::Result<void> ManagedSlices::set(const json& list) {
         if (!wanted.contains(key)) {
             store_.remove(key);
             set_.erase(key);
-            spdlog::info("nsacf: a manager took slice {} away", key);
+            spdlog::info("nsacf: slice {} is taken away", key);
         }
     }
     for (const auto& [key, one] : wanted) {
@@ -116,11 +116,32 @@ mns::Result<void> ManagedSlices::set(const json& list) {
             }
         } else if (now != std::pair(one.ues, one.pdus)) {
             store_.configure(key, one.ues, one.pdus);
-            spdlog::info("nsacf: a manager set slice {} to {} UE(s) and {} PDU session(s)",
+            spdlog::info("nsacf: slice {} admits at most {} UE(s) and {} PDU session(s) now",
                          key,
                          one.ues,
                          one.pdus);
         }
+    }
+    return {};
+}
+
+tl::expected<void, std::string> ManagedSlices::set_configured(const json& slices) {
+    json list = json::array();
+    try {
+        for (const auto& slice : slices) {
+            const auto sd = slice.contains("sd") && !slice.at("sd").is_null()
+                                ? std::optional(slice.at("sd").get<std::string>())
+                                : std::nullopt;
+            list.push_back(entry_of(plmn_id_,
+                                    slice_key(slice.at("sst").get<std::int64_t>(), sd),
+                                    slice.at("max_ues").get<std::int64_t>(),
+                                    slice.at("max_pdus").get<std::int64_t>()));
+        }
+    } catch (const json::exception& e) {
+        return tl::make_unexpected(std::string(e.what()));
+    }
+    if (const auto taken = set(list); !taken.has_value()) {
+        return tl::make_unexpected(taken.error().title);
     }
     return {};
 }

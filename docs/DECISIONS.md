@@ -979,6 +979,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1084](decisions/ADR-1084-an-order-reaches-customers-and-balances-through-their-owners.md) An order reaches customers and balances through their owners
 - [1085](decisions/ADR-1085-the-records-database-runs-on-three-servers-and-survives-one.md) The records database runs on three servers and survives one
 - [1086](decisions/ADR-1086-nwdaf-e2e-data-vol-trans-time-how-long-a-volume-takes-to-or.md) NWDAF E2E_DATA_VOL_TRANS_TIME: how long a volume takes to or from a phone
+- [1087](decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md) Limits of slices and lists of who may do what follow the settings
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

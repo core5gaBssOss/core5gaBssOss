@@ -64,6 +64,7 @@
 #include "core_data.hpp"
 #include "edge_load.hpp"
 #include "groups.hpp"
+#include "mns_core/live.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "reporting.hpp"
@@ -168,10 +169,9 @@ int main() {
     const auto window =
         std::chrono::seconds(nf_config::require<int>(config, "statistics_window_seconds"));
     // Who may ask. Empty: everybody with a token.
-    const auto consumers = nf_config::require<std::set<std::string>>(config, "consumers");
+    mns::Live consumers(nf_config::require<std::set<std::string>>(config, "consumers"));
     // Who may ask which phones travel together. Empty: nobody.
-    const auto group_consumers =
-        nf_config::require<std::set<std::string>>(config, "group_consumers");
+    mns::Live group_consumers(nf_config::require<std::set<std::string>>(config, "group_consumers"));
     auto sites = adaes::parse_sites(nf_config::require<json>(config, "edge_sites"));
     if (!sites.has_value() || most < 1 || longest.count() < 1 || period.count() < 1 ||
         window < period) {
@@ -403,7 +403,8 @@ int main() {
         });
     };
     const auto may_ask = [&](const Request& req) {
-        return consumers.empty() || consumers.contains(req.token_sub);
+        const auto may = consumers.now();
+        return may->empty() || may->contains(req.token_sub);
     };
 
     // SS_ADAE_EdgeLoadAnalytics, TS 29.549 7.10.7.
@@ -476,7 +477,7 @@ int main() {
 
     // SS_ADAE_LocationRelatedUeGroupAnalytics, with PUT and PATCH besides.
     const auto group_member = [&](const Request& req) {
-        return group_consumers.contains(req.token_sub);
+        return group_consumers.now()->contains(req.token_sub);
     };
     const auto refuse_group = [] {
         return forbidden("the operator does not let the caller ask who travels together");
@@ -631,6 +632,15 @@ int main() {
     if (capif_exposer) {
         capif_exposer->start(server);
     }
+    // ADR-1087: who may do what, from the next request on. All lists or none.
+    const auto live_lists =
+        nf_config::on_change({"consumers", "group_consumers"}, [&](const json& settings) {
+            auto consumers_now = settings.at("consumers").get<std::set<std::string>>();
+            auto group_consumers_now = settings.at("group_consumers").get<std::set<std::string>>();
+            consumers.set(std::move(consumers_now));
+            group_consumers.set(std::move(group_consumers_now));
+            spdlog::info("adaes: the lists of who may do what are new");
+        });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);

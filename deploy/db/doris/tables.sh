@@ -73,10 +73,13 @@ if [ "$servers" -lt 3 ]; then
     done
 fi
 
+made_for=$(mktemp) # the SQL with as many copies as there are servers
+trap 'rm -f "$made_for"' EXIT
 for pair in chf_cdr:schema adrf_data:adrf-schema chf_features:features-schema; do
     sql -e "CREATE DATABASE IF NOT EXISTS ${pair%%:*}"
-    sql "${pair%%:*}" < "$files/${pair#*:}.doris.sql"
-    [ "$pair" != chf_cdr:schema ] || bash "$(dirname "$0")/migrate-cdr-key.sh" "$files/schema.doris.sql" \
+    sed "s/\"replication_num\" = \"3\"/\"replication_num\" = \"$copies\"/" "$files/${pair#*:}.doris.sql" > "$made_for"
+    sql "${pair%%:*}" < "$made_for"
+    [ "$pair" != chf_cdr:schema ] || bash "$(dirname "$0")/migrate-cdr-key.sh" "$made_for" \
         mariadb -h "$host" -P 9030 -u root --skip-ssl
 done
 
