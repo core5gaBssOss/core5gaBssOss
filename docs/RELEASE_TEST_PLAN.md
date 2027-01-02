@@ -142,6 +142,8 @@ Tried on 2026-12-30: 180 customers, 727 charges, 0 wrong, after the fault that t
 buys each, uses every included amount inside, to its last unit and beyond, and once more after the renewal (ADR-1006). In the load run each
 is bought 100 times: 16,800 customers. A package is for consumers or for enterprises, so it has 100 cases of its segment.
 
+**Transfer time of a volume** (from v0.6.0, ADR-1086): `NwdafTransferTime.*`, `NwdafTransferTimeE2e.*`, and on the test machine ask for 10 MB downlink in the area of both cells, with phones in each.
+
 **Orders that break off** (from v0.6.0, ADR-1084): `CustomerOrders.AnOrderThatBreaksOffLeavesMoneyAndProductTogether`, and on the test
 machine the customer or the balance management is stopped for a minute while customers buy; afterwards no purchase is open
 (`balance_mgmt.order_operation`), and each price stands for one product.

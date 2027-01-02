@@ -974,7 +974,9 @@
   "ADR-1081-every-picture-shows-its-version-in-the-centre-of-the-bottom.md",
   "ADR-1082-provisioning-asks-the-product-catalogue-what-a-product-is.md",
   "ADR-1083-purses-and-the-limits-of-a-company-belong-to-the-balance.md",
-  "ADR-1084-an-order-reaches-customers-and-balances-through-their-owners.md"
+  "ADR-1084-an-order-reaches-customers-and-balances-through-their-owners.md",
+  "ADR-1085-the-records-database-runs-on-three-servers-and-survives-one.md",
+  "ADR-1086-nwdaf-e2e-data-vol-trans-time-how-long-a-volume-takes-to-or.md"
  ],
  "split_commit": "0530e4f"
 }
