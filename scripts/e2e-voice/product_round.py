@@ -66,7 +66,7 @@ DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
 # config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR, STREAM = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
              PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery",
@@ -175,6 +175,7 @@ OFFERINGS = {
     "broadcast group": [p("request", GROUP_IDS, 100, "unit", 10.0)],
     "broadcast session": [p("request", BROADCASTS, 100, "unit", 50.0)],
     "broadcast on the air": [p("report", ON_AIR, 50, "unit", 50.0)],
+    "broadcast data": [p("data to all", STREAM, 1, "GB", 20.0)],
     "day pass, one price": [gb("data", 0.0)],
     "7-day pass, one price": [gb("data", 0.0)],
     "30-day pass, one price": [gb("data", 0.0)],
@@ -294,6 +295,27 @@ def nearby(units):
     return event("5G_DDNMF", NEARBY, units, {"proSeChargingInformation": {
         "proseFunctionality": "DIRECT_DISCOVERY", "directDiscoveryModel": "MODEL_A", "proseEventType": "MATCH_REPORT",
         "announcingUeHplmnIdentifier": rs.HOME}})
+
+
+def broadcast(octets):
+    """The data of a broadcast that an MB-SMF reports (TS 32.279), grant by grant. The provider pays, as the tenant."""
+    parts = [min(GRANT, octets - at) for at in range(0, octets, GRANT)]
+    if len(parts) == 1:
+        parts = [octets * 2 // 5, octets - octets * 2 // 5]
+
+    def body(supi, sequence, more=0):
+        used = [parts[0] // (more + 1)] * more
+        used += [parts[0] - sum(used), *parts[1:]]
+        usage = {"ratingGroup": STREAM}
+        if sequence <= len(used):
+            usage["requestedUnit"] = {}
+        if sequence > 1:
+            usage["usedUnitContainer"] = [{"localSequenceNumber": sequence, "downlinkVolume": used[sequence - 2]}]
+        return {"nfConsumerIdentification": {"nodeFunctionality": "MB_SMF"}, "invocationTimeStamp": now(),
+                "invocationSequenceNumber": sequence, "tenantIdentifier": supi, "multipleUnitUsage": [usage],
+                "mBSSessionChargingInformation": {"mBSServiceType": "BROADCAST", "mBSSessionID": {
+                    "tmgi": {"mbsServiceId": "00000A", "plmnId": rs.HOME}}}}
+    return ("session", STREAM, body, len(parts) + 1)
 
 
 def api_call(units, rating_group=API):
@@ -584,6 +606,8 @@ CASES += [(name, "broadcast session", api_call(n, BROADCASTS), 0.5 * n)
           for name, n in (("1 request", 1), ("10 requests", 10), ("all 100 requests", 100))]
 CASES += [(name, "broadcast on the air", api_call(n, ON_AIR), 1.0 * n)
           for name, n in (("1 report", 1), ("10 reports", 10), ("all 50 reports", 50))]
+CASES += [(name, "broadcast data", broadcast(n * MB), 0.02 * n)
+          for name, n in (("50 MB", 50), ("500 MB", 500), ("2 GB", 2000))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:), the
 # command or, for what has no price or no phone in the round, the test program (test:, in tests/integration) that test it. test_product_round.py fails in CI when a row has none.
@@ -656,6 +680,7 @@ README_PRODUCTS = {
     "Broadcast session": ["round:broadcast session", "test:Mbsmf.AnApplicationHasASessionWithAQuality", "test:MbsPolicy.GivesWhatTheOperatorOffers"],
     "Broadcast on the air": ["round:broadcast on the air", "test:Broadcast.StartsChangesAndEndsAtTheStationsOfItsArea",
                              "test:Broadcast.IsTriedAgainUntilAStationTakesIt"],
+    "Broadcast data": ["round:broadcast data", "test:Broadcast.TheProviderPaysForWhatWasSent", "test:Broadcast.TheDataGoesToEachStation"],
 }
 
 

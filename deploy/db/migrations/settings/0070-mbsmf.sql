@@ -38,6 +38,7 @@ CREATE TABLE mbsmf.setting (
     default_priority bigint,
     broadcast_response_seconds bigint,
     broadcast_retry_seconds bigint,
+    mbs_charging_set boolean NOT NULL DEFAULT false,
     mbs_user_plane_set boolean NOT NULL DEFAULT false,
     max_sessions bigint,
     max_subscriptions bigint,
@@ -173,6 +174,17 @@ CREATE TABLE mbsmf.frequency_selection_areas (
     mnc text NOT NULL,
     tac text NOT NULL,
     UNIQUE (parent_id, position)
+);
+CREATE TABLE mbsmf.mbs_charging (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mbsmf.setting(id) ON DELETE CASCADE,
+    enabled boolean,
+    chf_base_url text,
+    rating_group bigint,
+    default_payer text,
+    no_answer text CHECK (no_answer IN ('allow', 'reject')),
+    ask_at_percent bigint,
+    UNIQUE (parent_id)
 );
 CREATE TABLE mbsmf.mbs_user_plane (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

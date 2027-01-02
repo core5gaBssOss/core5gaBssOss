@@ -567,6 +567,45 @@
       "title": "Time until an AMF or a base station is tried again (s)",
       "x-parsed-by": "nfs/mbsmf/src/main.cpp"
     },
+    "mbs_charging": {
+      "type": "object",
+      "title": "Price of the data of broadcasts (CHF)",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "title": "Charge the provider of the content"
+        },
+        "chf_base_url": {
+          "type": "string",
+          "title": "Address of the CHF"
+        },
+        "rating_group": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Rating group of the data"
+        },
+        "default_payer": {
+          "type": "string",
+          "title": "Who pays for a session without an application identifier (empty: it is not charged)"
+        },
+        "no_answer": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "reject"
+          ],
+          "title": "A new session when the CHF does not answer"
+        },
+        "ask_at_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "title": "Ask for more when so much of the granted data is sent (%)"
+        }
+      },
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
     "mbs_user_plane": {
       "type": "object",
       "title": "Data of broadcasts: the UPF (N4mb)",

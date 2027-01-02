@@ -51,7 +51,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
 | v0.5.0 | 250, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
-| v0.6.0 | 274, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.6.0 | 277, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -99,7 +99,7 @@ The 107 cases above, and these 143:
 | day pass, one price | 2 |
 | company limits | 22 |
 | speed steps | 4 |
-| partner applications | 4 |
+| partner applications | 4 |; the data of a broadcast, paid by its provider (cases 275 to 277).
 | drone traffic management | 3 |
 | connected vehicle services | 3 |
 | team groups | 3 |
@@ -110,6 +110,7 @@ The 107 cases above, and these 143:
 | broadcast group | 3 |
 | broadcast session | 3 |
 | broadcast on the air | 3 |
+| broadcast data | 3 |
 | drone operator package | 10 |
 | vehicle fleet package | 12 |
 | warehouse package | 10 |

@@ -15,8 +15,10 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Its second part makes sessions with an area, a time and a quality that the PCF allows
   ([ADR-1095](docs/decisions/ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md)).
   Its third part starts, changes and ends broadcasts at the base stations through the AMF, and tells the application when
-  its programme is on the air. The stream itself is not sent yet
+  its programme is on the air
   ([ADR-1096](docs/decisions/ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md)).
+  Its fourth part brings the stream through the UPF to each base station, and the company that sends it pays for the data
+  ([ADR-1097](docs/decisions/ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its-provider.md)).
 - **Speed steps come when they should:** a session that uses nothing, such as an idle voice session, no longer slows a customer
   down early. Limits on money count as before ([ADR-1067](docs/decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md)).
 - **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with

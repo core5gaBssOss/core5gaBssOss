@@ -79,6 +79,14 @@
   "default_priority": 15,
   "broadcast_response_seconds": 10,
   "broadcast_retry_seconds": 30,
+  "mbs_charging": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "rating_group": 31,
+    "default_payer": "",
+    "no_answer": "reject",
+    "ask_at_percent": 80
+  },
   "mbs_user_plane": {
     "upf_address": "auto",
     "upf_pfcp_port": 8805,

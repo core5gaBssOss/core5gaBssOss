@@ -309,7 +309,7 @@ Location management. 14 settings.
 
 ## MBSMF
 
-Broadcast and multicast sessions. 37 settings.
+Broadcast and multicast sessions. 38 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -331,6 +331,7 @@ Broadcast and multicast sessions. 37 settings.
 | `sweep_interval_ms` | How often it looks for sessions that are over, in milliseconds | Capacity and timers | whole number, 1 to any | `1000` |
 | `tmgi_lifetime_seconds` | How long a group identity is given out for, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `mbs_charging` | Price of the data of broadcasts (CHF) | Charging and prices | group | see the screen |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
 | `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
