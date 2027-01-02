@@ -2,7 +2,7 @@
   "port": 7820,
   "n32_port": 7821,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.85",
+  "advertised_ipv4": "172.30.0.87",
   "metrics_bind_address": "0.0.0.0:9494",
   "nrf_base_url": "https://nrf:7777",
   "managedNFProfile": {

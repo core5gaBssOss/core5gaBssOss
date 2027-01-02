@@ -47,6 +47,11 @@ for node in "${nodes[@]}"; do
         li-admf) also+=(postgres-li) ;;
     esac
 done
+# ADR-1085: one server of Doris became three. Kubernetes does not change the name behind a StatefulSet, so it is made again;
+# the pod and its records stay, and the pod becomes the first of the three.
+if [ "$(kubectl -n "$NAMESPACE" get statefulset doris -o 'jsonpath={.spec.serviceName}' 2> /dev/null)" = doris ]; then
+    kubectl -n "$NAMESPACE" delete statefulset doris --cascade=orphan > /dev/null
+fi
 for store in $(printf '%s\n' "${also[@]}" | sort -u); do helm_install "$store" --wait --wait-for-jobs --timeout 20m; done
 echo "waiting for the databases and their schemas"
 kubectl -n "$NAMESPACE" rollout status --timeout=15m statefulset/postgres-chf statefulset/postgres-chf-2 \

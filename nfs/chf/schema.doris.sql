@@ -120,7 +120,7 @@ UNIQUE KEY(recorded_date, subscriber_identifier, charging_data_ref, invocation_s
 PARTITION BY RANGE(recorded_date) ()
 DISTRIBUTED BY HASH(subscriber_identifier) BUCKETS 32
 PROPERTIES (
-    "replication_num" = "1",
+    "replication_num" = "3",
     -- Doris creates the day's partition on demand, so no operator has to pre-create them and no
     -- write is ever rejected for landing in a date nobody anticipated.
     "dynamic_partition.enable" = "true",

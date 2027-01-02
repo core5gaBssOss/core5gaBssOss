@@ -52,7 +52,9 @@
   "doris_host": "doris",
   "doris_port": 9030,
   "doris_load_urls": [
-    "http://doris:8040"
+    "http://doris-0.doris-servers:8040",
+    "http://doris-1.doris-servers:8040",
+    "http://doris-2.doris-servers:8040"
   ],
   "doris_user": "root",
   "doris_password": "",

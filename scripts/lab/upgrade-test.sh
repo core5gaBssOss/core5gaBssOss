@@ -143,7 +143,7 @@ old_files() {
 start_old() {
     local ids
     mapfile -t ids < <(docker ps "${lab[@]}" --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
-        awk '$2 !~ /^(postgres-|doris$|valkey|kafka-[0-9])/ {print $1}')
+        awk '$2 !~ /^(postgres-|doris|valkey|kafka-[0-9])/ {print $1}')
     [ "${#ids[@]}" = 0 ] || docker stop -t 30 "${ids[@]}" >/dev/null
     old_files
     start_all

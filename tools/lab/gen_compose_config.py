@@ -48,10 +48,11 @@ INFRA = {
     9092: ('kafka-1', 9092),
     9030: ('doris', 9030),
 }
+DORIS = 'doris,doris-2,doris-3'  # ADR-1085: the first that answers
 # Host-only keys whose value is a bare address, not a URL.
 HOST_KEYS = {
     'amf_hosts': 'amf',  # ADR-0887
-    'doris_host': 'doris', 'feature_store_host': 'doris', 'host': 'doris',
+    'doris_host': DORIS, 'feature_store_host': DORIS, 'host': DORIS,
     'mdf2_host': 'li-mdf', 'mdf3_host': 'li-mdf3', 'chf_diameter_host': 'chf',
 }
 LOOPBACK = r'(?:127\.0\.0\.1|localhost)'
@@ -165,6 +166,8 @@ def generate():
                 # ADR-1055: what the NRF tells others to reach it by, and its certificate has.
                 data['advertised_fqdn'] = f'{name}.{DOMAIN}'
                 entry['networks']['lab']['aliases'] = [data['advertised_fqdn']]
+            if 'doris_load_urls' in data:
+                data['doris_load_urls'] = [f'http://{server}:8040' for server in DORIS.split(',')]
             if name == 'smf':
                 # ADR-0859: 8806 is only for one host shared with the UPF. In its own container the
                 # SMF takes a UPF's requests on the PFCP port.

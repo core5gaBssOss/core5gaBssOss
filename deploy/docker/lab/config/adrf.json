@@ -26,7 +26,7 @@
   "dccf_base_url": "https://dccf:7803",
   "nwdaf_base_url": "https://nwdaf:7798",
   "data_store": {
-    "host": "doris",
+    "host": "doris,doris-2,doris-3",
     "port": 9030,
     "user": "root",
     "password": "",

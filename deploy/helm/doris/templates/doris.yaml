@@ -14,6 +14,34 @@ spec:
     - {name: http, port: 8030}
     - {name: load, port: 8040}
 ---
+# The servers among themselves, also before they are ready (ADR-1085).
+apiVersion: v1
+kind: Service
+metadata:
+  name: doris-servers
+  labels:
+    app.kubernetes.io/name: doris
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: doris
+    app.kubernetes.io/instance: {{ .Release.Name }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: doris
+  labels:
+    app.kubernetes.io/name: doris
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: doris
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -22,8 +50,9 @@ metadata:
     app.kubernetes.io/name: doris
     app.kubernetes.io/instance: {{ $.Release.Name }}
 spec:
-  serviceName: doris
-  replicas: 1
+  serviceName: doris-servers
+  replicas: 3
+  podManagementPolicy: Parallel # the servers wait for each other
   selector:
     matchLabels:
       app.kubernetes.io/name: doris
@@ -36,9 +65,27 @@ spec:
     spec:
       enableServiceLinks: false # DORIS_* are settings of the image
       terminationGracePeriodSeconds: 60
+      affinity: # on different machines where there are some
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {app.kubernetes.io/name: doris}
       containers:
         - name: doris
           image: {{ .Values.image }}
+          command: [/usr/bin/tini, --, bash, /scripts/server.sh]
+          env:
+            - name: DORIS_SERVERS
+              value: >-
+                {{- range $i := until 3 }}
+                doris-{{ $i }}.doris-servers.{{ $.Release.Namespace }}.svc.{{ $.Values.clusterDomain }}
+                {{- end }}
+            - {name: SKIP_CHECK_ULIMIT, value: "true"}
+            - {name: FE_HEAP, value: {{ .Values.frontendHeap | quote }}}
+            - {name: BE_MEMORY, value: {{ .Values.backendMemory | quote }}}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -59,8 +106,12 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /opt/apache-doris/fe/doris-meta, subPath: fe}
             - {name: data, mountPath: /opt/apache-doris/be/storage, subPath: be}
+            - {name: scripts, mountPath: /scripts, readOnly: true}
           resources:
             {{- toYaml $.Values.resources | nindent 12 }}
+      volumes:
+        - name: scripts
+          configMap: {name: doris-schema}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -98,3 +149,5 @@ spec:
             matchLabels: {app.kubernetes.io/name: adrf}
         - podSelector:
             matchLabels: {app.kubernetes.io/name: doris-schema}
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: doris}

@@ -101,6 +101,16 @@ docker exec $(docker ps -qf label=com.docker.compose.service=doris) \
     mysql -h127.0.0.1 -P9030 -uroot -e 'DROP TABLE chf_cdr.cdr_before_adr0892'
 ```
 
+The first upgrade to a version with ADR-1085 makes three servers of Doris out of one. The records stay where they are
+and are copied to the two new servers, the coming days first. Each server needs the same disk space and about 3 GB of
+memory (`DORIS_FE_HEAP` and `DORIS_BE_MEMORY` in the environment of `make` set less or more). This shows what is still
+to be copied: the third number is all parts of tables, the fourth those with all copies.
+
+```bash
+docker exec $(docker ps -qf label=com.docker.compose.service=doris) \
+    mysql -h127.0.0.1 -P9030 -uroot -N -e "SHOW PROC '/cluster_health/tablet_health'" | tail -1
+```
+
 `docker logs` of the service `doris-schema-init` shows what it did. If Doris takes the records from Kafka
 (`cdr_from_event_bus`), the script stops and says what to do.
 
@@ -150,6 +160,17 @@ docker exec -i $pg pg_restore -U postgres -d charging_restored --exit-on-error \
 
 Compare the two, then rename them while the programs that use them are stopped. The files of Doris and
 Valkey go back into their volumes (`doris_fe`, `doris_be`, `valkey_data`) with both stopped.
+
+Doris has three servers (ADR-1085), and the backup holds the first one, which has every record. To restore it, and also
+when two of the three are lost for good: stop all three, delete the volumes `doris_2_fe`, `doris_2_be`, `doris_3_fe` and
+`doris_3_be`, and start the first one alone. It forgets the two others. Then start all three as usual; the two new ones
+join and get their copies.
+
+```bash
+DORIS_SERVERS=doris docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.lab.yml up -d --no-deps doris
+# when it answers on port 9030:
+make lab-up
+```
 
 ## New certificates and keys
 

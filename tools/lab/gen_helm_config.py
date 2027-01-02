@@ -35,7 +35,8 @@ COPIES = {HELM / 'databases/files' / name: ROOT / 'deploy/docker/valkey' / name
           for name in ('server.sh', 'watcher.sh', 'watcher-check.sh')}
 COPIES |= {HELM / 'doris/files' / name: ROOT / source for name, source in {
     'schema.doris.sql': 'nfs/chf/schema.doris.sql', 'features-schema.doris.sql': 'nfs/chf/schema.features.doris.sql',
-    'adrf-schema.doris.sql': 'nfs/adrf/schema.doris.sql', 'migrate-cdr-key.sh': 'deploy/db/doris/migrate-cdr-key.sh'}.items()}
+    'adrf-schema.doris.sql': 'nfs/adrf/schema.doris.sql', 'migrate-cdr-key.sh': 'deploy/db/doris/migrate-cdr-key.sh',
+    'tables.sh': 'deploy/db/doris/tables.sh', 'server.sh': 'deploy/db/doris/server.sh'}.items()}
 COPIES[HELM / 'postgres-li/files/schema.sql'] = ROOT / 'nfs/li-admf/schema.sql'
 # NFs whose compose config is hand-written rather than generated (ADR-0503).
 SOURCE = {'li-admf': ROOT / 'deploy/docker/li-admf.compose.json'}
@@ -99,6 +100,12 @@ def render(nf):
             # Typed as the file types it: "9030" stays a number where the file has one.
             old = owner[name]
             owner[name] = type(old)(value) if not isinstance(old, bool) else value == 'true'
+    # ADR-1085: one name for the servers that are ready; the records are sent to each in turn.
+    for owner, key in ((cfg, 'doris_host'), (cfg, 'feature_store_host'), (cfg.get('data_store', {}), 'host')):
+        if key in owner:
+            owner[key] = 'doris'
+    if 'doris_load_urls' in cfg:
+        cfg['doris_load_urls'] = [f'http://doris-{i}.doris-servers:8040' for i in range(3)]
     if 'advertised_ipv4' in cfg:
         if nf in ADVERTISED_AUTO:
             cfg['advertised_ipv4'] = 'auto'

@@ -11,7 +11,7 @@
     "nfSetIdList": [],
     "servingScope": []
   },
-  "advertised_ipv4": "172.30.0.41",
+  "advertised_ipv4": "172.30.0.43",
   "hss_base_url": "https://hss:7828",
   "identity_cache_seconds": 300,
   "sip_bind_address": "0.0.0.0",

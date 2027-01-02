@@ -35,6 +35,6 @@ CREATE TABLE IF NOT EXISTS data_store_records (
 UNIQUE KEY(store_trans_id)
 DISTRIBUTED BY HASH(store_trans_id) BUCKETS 4
 PROPERTIES (
-    "replication_num" = "1",
+    "replication_num" = "3",
     "enable_unique_key_merge_on_write" = "true"
 );

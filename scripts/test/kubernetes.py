@@ -160,7 +160,7 @@ if kubectl('get', 'statefulset', 'doris', '--ignore-not-found'):
     doris('DROP TABLE IF EXISTS kubernetes_test') # of a run that was stopped
     # A table of the test: an empty table of records would look the same after a loss.
     until('Doris makes a table', lambda: json.loads(doris(
-        "CREATE TABLE IF NOT EXISTS kubernetes_test (id INT) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '1')"
+        "CREATE TABLE IF NOT EXISTS kubernetes_test (id INT) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '3')"
     ))['code'] == 0, 60)
     doris('INSERT INTO kubernetes_test VALUES (1), (2), (3)')
     until('and has its rows', lambda: rows() == 3, 30)
@@ -170,6 +170,13 @@ if kubectl('get', 'statefulset', 'doris', '--ignore-not-found'):
 
     old = pod()[0]
     kubectl('delete', 'pod', 'doris-0', '--grace-period=0', '--force')
+    # ADR-1085: the two others go on meanwhile.
+    def through_service():
+        return json.loads(kubectl('exec', 'doris-1', '--', 'curl', '-s', '-m', '20', '-u', 'root:', '-H',
+            'Content-Type: application/json', '-d', json.dumps({'stmt': 'SELECT COUNT(*) FROM kubernetes_test'}),
+            'http://doris:8030/api/query/internal/chf_cdr'))['data']['data'][0][0] == 3
+
+    until('Doris is killed: the others give the rows', through_service, 40)
     # Ready too: until the old container is gone, a command to the pod can still reach that one.
     until('Doris is killed: the rows are there in the new pod', lambda: pod()[0] != old and pod()[1] == 'True' and rows() == 3, 300)
     doris('DROP TABLE kubernetes_test')

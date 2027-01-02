@@ -1,6 +1,6 @@
 {
   "port": 7798,
-  "advertised_ipv4": "172.30.0.65",
+  "advertised_ipv4": "172.30.0.67",
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9485",
   "nrf_base_url": "https://nrf:7777",
@@ -79,7 +79,7 @@
   },
   "energy_static_watts_per_slice": 120.0,
   "energy_joules_per_gigabyte": 300.0,
-  "feature_store_host": "doris",
+  "feature_store_host": "doris,doris-2,doris-3",
   "feature_store_port": 9030,
   "feature_store_user": "root",
   "feature_store_password": "",

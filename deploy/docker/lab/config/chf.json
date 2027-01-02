@@ -49,10 +49,12 @@
   "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
   "redis_mode": "single",
   "redis_pool_size": 8,
-  "doris_host": "doris",
+  "doris_host": "doris,doris-2,doris-3",
   "doris_port": 9030,
   "doris_load_urls": [
-    "http://doris:8040"
+    "http://doris:8040",
+    "http://doris-2:8040",
+    "http://doris-3:8040"
   ],
   "doris_user": "root",
   "doris_password": "",

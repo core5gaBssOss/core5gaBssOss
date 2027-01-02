@@ -51,7 +51,7 @@ stop_writers() {
     local ids
     ids=$(docker ps --filter "label=com.docker.compose.project=$project" \
         --format '{{.ID}} {{.Label "com.docker.compose.service"}}' |
-        awk '$2 !~ /^(postgres-|doris$|valkey|etcd-|kafka-[0-9]|openbao-)/ {print $1}')
+        awk '$2 !~ /^(postgres-|doris|valkey|etcd-|kafka-[0-9]|openbao-)/ {print $1}')
     [ -z "$ids" ] || docker stop -t 30 $ids >/dev/null
 }
 
@@ -60,7 +60,7 @@ stop_writers() {
 start_databases() {
     local ids id user i
     mapfile -t ids < <(docker ps -a --filter "label=com.docker.compose.project=$project" --filter status=exited \
-        --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | awk '$2 ~ /^(postgres-|doris$|valkey$)/ {print $1}')
+        --format '{{.ID}} {{.Label "com.docker.compose.service"}}' | awk '$2 ~ /^(postgres-|doris(-[23])?$|valkey$)/ {print $1}')
     [ "${#ids[@]}" -gt 0 ] || return 0
     echo "   starting the databases"
     docker start "${ids[@]}" >/dev/null
@@ -83,6 +83,21 @@ start_databases() {
     done
 }
 
+# ADR-1085: every record is on each of the three servers, so the files of the first one are the whole. Not while it still
+# makes its copies: after a server was away, or after the upgrade from one server.
+first_doris_is_whole() {
+    local i missing
+    [ -n "$(container doris-2)" ] || return 0
+    for i in $(seq 180); do
+        missing=$(docker exec "$(container doris)" mysql -h 127.0.0.1 -P 9030 -u root -N \
+            -e "SHOW PROC '/cluster_health/tablet_health'" 2>/dev/null | awk '$1 == "Total" {print $3 - $4}')
+        [ "$missing" = 0 ] && return 0
+        [ $((i % 12)) -ne 1 ] || echo "   Doris still copies ${missing:-?} parts of its tables"
+        sleep 5
+    done
+    fail "Doris has not made all its copies; try again later"
+}
+
 backup() {
     local service id user db free need
     dir="$root/lab-backups/$(date -u +%Y%m%dT%H%M%SZ)"
@@ -103,7 +118,8 @@ backup() {
     if [ -n "$(container openbao-1)" ]; then # opens only with certs/openbao/seal.key, which is not in here
         "${compose[@]}" run --rm --no-deps -T secrets snapshot > "$dir/openbao.snap"
     fi
-    docker stop -t 60 "$(container doris)" >/dev/null # its files are only consistent when it is down
+    first_doris_is_whole
+    docker stop -t 60 $(container doris-3) $(container doris-2) "$(container doris)" >/dev/null # its files are only consistent when it is down
     docker stop -t 60 "$(container valkey)" >/dev/null # writes its data when it stops
     docker cp "$(container valkey):/data" - | gzip -1 > "$dir/valkey.tar.gz"
     docker cp "$(container doris):${doris_files[0]}" - | gzip -1 > "$dir/doris_fe.tar.gz"
@@ -302,7 +318,7 @@ images)
 backup)
     step "stopping what writes"; stop_writers
     step "backup"; backup
-    step "starting again"; docker start "$(container doris)" "$(container valkey)" >/dev/null; "${compose[@]}" up -d --no-build ;;
+    step "starting again"; docker start "$(container doris)" $(container doris-2) $(container doris-3) "$(container valkey)" >/dev/null; "${compose[@]}" up -d --no-build ;;
 upgrade)
     check_volumes
     trap '[ $? = 0 ] || stopped_midway' EXIT
@@ -339,17 +355,26 @@ rollback)
     python3 -c '
 import json, sys
 services = json.load(open(sys.argv[2]))["services"]
+now = sys.argv[3]
 out = {"services": {}, "volumes": {"doris_fe": {}, "doris_be": {}, "valkey_data": {}}}
 for name in services:
     out["services"][name] = {"image": f"5gc-rollback/{name}:{sys.argv[1]}", "pull_policy": "never"}
 out["services"]["doris"]["volumes"] = ["doris_fe:/opt/apache-doris/fe/doris-meta",
                                        "doris_be:/opt/apache-doris/be/storage"]
+# ADR-1085: a version with one Doris. The first of the three goes on alone, with the scripts of this version.
+if "doris-2" not in services:
+    out["services"]["doris"].update(hostname="doris", environment={"DORIS_SERVERS": "doris", "SKIP_CHECK_ULIMIT": "true"},
+                                    entrypoint=["/usr/bin/tini", "--", "bash", "/scripts/server.sh"])
+    out["services"]["doris"]["volumes"].append(f"{now}/deploy/db/doris:/scripts:ro")
+    out["services"]["doris-schema-init"].update(
+        volumes=[f"{now}/deploy/db/doris:/scripts:ro", f"{now}/deploy/helm/doris/files:/sql:ro"],
+        entrypoint=["bash", "/scripts/tables.sh", "doris", "1", "/sql"])
 # The migrations of the old version would refuse a database with newer ones (ADR-1033). It needs none.
 if "db-migrate" in services: out["services"]["db-migrate"]["entrypoint"] = ["true"]
 # The Valkey of this version, that is with its append-only file: the old one would not read it.
 out["services"]["valkey"].update(volumes=["valkey_data:/data"], command=[
     "valkey-server", "--aclfile", "/etc/valkey/users.acl", "--appendonly", "yes", "--appendfsync", "everysec"])
-print(json.dumps(out))' "$tag" "$dir/old-compose.json" > "$override"
+print(json.dumps(out))' "$tag" "$dir/old-compose.json" "$root" > "$override"
     step "starting the kept images with the files of $old"
     databases_out_of_pair
     "${old_compose[@]}" -f "$override" up -d --no-build --remove-orphans postgres-udr postgres-adrf postgres-smsc postgres-mmsc 2>/dev/null || true

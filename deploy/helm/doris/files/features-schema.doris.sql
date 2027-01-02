@@ -66,7 +66,7 @@ UNIQUE KEY(feature_date, subscriber_identifier, window_seconds)
 PARTITION BY RANGE(feature_date) ()
 DISTRIBUTED BY HASH(subscriber_identifier) BUCKETS 16
 PROPERTIES (
-    "replication_num" = "1",
+    "replication_num" = "3",
     "dynamic_partition.enable" = "true",
     "dynamic_partition.time_unit" = "DAY",
     -- Longer than the CDR window: features are small and a model wants more history than a
@@ -101,7 +101,7 @@ UNIQUE KEY(window_start, subscriber_identifier, dnn, window_seconds)
 PARTITION BY RANGE(window_start) ()
 DISTRIBUTED BY HASH(subscriber_identifier) BUCKETS 16
 PROPERTIES (
-    "replication_num" = "1",
+    "replication_num" = "3",
     "dynamic_partition.enable" = "true",
     "dynamic_partition.time_unit" = "DAY",
     "dynamic_partition.start" = "-30",

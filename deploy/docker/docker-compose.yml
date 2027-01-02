@@ -1434,7 +1434,7 @@ services:
         condition: service_started
     environment:
       NWDAF_ROLE: anlf
-      NWDAF_FEATURE_STORE_HOST: doris
+      NWDAF_FEATURE_STORE_HOST: doris,doris-2,doris-3
       NWDAF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core   # ADR-0360: subscription state shared across replicas
       NWDAF_SELF_BASE_URL: https://nwdaf:7798   # ADR-0368: where the DCCF's deliveries land
       NWDAF_DCCF_BASE_URL: https://dccf:7803
@@ -1487,7 +1487,7 @@ services:
       NWDAF_ROLE: mtlf
       NWDAF_PORT: "7797"
       NWDAF_METRICS_BIND_ADDRESS: 0.0.0.0:9486
-      NWDAF_FEATURE_STORE_HOST: doris
+      NWDAF_FEATURE_STORE_HOST: doris,doris-2,doris-3
       NWDAF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
       NWDAF_SELF_BASE_URL: https://nwdaf-mtlf:7797
       NWDAF_DCCF_BASE_URL: https://dccf:7803
@@ -1793,7 +1793,7 @@ services:
       ADRF_SELF_BASE_URL: https://adrf:7804
       ADRF_DCCF_BASE_URL: https://dccf:7803
       ADRF_NWDAF_BASE_URL: https://nwdaf:7798
-      ADRF_DATA_STORE_HOST: doris
+      ADRF_DATA_STORE_HOST: doris,doris-2,doris-3
       ADRF_ML_MODEL_STORE_DATABASE_URL: postgresql://adrf@postgres-chf:5432,postgres-chf-2:5432/adrf?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/adrf/cert.pem&sslkey=/build/certs/adrf/key.pem
     volumes:
       - ./openbao:/scripts:ro
@@ -2575,21 +2575,24 @@ services:
           --cluster-replicas 1 --cluster-yes
         valkey-cli -h valkey-cluster-1 cluster nodes
 
-  # Real, self-hosted, open-source Apache Doris for CHF's CDR generation (ADR-0058, P4.4;
-  # ADR-0192 records the migration and the full engine comparison). `all-in-one` is a real,
-  # official apache/doris image (FE+BE in one container, confirmed via Docker Hub + the image's
-  # own real entrypoint.sh, not guessed) --
-  # matches this project's own single-container-per-datastore convention (like postgres/redis
-  # above) rather than the also-real, more-production-shaped separate FE+BE deployment. Real,
-  # confirmed default credentials: root user, no password (lab-only, same disclosed shape as this
-  # project's own CHF PostgreSQL trust-auth precedent, ADR-0060) -- FE's own real MySQL-protocol
-  # query port is 9030, not an HTTP data port.
-  doris:
+  # Apache Doris: the charging records (ADR-0192), the features and the data of the ADRF. Three servers, each with a frontend
+  # (SQL, the catalogue) and a backend (the rows); every row is on all three, and two are enough to go on (ADR-1085).
+  # Lab-only credentials: root, no password (ADR-0060).
+  doris: &doris
     image: apache/doris:all-in-one-4.1.3
+    hostname: doris # its name in the cluster
+    restart: unless-stopped
+    environment: &doris-environment
+      DORIS_SERVERS: ${DORIS_SERVERS:-doris doris-2 doris-3}
+      SKIP_CHECK_ULIMIT: "true"
+      FE_HEAP: ${DORIS_FE_HEAP:-1024m}
+      BE_MEMORY: ${DORIS_BE_MEMORY:-4G}
+    entrypoint: ["/usr/bin/tini", "--", "bash", "/scripts/server.sh"]
     # ADR-0874: the charging records. Without volumes they were lost with the container.
     volumes:
       - doris_fe:/opt/apache-doris/fe/doris-meta
       - doris_be:/opt/apache-doris/be/storage
+      - &doris-scripts ../db/doris:/scripts:ro
     stop_grace_period: 60s
     ports:
       - "${LAB_BIND:-127.0.0.1}:8030:8030"   # FE HTTP (/api/health)
@@ -2599,35 +2602,41 @@ services:
       test: ["CMD", "curl", "-sf", "http://localhost:8030/api/health"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 40
+  doris-2:
+    <<: *doris
+    hostname: doris-2
+    volumes:
+      - doris_2_fe:/opt/apache-doris/fe/doris-meta
+      - doris_2_be:/opt/apache-doris/be/storage
+      - *doris-scripts
+    ports: []
+  doris-3:
+    <<: *doris
+    hostname: doris-3
+    volumes:
+      - doris_3_fe:/opt/apache-doris/fe/doris-meta
+      - doris_3_be:/opt/apache-doris/be/storage
+      - *doris-scripts
+    ports: []
 
-  # Doris's own official image has no `/docker-entrypoint-initdb.d/`-style auto-init convention
-  # the way postgres/the pre-migration image did (real, confirmed absence, not assumed) -- schema
-  # apply is a real, explicit one-shot step instead, same "dependency completes, then CHF starts"
-  # shape as this file's own pre-existing `pki-init` service. `mariadb:11` is a real, standard,
-  # lightweight image that bundles the real `mysql` CLI client Doris's own MySQL-protocol FE
-  # accepts it from.
+  # Makes the tables and brings those that exist to this release. `mariadb:11` has the client; the image of Doris has no
+  # step of its own for it.
   doris-schema-init:
     image: mariadb:11
     depends_on:
       doris:
         condition: service_healthy
+      doris-2:
+        condition: service_healthy
+      doris-3:
+        condition: service_healthy
     volumes:
-      - ../../nfs/chf/schema.doris.sql:/schema.doris.sql:ro
-      - ../db/doris/migrate-cdr-key.sh:/migrate-cdr-key.sh:ro # ADR-0892: for a table made before it
-      - ../../nfs/adrf/schema.doris.sql:/adrf-schema.doris.sql:ro
-      - ../../nfs/chf/schema.features.doris.sql:/features-schema.doris.sql:ro
-    entrypoint:
-      - /bin/bash
-      - -c
-      # `mariadb`, not `mysql`: the mariadb:11 image dropped the mysql-named symlinks, so the
-      # one-shot had been exiting 127 (found while bringing the ADRF's database up, ADR-0367).
-      # The FE reports healthy before a backend registers; a CREATE TABLE then fails with
-      # "available backend num is 0" (ADR-0503). Wait (up to 5 min) for an alive backend first:
-      # the Alive column itself -- the Status column's JSON has "isActive":true before the backend
-      # is alive, so matching any `true` in the row passed too early (ADR-0505). It tells its disk later
-      # still, and until then a CREATE TABLE fails with "Failed to find enough backend" (ADR-1040).
-      - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' > /tmp/b 2>/dev/null; grep -q 'Alive: true' /tmp/b && grep -Eq 'TotalCapacity: [0-9.]+ [GTP]B' /tmp/b && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && bash /migrate-cdr-key.sh /schema.doris.sql mariadb -h doris -P 9030 -u root --skip-ssl && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
+      - *doris-scripts
+      - ../../nfs/chf/schema.doris.sql:/sql/schema.doris.sql:ro
+      - ../../nfs/adrf/schema.doris.sql:/sql/adrf-schema.doris.sql:ro
+      - ../../nfs/chf/schema.features.doris.sql:/sql/features-schema.doris.sql:ro
+    entrypoint: ["bash", "/scripts/tables.sh", "doris", "3", "/sql"]
 
   chf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "chf", "/build/chf"] # ADR-1025
@@ -2661,7 +2670,7 @@ services:
         condition: service_started
     environment:
       CHF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
-      CHF_DORIS_HOST: doris
+      CHF_DORIS_HOST: doris,doris-2,doris-3
       CHF_DORIS_PORT: "9030"
       CHF_DORIS_USER: root
       CHF_DORIS_DATABASE: chf_cdr
@@ -2961,6 +2970,10 @@ volumes:
   valkey_2_data: # ADR-0873
   doris_fe:    # ADR-0874: Doris's catalogue ...
   doris_be:    # ... and its data, the charging records
+  doris_2_fe:  # ADR-1085: the same on the second and third server
+  doris_2_be:
+  doris_3_fe:
+  doris_3_be:
   certs_data:
   smsf_state:  # ADR-0862: SMS outcomes the CHF has not taken yet
   chf_state:   # ADR-0861: the CHF's CDR journal; holds charging records Doris has not taken

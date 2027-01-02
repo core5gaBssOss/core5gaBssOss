@@ -1,8 +1,11 @@
 image: apache/doris:all-in-one-4.1.3
 clientImage: mariadb:11 # makes the tables
-storage: 50Gi
+storage: 50Gi # of each of the three servers
 storageClassName: "" # "": the default of the cluster
-resources:
+clusterDomain: cluster.local
+frontendHeap: 2048m
+backendMemory: 6G
+resources: # of each server
   requests:
     cpu: 500m
     memory: 5Gi
