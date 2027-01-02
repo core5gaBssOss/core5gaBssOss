@@ -12,6 +12,7 @@
 
 #include "mbs_policy/decision.hpp"
 #include "ngap_core/broadcast.hpp"
+#include "qos_flows.hpp"
 
 namespace mbsmf {
 namespace {
@@ -64,35 +65,6 @@ std::set<std::string> tais_of(const json& area) { // MbsServiceArea
         out.insert(key_of_tai(one.at("tai")));
     }
     return out;
-}
-
-// The flows of an MbsPolicyDecision, added to `out` with QFIs of their own.
-void add_flows(const json& decision, std::vector<bc::QosFlow>& out) {
-    if (!decision.is_object()) {
-        return;
-    }
-    for (const auto& [name, qos] : decision.value("mbsQosDecs", json::object()).items()) {
-        bc::QosFlow flow{.five_qi = static_cast<std::uint8_t>(qos.value("5qi", 9))};
-        if (qos.contains("arp")) {
-            const auto& arp = qos.at("arp");
-            flow.priority = static_cast<std::uint8_t>(arp.at("priorityLevel").get<int>());
-            flow.may_preempt = arp.at("preemptCap") == "MAY_PREEMPT";
-            flow.preemptable = arp.at("preemptVuln") == "PREEMPTABLE";
-        }
-        if (qos.contains("gbrDl")) {
-            flow.guaranteed = mbs_policy::bits_per_second(qos.at("gbrDl")).value_or(0);
-            flow.most = qos.contains("mbrDl")
-                            ? mbs_policy::bits_per_second(qos.at("mbrDl")).value_or(0)
-                            : flow.guaranteed;
-        }
-        if (qos.contains("averWindow")) {
-            flow.window_ms = qos.at("averWindow").get<std::uint16_t>();
-        }
-        flow.id = 0;                                     // not in the comparison
-        if (std::ranges::find(out, flow) == out.end()) { // the areas of a service share them
-            out.push_back(flow);
-        }
-    }
 }
 
 json tunnels_of(const Bytes& transfer) {
@@ -195,14 +167,7 @@ std::map<std::string, Broadcasts::Wanted> Broadcasts::wanted(Time now) const {
         std::set<std::string> frequency_areas;
     };
     std::map<std::string, Making> making;
-    // By area number, so that a new area does not number the flows on the air anew.
-    const auto sessions = sessions_.all();
-    std::multimap<int, std::pair<std::string, json>> ordered;
-    for (const auto& [ref, kept] : sessions) {
-        ordered.emplace(kept.value("areaSessionId", 0), std::pair{ref, kept});
-    }
-    for (const auto& [number, entry] : ordered) {
-        const auto& [ref, kept] = entry;
+    for (const auto& [ref, kept] : in_order(sessions_.all())) {
         const auto& session = kept.at("session");
         if (session.at("serviceType") != "BROADCAST") {
             continue;
@@ -241,22 +206,14 @@ std::map<std::string, Broadcasts::Wanted> Broadcasts::wanted(Time now) const {
         } else {
             one.wanted.context["area"]["mbsServiceArea"] = area;
         }
-        add_flows(kept.at("policy").at("decision"), one.flows);
+        add_flows(kept.at("policy").at("decision"), settings.standard, one.flows);
         for (const auto& id : session.value("mbsFsaIdList", json::array())) {
             one.frequency_areas.insert(id.get<std::string>());
         }
     }
     std::map<std::string, Wanted> out;
     for (auto& [unit, one] : making) {
-        if (one.flows.empty()) {
-            one.flows.push_back({.five_qi = static_cast<std::uint8_t>(settings.five_qi),
-                                 .priority = static_cast<std::uint8_t>(settings.priority)});
-        }
         bc::Wanted transfer{.flows = one.flows};
-        std::uint8_t id = 0;
-        for (auto& flow : transfer.flows) {
-            flow.id = ++id;
-        }
         for (const auto& fsa : one.frequency_areas) {
             transfer.frequency_areas.push_back(
                 static_cast<std::uint32_t>(std::stoul(fsa, nullptr, 16)));

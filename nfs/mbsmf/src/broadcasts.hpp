@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "nf_config/state_map.hpp"
+#include "ngap_core/broadcast.hpp"
 #include "policy_control.hpp"
 #include "sessions.hpp"
 
@@ -40,10 +41,9 @@ public:
     struct Settings {
         std::chrono::seconds response{10}; // the AMFs say after it which base stations are silent
         std::chrono::seconds retry{30};
-        nlohmann::json snssai; // Snssai of a session that names none
-        int five_qi = 9;       // of a session without a quality
-        int priority = 15;
-        nlohmann::json areas; // array(Tai) of a session without an area
+        nlohmann::json snssai;             // Snssai of a session that names none
+        ngap::broadcast::QosFlow standard; // of a session without a quality
+        nlohmann::json areas;              // array(Tai) of a session without an area
     };
     // Sends JSON with a binary part "n2"; empty: only JSON.
     using Post = std::function<std::optional<sbi_core::http2::ClientResponse>(

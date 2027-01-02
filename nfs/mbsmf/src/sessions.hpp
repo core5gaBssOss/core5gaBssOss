@@ -82,6 +82,8 @@ public:
     // Whether base stations send the broadcast `ref`, TS 23.247 7.3.5: who wants to know is told
     // when it is new.
     void delivery(const std::string& ref, bool started, Time now);
+    // The data of `ref` has to go to another tunnel from now on: {"address", "port"}.
+    void ingress(const std::string& ref, const nlohmann::json& tunnel, Time now);
     std::map<std::string, nlohmann::json> all() const { return sessions_.all(); }
 
     // Ends the sessions whose time is over or whose group identity is.

@@ -19,6 +19,7 @@ using nlohmann::json;
 
 constexpr const char* kExpiry = "MBS_REL_TMGI_EXPIRY"; // MbsSessionEventType of TS 29.571
 constexpr const char* kDelivery = "BROADCAST_DELIVERY_STATUS";
+constexpr const char* kIngress = "INGRESS_TUNNEL_ADD_CHANGE";
 
 // What the mailbox sends about `event` to one subscriber; nothing: it did not ask for it.
 json news_for(const json& subscription, const std::string& event, Time now, json more = {}) {
@@ -592,6 +593,18 @@ void Sessions::delivery(const std::string& ref, bool started, Time now) {
                                                               now,
                                                               delivery_status(started))
                                                    : json::array();
+    });
+}
+
+void Sessions::ingress(const std::string& ref, const json& tunnel, Time now) {
+    const json more{{"ingressTunAddrInfo",
+                     {{"ingressTunAddr",
+                       json::array({{{"ipv4Addr", tunnel.at("address")},
+                                     {"portNumber", tunnel.at("port")}}})}}}};
+    news_.tell([&](const ue_tracking::Mailbox::Reader& reader) {
+        return reader.content.at("session") == ref
+                   ? news_for(reader.content.at("subscription"), kIngress, now, more)
+                   : json::array();
     });
 }
 
