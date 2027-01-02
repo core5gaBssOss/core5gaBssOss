@@ -66,6 +66,9 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
     ::setenv("SIM_K", "00112233445566778899aabbccddeeff", 1); // test values
     ::setenv("SIM_OPC", "ffeeddccbbaa99887766554433221100", 1);
 
+    // The PostgreSQL of a test has 100 connections.
+    ::setenv("PRODUCT_CATALOG_DB_POOL_SIZE", "4", 1);
+    ::setenv("BALANCE_MANAGEMENT_DB_POOL_SIZE", "8", 1);
     nf_test::SpawnedProcess nrf(NRF_PATH);
     nf_test::wait_tcp_listening(7777);
     nf_test::SpawnedProcess udr(UDR_PATH);

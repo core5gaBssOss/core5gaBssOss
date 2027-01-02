@@ -18,6 +18,6 @@
 - The product first and the money after it: a customer who cannot pay would have the product for a moment.
 - Events over Kafka: the caller wants to know at once whether the order is done.
 
-**Limits.** The foreign keys between the schemas are still there, so the database cannot be split yet. For up to about a minute a customer may see a price taken for a product that they do not have, when a program stops at that moment. The internal paths accept any program with a certificate of the installation.
+**Limits.** 1,000 renewals at the same moment take 7.4 s on a laptop; inside one database 900 took between 2 and 3 s (ADR-1072). The foreign keys between the schemas are still there, so the database cannot be split yet. For up to about a minute a customer may see a price taken for a product that they do not have, when a program stops at that moment. The internal paths accept any program with a certificate of the installation.
 
-**Verified.** VERIFIED_LINE
+**Verified.** 2027-01-02, with the real NRF, UDR, product catalogue, customer and balance management on PostgreSQL: `CustomerOrders.*`, `CompanyLimits.*`, `Purse.*` and `ProductOfTheCatalogue.*`, 29 of 29. `AnOrderThatBreaksOffLeavesMoneyAndProductTogether` loses the answer of each owner in turn and compares money, product and included amounts. On the real programs: `packages-in-containers.sh` 55 packages and 435 charges, `ideas-in-containers.sh` 53 products and 164 charges, `equal-traffic-in-containers.sh` 52,750 charging records and 344 bills, 0 wrong in each; `SeedBundles`, 200 customers. `check_rights.py`: `provisioning` needs no right in `charging`. Not tried: a program killed during an order (the lost answers stand for it), and the upgrade of an installation with unfinished orders.

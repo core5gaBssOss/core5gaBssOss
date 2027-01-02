@@ -51,6 +51,16 @@ def keys_read(src: str) -> dict[str, set[str]]:
     return out
 
 
+def keys_of_owners(repo: Path) -> dict[str, set[str]]:
+    """What the owners of customers and balances read from the parts that the service hands on (ADR-1084)."""
+    customers = (repo / "bss/subscriber-management/src/customer_orders.cpp").read_text()
+    balances = (repo / "bss/balance-management/src/order_balances.cpp").read_text()
+    return {
+        "individual": set(re.findall(r'text\(person, "(\w+)"', customers)),
+        "initialBalance": set(re.findall(r'\binitial\.value\("(\w+)"', balances)),
+    }
+
+
 def regex_checks(src: str) -> tuple[dict[str, str], set[str]]:
     """field path -> regex literal, and the set of fields validated unconditionally."""
     literals = dict(re.findall(r"std::regex\s+(\w+)\(\"([^\"]+)\"\)", src))
@@ -137,7 +147,10 @@ def main(argv: list[str]) -> int:
     sql = (repo / SUBSCRIBER_SQL).read_text()
 
     # 1. keys: the schema's property set per object must equal what the service reads.
-    for path, keys in keys_read(src).items():
+    read = keys_read(src)
+    for path, keys in keys_of_owners(repo).items():
+        read[path] = read.get(path, set()) | keys
+    for path, keys in read.items():
         node = schema if path == "" else schema["properties"].get(path)
         if node is None:
             fail(f"service reads object '{path}' but the schema has no such property")
@@ -145,7 +158,7 @@ def main(argv: list[str]) -> int:
         expected = set(keys)
         if path == "":
             # sub-objects are read via request.value("x", ...) and appear as keys of the root
-            expected |= {p for p in keys_read(src) if p}
+            expected |= {p for p in read if p}
         if props != expected:
             fail(f"object '{path or '<root>'}': schema {sorted(props)} != service reads {sorted(expected)}")
 
@@ -189,7 +202,7 @@ def main(argv: list[str]) -> int:
     print(f"{LIMIT_SCHEMA}: consistent with its service ({check_company_limit(repo)} keys)")
     print(f"{CHANGE_SCHEMA}: consistent with {CHANGE_SOURCE} ({check_change(repo)} keys)")
     print(f"{SCHEMA}: consistent with {STORE} and {SUBSCRIBER_SQL} "
-          f"({sum(len(v) for v in keys_read(src).values())} keys, {len(patterns)} patterns)")
+          f"({sum(len(v) for v in read.values())} keys, {len(patterns)} patterns)")
     return 0
 
 

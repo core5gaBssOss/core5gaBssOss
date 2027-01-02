@@ -26,6 +26,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **An order survives a silent product catalogue:** the order programme asks the catalogue for prices instead of reading its
   tables. Without an answer nothing is sold, and no customer loses a renewal
   ([ADR-1082](docs/decisions/ADR-1082-provisioning-asks-the-product-catalogue-what-a-product-is.md)).
+- **Money and product go together, whatever breaks off:** an order asks the customer and the balance management, and a price
+  that was taken for a product that did not arrive goes back by itself
+  ([ADR-1084](docs/decisions/ADR-1084-an-order-reaches-customers-and-balances-through-their-owners.md)).
 - **An application server has phones led to it** at its edge site, if the operator allows its provider
   ([ADR-1073](docs/decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md)).
 - **A group uses the same server although its phones are at two edge sites**, also without a configuration server
