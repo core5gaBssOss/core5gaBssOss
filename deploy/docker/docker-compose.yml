@@ -57,7 +57,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs adaes seal mbsmf mbstf mbsf uae vae adm aiotf mmsc dcsf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem && chown ${LAB_UID:-1000}:0 oam-gui-bff/key.pem"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs adaes seal mbsmf mbstf mbsf uae vae adm aiotf mmsc dcsf mf easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem && chown ${LAB_UID:-1000}:0 oam-gui-bff/key.pem"
 
   nrf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "nrf", "/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"] # ADR-1025
@@ -711,6 +711,30 @@ services:
     ports:
       - "${LAB_BIND:-127.0.0.1}:7843:7843"       # session events of the IMS AS (TLS 1.3 + mTLS)
       - "${LAB_BIND:-127.0.0.1}:9553:9553"       # Prometheus /metrics
+
+  # ADR-1104: the MF, where data channels of calls end or go through (TS 23.228 AC.2.2.3). Its media
+  # ports (UDP 28000 to 29999) are not published: phones of the lab are in the compose network.
+  mf:
+    restart: unless-stopped # ADR-1022
+    build:
+      context: ../..
+      dockerfile: deploy/docker/mf.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+    volumes:
+      - certs_data:/build/certs
+      # ADR-0453: every NF service gets this -- see this file's own header note (top of
+      # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
+      # host takes effect on container restart without an image rebuild.
+      - ../../config:/build/config:ro
+    ports:
+      - "${LAB_BIND:-127.0.0.1}:7865:7865"       # Nmf_MRM (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9571:9571"       # Prometheus /metrics
 
   # ADR-0887: the N3IWF, for phones on a network that the operator does not trust (TS 24.502).
   # The IPsec is the kernel's, in the container's own network namespace. IKE (UDP 500, 4500) is not

@@ -102,6 +102,7 @@ add_subdirectory(libs/tap3-core)
 add_subdirectory(libs/event-bus)
 add_subdirectory(libs/ike-core) # ADR-0887
 add_subdirectory(libs/aiot-core) # ADR-0979
+add_subdirectory(libs/data-channel) # ADR-1104
 add_subdirectory(libs/non3gpp-gateway)
 add_subdirectory(nfs/nrf)
 add_subdirectory(nfs/amf)
@@ -132,6 +133,7 @@ add_subdirectory(nfs/uae) # ADR-0972: the application enabler for drones
 add_subdirectory(nfs/adaes) # ADR-1078: analytics of edge sites and applications
 add_subdirectory(nfs/mbsmf)
 add_subdirectory(nfs/mbsf) # ADR-1099: planned broadcasts of content providers, TS 26.502
+add_subdirectory(nfs/mf) # ADR-1104: data channels of calls, TS 23.228 annex AC
 add_subdirectory(nfs/mbstf) # ADR-1098: files and streams of broadcasts, TS 26.502
 add_subdirectory(nfs/seal) # ADR-1088: groups, profiles and service data of vertical applications
 add_subdirectory(nfs/ecs) # ADR-1032: tells phones which edge enabler server to use

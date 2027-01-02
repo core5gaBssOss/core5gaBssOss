@@ -239,7 +239,7 @@ NODES = {
     "Voice and messages": {
         "pcscf": "Proxy call control", "icscf": "Interrogating call control", "scscf": "Serving call control",
         "hss": "Voice subscribers", "imsas": "Voice application server", "imsgwf": "Voice charging gateway",
-        "dcsf": "Data channel signalling", "smsf": "SMS over NAS", "smsc": "SMS centre", "mmsc": "Multimedia messages"},
+        "dcsf": "Data channel signalling", "mf": "Data channels of calls", "smsf": "SMS over NAS", "smsc": "SMS centre", "mmsc": "Multimedia messages"},
     "Wi-Fi and fixed access": {
         "n3iwf": "Untrusted Wi-Fi", "tngf": "Trusted Wi-Fi", "nswof": "Wi-Fi offload"},
     "Charging and business": {

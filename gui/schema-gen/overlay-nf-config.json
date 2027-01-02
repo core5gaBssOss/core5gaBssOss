@@ -6330,6 +6330,86 @@
    }
   }
  },
+ "mf": {
+  "mb_address": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(auto|[0-9]{1,3}(\\.[0-9]{1,3}){3})$",
+    "title": "IPv4 address for the data channels of phones (Mb); auto: the address of this function"
+   }
+  },
+  "mdc_address": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(auto|[0-9]{1,3}(\\.[0-9]{1,3}){3})$",
+    "title": "IPv4 address for the DCSF and applications (MDC1, MDC2); auto: the address of this function"
+   }
+  },
+  "first_media_port": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1024,
+    "maximum": 65535,
+    "title": "First UDP port for data channels"
+   }
+  },
+  "media_ports": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 64512,
+    "title": "How many UDP ports from there; each end of a data channel connection needs one"
+   }
+  },
+  "max_contexts": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most calls with data channels at the same time"
+   }
+  },
+  "max_message_octets": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1024,
+    "maximum": 1073741823,
+    "title": "Longest message on a data channel, in octets"
+   }
+  },
+  "connection_setup_seconds": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "title": "How many seconds a data channel connection may need until it is up"
+   }
+  },
+  "heartbeat_seconds": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 3600,
+    "title": "Every how many seconds a silent connection is asked whether it is still there"
+   }
+  },
+  "unused_context_seconds": {
+   "source": "nfs/mf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 86400,
+    "title": "After how many seconds without a connection the channels of a call are taken back"
+   }
+  }
+ },
  "scscf": {
   "shared_ifc_sets": {
    "source": "nfs/scscf/src/main.cpp",

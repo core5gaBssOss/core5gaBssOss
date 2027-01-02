@@ -150,6 +150,33 @@ Voice charging gateway. 29 settings.
 | `sip_port` | Port for SIP | Identity and addresses | whole number | `6070` |
 | `sip_trusted_networks` | Networks of the own call servers; SIP from anywhere else is not accepted | Security and access | list | `["127.0.0.0/8"]` |
 
+## MF
+
+Data channels of calls. 20 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `mb_address` | IPv4 address for the data channels of phones (Mb); auto: the address of this function | Behaviour | text | `"auto"` |
+| `mdc_address` | IPv4 address for the DCSF and applications (MDC1, MDC2); auto: the address of this function | Behaviour | text | `"auto"` |
+| `media_ports` | How many UDP ports from there; each end of a data channel connection needs one | Behaviour | whole number, 1 to 64512 | `2000` |
+| `connection_setup_seconds` | How many seconds a data channel connection may need until it is up | Capacity and timers | whole number, 1 to 300 | `30` |
+| `heartbeat_seconds` | Every how many seconds a silent connection is asked whether it is still there | Capacity and timers | whole number, 1 to 3600 | `30` |
+| `max_contexts` | Most calls with data channels at the same time | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_message_octets` | Longest message on a data channel, in octets | Capacity and timers | whole number, 1024 to 1073741823 | `262144` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `unused_context_seconds` | After how many seconds without a connection the channels of a call are taken back | Capacity and timers | whole number, 1 to 86400 | `120` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `first_media_port` | First UDP port for data channels | Identity and addresses | whole number, 1024 to 65535 | `28000` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9571"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7865` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## MMSC
 
 Multimedia messages. 22 settings.

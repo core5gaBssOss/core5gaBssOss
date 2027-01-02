@@ -174,6 +174,7 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29175_Nimsas_ImsParameterProvision.yaml
     TS29175_Nimsas_SessionEventControl.yaml
     TS29175_Nimsas_MediaControl.yaml
+    TS29176_Nmf_MRM.yaml
     TS29562_Nhss_gbaUEAU.yaml
     TS29562_Nhss_gbaSDM.yaml
     TS29309_Nbsp_GBA.yaml
@@ -456,6 +457,7 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_ImsParameterProvision.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_SessionEventControl.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29175_Nimsas_MediaControl.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29176_Nmf_MRM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaUEAU.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29562_Nhss_gbaSDM.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29309_Nbsp_GBA.yaml

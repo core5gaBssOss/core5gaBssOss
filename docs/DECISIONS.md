@@ -996,6 +996,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1101](decisions/ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md) Companies outside plan their broadcasts through the NEF
 - [1102](decisions/ADR-1102-the-card-of-a-company-goes-on-the-calls-of-its-numbers.md) The card of a company goes on the calls of its numbers
 - [1103](decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md) A message of a company goes to a group of devices by broadcast
+- [1104](decisions/ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md) Data channels of calls end in a media function of its own
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

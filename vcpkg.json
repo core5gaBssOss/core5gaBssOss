@@ -17,6 +17,7 @@
     "libpqxx",
     "redis-plus-plus",
     "resiprocate",
+    "usrsctp",
     "libmariadb",
     "libxml2",
     "onnxruntime",

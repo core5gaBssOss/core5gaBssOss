@@ -1579,7 +1579,7 @@ gtest_discover_tests(imsgwf_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0920: the IMS AS: data channels, event subscriptions and calls (no processes).
 # ADR-0925: the DCSF's consent, and the DCSF's decision.
-add_executable(imsas_tests test_imsas.cpp)
+add_executable(imsas_tests test_imsas.cpp test_imsas_own_media.cpp)
 target_link_libraries(imsas_tests PRIVATE imsas_core dcsf_core GTest::gtest GTest::gtest_main)
 gtest_discover_tests(imsas_tests PROPERTIES TIMEOUT 60)
 
@@ -1846,3 +1846,17 @@ target_compile_definitions(drone_authentication_tests PRIVATE
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(drone_authentication_tests PROPERTIES TIMEOUT 300)
+
+# ADR-1104: the data channels of calls.
+add_executable(data_channel_tests test_data_channel.cpp)
+target_link_libraries(data_channel_tests PRIVATE data_channel GTest::gtest GTest::gtest_main)
+gtest_discover_tests(data_channel_tests PROPERTIES TIMEOUT 60)
+add_executable(mf_tests test_mf.cpp)
+target_link_libraries(mf_tests PRIVATE mf_core GTest::gtest GTest::gtest_main)
+add_dependencies(mf_tests nrf mf)
+target_compile_definitions(mf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    MF_PATH="$<TARGET_FILE:mf>")
+gtest_discover_tests(mf_tests PROPERTIES TIMEOUT 60)

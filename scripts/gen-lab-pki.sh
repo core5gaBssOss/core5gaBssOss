@@ -128,7 +128,7 @@ nf_type_of() {
     case "$1" in
     amf | smf | upf | udm | udr | udsf | ausf | pcf | nssf | bsf | nef | nrf | scp | nsacf | smsf | gmlc | lmf | chf | \
         nwdaf | mfaf | dccf | adrf | aanf | tsctsf | hss | scscf | icscf | pcscf | n3iwf | easdf | nswof | cbcf | ucmf | mbstf | mbsf | \
-        nssaaf | aiotf | adm | dcsf | sepp) echo "$1" | tr '[:lower:]' '[:upper:]' ;;
+        nssaaf | aiotf | adm | dcsf | mf | sepp) echo "$1" | tr '[:lower:]' '[:upper:]' ;;
     sepp-b) echo SEPP ;;
     eir) echo 5G_EIR ;;
     ddnmf) echo 5G_DDNMF ;;
