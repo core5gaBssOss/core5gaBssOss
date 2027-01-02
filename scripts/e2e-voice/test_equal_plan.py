@@ -102,6 +102,12 @@ class Traffic(unittest.TestCase):
                 for more in (0, 1, 2):
                     used = [list(act[2]("imsi-1", n, more)["multipleUnitUsage"][0]["usedUnitContainer"][0].values())[1]
                             for n in range(2, act[3] + more + 1)]
+                    if act[1] == pr.STREAM:  # an MB-SMF reports each part by itself
+                        whole = [act[2]("imsi-1", n)["multipleUnitUsage"][0]["usedUnitContainer"][0]["downlinkVolume"]
+                                 for n in range(2, act[3] + 1)]
+                        self.assertEqual(sum(used), sum(whole), case)
+                        self.assertTrue(all(0 < part <= pr.GRANT for part in used), case)
+                        continue
                     self.assertEqual(used, sorted(used), case)
                     self.assertEqual(used[-1], list(act[2]("imsi-1", act[3])["multipleUnitUsage"][0]["usedUnitContainer"][0]
                                                     .values())[1])
