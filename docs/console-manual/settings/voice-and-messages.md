@@ -79,14 +79,17 @@ Interrogating call control. 15 settings.
 
 ## IMS AS
 
-Voice application server. 27 settings.
+Voice application server. 30 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `caller_cards` | Show the card of a company (name, logo) on the calls of its numbers | Behaviour | on or off | `true` |
+| `caller_cards_from_phones` | Let a card pass that the phone or exchange of the caller sent; else it is removed | Behaviour | on or off | `false` |
 | `data_channel_control` | A call needs the DCSF's consent for data channels (N72); off: calls have them unasked | Behaviour | on or off | `true` |
 | `dcsf_notification_uri` | Where the DCSF takes session events; empty: from the NRF | Behaviour | text | `""` |
 | `sip_route_uri` | Where the S-CSCF reaches this server; the S-CSCF's filter criteria name it | Behaviour | text | `"sip:127.0.0.1:6071"` |
 | `sip_worker_threads` | User registrations handled at one time | Behaviour | whole number, 1 to any | `16` |
+| `caller_card_refresh_seconds` | After how long a card is read again at the HSS (s) | Capacity and timers | whole number, 1 to any | `300` |
 | `dcsf_answer_time_ms` | Longest wait for the DCSF (ms); then the call goes on without data channels | Capacity and timers | whole number, 100 to 30000 | `3000` |
 | `max_calls` | Calls watched at one time; more go on unwatched | Capacity and timers | whole number, 1 to any | `100000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |

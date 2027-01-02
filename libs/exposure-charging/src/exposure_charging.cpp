@@ -22,7 +22,8 @@ namespace {
 
 constexpr std::string_view kAmbientIot = "/3gpp-aiot/";
 // TS29522_UEId.yaml: the AF is in the body too.
-const std::set<std::string> kAfInBody{"/3gpp-ueid/v1/retrieve",
+const std::set<std::string> kAfInBody{"/3gpp-ims-pp/v1/pp",
+                                      "/3gpp-ueid/v1/retrieve",
                                       "/3gpp-ueid/v1/get-msisdn",
                                       "/3gpp-ueid/v1/verify-msisdn",
                                       "/3gpp-mbs-tmgi/v1/allocate",

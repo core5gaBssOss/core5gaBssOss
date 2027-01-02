@@ -75,7 +75,7 @@ public:
         auto scscf_config = json::parse(scscf_in);
         auto& shared_sets = scscf_config["shared_ifc_sets"];
         for (auto it = shared_sets.begin(); it != shared_sets.end();) {
-            it = data_channels && it->at("id") == 2 ? std::next(it) : shared_sets.erase(it);
+            it = data_channels && it->at("id") != 1 ? std::next(it) : shared_sets.erase(it);
         }
         std::ofstream(scscf_path) << scscf_config.dump();
         setenv("SCSCF_CONFIG_FILE", scscf_path.c_str(), 1);
@@ -915,6 +915,85 @@ TEST(PcscfCall, TheDcsfDecidesByTheUsersDataWhichDataChannelsACallMayHave) {
     // The called user counts as well.
     ASSERT_EQ(data_of(bob, "DELETE", nullptr), 204);
     EXPECT_EQ(offered(sdp("5004", "5006")), sdp("0", "0")) << "the call itself goes on";
+}
+
+// ADR-1102: TS 23.228 AF.4 and AF.3 over real processes: a company gives its card to the NEF, which
+// gives it to the IMS AS, which keeps it at the HSS. Bob's phone gets it with Alice's call.
+TEST(PcscfCall, TheCalledPhoneSeesTheCardOfTheCompany) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    const Network network(false, true);
+    ASSERT_TRUE(nf_test::wait_registered("IMS_AS", "nimsas-ipp"));
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+    const auto send = [&](const std::string& method,
+                          const std::string& url,
+                          const json& body = nullptr,
+                          const char* type = "application/json") {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", type);
+            req.body = body.dump();
+        }
+        const auto r = client.send(req);
+        return r ? *r : sbi_core::http2::ClientResponse{};
+    };
+    const auto card_of_a_call = [&]() -> std::string {
+        const auto invite = alice.request(resip::INVITE, bob.user());
+        alice.send(*invite);
+        const auto ringing = bob.wait_for(resip::INVITE);
+        if (!ringing) {
+            return "nothing came";
+        }
+        bob.reply(*ringing, 486);
+        EXPECT_TRUE(alice.wait_for(resip::INVITE, 486));
+        return ringing->exists(resip::h_CallInfos)
+                   ? ringing->header(resip::h_CallInfos).front().uri().c_str()
+                   : "";
+    };
+    EXPECT_EQ(card_of_a_call(), "");
+
+    const std::string all = "https://127.0.0.1:7790/3gpp-ims-pp/v1/pp";
+    const auto wanted = [&](const std::string& user, const std::string& url) {
+        return json{{"afId", "shop"},
+                    {"imsData", {{"tgtUeId", user}, {"rcdPropData", {{"rcdUrl", url}}}}}};
+    };
+    sbi_core::http2::ClientResponse made;
+    nf_test::wait_until_ready(
+        [&] {
+            made = send("POST", all, wanted(alice.user(), "https://shop.example/1"));
+            return made.status == 201; // until the NEF and the IMS AS have their tokens
+        },
+        15s);
+    ASSERT_EQ(made.status, 201) << made.body;
+    const auto at = made.headers.find("location")->second;
+    EXPECT_EQ(card_of_a_call(), "https://shop.example/1");
+    EXPECT_EQ(send("POST", all, wanted(alice.user(), "https://shop.example/2")).status, 403);
+    EXPECT_EQ(send("POST", all, wanted("sip:nobody@ims.test", "https://shop.example/1")).status,
+              404);
+    EXPECT_EQ(send("PUT", at, wanted(alice.user(), "http://shop.example/")).status, 400);
+    const auto patched = send("PATCH",
+                              at,
+                              json::array({{{"op", "replace"},
+                                            {"path", "/imsData/rcdPropData/rcdUrl"},
+                                            {"value", "https://shop.example/3"}}}),
+                              "application/json-patch+json");
+    EXPECT_EQ(patched.status, 200) << patched.body;
+    EXPECT_EQ(card_of_a_call(), "https://shop.example/3");
+    EXPECT_EQ(json::parse(send("GET", all).body).size(), 1U);
+    EXPECT_EQ(send("DELETE", at).status, 204);
+    EXPECT_EQ(card_of_a_call(), "");
+    EXPECT_EQ(send("GET", at).status, 404);
 }
 
 // TS 33.203 7.1, TCP case: requests to a phone whose contact says TCP come on a connection from the

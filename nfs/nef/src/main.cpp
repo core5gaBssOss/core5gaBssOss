@@ -181,6 +181,7 @@
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
+#include "ims_parameters.hpp"
 #include "mbs_broadcasts.hpp"
 #include "mbs_sessions.hpp"
 #include "mbs_tmgi.hpp"
@@ -809,17 +810,17 @@ int main() {
     sbi_core::init_metrics(metrics_bind_address);
 
     // ADR-1101. Its own ID too: the MBSF gives a broadcast only to the one who made it.
-    std::optional<nf_config::NfState> mbs_state;
+    std::optional<nf_config::NfState> nef_state;
     if (auto valkey = nf_config::state_valkey(config, "NEF", "nef")) {
-        mbs_state.emplace(std::move(valkey),
+        nef_state.emplace(std::move(valkey),
                           nf_config::optional<std::string>(config, "state_name", "NEF_STATE_NAME")
                               .value_or("nef"));
     } else {
         spdlog::warn("nef: redis_url is empty: after a restart application functions cannot change "
-                     "their planned broadcasts any more");
+                     "their planned broadcasts and the cards of their numbers any more");
     }
-    const std::string nef_instance_id = mbs_state.has_value()
-                                            ? mbs_state->instance_id(sbi_core::generate_uuid_v4())
+    const std::string nef_instance_id = nef_state.has_value()
+                                            ? nef_state->instance_id(sbi_core::generate_uuid_v4())
                                             : sbi_core::generate_uuid_v4();
     spdlog::info("nef: starting, nfInstanceId={}", nef_instance_id);
 
@@ -916,7 +917,6 @@ int main() {
     nef::AfDocumentStore af_apply_bdt{store_limits};
     nef::AfDocumentStore af_dnai_mapping{store_limits};
     nef::AfDocumentStore af_ecs_addr_prov{store_limits};
-    nef::AfDocumentStore af_ims_pp{store_limits};
     nef::AfDocumentStore af_ims_sm{store_limits};
     nef::AfDocumentStore af_mbs_group_msg{store_limits};
     nef::AfDocumentStore af_ms_event{store_limits};
@@ -1244,8 +1244,8 @@ int main() {
         void remove(const std::string&) override {}
         std::vector<std::pair<std::string, std::string>> load() override { return {}; }
     } nothing_kept;
-    const auto mbs_kept = mbs_state.has_value() ? mbs_state->map("mbs-broadcasts") : nullptr;
-    const nef::MbsTmgis::Send to_mbsf =
+    const auto mbs_kept = nef_state.has_value() ? nef_state->map("mbs-broadcasts") : nullptr;
+    const nef::MbsTmgis::Send to_provider =
         [&mbsmf_client](const std::string& method,
                         const std::string& url,
                         const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
@@ -1262,6 +1262,9 @@ int main() {
         return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
     };
     std::optional<nef::MbsBroadcasts> mbs_broadcasts;
+    // ADR-1102: the cards of companies, at the IMS AS.
+    const auto ims_kept = nef_state.has_value() ? nef_state->map("ims-parameters") : nullptr;
+    std::optional<nef::ImsParameters> ims_parameters;
     try {
         mbs_broadcasts.emplace(
             mbs_kept != nullptr ? *mbs_kept : static_cast<nf_config::StateMap&>(nothing_kept),
@@ -1270,7 +1273,7 @@ int main() {
                 .nrf_base = nrf_base,
                 .most = static_cast<std::size_t>(store_limits.max_entries),
                 .most_of_one = static_cast<std::size_t>(store_limits.max_per_consumer)},
-            to_mbsf,
+            to_provider,
             tell_mbs(kAfMbsIngestApiRoot, "MBS ingest session notification"),
             [&application_functions](const std::string& caller,
                                      const std::string& wanted) -> std::optional<std::string> {
@@ -1289,8 +1292,16 @@ int main() {
                 }
                 return it->second.contains(wanted) ? std::optional(wanted) : std::nullopt;
             });
+        ims_parameters.emplace(
+            ims_kept != nullptr ? *ims_kept : static_cast<nf_config::StateMap&>(nothing_kept),
+            nef::ImsParameters::Settings{
+                .self_base = self_base_url,
+                .nrf_base = nrf_base,
+                .most = static_cast<std::size_t>(store_limits.max_entries),
+                .most_of_one = static_cast<std::size_t>(store_limits.max_per_consumer)},
+            to_provider);
     } catch (const std::exception& e) {
-        nf_config::fatal(std::string("nef: the planned broadcasts cannot be read: ") + e.what());
+        nf_config::fatal(std::string("nef: what it kept cannot be read: ") + e.what());
     }
     // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
     std::optional<nef::BackgroundData> background_data;
@@ -5590,76 +5601,31 @@ int main() {
             resp.status = 204;
             return resp;
         });
-    // TS29522_ImsParamProvision -- /3gpp-ims-pp/v1, root and method set read from the YAML
-    // (ADR-0326).
-    server.add_route("GET",
-                     std::string(kAfImsPpApiRoot) + "/pp",
-                     [&af_ims_pp](const sbi_core::http2::Request& req) {
-                         json out = json::array();
-                         for (const auto& doc : af_ims_pp.list("")) {
-                             out.push_back(doc);
-                         }
-                         return sbi_core::http2::Response::json(200, out.dump());
-                     });
-
-    server.add_route("POST",
-                     std::string(kAfImsPpApiRoot) + "/pp",
-                     [&af_ims_pp](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsPpData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         json j = *body;
-                         const auto id_created = af_ims_pp.create("", j, req.token_sub);
-                         if (!id_created) {
-                             return nef_store_refused(req, id_created.error());
-                         }
-                         const auto& id = *id_created;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace("location",
-                                              std::string(kAfImsPpApiRoot) + "/pp/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
-
+    // TS29522_ImsParamProvision -- /3gpp-ims-pp/v1, done by an IMS AS (ADR-1102).
+    const auto ims_pp = std::string(kAfImsPpApiRoot) + "/pp";
+    server.add_route("GET", ims_pp, [&ims_parameters](const sbi_core::http2::Request& req) {
+        return ims_parameters->list(req.token_sub);
+    });
+    server.add_route("POST", ims_pp, [&ims_parameters](const sbi_core::http2::Request& req) {
+        sbi_core::http2::Response err;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsPpData>(req, err);
+        return body ? ims_parameters->create(req.token_sub, json(*body)) : err;
+    });
     server.add_route(
-        "GET",
-        std::string(kAfImsPpApiRoot) + "/pp/{ppId}",
-        [&af_ims_pp](const sbi_core::http2::Request& req) {
-            auto doc = af_ims_pp.get("", req.path_params.at("ppId"));
-            if (!doc.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS parameter provisioning", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, doc->dump());
+        "GET", ims_pp + "/{ppId}", [&ims_parameters](const sbi_core::http2::Request& req) {
+            return ims_parameters->get(req.token_sub, req.path_params.at("ppId"));
         });
     server.add_route(
-        "PUT",
-        std::string(kAfImsPpApiRoot) + "/pp/{ppId}",
-        [&af_ims_pp](const sbi_core::http2::Request& req) {
+        "PUT", ims_pp + "/{ppId}", [&ims_parameters](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsPpData>(req, err);
-            if (!body.has_value()) {
-                return err;
-            }
-            json j = *body;
-            if (!af_ims_pp.put("", req.path_params.at("ppId"), j)) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS parameter provisioning", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, j.dump());
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::ImsPpData>(req, err);
+            return body ? ims_parameters->replace(
+                              req.token_sub, req.path_params.at("ppId"), json(*body))
+                        : err;
         });
-    // IMS parameter provisioning: TS 29.522 declares this PATCH as application/json-patch+json --
-    // RFC 6902, an ordered array of operations -- not the merge-patch every other service in this
-    // batch uses. Applying a merge to a JSON Patch array would silently store the array itself as
-    // the document. Same idiom as the AMF's own RFC 6902 handling (nfs/amf/src/main.cpp).
+    // application/json-patch+json, RFC 6902.
     server.add_route(
-        "PATCH",
-        std::string(kAfImsPpApiRoot) + "/pp/{ppId}",
-        [&af_ims_pp](const sbi_core::http2::Request& req) {
+        "PATCH", ims_pp + "/{ppId}", [&ims_parameters](const sbi_core::http2::Request& req) {
             json patch_doc;
             try {
                 patch_doc = json::parse(req.body);
@@ -5690,35 +5656,11 @@ int main() {
                                                              "INVALID_MSG_FORMAT");
                 }
             }
-            std::optional<json> patched;
-            try {
-                // Flat collection -- this service's paths carry no {afId} segment, so the
-                // store scope is empty, matching how the GET/PUT/DELETE routes above address it.
-                patched = af_ims_pp.json_patch("", req.path_params.at("ppId"), patch_doc);
-            } catch (const std::exception& e) {
-                return sbi_core::http2::problem_response(400,
-                                                         "Bad Request",
-                                                         std::string("Invalid JSON Patch: ") +
-                                                             e.what(),
-                                                         "INVALID_MSG_FORMAT");
-            }
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS parameter provisioning", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, patched->dump());
+            return ims_parameters->patch(req.token_sub, req.path_params.at("ppId"), patch_doc);
         });
     server.add_route(
-        "DELETE",
-        std::string(kAfImsPpApiRoot) + "/pp/{ppId}",
-        [&af_ims_pp](const sbi_core::http2::Request& req) {
-            if (!af_ims_pp.remove("", req.path_params.at("ppId"))) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such IMS parameter provisioning", std::nullopt);
-            }
-            sbi_core::http2::Response resp;
-            resp.status = 204;
-            return resp;
+        "DELETE", ims_pp + "/{ppId}", [&ims_parameters](const sbi_core::http2::Request& req) {
+            return ims_parameters->remove(req.token_sub, req.path_params.at("ppId"));
         });
     // TS29522_ImsSessionManagement -- /3gpp-ims-sm/v1, root and method set read from the YAML
     // (ADR-0326).

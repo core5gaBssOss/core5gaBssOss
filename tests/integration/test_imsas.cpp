@@ -3,14 +3,19 @@
 // DCSF's consent (TS 23.228 AC.7.1, TS 29.175 5.2 and 5.3) and what the DCSF makes of a user's
 // data.
 
+#include "sbi_core/uri.hpp"
+
 #include <deque>
 #include <functional>
 #include <map>
 #include <resip/stack/ExtensionHeader.hxx>
 #include <resip/stack/GenericContents.hxx>
+#include <resip/stack/GenericUri.hxx>
 #include <resip/stack/Helper.hxx>
+#include <resip/stack/PrivacyCategory.hxx>
 
 #include "aka_crypto/eap_aka_prime.hpp"
+#include "caller_cards.hpp"
 #include "calls.hpp"
 #include "channels.hpp"
 #include "control.hpp"
@@ -631,6 +636,179 @@ json found(const std::string& uri, const json& domains) {
         out["dcsfInfo"] = {{"imsDomainNameList", domains}};
     }
     return out;
+}
+
+// ADR-1102, with an HSS of the test that counts as the real one does.
+class CompanyCard : public ImsCalls {
+protected:
+    std::optional<sbi_core::http2::ClientResponse>
+    hss(const std::string& method, const std::string& url, const std::string& body) {
+        sbi_core::http2::ClientResponse out;
+        if (url != "https://hss/nhss-ims-sdm/v1/" +
+                       sbi_core::uri::encode_path_segment("impu-sip:alice@ims.test") +
+                       "/repository-data/RCD") {
+            out.status = 404;
+            out.body = R"({"cause":"USER_NOT_FOUND"})";
+            return out;
+        }
+        ++asked;
+        if (silent) {
+            return std::nullopt;
+        }
+        if (method == "PUT") {
+            if (std::exchange(faster, false)) {
+                stored["sequenceNumber"] = stored.at("sequenceNumber").get<int>() + 1;
+            }
+            const auto wanted = json::parse(body);
+            out.status = stored.is_null() ? 201 : 200;
+            if (!stored.is_null() &&
+                wanted.at("sequenceNumber") != stored.at("sequenceNumber").get<int>() + 1) {
+                out.status = 409;
+                return out;
+            }
+            stored = wanted;
+            return out;
+        }
+        out.status = stored.is_null() ? 404 : 200;
+        out.body = stored.is_null() ? R"({"cause":"DATA_NOT_FOUND"})" : stored.dump();
+        return out;
+    }
+    std::unique_ptr<imsas::CallerCards> make(bool keep_callers = false) {
+        return std::make_unique<imsas::CallerCards>(
+            imsas::CallerCards::Settings{.hss_base = "https://hss",
+                                         .self_base = "https://as",
+                                         .refresh = 300s,
+                                         .most = 10,
+                                         .keep_callers = keep_callers},
+            [this](const auto& method, const auto& url, const auto& body) {
+                return hss(method, url, body);
+            },
+            [](const std::function<void()>& job) {
+                job();
+                return true;
+            },
+            [this] { return now; });
+    }
+    // The Call-Info of a call that Alice starts, as the next server reads it.
+    static std::string on_call(imsas::CallerCards& cards,
+                               const std::string& own = {},
+                               const char* privacy = nullptr,
+                               const char* side = "orig") {
+        auto m = invite("");
+        m->header(resip::ExtensionHeader("P-Served-User")).front() =
+            resip::StringCategory(resip::Data("<sip:alice@ims.test>;regstate=reg;sescase=") + side);
+        if (!own.empty()) {
+            const resip::HeaderFieldValue value(own.data(), static_cast<unsigned>(own.size()));
+            m->header(resip::h_CallInfos)
+                .push_back(resip::GenericUri(value, resip::Headers::CallInfo));
+        }
+        if (privacy != nullptr) {
+            m->header(resip::h_Privacies).push_back(resip::PrivacyCategory(privacy));
+        }
+        cards.apply(*m);
+        const auto got = parse(*m);
+        if (!got->exists(resip::h_CallInfos)) {
+            return {};
+        }
+        EXPECT_EQ(got->header(resip::h_CallInfos).size(), 1U);
+        return resip::Data::from(got->header(resip::h_CallInfos).front()).c_str();
+    }
+
+    const std::string alice = "impu-sip:alice@ims.test";
+    const json shop{{"rcdProp", {{"rcdUrl", "https://shop.example/card.json"}}}};
+    const std::string shown = "<https://shop.example/card.json>;purpose=jcard;rcd-np";
+    json stored;
+    int asked = 0;
+    bool silent = false;
+    bool faster = false; // somebody else changes it in between
+};
+
+TEST_F(CompanyCard, GoesOnTheCallsItsUserStarts) {
+    const auto cards = make();
+    const auto made = cards->put(alice, "af-1", shop);
+    EXPECT_EQ(made.status, 201) << made.body;
+    EXPECT_TRUE(made.headers.contains("location"));
+    EXPECT_EQ(on_call(*cards), shown);
+    EXPECT_EQ(on_call(*cards, {}, nullptr, "term"), "") << "that call is another's";
+    EXPECT_EQ(on_call(*cards, {}, "id"), "") << "the caller hides";
+    EXPECT_EQ(on_call(*cards, {}, "none"), shown);
+    EXPECT_EQ(on_call(*cards, "<https://fraud.example/bank.json>;purpose=jcard"), shown)
+        << "a phone cannot say who it is";
+    EXPECT_EQ(cards->remove(alice, "af-1").status, 204);
+    EXPECT_EQ(on_call(*cards), "");
+    EXPECT_EQ(on_call(*cards, "<https://fraud.example/bank.json>;purpose=jcard"), "");
+    EXPECT_EQ(on_call(*cards, "<http://x.example/>;purpose=info"),
+              "<http://x.example/>;purpose=info");
+    EXPECT_EQ(cards->remove(alice, "af-1").status, 404);
+
+    const auto trusting = make(true);
+    EXPECT_EQ(on_call(*trusting, "<https://pbx.example/me.json>;purpose=jcard"),
+              "<https://pbx.example/me.json>;purpose=jcard");
+}
+
+TEST_F(CompanyCard, TheCardItselfIsAJCard) {
+    const auto cards = make();
+    const json information{
+        {"identifProps", {{"fns", {"City Bank"}}}},
+        {"organProps", {{"logos", {"https://bank.example/logo.png"}}, {"orgs", {"City Bank"}}}},
+        {"commsProps", {{"langs", {"en"}}}}};
+    ASSERT_EQ(cards->put(alice, "af-1", {{"rcdProp", {{"rcdInfo", information}}}}).status, 201);
+    const auto field = on_call(*cards);
+    const std::string start = "<data:application/json;base64,";
+    ASSERT_TRUE(field.starts_with(start)) << field;
+    const auto text =
+        resip::Data(field.substr(start.size(), field.find('>') - start.size())).base64decode();
+    EXPECT_EQ(json::parse(std::string(text.data(), text.size())),
+              json::parse(R"(["vcard",[["version",{},"text","4.0"],["fn",{},"text","City Bank"],
+                  ["lang",{},"language-tag","en"],["logo",{},"uri","https://bank.example/logo.png"],
+                  ["org",{},"text","City Bank"]]])"));
+}
+
+TEST_F(CompanyCard, WhatNoPhoneCouldTrustIsRefused) {
+    const auto cards = make();
+    for (const auto& bad : {
+             json{{"rcdUrl", "http://shop.example/card.json"}},
+             json{{"rcdUrl", "https://shop.example/>;purpose=icon"}},
+             json{{"rcdUrl", "https://shop.example/\r\nVia: x"}},
+             json{{"rcdSrvAddr", {{"fqdnList", {"rcd.example"}}}}},
+             json{{"rcdUrl", "https://shop.example/"},
+                  {"rcdInfo", {{"identifProps", {{"fns", {"Shop"}}}}}}},
+             json{{"rcdInfo",
+                   {{"identifProps", {{"fns", {"Shop"}}, {"photos", {"http://shop.example/a"}}}}}}},
+             json{{"rcdInfo", {{"identifProps", {{"fns", {std::string(5000, 'x')}}}}}}},
+             json::object(),
+         }) {
+        EXPECT_EQ(cards->put(alice, "af-1", {{"rcdProp", bad}}).status, 400) << bad;
+    }
+    EXPECT_EQ(asked, 0);
+    EXPECT_EQ(cards->put("impu-sip:nobody@ims.test", "af-1", shop).status, 404);
+}
+
+TEST_F(CompanyCard, OthersCanChangeItAtTheHssToo) {
+    const auto cards = make();
+    ASSERT_EQ(cards->put(alice, "af-1", shop).status, 201);
+    const json other{{"rcdProp", {{"rcdUrl", "https://other.example/"}}}};
+    faster = true;
+    EXPECT_EQ(cards->put(alice, "af-2", other).status, 201);
+    EXPECT_EQ(on_call(*cards), "<https://other.example/>;purpose=jcard;rcd-np") << "the newest";
+    EXPECT_EQ(cards->put(alice, "af-2", shop).status, 200);
+
+    // Another server takes the card away. This one sees it after the refresh time, and a call never
+    // waits for the HSS.
+    const auto second = make();
+    second->read("sip:alice@ims.test");
+    EXPECT_EQ(on_call(*second), shown);
+    ASSERT_EQ(cards->remove(alice, "af-1").status, 204);
+    ASSERT_EQ(cards->remove(alice, "af-2").status, 204);
+    const int before = asked;
+    EXPECT_EQ(on_call(*second), shown);
+    EXPECT_EQ(asked, before);
+    now += 301s;
+    on_call(*second);
+    EXPECT_EQ(on_call(*second), "");
+
+    silent = true;
+    EXPECT_EQ(cards->put(alice, "af-1", shop).status, 500);
 }
 
 TEST(ImsDcsf, TheOneOfTheUsersDomainIsTaken) {

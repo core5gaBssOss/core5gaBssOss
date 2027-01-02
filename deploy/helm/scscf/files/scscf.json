@@ -123,6 +123,47 @@
           }
         }
       ]
+    },
+    {
+      "id": 3,
+      "ifcs": [
+        {
+          "priority": 4,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "INVITE"
+              },
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  1
+                ],
+                "sessionCase": "ORIGINATING_REGISTERED"
+              },
+              {
+                "conditionNegated": true,
+                "sptGroup": [
+                  2
+                ],
+                "sessionDescription": {
+                  "line": "m",
+                  "content": "webrtc-datachannel"
+                }
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:imsas:6071",
+            "sessionContinue": true
+          }
+        }
+      ]
     }
   ],
   "max_tps": 0,

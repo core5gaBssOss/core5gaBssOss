@@ -342,6 +342,22 @@
       "title": "A call needs the DCSF's consent for data channels (N72); off: calls have them unasked",
       "x-parsed-by": "nfs/imsas/src/main.cpp"
     },
+    "caller_cards": {
+      "type": "boolean",
+      "title": "Show the card of a company (name, logo) on the calls of its numbers",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
+    "caller_cards_from_phones": {
+      "type": "boolean",
+      "title": "Let a card pass that the phone or exchange of the caller sent; else it is removed",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
+    "caller_card_refresh_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "After how long a card is read again at the HSS (s)",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
     "dcsf_notification_uri": {
       "type": "string",
       "pattern": "^(https://.+)?$",
@@ -394,6 +410,9 @@
   },
   "required": [
     "advertised_ipv4",
+    "caller_card_refresh_seconds",
+    "caller_cards",
+    "caller_cards_from_phones",
     "data_channel_control",
     "dcsf_answer_time_ms",
     "dcsf_notification_uri",

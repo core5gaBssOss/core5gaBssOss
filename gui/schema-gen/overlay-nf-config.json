@@ -6244,6 +6244,28 @@
     "maximum": 30000,
     "title": "Longest wait for the DCSF (ms); then the call goes on without data channels"
    }
+  },
+  "caller_cards": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Show the card of a company (name, logo) on the calls of its numbers"
+   }
+  },
+  "caller_cards_from_phones": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "boolean",
+    "title": "Let a card pass that the phone or exchange of the caller sent; else it is removed"
+   }
+  },
+  "caller_card_refresh_seconds": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "After how long a card is read again at the HSS (s)"
+   }
   }
  },
  "dcsf": {

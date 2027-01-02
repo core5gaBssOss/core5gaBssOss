@@ -695,7 +695,8 @@ gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
 
 # ADR-1099: the MBSF with a clock and other functions of the test.
 add_executable(mbsf_tests test_mbsf.cpp test_nef_mbs_broadcasts.cpp
-    ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_broadcasts.cpp)
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_broadcasts.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/discovery.cpp)
 target_include_directories(mbsf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(mbsf_tests PRIVATE mbsf_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(mbsf_tests PROPERTIES TIMEOUT 120)

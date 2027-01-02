@@ -1,13 +1,14 @@
 #include "mbs_broadcasts.hpp"
 
 #include "sbi_core/json_body.hpp"
-#include "sbi_core/nf_service.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
 #include <utility>
+
+#include "discovery.hpp"
 
 namespace nef {
 namespace {
@@ -91,29 +92,8 @@ std::size_t MbsBroadcasts::count(Kind kind, const std::string& caller) const {
 }
 
 std::optional<std::string> MbsBroadcasts::mbsf() const {
-    const auto found = send_("GET",
-                             settings_.nrf_base +
-                                 "/nnrf-disc/v1/nf-instances?target-nf-type=MBSF&requester-nf-type="
-                                 "NEF&service-names=nmbsf-mbs-us",
-                             "");
-    const auto search = found.has_value() && found->status == 200
-                            ? json::parse(found->body, nullptr, false)
-                            : json();
-    if (search.is_object()) {
-        for (const auto& profile : search.value("nfInstances", json::array())) {
-            for (const char* key : {"nfServiceList", "nfServices"}) {
-                for (const auto& service : profile.value(key, json::array())) {
-                    if (service.value("serviceName", "") == "nmbsf-mbs-us") {
-                        if (auto root = sbi_core::nrf::service_api_root(profile, service)) {
-                            return root;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    spdlog::warn("nef: the NRF named no MBSF (status={})", found ? found->status : 0);
-    return std::nullopt;
+    const auto roots = service_roots(send_, settings_.nrf_base, "MBSF", "nmbsf-mbs-us");
+    return roots.empty() ? std::nullopt : std::optional(roots.front());
 }
 
 std::optional<Response>

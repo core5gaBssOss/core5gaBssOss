@@ -1,7 +1,8 @@
 // nfs/imsas: an IMS application server that watches the data channels of calls and tells who asked
 // (ADR-0920): N71 with the HSS, N92 with the NEF.
 //
-// It also asks the DCSF whether a call may have them (ADR-0925, control.hpp).
+// It also asks the DCSF whether a call may have them (ADR-0925, control.hpp), and shows the card of
+// a company on the calls of its numbers (ADR-1102, caller_cards.hpp).
 //
 // Stage 2: TS 23.228 V19.8.0 Annexes AC and AD. Stage 3: TS 29.175 V19.7.0, Nimsas_ImsEE,
 // Nimsas_SessionEventControl and Nimsas_MediaControl, TS29175_Nimsas_{ImsEE,SessionEventControl,
@@ -59,6 +60,7 @@
 
 #include "TS29562_Nhss_imsUECM.hpp"
 #include "api.hpp"
+#include "caller_cards.hpp"
 #include "calls.hpp"
 #include "control.hpp"
 #include "dcsf_client.hpp"
@@ -347,6 +349,35 @@ int main() {
         },
         on_a_worker);
 
+    // ADR-1102: the card of a company on the calls of its numbers.
+    std::optional<imsas::CallerCards> cards;
+    if (nf_config::require<bool>(config, "caller_cards", "IMSAS_CALLER_CARDS")) {
+        cards.emplace(
+            imsas::CallerCards::Settings{
+                .hss_base =
+                    nf_config::require<std::string>(config, "hss_base_url", "IMSAS_HSS_BASE_URL"),
+                .self_base = self_base,
+                .refresh = std::chrono::seconds(
+                    nf_config::require<std::uint32_t>(config, "caller_card_refresh_seconds")),
+                .most = nf_config::require<std::size_t>(config, "store_max_entries"),
+                .keep_callers = nf_config::require<bool>(config, "caller_cards_from_phones")},
+            [&consumer_client](const std::string& method,
+                               const std::string& url,
+                               const std::string& body) -> std::optional<http2::ClientResponse> {
+                http2::ClientRequest req;
+                req.method = method;
+                req.url = url;
+                if (!body.empty()) {
+                    req.headers.emplace("content-type", "application/json");
+                    req.body = body;
+                }
+                auto resp = consumer_client.send(req);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            },
+            on_a_worker,
+            imsas::CallerCards::Clock::now);
+    }
+
     boost::asio::io_context ioc;
     http2::Server server(ioc, bind, port, imsas_tls());
     server.set_authorizer(std::make_shared<const http2::Authorizer>(
@@ -361,6 +392,9 @@ int main() {
                                                   kNrfInstanceId)));
     imsas::add_event_routes(server, events, self_base);
     imsas::add_control_routes(server, control);
+    if (cards) {
+        imsas::add_card_routes(server, *cards);
+    }
     // Nhss_imsUECM ImsasDeregistrationNotification (5.2.2.3.3): another IMS AS serves the user now.
     // Its calls here go on. A notification has no token (TS 33.501 13.4.1.0); mutual TLS
     // authenticates the HSS.
@@ -387,6 +421,9 @@ int main() {
         if (!impu.empty()) {
             const bool done = leaves ? hss.remove(impu) : hss.put(impu);
             registers->Add(1, {{"result", done ? "taken" : "failed"}});
+            if (cards && !leaves) {
+                cards->read(impu);
+            }
         }
     };
     const auto on_message = [&](std::unique_ptr<resip::SipMessage> message) {
@@ -403,6 +440,14 @@ int main() {
             return;
         }
         if (message->method() != resip::REGISTER) {
+            if (cards) {
+                try {
+                    cards->apply(*message);
+                } catch (const resip::BaseException& error) {
+                    spdlog::warn("imsas: a call goes on as it came: {}",
+                                 error.getMessage().c_str());
+                }
+            }
             return calls_config.controlled ? control.request(std::move(message))
                                            : calls.request(std::move(message));
         }
@@ -441,17 +486,20 @@ int main() {
         }
     });
 
-    const json profile{
-        {"nfInstanceId", instance_id},
-        {"nfType", "IMS_AS"},
-        {"nfStatus", "REGISTERED"},
-        {"ipv4Addresses", json::array({profile_ipv4})},
-        {"heartBeatTimer", 30},
-        {"imsasInfo", {{"imsEventList", imsas::supported_events()}}},
-        {"nfServices",
-         json::array(
-             {sbi_core::nrf::service_entry("nimsas-ee", "v1", "1.0.1", profile_ipv4, port),
-              sbi_core::nrf::service_entry("nimsas-mc", "v1", "1.1.2", profile_ipv4, port)})}};
+    auto services =
+        json::array({sbi_core::nrf::service_entry("nimsas-ee", "v1", "1.0.1", profile_ipv4, port),
+                     sbi_core::nrf::service_entry("nimsas-mc", "v1", "1.1.2", profile_ipv4, port)});
+    if (cards) {
+        services.push_back(
+            sbi_core::nrf::service_entry("nimsas-ipp", "v1", "1.0.0", profile_ipv4, port));
+    }
+    const json profile{{"nfInstanceId", instance_id},
+                       {"nfType", "IMS_AS"},
+                       {"nfStatus", "REGISTERED"},
+                       {"ipv4Addresses", json::array({profile_ipv4})},
+                       {"heartBeatTimer", 30},
+                       {"imsasInfo", {{"imsEventList", imsas::supported_events()}}},
+                       {"nfServices", services}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
     const auto tps_limit = sbi_core::read_tps_limit(config);
     server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);

@@ -991,7 +991,8 @@
   "ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md",
   "ADR-1099-the-mbsf-plans-the-broadcasts-of-content-providers-and.md",
   "ADR-1100-packages-that-end-together-are-renewed-without-reading.md",
-  "ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md"
+  "ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md",
+  "ADR-1102-the-card-of-a-company-goes-on-the-calls-of-its-numbers.md"
  ],
  "split_commit": "0530e4f"
 }
