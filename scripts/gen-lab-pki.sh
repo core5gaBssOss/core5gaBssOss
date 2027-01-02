@@ -281,6 +281,17 @@ if has_nf aanf; then
     fi
 fi
 
+# ADR-1092, TS 33.117 4.2.3.2.3: the SEAL server encrypts the keys of applications with this one.
+if has_nf seal; then
+    echo "== SEAL key-encryption key =="
+    if ! there "${CERTS_DIR}/seal/keys.kek"; then
+        (umask 027 && openssl rand -hex 32 > "${CERTS_DIR}/seal/keys.kek")
+        echo "  generated ${CERTS_DIR}/seal/keys.kek"
+    else
+        echo "  ${CERTS_DIR}/seal/keys.kek already exists, reusing"
+    fi
+fi
+
 # ADR-1017, TS 33.501 annex C: the home network's keys for the SUCI, 1 for profile A (X25519) and 2
 # for profile B (P-256), as hex digits. The UDM reads the .key; the .pub goes on the SIM of a phone.
 if has_nf udm; then

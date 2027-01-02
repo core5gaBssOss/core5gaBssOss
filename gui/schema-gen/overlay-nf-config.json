@@ -7809,6 +7809,38 @@
      }
     }
    }
+  },
+  "measure_every_seconds": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Measure the data rates of watched users each so many seconds"
+   }
+  },
+  "max_users_of_configuration": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most users that an application server can bring in one configuration"
+   }
+  },
+  "max_keys": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most keys of services and users"
+   }
+  },
+  "max_key_characters": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Largest key, in characters of Base64"
+   }
   }
  },
  "uae": {

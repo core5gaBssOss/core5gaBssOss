@@ -2,6 +2,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <cstdint>
 #include <exception>
 #include <utility>
 
@@ -13,6 +14,9 @@ namespace {
 
 Refusal gone() {
     return {.status = 404, .why = "no such resource", .where = ""};
+}
+std::int64_t in_seconds(Clock::time_point when) {
+    return std::chrono::duration_cast<std::chrono::seconds>(when.time_since_epoch()).count();
 }
 
 } // namespace
@@ -26,8 +30,29 @@ Standing::Standing(nf_config::StateMap& state,
       kept_(state, settings.most),
       settling_([this](const std::stop_token& stop) { settle_all(stop); }) {}
 
-bool Standing::is_over(const json& kept) const {
-    return kept.at("over").get<bool>() || kind_.until(kept.at("content")) <= Clock::now();
+bool Standing::is_over(const json& kept) {
+    return kept.at("over").get<bool>() || kept.at("until") <= in_seconds(Clock::now());
+}
+
+std::vector<Standing::Entry> Standing::all() const {
+    std::vector<Entry> out;
+    for (const auto& [id, kept] : kept_.all()) {
+        if (!is_over(kept)) {
+            out.push_back({.id = id,
+                           .owner = kept.at("owner").get<std::string>(),
+                           .content = kept.at("content"),
+                           .notes = kept.value("notes", json())});
+        }
+    }
+    return out;
+}
+
+void Standing::note(const std::string& id, json notes) {
+    const std::lock_guard lock(changing_);
+    if (auto kept = kept_.get(id)) {
+        (*kept)["notes"] = std::move(notes);
+        kept_.replace(id, *std::move(kept));
+    }
 }
 
 tl::expected<std::set<std::string>, Refusal> Standing::phones(const std::string& caller,
@@ -62,6 +87,7 @@ tl::expected<Standing::Made, Refusal> Standing::create(const std::string& caller
     // Its place first: nothing is ordered when the server is full.
     const auto id = kept_.add({{"owner", caller},
                                {"content", content},
+                               {"until", 0},
                                {"orders", PhoneOrders{}.to_json()},
                                {"agreement", ""},
                                {"old", json::array()},
@@ -83,6 +109,7 @@ tl::expected<Standing::Made, Refusal> Standing::create(const std::string& caller
     kept_.replace(*id,
                   {{"owner", caller},
                    {"content", content},
+                   {"until", in_seconds(kind_.until(content))},
                    {"orders", orders.to_json()},
                    {"agreement", *agreement},
                    {"old", json::array()},
@@ -155,6 +182,8 @@ Standing::change(const std::string& caller, const std::string& id, const Edit& e
     }
     if (!refused.has_value()) {
         kept["content"] = content;
+        kept["until"] = in_seconds(kind_.until(content));
+        kept.erase("notes");
     }
     kept["orders"] = orders.to_json();
     kept["old"] = old;

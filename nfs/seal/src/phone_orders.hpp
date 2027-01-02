@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <tl/expected.hpp>
+#include <vector>
 
 #include "groups.hpp"
 #include "val_services.hpp"
@@ -19,6 +20,15 @@ struct Who {
     std::string group;
     nlohmann::json users = nlohmann::json::array(); // ValTargetUe
 };
+struct UserPhone {
+    nlohmann::json user; // ValTargetUe
+    std::string gpsi;    // or empty, in a group only
+};
+tl::expected<std::vector<UserPhone>, Refusal> users_of(const ValServices& services,
+                                                       const Groups& groups,
+                                                       const std::string& caller,
+                                                       const std::set<std::string>& of,
+                                                       const Who& who);
 tl::expected<std::set<std::string>, Refusal> phones_of(const ValServices& services,
                                                        const Groups& groups,
                                                        const std::string& caller,

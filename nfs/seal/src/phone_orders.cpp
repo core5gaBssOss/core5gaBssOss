@@ -8,21 +8,20 @@ namespace seal {
 
 using nlohmann::json;
 
-tl::expected<std::set<std::string>, Refusal> phones_of(const ValServices& services,
+tl::expected<std::vector<UserPhone>, Refusal> users_of(const ValServices& services,
                                                        const Groups& groups,
                                                        const std::string& caller,
                                                        const std::set<std::string>& of,
                                                        const Who& who) {
-    std::set<std::string> out;
+    std::vector<UserPhone> out;
     if (!who.group.empty()) {
         bool known = false;
         for (const auto& id : of) {
             for (const auto& [_, document] : groups.list(services, caller, who.group, id)) {
                 known = true;
                 for (const auto& member : document.value("members", json::array())) {
-                    if (auto gpsi = gpsi_of(services, of, member)) {
-                        out.insert(*std::move(gpsi));
-                    }
+                    out.push_back(
+                        {.user = member, .gpsi = gpsi_of(services, of, member).value_or("")});
                 }
             }
         }
@@ -36,7 +35,25 @@ tl::expected<std::set<std::string>, Refusal> phones_of(const ValServices& servic
             return tl::make_unexpected(Refusal{
                 .status = 404, .why = "no phone of its services: " + user.dump(), .where = ""});
         }
-        out.insert(*std::move(gpsi));
+        out.push_back({.user = user, .gpsi = *std::move(gpsi)});
+    }
+    return out;
+}
+
+tl::expected<std::set<std::string>, Refusal> phones_of(const ValServices& services,
+                                                       const Groups& groups,
+                                                       const std::string& caller,
+                                                       const std::set<std::string>& of,
+                                                       const Who& who) {
+    const auto users = users_of(services, groups, caller, of, who);
+    if (!users.has_value()) {
+        return tl::make_unexpected(users.error());
+    }
+    std::set<std::string> out;
+    for (const auto& user : *users) {
+        if (!user.gpsi.empty()) {
+            out.insert(user.gpsi);
+        }
     }
     return out;
 }

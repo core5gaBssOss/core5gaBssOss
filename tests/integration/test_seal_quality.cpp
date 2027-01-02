@@ -19,6 +19,7 @@
 #include "background.hpp"
 #include "enabler_peers.hpp"
 #include "groups.hpp"
+#include "measurements.hpp"
 #include "quality.hpp"
 #include "seal_testing.hpp"
 #include "spawn_guard.hpp"
@@ -286,7 +287,112 @@ TEST(SealBackground, ATimeForTheWholeGroup) {
     EXPECT_TRUE(core.there.empty());
 }
 
-// The TSCTSF, the PCF and the UDR, as far as the NEF asks them here.
+TEST(SealMeasures, OnePhoneAndSeveral) {
+    EXPECT_EQ(seal::bits_per_second("1.5 Mbps"), 1.5e6);
+    EXPECT_FALSE(seal::bits_per_second("fast").has_value());
+    const auto phone = seal::measured(json::parse(R"({
+        "dnPerfInfos": [{"dnPerf": [{"perfData":
+                            {"avgTrafficRate": "10 Kbps", "maxTrafficRate": "50 Kbps"}}]},
+                        {"dnPerf": [{"perfData":
+                            {"avgTrafficRate": "5 Kbps", "maxTrafficRate": "20 Kbps"}}]}],
+        "ueCommInfos": [{"commDur": 60, "trafChar": {"ulVol": 100, "dlVol": 900}}]})"));
+    EXPECT_EQ(phone,
+              json({{"avgDataRate", "15000 bps"},
+                    {"maxDataRate", "50000 bps"},
+                    {"avrDlTrafficVol", 900},
+                    {"avrUlTrafficVol", 100}}));
+    EXPECT_EQ(seal::together({phone, {{"avgDataRate", "5 Kbps"}, {"maxDataRate", "90 Kbps"}}}),
+              json({{"avgDataRate", "10000 bps"},
+                    {"maxDataRate", "90000 bps"},
+                    {"avrDlTrafficVol", 900},
+                    {"avrUlTrafficVol", 100}}));
+    seal::Measures measures(60s);
+    const auto now = seal::Clock::now();
+    measures.note(kAnn, phone, now);
+    EXPECT_EQ(measures.of(kAnn, now + 299s), phone);
+    EXPECT_TRUE(measures.of(kAnn, now + 301s).empty()) << "too old";
+    EXPECT_TRUE(measures.of(kBus, now).empty());
+}
+
+// Plays `rates`, one each minute, and returns which of them were reported.
+std::vector<int> reported(const json& reporting, const std::vector<int>& rates) {
+    const json content{{"reportReqs", reporting}};
+    const auto start = seal::Clock::now();
+    json notes;
+    std::vector<int> out;
+    for (std::size_t i = 0; i < rates.size(); ++i) {
+        const auto what = seal::due(
+            content, notes, {{"avgDataRate", std::to_string(rates[i]) + " bps"}}, start + i * 60s);
+        if (what.report) {
+            out.push_back(rates[i]);
+        }
+        if (what.last) {
+            break;
+        }
+        notes = what.notes;
+    }
+    return out;
+}
+
+TEST(SealMeasures, WhenItIsReported) {
+    using Rates = std::vector<int>;
+    json periodic{{"reportingMode", "PERIODIC"}, {"reportingPeriod", 120}};
+    EXPECT_EQ(reported(periodic, {1, 2, 3, 4, 5}), (Rates{3, 5}));
+    periodic["repTerminMode"] = "EVENT_TRIGGERED_NUM_REPORTS_REACHED";
+    periodic["maxNumRep"] = 1;
+    EXPECT_EQ(reported(periodic, {1, 2, 3, 4, 5}), (Rates{3}));
+    periodic["repTerminMode"] = "EVENT_TRIGGERED_MEAS_THR_REACHED";
+    periodic["termThr"] = {{"avgDataRate", "4 bps"}};
+    EXPECT_EQ(reported(periodic, {1, 2, 3, 4, 5}), (Rates{3, 4})) << "the value that ends it";
+
+    const auto crossing = [](const char* direction) {
+        return json{
+            {"reportingMode", "ON_EVENT_DETECTION"},
+            {"reportingThrs",
+             {{{"measThrValues", {{"avgDataRate", "10 bps"}}}, {"thrDirection", direction}}}}};
+    };
+    const Rates rates{5, 12, 13, 9, 8, 10};
+    EXPECT_EQ(reported(crossing("ASCENDING"), rates), (Rates{12, 10}));
+    EXPECT_EQ(reported(crossing("DESCENDING"), rates), (Rates{5, 9}));
+    EXPECT_EQ(reported(crossing("CROSSED"), rates), (Rates{12, 9, 10}));
+}
+
+TEST(SealMeasures, WhatCanBeAsked) {
+    struct None : seal::MeasureOrders {
+        tl::expected<std::string, seal::Refusal> order(const std::string& /*gpsi*/) override {
+            return "";
+        }
+        bool cancel(const std::string& /*uri*/) override { return true; }
+        json ask(const std::string& /*gpsi*/) override { return json::object(); }
+    } none;
+    const seal::Watching kind(60s, none);
+    const json good{{"valUeIds", {user("ann")}}, {"notifUri", "https://company/news"}};
+    const auto status = [&](const json& more) {
+        auto content = good;
+        content.merge_patch(more);
+        const auto wrong = kind.check(content);
+        return wrong.has_value() ? wrong->status : 200;
+    };
+    EXPECT_EQ(status(json::object()), 200);
+    EXPECT_EQ(status({{"valGroupId", "g1"}}), 400);
+    EXPECT_EQ(status({{"notifUri", nullptr}}), 400);
+    EXPECT_EQ(status({{"measReqs", {{"measDataTypes", {"AVG_PLR"}}}}}), 403);
+    EXPECT_EQ(status({{"reportReqs", {{"reportingMode", "PERIODIC"}}}}), 400);
+    EXPECT_EQ(status({{"reportReqs", {{"reportingMode", "ONE_TIME"}}}}), 400);
+    EXPECT_EQ(
+        status(
+            {{"reportReqs",
+              {{"reportingMode", "ON_EVENT_DETECTION"},
+               {"reportingThrs",
+                {{{"measThrValues", {{"avgDataRate", "much"}}}, {"thrDirection", "CROSSED"}}}}}}}),
+        400);
+    auto often = good;
+    often["reportReqs"] = {{"reportingMode", "PERIODIC"}, {"reportingPeriod", 1}};
+    ASSERT_FALSE(kind.check(often).has_value());
+    EXPECT_EQ(often.at("reportReqs").at("reportingPeriod"), 60) << "as often as it is measured";
+}
+
+// The TSCTSF, the PCF, the UDR and the NWDAF, as far as the NEF asks them here.
 class Policies {
 public:
     Policies() : server_(ioc_, "127.0.0.1", 0, nf_test::tls_of("hello-nf")) {
@@ -310,6 +416,10 @@ public:
         const std::string applied = "/nudr-dr/v2/application-data/bdtPolicyData/{id}";
         on("PUT", applied, [this](const Request& req) { return keep(req, 201, req.body); });
         on("DELETE", applied, [this](const Request& req) { return drop(req.path); });
+        // The NWDAF, TS 29.520 5.1.
+        const std::string analytics = "/nnwdaf-eventssubscription/v1/subscriptions";
+        on("POST", analytics, [this](const Request& req) { return keep(req, 201, req.body); });
+        on("DELETE", analytics + "/{id}", [this](const Request& req) { return drop(req.path); });
         server_.start();
         thread_ = std::jthread([this] { ioc_.run(); });
     }
@@ -381,7 +491,7 @@ TEST(Seal, AGroupGetsItsQualityAndItsNight) {
     std::ifstream in(std::string(CONFIG_TEMPLATES) + "/nef.json");
     auto nef_config = json::parse(in);
     nef_config["udm_base_url"] = peers.base();
-    for (const char* name : {"pcf_base_url", "udr_base_url", "tsctsf_base_url"}) {
+    for (const char* name : {"pcf_base_url", "udr_base_url", "tsctsf_base_url", "nwdaf_base_url"}) {
         nef_config[name] = core.base();
     }
     nef_config["background_data_at_pcf"] = true;
@@ -455,6 +565,49 @@ TEST(Seal, AGroupGetsItsQualityAndItsNight) {
     };
     EXPECT_TRUE(there("tsc-app-sessions", 2));
     EXPECT_TRUE(there("bdtPolicyData", 2));
+    // The company watches the data rates of the line.
+    const json watching{
+        {"valGroupId", "line-8"},
+        {"measReqs", {{"measDataTypes", {"AVG_DATA_RATE", "DL_DELAY"}}}},
+        {"reportReqs",
+         {{"reportingMode", "ON_EVENT_DETECTION"},
+          {"reportingThrs",
+           {{{"measThrValues", {{"avgDataRate", "1 Mbps"}}}, {"thrDirection", "DESCENDING"}}}}}},
+        {"notifUri", peers.base() + "/near"}};
+    const auto watched = ask(token, "POST", "/ss-nrm/v1/subscriptions", watching);
+    ASSERT_EQ(watched.status, 201) << watched.body;
+    const auto at_nwdaf = core.now("nnwdaf-eventssubscription");
+    ASSERT_EQ(at_nwdaf.size(), 2U) << "one for each phone";
+    http2::Client nwdaf(nf_test::tls_of("nwdaf"));
+    for (const auto& one : at_nwdaf) {
+        EXPECT_EQ(one.at("eventSubscriptions").size(), 2U);
+        http2::ClientRequest req;
+        req.method = "POST";
+        req.url = one.at("notificationURI").get<std::string>();
+        req.headers.emplace("content-type", "application/json");
+        auto news = json::parse(R"([{"subscriptionId": "1", "eventNotifications": [
+            {"event": "DN_PERFORMANCE", "dnPerfInfos":
+                [{"dnPerf": [{"perfData": {"avgTrafficRate": "400000 bps"}}]}]}]}])");
+        news[0]["notifCorrId"] = one.at("notifCorrId");
+        req.body = news.dump();
+        const auto taken = nwdaf.send(req);
+        EXPECT_TRUE(taken.has_value() && taken->status == 204)
+            << (taken ? taken->body : taken.error());
+    }
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !peers.told("/near").empty(); }, 10s));
+    const auto slow = peers.told("/near")[0];
+    EXPECT_EQ(slow.at("valGroupId"), "line-8");
+    EXPECT_EQ(slow.at("measData").at("avgDataRate"), "400000 bps");
+    EXPECT_EQ(slow.at("failureRep")[0].at("measDataType"), "DL_DELAY");
+    auto now = watching;
+    now["reportReqs"] = {{"reportingMode", "ONE_TIME"}, {"immRep", true}};
+    now.erase("notifUri");
+    const auto at_once = ask(token, "POST", "/ss-nrm/v1/subscriptions", now);
+    ASSERT_EQ(at_once.status, 200) << at_once.body;
+    EXPECT_EQ(json::parse(at_once.body).at("measData"), slow.at("measData"));
+    EXPECT_EQ(ask(token, "DELETE", where(watched)).status, 204);
+    EXPECT_TRUE(there("nnwdaf-eventssubscription", 0));
+
     const auto sooner = Policies::night("01", "03").at("stopTime");
     const auto shorter =
         ask(token, "PATCH", where(video), {{"duration", sooner}}, "application/json");

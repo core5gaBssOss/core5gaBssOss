@@ -25,6 +25,7 @@ NefClient::NefClient(const Settings& settings,
 tl::expected<sbi_core::http2::ClientResponse, Refusal>
 NefClient::send(const std::string& method, const std::string& url, const json& body) {
     const Refusal no_network{.status = 503, .why = "the network made no " + thing_, .where = ""};
+    const std::lock_guard lock(mutex_);
     const auto bearer = token_.get_bearer_token();
     if (!bearer.has_value()) {
         spdlog::warn("seal: no token for the NEF: {}", bearer.error());

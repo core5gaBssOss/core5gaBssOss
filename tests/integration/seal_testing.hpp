@@ -124,7 +124,7 @@ inline std::string token_of(const std::string& instance_id) {
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
                "&scope=ss-gm%20ss-upr%20ss-vsd%20ss-events%20ss-vsac%20ss-lr%20ss-lair%20ss-lhie%"
-               "20ss-nra&targetNfType=AF";
+               "20ss-nra%20ss-nrm%20ss-ipp%20ss-kpp%20ss-kir&targetNfType=AF";
     const auto resp = nf_test::test_af_client().send(req);
     return resp.has_value() && resp->status == 200
                ? json::parse(resp->body).at("access_token").get<std::string>()

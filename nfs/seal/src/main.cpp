@@ -47,24 +47,27 @@
 #include <thread>
 #include <utility>
 
+#include "TS29522_AnalyticsExposure.hpp"
 #include "TS29549_SS_Events.hpp"
 #include "TS29549_SS_GroupManagement.hpp"
 #include "TS29549_SS_UserProfileRetrieval.hpp"
 #include "answers.hpp"
-#include "background.hpp"
 #include "capif_aef/exposer.hpp"
 #include "events.hpp"
 #include "exposure_charging/exposure_charging.hpp"
 #include "groups.hpp"
+#include "identity_routes.hpp"
+#include "keys.hpp"
 #include "mns_core/live.hpp"
 #include "nef_lan.hpp"
+#include "network_resources.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "own_users.hpp"
 #include "place_history.hpp"
 #include "place_reports.hpp"
 #include "place_routes.hpp"
 #include "place_service.hpp"
-#include "quality.hpp"
 #include "resource_routes.hpp"
 #include "service_areas.hpp"
 #include "val_services.hpp"
@@ -95,7 +98,7 @@ constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kGroups = "/ss-gm/v1/group-documents";
 constexpr const char* kEvents = "/ss-events/v1/subscriptions";
 constexpr const char* kCallback = "/seal-callback/v1/monitoring";
-constexpr const char* kQosCallback = "/seal-callback/v1/qos";
+constexpr const char* kResourceCallback = "/seal-callback/v1/resources";
 constexpr const char* kProfiles = "/ss-upr/v1/val-services";
 constexpr const char* kServiceData = "/ss-vsd/v1/val-servdata";
 
@@ -155,7 +158,8 @@ int main() {
                                               : "val_services: " + services.error());
         return 1;
     }
-    mns::Live val_services(*std::move(services));
+    mns::Live operators(*services);               // as the setting says
+    mns::Live val_services(*std::move(services)); // and with the users that applications bring
     const auto cells = ue_tracking::parse_cells(nf_config::require<json>(config, "cells"));
     const auto qualities = seal::parse_qualities(nf_config::require<json>(config, "qualities"));
     if (!qualities.has_value()) {
@@ -214,7 +218,30 @@ int main() {
             seal_tls());
     }
     std::optional<seal::Groups> groups;
+    std::optional<seal::OwnUsers> own_users;
+    std::optional<seal::Keys> keys; // when there is a key to encrypt them with
     try {
+        own_users.emplace(*state.map("own-users"),
+                          seal::OwnUsers::Limits{.most = most_subscriptions,
+                                                 .most_users = nf_config::require<std::size_t>(
+                                                     config, "max_users_of_configuration")});
+        val_services.set(own_users->with(*operators.now()));
+        const auto kek_file =
+            nf_config::optional<std::string>(config, "keys_kek_file", "SEAL_KEYS_KEK_FILE")
+                .value_or(CERTS_DIR "/seal/keys.kek");
+        if (const auto kek = seal::read_kek(kek_file)) {
+            keys.emplace(
+                *state.map("keys"),
+                seal::Keys::Settings{
+                    .server_id = self_base,
+                    .most = nf_config::require<std::size_t>(config, "max_keys"),
+                    .largest = nf_config::require<std::size_t>(config, "max_key_characters")},
+                *kek);
+        } else {
+            spdlog::warn("seal: {} has no 64 hexadecimal digits: key management (ss-kpp, ss-kir) "
+                         "is off",
+                         kek_file);
+        }
         groups.emplace(*state.map("groups"),
                        most_groups,
                        lan.get(),
@@ -270,13 +297,7 @@ int main() {
     std::optional<seal::PlaceHistory> history;
     std::optional<seal::Events> events;
     std::optional<seal::PlaceService> follower;
-    // When there is a NEF.
-    std::unique_ptr<seal::NefQuality> quality_orders;
-    std::optional<seal::UserQuality> quality_kind;
-    std::optional<seal::Standing> quality;
-    std::unique_ptr<seal::NefBackground> background_orders;
-    std::optional<seal::BackgroundData> background_kind;
-    std::optional<seal::Standing> background;
+    std::optional<seal::NetworkResources> resources; // when there is a NEF
     try {
         areas.emplace(*state.map("areas"),
                       nf_config::require<std::size_t>(config, "max_service_areas"),
@@ -317,34 +338,39 @@ int main() {
                 *events,
                 *reports,
                 *history);
-            const seal::NefClient::Settings nef{
-                .nef_base =
-                    nf_config::require<std::string>(config, "nef_base_url", "SEAL_NEF_BASE_URL"),
-                .af_id = nf_config::require<std::string>(config, "nef_af_id"),
-                .nrf_base = nrf_base,
-                .instance_id = instance_id};
-            const seal::Standing::Settings standing{.most = most_subscriptions};
-            const auto now = [&val_services] { return val_services.now(); };
-            quality_orders =
-                std::make_unique<seal::NefQuality>(nef, self_base + kQosCallback, seal_tls());
-            quality_kind.emplace(*qualities, mailbox.longest, *quality_orders);
-            quality.emplace(*state.map("quality"), standing, now, *groups, *quality_kind);
-            background_orders = std::make_unique<seal::NefBackground>(nef, seal_tls());
-            background_kind.emplace(*costs, *background_orders);
-            background.emplace(*state.map("background"), standing, now, *groups, *background_kind);
+            resources.emplace(
+                seal::NetworkResources::Settings{
+                    .nef = {.nef_base = nf_config::require<std::string>(
+                                config, "nef_base_url", "SEAL_NEF_BASE_URL"),
+                            .af_id = nf_config::require<std::string>(config, "nef_af_id"),
+                            .nrf_base = nrf_base,
+                            .instance_id = instance_id},
+                    .callback_base = self_base + kResourceCallback,
+                    .most = most_subscriptions,
+                    .longest = mailbox.longest,
+                    .qualities = *qualities,
+                    .costs = *costs,
+                    .measure_every = std::chrono::seconds(
+                        nf_config::require<int>(config, "measure_every_seconds"))},
+                seal::NetworkResources::Kept{.quality = *state.map("quality"),
+                                             .background = *state.map("background"),
+                                             .monitoring = *state.map("monitoring")},
+                [&val_services] { return val_services.now(); },
+                *groups,
+                notifier("ss-nrm"),
+                seal_tls());
         }
     } catch (const std::exception& e) {
         spdlog::critical("seal: its state cannot be read: {}", e.what());
         return 1;
     }
-    groups->tell([&events, &quality, &background](
-                     const auto& services, const json& before, const json& after) {
-        events->group(services, before, after);
-        if (quality.has_value()) {
-            quality->look_soon();
-            background->look_soon();
-        }
-    });
+    groups->tell(
+        [&events, &resources](const auto& services, const json& before, const json& after) {
+            events->group(services, before, after);
+            if (resources.has_value()) {
+                resources->look_soon();
+            }
+        });
 
     boost::asio::io_context ioc;
     auto server_tls = seal_tls();
@@ -361,7 +387,11 @@ int main() {
                                              "/ss-lr/",
                                              "/ss-lair/",
                                              "/ss-lhie/",
-                                             "/ss-nra/"},
+                                             "/ss-nra/",
+                                             "/ss-nrm/",
+                                             "/ss-ipp/",
+                                             "/ss-kpp/",
+                                             "/ss-kir/"},
                                             server_tls);
     } catch (const std::exception& e) {
         spdlog::critical("{}", e.what());
@@ -598,19 +628,33 @@ int main() {
                             .reports = *reports,
                             .history = *history,
                             .follower = follower.has_value() ? &*follower : nullptr});
-    if (quality.has_value()) {
-        seal::add_resource_routes(route, self_base, *quality, *background);
+    if (resources.has_value()) {
+        seal::add_resource_routes(route, self_base, *resources);
+        // UserPlaneNotificationData of the NEF. SS_NetworkResourceAdaptation has no event for it:
+        // its NrmEvent is the delivery mode only. No token on these two: TS 33.501 13.4.1.0.
+        server.add_route(
+            "POST",
+            std::string(kResourceCallback) + seal::NetworkResources::kQosNews,
+            [](const Request& req) {
+                spdlog::info("seal: the NEF tells of a connection with quality: {}", req.body);
+                return no_content();
+            },
+            sbi_core::http2::RouteAuth::None);
+        server.add_route(
+            "POST",
+            std::string(kResourceCallback) + seal::NetworkResources::kMeasureNews + "/{gpsi}",
+            [&resources](const Request& req) {
+                Response no;
+                const auto body =
+                    sbi_core::http2::parse_json_body<sbi_gen::AnalyticsEventNotification>(req, no);
+                if (!body.has_value()) {
+                    return no;
+                }
+                resources->measured(req.path_params.at("gpsi"), json(*body));
+                return no_content();
+            },
+            sbi_core::http2::RouteAuth::None);
     }
-    // UserPlaneNotificationData of the NEF. SS_NetworkResourceAdaptation has no event for it: its
-    // NrmEvent is the delivery mode only.
-    server.add_route(
-        "POST",
-        kQosCallback,
-        [](const Request& req) {
-            spdlog::info("seal: the NEF tells of a connection with quality: {}", req.body);
-            return no_content();
-        },
-        sbi_core::http2::RouteAuth::None);
     // MonitoringNotification of the NEF, TS 29.122. No token (TS 33.501 13.4.1.0).
     server.add_route(
         "POST",
@@ -641,9 +685,14 @@ int main() {
                                         {"ss-lr", "1.3.0"},
                                         {"ss-lair", "1.2.0"},
                                         {"ss-lhie", "1.0.0"},
-                                        {"ss-nra", "1.3.0"}}) {
-        if (!has_places &&
-            (std::string(name).starts_with("ss-l") || std::string(name).starts_with("ss-n"))) {
+                                        {"ss-nra", "1.3.0"},
+                                        {"ss-nrm", "1.2.0"},
+                                        {"ss-ipp", "1.0.0"},
+                                        {"ss-kpp", "1.0.0"},
+                                        {"ss-kir", "1.3.0"}}) {
+        if ((!has_places &&
+             (std::string(name).starts_with("ss-l") || std::string(name).starts_with("ss-n"))) ||
+            (!keys.has_value() && std::string(name).starts_with("ss-k"))) {
             continue;
         }
         services_offered.push_back(
@@ -666,6 +715,24 @@ int main() {
         capif_exposer->start(server);
     }
     // ADR-1087: services, their users and who acts for them, from the next request on.
+    std::mutex renewing;
+    const auto renew = [&] {
+        const std::lock_guard lock(renewing);
+        const auto before = val_services.now();
+        val_services.set(own_users->with(*operators.now()));
+        events->profiles(*before, *val_services.now());
+        look();
+        if (resources.has_value()) {
+            resources->look_soon();
+        }
+    };
+    seal::add_identity_routes(route,
+                              self_base,
+                              {.services = [&val_services] { return val_services.now(); },
+                               .operators = [&operators] { return operators.now(); },
+                               .users = *own_users,
+                               .changed = renew,
+                               .keys = keys.has_value() ? &*keys : nullptr});
     const auto live_services =
         nf_config::on_change({"val_services", "seal_servers"}, [&](const json& settings) {
             auto wanted = seal::parse_val_services(settings.at("val_services"));
@@ -673,15 +740,9 @@ int main() {
                 throw std::runtime_error("val_services: " + wanted.error());
             }
             auto servers = settings.at("seal_servers").get<std::set<std::string>>();
-            const auto before = val_services.now();
-            val_services.set(*std::move(wanted));
-            events->profiles(*before, *val_services.now());
+            operators.set(*std::move(wanted));
             seal_servers.set(std::move(servers));
-            look();
-            if (quality.has_value()) {
-                quality->look_soon();
-                background->look_soon();
-            }
+            renew();
             spdlog::info("seal: the services and their users are new");
         });
     const auto live_common_settings =

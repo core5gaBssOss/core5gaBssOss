@@ -662,7 +662,7 @@ target_compile_definitions(adaes_tests PRIVATE
 gtest_discover_tests(adaes_tests PROPERTIES TIMEOUT 300)
 
 # ADR-1088: the SEAL server with the real nrf.
-add_executable(seal_tests test_seal.cpp test_seal_places.cpp test_seal_quality.cpp)
+add_executable(seal_tests test_seal.cpp test_seal_identity.cpp test_seal_places.cpp test_seal_quality.cpp)
 target_link_libraries(seal_tests PRIVATE seal_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
 add_dependencies(seal_tests nrf udr udm nef seal)
 target_compile_definitions(seal_tests PRIVATE

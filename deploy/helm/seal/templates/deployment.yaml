@@ -100,6 +100,9 @@ spec:
               # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
               - key: valkey.password
                 path: seal/valkey.password
+              # ADR-1092: encrypts the keys of applications (keys_kek_file default).
+              - key: keys.kek
+                path: seal/keys.kek
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem
               {{- if .Values.capif.enabled }}

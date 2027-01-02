@@ -14,6 +14,7 @@
 #include <string>
 #include <thread>
 #include <tl/expected.hpp>
+#include <vector>
 
 #include "groups.hpp"
 #include "phone_orders.hpp"
@@ -34,6 +35,7 @@ public:
     virtual std::optional<Refusal> check(nlohmann::json& content) const = 0;
     virtual Who who(const nlohmann::json& content) const = 0;
     virtual std::string service(const nlohmann::json& content) const = 0; // empty: each
+    // When it ends; asked when it is made and at each change. max(): never.
     virtual Clock::time_point until(const nlohmann::json& content) const = 0;
     // What the change of `before` to `after` leaves as it is at the core.
     virtual bool same(const nlohmann::json& before, const nlohmann::json& after) const = 0;
@@ -76,13 +78,21 @@ public:
     change(const std::string& caller, const std::string& id, const Edit& edit);
     tl::expected<void, Refusal> end(const std::string& caller, const std::string& id);
 
+    struct Entry {
+        std::string id, owner;
+        nlohmann::json content;
+        nlohmann::json notes; // of note(), or null
+    };
+    std::vector<Entry> all() const;                         // those that are not over
+    void note(const std::string& id, nlohmann::json notes); // kept until the next change()
+
     // The members of a group, or the users of a service, are others than before.
     void look_soon();
 
 private:
     tl::expected<std::set<std::string>, Refusal> phones(const std::string& caller,
                                                         const nlohmann::json& content) const;
-    bool is_over(const nlohmann::json& kept) const;
+    static bool is_over(const nlohmann::json& kept);
     bool cancel_all(std::set<std::string>& agreements);             // true: none is left
     bool settle(const std::string& id, const nlohmann::json& kept); // true: nothing is left to do
     void settle_all(const std::stop_token& stop);
@@ -91,7 +101,8 @@ private:
     const Services services_;
     const Groups& groups_;
     StandingKind& kind_;
-    // {owner, content, orders, agreement, old: agreements that have to be cancelled, over}
+    // {owner, content, until: seconds since 1970, orders, agreement, old: agreements that have to
+    // be cancelled, over, notes}
     ue_tracking::Resources kept_;
     std::mutex changing_; // also of the orders of kind_
     std::mutex waking_;

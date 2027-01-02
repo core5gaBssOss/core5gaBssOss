@@ -8,6 +8,7 @@
 #   nrf-jwt-private.pem (nrf only) signs them            -> nrf-jwt/private.pem
 #   valkey.password     (Valkey NFs) its ACL password    -> <nf>/valkey.password  (ADR-0514)
 #   kakma.kek           (aanf only) seals KAKMA at rest  -> aanf/kakma.kek        (ADR-0514)
+#   keys.kek            (seal only) seals the keys of applications -> seal/keys.kek (ADR-1092)
 #   sim-keys            (udr, udm) encrypts the SIM keys -> <nf>/sim-keys           (ADR-1018)
 #   suci-1.key, suci-2.key (udm only) open the SUCIs    -> udm/suci-<n>.key        (ADR-1017)
 #   af-identifiers.key (udm only) hides the SUPI from AFs   -> udm/af-identifiers.key (ADR-1063)
@@ -100,6 +101,10 @@ EOF
     if [ "${nf}" = "aanf" ]; then
         need "${CERTS_DIR}/aanf/kakma.kek"
         echo "  kakma.kek: $(b64 "${CERTS_DIR}/aanf/kakma.kek")"
+    fi
+    if [ "${nf}" = "seal" ]; then
+        need "${CERTS_DIR}/seal/keys.kek"
+        echo "  keys.kek: $(b64 "${CERTS_DIR}/seal/keys.kek")"
     fi
     if [ "${nf}" = "udr" ] || [ "${nf}" = "udm" ]; then
         need "${CERTS_DIR}/${nf}/sim-keys"
