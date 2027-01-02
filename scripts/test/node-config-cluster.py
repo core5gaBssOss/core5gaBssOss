@@ -36,6 +36,7 @@ AMF_PORT = 23884
 NSACF_PORT = 23886
 ADAES_PORT = 23888
 SEAL_PORT = 23890
+DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT = 23892, 23894, 23896, 23898
 passed = failed = 0
 
 
@@ -401,9 +402,38 @@ def main():
             {'id': 'buses', 'servers': [], 'users': [{'val_user_id': 'ann'}, {'val_user_id': 'ann'}]}]) == 200)
         until('and refused by the SEAL server', lambda: [i[2] for i in running('seal')] == [['val_services']], 15)
 
+        # ADR-1093: functions that phones and other networks talk to. Each takes a good change, and refuses a bad one.
+        plmn = {'mcc': '999', 'mnc': '70'}
+        for name, own, ports, changes in (
+                ('ddnmf', DDNMF_PORT, {'pc3a_bind_address': '127.0.0.1', 'pc3a_port': DDNMF_PORT, 'state_name': 'ddnmf-config-test'},
+                 (('announce_minutes', 30), ('match_minutes', 0))),
+                ('icscf', ICSCF_PORT, {'sip_bind_address': '127.0.0.1', 'sip_port': ICSCF_PORT},
+                 (('scscfs', [{'server_name': 'sip:b.test', 'sip_uri': 'sip:127.0.0.2:6060', 'capabilities': [1]}]),
+                  ('sip_trusted_networks', ['no network']))),
+                ('mmsc', MMSC_PORT, {'mm1_bind_address': '127.0.0.1', 'mm1_port': MMSC_PORT, 'database_url':
+                                     f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/postgres'},
+                 (('max_recipients', 5), ('acknowledge_seconds', 0))),
+                ('nswof', NSWOF_PORT, {'swa_bind_address': '127.0.0.1', 'swa_port': NSWOF_PORT},
+                 (('wlan_peers', ['wlan.test']), ('home_plmns', [plmn, {'mcc': '9', 'mnc': '70'}])))):
+            config = json.loads((SOURCE / f'config/{name}.json').read_text()) | ports | {
+                'metrics_bind_address': f'127.0.0.1:{own + 1}', 'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
+                'node_config_base_url': f'https://127.0.0.1:{b}', 'node_config_certs_dir': str(CERTS)}
+            (work / f'{name}.json').write_text(json.dumps(config))
+            program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
+            until(f'the {name} runs', lambda: running(name), 30)
+            (good, value), (bad, wrong) = changes
+            check(f'{good} of the {name} is changed', slices(name, 0, good, value) == 200)
+            until('and taken without a restart', lambda: running(name) == [(1, [], [])], 15)
+            check(f'a wrong {bad} is stored', slices(name, 1, bad, wrong) == 200)
+            until(f'and refused by the {name}', lambda: [i[2] for i in running(name)] == [[bad]], 15)
+        check('the wrong one is corrected', slices('mmsc', 2, 'acknowledge_seconds', 30) == 200)
+        until('and taken', lambda: running('mmsc') == [(3, [], [])], 15)
+        check('larger messages than MM1 was opened for are stored', slices('mmsc', 3, 'max_content_octets', 400000) == 200)
+        until('and wait for a restart', lambda: [i[1] for i in running('mmsc')] == [['max_content_octets']], 15)
+
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,eir,nrf,nsacf,nssf,pcf,seal,sepp,smf', 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf', 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

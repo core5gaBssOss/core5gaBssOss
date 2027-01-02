@@ -119,7 +119,7 @@ Answer Service::submit(const Subscriber& from, const Pdu& request, const Bytes& 
     if (request.content_type().empty() || !request.from()) {
         return answer(ResponseStatus::kFormatCorrupt, "refused");
     }
-    if (request.content().size() > rules_.max_content_octets) {
+    if (request.content().size() > rules_.now()->max_content_octets) {
         return answer(ResponseStatus::kContentNotAccepted, "refused");
     }
     std::set<std::string> numbers;
@@ -135,16 +135,16 @@ Answer Service::submit(const Subscriber& from, const Pdu& request, const Bytes& 
     if (numbers.empty()) {
         return answer(ResponseStatus::kFormatCorrupt, "refused");
     }
-    if (numbers.size() > rules_.max_recipients) {
+    if (numbers.size() > rules_.now()->max_recipients) {
         return answer(ResponseStatus::kServiceDenied, "refused");
     }
 
     const auto now = Clock::now();
     const auto now_seconds = seconds_of(now);
-    const auto limit = now_seconds + static_cast<std::uint64_t>(rules_.max_validity.count());
-    const auto expiry =
-        request.time(FieldName::kExpiry, now_seconds)
-            .value_or(now_seconds + static_cast<std::uint64_t>(rules_.default_validity.count()));
+    const auto limit = now_seconds + static_cast<std::uint64_t>(rules_.now()->max_validity.count());
+    const auto expiry = request.time(FieldName::kExpiry, now_seconds)
+                            .value_or(now_seconds + static_cast<std::uint64_t>(
+                                                        rules_.now()->default_validity.count()));
     const auto available =
         request.time(FieldName::kDeliveryTime, now_seconds).value_or(now_seconds);
     const auto expires = std::min(expiry, limit);
@@ -152,7 +152,7 @@ Answer Service::submit(const Subscriber& from, const Pdu& request, const Bytes& 
         return answer(ResponseStatus::kFormatCorrupt, "refused");
     }
 
-    Message message{.id = sbi_core::generate_uuid_v4() + "@" + rules_.message_id_domain,
+    Message message{.id = sbi_core::generate_uuid_v4() + "@" + rules_.now()->message_id_domain,
                     .originator = from,
                     .recipients = {},
                     .submission = request,
@@ -189,7 +189,7 @@ Answer Service::submit(const Subscriber& from, const Pdu& request, const Bytes& 
     const auto verdict =
         charging_.authorize({.mode = Mode::Iec,
                              .subscriber = from.supi,
-                             .asked = submission_charging(message, rules_.rating_group),
+                             .asked = submission_charging(message, rules_.now()->rating_group),
                              .unknown = {},
                              .key = hash});
     try {
@@ -260,16 +260,16 @@ Answer Service::get(const std::string& address, const std::string& target) {
     event_charging::Ticket ticket; // already paid: nothing to ask and nothing to report
     if (found->second != RecipientState::Paid) {
         const auto part = [&](Delivery delivery) {
-            return retrieval_charging(message, recipient, rules_.rating_group, delivery);
+            return retrieval_charging(message, recipient, rules_.now()->rating_group, delivery);
         };
-        const bool ecur = rules_.retrieval_mode == Mode::Ecur;
-        auto verdict = charging_.authorize({.mode = rules_.retrieval_mode,
+        const bool ecur = rules_.now()->retrieval_mode == Mode::Ecur;
+        auto verdict = charging_.authorize({.mode = rules_.now()->retrieval_mode,
                                             .subscriber = recipient.supi,
                                             .asked = part(ecur ? Delivery::Asked : Delivery::Done),
                                             .unknown = part(Delivery::NotDone),
                                             .key = {}});
         bool noted = true;
-        if (verdict && rules_.retrieval_mode == Mode::Iec) {
+        if (verdict && rules_.now()->retrieval_mode == Mode::Iec) {
             try {
                 store_.set_state(id, recipient.supi, RecipientState::Paid);
             } catch (const std::exception& e) {
@@ -392,12 +392,12 @@ void Service::close(Retrieval retrieval, Delivery delivery) {
                           recipient.supi,
                           e.what());
         }
-    } else if (rules_.retrieval_mode == Mode::Pec) {
+    } else if (rules_.now()->retrieval_mode == Mode::Pec) {
         return; // nothing was delivered, and the CHF knows nothing of it
     }
     charging_.report(
         retrieval.ticket,
-        retrieval_charging(retrieval.message, recipient, rules_.rating_group, delivery));
+        retrieval_charging(retrieval.message, recipient, rules_.now()->rating_group, delivery));
 }
 
 void Service::sweep(Clock::time_point now) {
@@ -406,7 +406,8 @@ void Service::sweep(Clock::time_point now) {
         const std::lock_guard<std::mutex> lock(mutex_);
         for (auto it = open_.begin(); it != open_.end();) {
             const auto& open = it->second;
-            if (open.sent && open.sending == 0 && now - open.since >= rules_.acknowledge_time) {
+            if (open.sent && open.sending == 0 &&
+                now - open.since >= rules_.now()->acknowledge_time) {
                 late.push_back(std::move(it->second));
                 it = open_.erase(it);
             } else {

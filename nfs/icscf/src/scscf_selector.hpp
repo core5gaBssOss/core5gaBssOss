@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "mns_core/live.hpp"
+
 namespace icscf {
 
 // ScscfSelectionAssistanceInformation of TS 29.562. All empty: any S-CSCF will do.
@@ -27,6 +29,9 @@ class ScscfSelector {
 public:
     explicit ScscfSelector(std::vector<Scscf> servers);
 
+    // From the next request on.
+    void set(std::vector<Scscf> servers) { servers_.set(std::move(servers)); }
+
     // A server not in `tried`; nullopt if none is suitable. Names from the HSS win over
     // capabilities. Otherwise all mandatory capabilities are needed, the most optional ones
     // preferred, and equal servers take turns.
@@ -37,7 +42,7 @@ public:
     std::string next_hop(const std::string& server_name) const;
 
 private:
-    std::vector<Scscf> servers_;
+    mns::Live<std::vector<Scscf>> servers_;
     mutable std::atomic<std::size_t> turn_{0};
 };
 

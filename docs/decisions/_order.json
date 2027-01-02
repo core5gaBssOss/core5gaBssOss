@@ -982,7 +982,8 @@
   "ADR-1089-seal-events-applications-hear-of-groups-and-profiles-and.md",
   "ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md",
   "ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md",
-  "ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md"
+  "ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md",
+  "ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md"
  ],
  "split_commit": "0530e4f"
 }

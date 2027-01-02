@@ -32,6 +32,7 @@
 #include <csignal>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -101,11 +102,12 @@ aka_crypto::Aes256Key read_key(const std::string& path) {
     return *key;
 }
 
+// These throw for a value that cannot be used.
 std::int64_t between(const json& from, const char* name, std::int64_t least, std::int64_t most) {
     const auto value = nf_config::require<std::int64_t>(from, name);
     if (value < least || value > most) {
-        nf_config::fatal("ddnmf: " + std::string(name) + " must be from " + std::to_string(least) +
-                         " to " + std::to_string(most));
+        throw std::invalid_argument(std::string(name) + " must be from " + std::to_string(least) +
+                                    " to " + std::to_string(most));
     }
     return value;
 }
@@ -121,16 +123,16 @@ std::vector<ddnmf::Application> read_applications(const json& config, const ddnm
         app.announce = nf_config::require<bool>(one, "announce");
         app.monitor = nf_config::require<bool>(one, "monitor");
         if (!os_id) {
-            nf_config::fatal("ddnmf: applications: os_id must be 32 hexadecimal digits");
+            throw std::invalid_argument("applications: os_id must be 32 hexadecimal digits");
         }
         app.os_id = aka_crypto::to_hex(*os_id);
         for (const auto& id : app.application_ids) {
             const auto parsed = ddnmf::parse_application_id(id);
             if (!parsed || parsed->wild || parsed->scope != ddnmf::ApplicationId::Scope::Plmn ||
                 parsed->plmn != home) {
-                nf_config::fatal("ddnmf: applications: \"" + id +
-                                 "\" is not a ProSe application ID of this network "
-                                 "(mccXXX.mncYYY.ProSeApp.name)");
+                throw std::invalid_argument("applications: \"" + id +
+                                            "\" is not a ProSe application ID of this network "
+                                            "(mccXXX.mncYYY.ProSeApp.name)");
             }
         }
         out.push_back(std::move(app));
@@ -138,9 +140,33 @@ std::vector<ddnmf::Application> read_applications(const json& config, const ddnm
     return out;
 }
 
+// What an operator can change while the program runs.
+void read_limits(const json& config, ddnmf::Rules& rules) {
+    rules.applications = read_applications(config, rules.home);
+    rules.code_minutes = between(config, "announce_minutes", 1, 525'600);
+    rules.filter_minutes = between(config, "monitor_minutes", 1, 525'600);
+    rules.match_minutes = between(config, "match_minutes", 1, 525'600);
+    rules.refresh_minutes = between(config, "match_refresh_minutes", 1, 525'600);
+    rules.max_offset = static_cast<int>(between(config, "max_offset_seconds", 1, 32));
+    rules.oldest_report =
+        std::chrono::seconds(between(config, "match_report_max_age_seconds", 1, 86'400));
+}
+
+int run();
+
 } // namespace
 
 int main() {
+    try {
+        return run();
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("ddnmf: ") + e.what());
+    }
+}
+
+namespace {
+
+int run() {
     sbi_core::init_logging("ddnmf");
     sbi_core::init_tracing("ddnmf");
     const auto config = nf_config::load("ddnmf", CONFIG_DIR);
@@ -176,14 +202,7 @@ int main() {
     ddnmf::Rules rules;
     rules.home = {.mcc = std::stoi(mcc), .mnc = std::stoi(mnc)};
     rules.mnc_digits = static_cast<int>(mnc.size());
-    rules.applications = read_applications(config, rules.home);
-    rules.code_minutes = between(config, "announce_minutes", 1, 525'600);
-    rules.filter_minutes = between(config, "monitor_minutes", 1, 525'600);
-    rules.match_minutes = between(config, "match_minutes", 1, 525'600);
-    rules.refresh_minutes = between(config, "match_refresh_minutes", 1, 525'600);
-    rules.max_offset = static_cast<int>(between(config, "max_offset_seconds", 1, 32));
-    rules.oldest_report =
-        std::chrono::seconds(between(config, "match_report_max_age_seconds", 1, 86'400));
+    read_limits(config, rules);
     rules.charge = {
         .enabled = nf_config::require<bool>(ch, "enabled"),
         .mode = *mode,
@@ -319,8 +338,24 @@ int main() {
                  address,
                  listener.port(),
                  metrics_bind_address);
+    const auto live_limits = nf_config::on_change({"applications",
+                                                   "announce_minutes",
+                                                   "monitor_minutes",
+                                                   "match_minutes",
+                                                   "match_refresh_minutes",
+                                                   "max_offset_seconds",
+                                                   "match_report_max_age_seconds"},
+                                                  [&](const json& settings) {
+                                                      auto next = rules;
+                                                      read_limits(settings, next);
+                                                      service.set(std::move(next));
+                                                      spdlog::info("ddnmf: the applications and "
+                                                                   "their times are new");
+                                                  });
     int signal = 0;
     sigwait(&stop_signals, &signal);
     spdlog::info("ddnmf: signal {}, stopping", signal);
     return 0;
 }
+
+} // namespace

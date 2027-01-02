@@ -985,6 +985,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1090](decisions/ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md) SEAL places: applications hear where their users are, who is near and where they were
 - [1091](decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md) SEAL network resources: quality and night data for a whole group
 - [1092](decisions/ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md) SEAL identities and keys: applications bring their users and keys
+- [1093](decisions/ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md) Partners and limits of four functions at the edge follow the settings
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

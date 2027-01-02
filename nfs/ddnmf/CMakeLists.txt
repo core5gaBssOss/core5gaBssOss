@@ -7,7 +7,7 @@ add_library(ddnmf_core STATIC
     src/codes.cpp src/messages.cpp src/charging.cpp src/entries.cpp src/service.cpp)
 target_include_directories(ddnmf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ddnmf_core
-    PUBLIC sbi_core sbi_generated nf_config event_charging app_keys aka_crypto Boost::headers
+    PUBLIC sbi_core sbi_generated nf_config mns_core event_charging app_keys aka_crypto Boost::headers
            OpenSSL::SSL OpenSSL::Crypto redis++::redis++_static
     PRIVATE LibXml2::LibXml2)
 

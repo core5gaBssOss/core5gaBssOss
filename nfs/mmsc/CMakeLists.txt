@@ -11,7 +11,7 @@ target_include_directories(mmsc_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(mmsc_core PUBLIC
-    sbi_core sbi_generated nf_config event_charging libpqxx::pqxx Boost::headers)
+    sbi_core sbi_generated nf_config mns_core event_charging libpqxx::pqxx Boost::headers)
 
 add_executable(mmsc src/main.cpp)
 target_link_libraries(mmsc PRIVATE mmsc_core)

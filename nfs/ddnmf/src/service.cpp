@@ -127,9 +127,9 @@ Service::Service(Rules rules,
                  Subscriptions& subscriptions,
                  event_charging::Client& charging,
                  Counted counted)
-    : rules_(std::move(rules)), secret_(secret), home_(plmn_json(rules_.home, rules_.mnc_digits)),
-      entries_(entries), subscriptions_(subscriptions), charging_(charging),
-      counted_(std::move(counted)) {}
+    : rules_(std::move(rules)), secret_(secret),
+      home_(plmn_json(rules_.now()->home, rules_.now()->mnc_digits)), entries_(entries),
+      subscriptions_(subscriptions), charging_(charging), counted_(std::move(counted)) {}
 
 Service::Reply Service::handle(const std::string& supi, const std::string& document) {
     const auto request = parse_request(document);
@@ -169,7 +169,8 @@ Service::Reply Service::handle(const std::string& supi, const std::string& docum
         }
         answers.push_back(std::move(*result));
     }
-    auto body = write_response(request->match_report, answers, now_seconds(), rules_.max_offset);
+    auto body =
+        write_response(request->match_report, answers, now_seconds(), rules_.now()->max_offset);
     if (lane.given.size() >= kMostRepeats) {
         std::erase_if(lane.given, [&](const auto& one) { return now - one.second.at >= kRepeats; });
     }
@@ -180,10 +181,11 @@ Service::Reply Service::handle(const std::string& supi, const std::string& docum
 }
 
 std::optional<Cause> Service::not_allowed(const DiscoveryRequest& request, bool announces) const {
-    const auto application = std::ranges::find_if(rules_.applications, [&](const auto& one) {
+    const auto rules = rules_.now();
+    const auto application = std::ranges::find_if(rules->applications, [&](const auto& one) {
         return one.os_id == request.os_id && one.os_app_id == request.os_app_id;
     });
-    if (application == rules_.applications.end() ||
+    if (application == rules->applications.end() ||
         !(announces ? application->announce : application->monitor)) {
         return Cause::InvalidApplication;
     }
@@ -199,7 +201,7 @@ std::optional<Cause> Service::not_allowed(const DiscoveryRequest& request, bool 
     if (id->scope != ApplicationId::Scope::Plmn) {
         return Cause::ScopeViolation;
     }
-    if (id->plmn != rules_.home ||
+    if (id->plmn != rules_.now()->home ||
         std::ranges::find(application->application_ids, request.application_id) ==
             application->application_ids.end()) {
         return Cause::UnknownApplicationId;
@@ -210,7 +212,7 @@ std::optional<Cause> Service::not_allowed(const DiscoveryRequest& request, bool 
 Service::Result Service::charged(const Event& event,
                                  std::int64_t transaction,
                                  const std::function<Answer()>& service) {
-    const auto& charge = rules_.charge;
+    const auto charge = rules_.now()->charge;
     const auto rating_group = event.kind == EventKind::Announcing ? charge.announcing_rating_group
                               : event.kind == EventKind::Monitoring
                                   ? charge.monitoring_rating_group
@@ -288,7 +290,7 @@ Service::Result Service::discover(const std::string& supi, const DiscoveryReques
         return no(Cause::UeAuthorizationFailure);
     }
     // Another network's 5G DDNMF would have to agree (TS 29.555).
-    if (request.announcing_plmn && *request.announcing_plmn != rules_.home) {
+    if (request.announcing_plmn && *request.announcing_plmn != rules_.now()->home) {
         return no(Cause::UeAuthorizationFailure);
     }
     return monitors ? monitor(supi, request) : announce(supi, request);
@@ -329,8 +331,8 @@ Service::Result Service::announce(const std::string& supi, const DiscoveryReques
                       .monitored_plmn = std::nullopt,
                       .unix_seconds = now_seconds()};
     return charged(event, request.transaction, [&]() -> Answer {
-        const auto minutes =
-            std::min(request.timer.value_or(rules_.code_minutes), rules_.code_minutes);
+        const auto minutes = std::min(request.timer.value_or(rules_.now()->code_minutes),
+                                      rules_.now()->code_minutes);
         Entries::Entry entry;
         if (known) {
             entry = *known; // the same code and key for longer
@@ -339,8 +341,8 @@ Service::Result Service::announce(const std::string& supi, const DiscoveryReques
             entry.announces = true;
             entry.application_id = request.application_id;
             entry.os_app_id = request.os_app_id;
-            entry.code =
-                make_code(rules_.home, request.application_id, secret_, random_octets<6>(), 0);
+            entry.code = make_code(
+                rules_.now()->home, request.application_id, secret_, random_octets<6>(), 0);
             entry.key = random_octets<16>();
         }
         if (request.metadata && *request.metadata != entry.metadata) {
@@ -385,7 +387,7 @@ Service::Result Service::monitor(const std::string& supi, const DiscoveryRequest
             entry.application_id = request.application_id;
             entry.os_app_id = request.os_app_id;
         }
-        entry.code_until = Clock::now() + std::chrono::minutes(rules_.filter_minutes);
+        entry.code_until = Clock::now() + std::chrono::minutes(rules_.now()->filter_minutes);
         entry.until = entry.code_until + kAfterwards;
         const auto kept = entries_.put(std::move(entry));
         if (!kept) {
@@ -396,9 +398,9 @@ Service::Result Service::monitor(const std::string& supi, const DiscoveryRequest
             request.transaction,
             kept->id,
             MonitorAnswer::Granted{
-                make_code(rules_.home, request.application_id, secret_, anybody, 0),
+                make_code(rules_.now()->home, request.application_id, secret_, anybody, 0),
                 application_mask(),
-                rules_.filter_minutes,
+                rules_.now()->filter_minutes,
                 extension_of(request)}};
     });
 }
@@ -415,7 +417,7 @@ Service::Result Service::match(const std::string& supi, const MatchReport& repor
         return tl::unexpected(Unavailable{});
     }
     // What this network has given out may be announced in this network only.
-    if (!permission->monitor || report.monitored_plmn != rules_.home) {
+    if (!permission->monitor || report.monitored_plmn != rules_.now()->home) {
         return no(Cause::UeAuthorizationFailure);
     }
     const auto message = parse_discovery_message(report.message);
@@ -428,8 +430,8 @@ Service::Result Service::match(const std::string& supi, const MatchReport& repor
     }
     // TS 33.503 6.1.3.1 steps 11 to 13. The counter wraps in 2036: its difference to now does not.
     const auto age = static_cast<std::int32_t>(utc_counter(now_seconds()) - report.counter);
-    if ((report.counter & 0x0FU) != message->counter_bits || age < -rules_.max_offset ||
-        age > rules_.oldest_report.count()) {
+    if ((report.counter & 0x0FU) != message->counter_bits || age < -rules_.now()->max_offset ||
+        age > rules_.now()->oldest_report.count()) {
         return no(Cause::InvalidCounter);
     }
     const auto mic = mic_of(announcement->key, report.counter, report.message);
@@ -449,8 +451,8 @@ Service::Result Service::match(const std::string& supi, const MatchReport& repor
     return charged(event, report.transaction, [&]() -> Answer {
         return MatchAnswer{.transaction = report.transaction,
                            .application_id = announcement->application_id,
-                           .minutes = rules_.match_minutes,
-                           .refresh_minutes = rules_.refresh_minutes,
+                           .minutes = rules_.now()->match_minutes,
+                           .refresh_minutes = rules_.now()->refresh_minutes,
                            .metadata = report.metadata && !announcement->metadata.empty()
                                            ? std::optional(announcement->metadata)
                                            : std::nullopt};

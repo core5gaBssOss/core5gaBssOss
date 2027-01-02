@@ -220,6 +220,20 @@ TEST(NswoLogins, GiveTheWlanAKeyWhenTheUeIsKnown) {
     EXPECT_EQ(logins.handle("ap", response("s", 50), now).result, result::kUnknownSession);
 }
 
+TEST(NswoLogins, FollowTheSettings) {
+    FakeAusf ausf;
+    Logins logins({.home = {{.mcc = "001", .mnc = "01"}}, .most_logins = 1}, ausf);
+    const auto now = Clock::now();
+    EXPECT_EQ(logins.handle("ap", identity("s"), now).result, result::kAuthenticationRejected);
+    logins.set({.home = kHome, .login_time = 5s, .most_logins = 1, .session_seconds = 60});
+    EXPECT_EQ(logins.handle("ap", identity("s"), now).result, result::kMultiRoundAuth);
+    EXPECT_EQ(logins.handle("ap", identity("t"), now).result, result::kTooBusy);
+    logins.set({.home = kHome, .login_time = 5s, .most_logins = 2, .session_seconds = 60});
+    EXPECT_EQ(logins.handle("ap", identity("t"), now).result, result::kMultiRoundAuth);
+    EXPECT_EQ(logins.handle("ap", response("s", 50), now).session_seconds, 60U);
+    EXPECT_EQ(logins.handle("ap", response("t", 50), now + 6s).result, result::kUnknownSession);
+}
+
 TEST(NswoLogins, EndWithoutAKeyOtherwise) {
     FakeAusf ausf;
     Logins logins({.home = kHome, .login_time = 30s, .most_logins = 1}, ausf);
@@ -323,6 +337,20 @@ TEST(NswoPeers, OnlyKnownOnesGetIn) {
     Peer noise(listener.port());
     noise.send(Bytes(40, 'G'));
     EXPECT_FALSE(noise.read().has_value());
+}
+
+TEST(NswoPeers, TheOperatorChangesWhoGetsIn) {
+    SwaListener listener(listener_config(),
+                         [](const std::string&, const EapRequest&) { return EapAnswer{}; });
+    Peer before(listener.port());
+    ASSERT_EQ(before.open("wlan.test"), result::kSuccess);
+    listener.allow({"new.test"});
+    Peer added(listener.port());
+    EXPECT_EQ(added.open("new.test"), result::kSuccess);
+    Peer removed(listener.port());
+    EXPECT_EQ(removed.open("wlan.test"), result::kUnknownPeer);
+    before.send(eap_request("s", {2, 1, 0, 5, 1}));
+    EXPECT_TRUE(before.read().has_value()) << "an open connection stays";
 }
 
 TEST(NswoPeers, OneSlowLoginDoesNotHoldTheOthers) {

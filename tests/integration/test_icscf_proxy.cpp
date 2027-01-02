@@ -167,6 +167,15 @@ protected:
 
 // ---- Registration, 5.3.1 ------------------------------------------------------------------------
 
+TEST(IcscfServers, AreThoseOfTheNewestSettings) {
+    icscf::ScscfSelector selector({{kA, "sip:192.0.2.1", {1}}});
+    EXPECT_EQ(selector.select({.names = {}, .mandatory = {1}, .optional = {}}, {}), kA);
+    selector.set({{kB, "sip:192.0.2.2", {1}}});
+    EXPECT_EQ(selector.select({.names = {}, .mandatory = {1}, .optional = {}}, {}), kB);
+    EXPECT_EQ(selector.next_hop(kB), "sip:192.0.2.2");
+    EXPECT_EQ(selector.next_hop(kA), kA) << "the DNS has to know it now";
+}
+
 TEST_F(IcscfProxy, SendsARegisterToTheAssignedScscfAndItsAnswerBack) {
     assigned(kA);
     receive(reg("Contact: <sip:ue@192.0.2.10>\r\nP-Visited-Network-ID: visited.test\r\n"

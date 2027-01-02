@@ -15,9 +15,10 @@ std::optional<std::string> ScscfSelector::select(const Assistance& assistance,
             assistance.names, [&](const std::string& n) { return !tried.contains(n); });
         return name == assistance.names.end() ? std::nullopt : std::optional(*name);
     }
+    const auto servers = servers_.now();
     std::vector<const Scscf*> best;
     std::ptrdiff_t best_score = -1;
-    for (const auto& server : servers_) {
+    for (const auto& server : *servers) {
         const auto has = [&](std::int64_t c) { return server.capabilities.contains(c); };
         if (tried.contains(server.server_name) || !std::ranges::all_of(assistance.mandatory, has)) {
             continue;
@@ -38,8 +39,9 @@ std::optional<std::string> ScscfSelector::select(const Assistance& assistance,
 }
 
 std::string ScscfSelector::next_hop(const std::string& server_name) const {
-    const auto server = std::ranges::find(servers_, server_name, &Scscf::server_name);
-    return server == servers_.end() ? server_name : server->next_hop;
+    const auto servers = servers_.now();
+    const auto server = std::ranges::find(*servers, server_name, &Scscf::server_name);
+    return server == servers->end() ? server_name : server->next_hop;
 }
 
 } // namespace icscf

@@ -12,6 +12,7 @@
 #include <tl/expected.hpp>
 #include <vector>
 
+#include "mns_core/live.hpp"
 #include "swa.hpp"
 
 namespace nswof {
@@ -56,6 +57,9 @@ public:
     // `peer`: the Diameter identity of the access network; Session-Ids of others do not count.
     EapAnswer handle(const std::string& peer, const EapRequest& request, Clock::time_point now);
 
+    // From the next message on; a login that is under way keeps its time.
+    void set(Config config) { config_.set(std::move(config)); }
+
     [[nodiscard]] std::size_t open() const;
 
 private:
@@ -68,7 +72,7 @@ private:
 
     bool keep(const Key& key, Login login, Clock::time_point now);
 
-    const Config config_;
+    mns::Live<Config> config_;
     Ausf& ausf_;
     mutable std::mutex mutex_;
     std::map<Key, Login> logins_;

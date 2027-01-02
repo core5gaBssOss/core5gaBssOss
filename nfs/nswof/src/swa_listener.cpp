@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "diameter_core/dictionary.hpp"
+#include "mns_core/live.hpp"
 
 namespace nswof {
 namespace {
@@ -54,6 +55,7 @@ std::shared_ptr<asio::ssl::context> context_of(const TlsFiles& files) {
 
 struct SwaListener::Shared {
     Config config;
+    mns::Live<std::vector<std::string>> peers{{}}; // those of the configuration, or newer
     Handler handler;
     std::shared_ptr<asio::ssl::context> tls;
     std::atomic<std::size_t> connections{0};
@@ -171,8 +173,8 @@ private:
                 return false;
             }
             const auto host = message.text(dict::Avp::kOriginHost);
-            if (std::ranges::find(shared_->config.peers, host) == shared_->config.peers.end() ||
-                !certificate_has(host)) {
+            const auto peers = shared_->peers.now();
+            if (std::ranges::find(*peers, host) == peers->end() || !certificate_has(host)) {
                 spdlog::warn("nswof: '{}' is not a known peer, or its certificate is not its own",
                              host.substr(0, 255));
                 send(capabilities_answer(message, self, result::kUnknownPeer));
@@ -327,6 +329,7 @@ asio::awaitable<void> accept(SharedPtr shared, tcp::acceptor acceptor) {
 
 SwaListener::SwaListener(Config config, Handler handler)
     : shared_(std::make_shared<Shared>()), pool_(config.threads) {
+    shared_->peers.set(config.peers);
     shared_->config = std::move(config);
     shared_->handler = std::move(handler);
     if (shared_->config.tls.has_value()) {
@@ -346,6 +349,10 @@ SwaListener::~SwaListener() {
 
 std::size_t SwaListener::connections() const {
     return shared_->connections;
+}
+
+void SwaListener::allow(std::vector<std::string> peers) {
+    shared_->peers.set(std::move(peers));
 }
 
 } // namespace nswof

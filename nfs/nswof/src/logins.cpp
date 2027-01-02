@@ -82,7 +82,7 @@ Logins::handle(const std::string& peer, const EapRequest& request, Clock::time_p
     tl::expected<Ausf::Step, Ausf::Error> step = tl::make_unexpected(Ausf::Error::Rejected);
     if (request.eap[4] == kIdentityType) { // steps 3 to 5; also when the UE begins again
         const std::string identity(request.eap.begin() + 5, request.eap.end());
-        const auto suci = suci_of(identity, config_.home);
+        const auto suci = suci_of(identity, config_.now()->home);
         if (!suci.has_value()) {
             spdlog::warn("nswof: {} sent an identity that is not a SUCI for NSWO of this network",
                          peer);
@@ -107,16 +107,16 @@ Logins::handle(const std::string& peer, const EapRequest& request, Clock::time_p
     EapAnswer out{.eap = std::move(step->eap), .user_name = login->user_name};
     if (!step->session.empty()) {
         login->session = std::move(step->session);
-        login->expires = now + config_.login_time;
+        login->expires = now + config_.now()->login_time;
         if (!keep(key, std::move(*login), now)) {
-            spdlog::error("nswof: {} logins are open, no more", config_.most_logins);
+            spdlog::error("nswof: {} logins are open, no more", config_.now()->most_logins);
             return {.result = result::kTooBusy};
         }
         out.result = result::kMultiRoundAuth;
     } else if (!step->msk.empty()) {
         out.result = result::kSuccess;
         out.msk = std::move(step->msk);
-        out.session_seconds = config_.session_seconds;
+        out.session_seconds = config_.now()->session_seconds;
     } else {
         out.result = result::kAuthenticationRejected;
     }
@@ -125,10 +125,10 @@ Logins::handle(const std::string& peer, const EapRequest& request, Clock::time_p
 
 bool Logins::keep(const Key& key, Login login, Clock::time_point now) {
     const std::lock_guard lock(mutex_);
-    if (logins_.size() >= config_.most_logins) {
+    if (logins_.size() >= config_.now()->most_logins) {
         std::erase_if(logins_, [&](const auto& entry) { return entry.second.expires <= now; });
     }
-    if (logins_.size() >= config_.most_logins) {
+    if (logins_.size() >= config_.now()->most_logins) {
         return false;
     }
     logins_.insert_or_assign(key, std::move(login));

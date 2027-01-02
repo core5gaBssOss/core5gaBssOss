@@ -1,0 +1,30 @@
+## ADR-1093: Partners and limits of four functions at the edge follow the settings
+
+**Date:** 2027-01-02. **Status:** Accepted (point 9 of ADR-1024).
+
+**Context.** ADR-1022 lets a program take a new setting while it runs. 13 programs could not do that for any setting. In four of them an operator changes lists and limits often: a new Wi-Fi partner, a new S-CSCF, a new application, a larger number of recipients. A restart there ends logins, calls or discoveries that are under way.
+
+**Decision.** From the next request on, these follow the settings:
+
+| Function | Settings |
+|---|---|
+| NSWOF (Wi-Fi logins) | `wlan_peers`, `home_plmns`, `login_seconds`, `max_logins`, `session_seconds` |
+| I-CSCF | `scscfs`, `sip_trusted_networks` |
+| 5G DDNMF (ProSe) | `applications`, the minutes of announcing, monitoring and matching, `max_offset_seconds`, `match_report_max_age_seconds` |
+| MMSC | `max_recipients`, `max_content_octets`, the validities, `acknowledge_seconds`, `message_id_domain` |
+
+A value that cannot be used is refused, the program says so on the console, and goes on with the one before.
+
+**Rejected alternatives.**
+
+- *All settings of these programs.* Addresses, ports and threads belong to sockets that are open. They need a restart, which the console shows.
+- *Closing the connection of a WLAN partner that is taken out.* It would end the logins of its phones at that moment. It cannot connect again.
+
+**Limits.**
+
+- `max_content_octets` above the value at the start needs a restart, because the listener for phones was opened with that size. The console says so.
+- What a phone got stays valid for its time: a ProSe code of an application that was taken out, a Wi-Fi session.
+- The charging settings of the MMSC and the DDNMF still need a restart.
+- Still without any live setting: the IMS gateway, N3IWF, TNGF, LI MDF and MDF3, the MCP server, the console's own server, and the measurement simulator.
+
+**Verified.** 2027-01-02: @@TESTS@@

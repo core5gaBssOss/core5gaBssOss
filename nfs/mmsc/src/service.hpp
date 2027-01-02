@@ -33,6 +33,7 @@
 #include "charging.hpp"
 #include "directory.hpp"
 #include "event_charging/event_charging.hpp"
+#include "mns_core/live.hpp"
 #include "store.hpp"
 
 namespace mmsc {
@@ -71,6 +72,9 @@ public:
     Answer post(const std::string& address, const Bytes& octets);
     Answer get(const std::string& address, const std::string& target);
 
+    // From the next message on.
+    void set(Rules rules) { rules_.set(std::move(rules)); }
+
     // Ends the retrievals that nobody acknowledged in time.
     void sweep(Clock::time_point now);
 
@@ -93,7 +97,7 @@ private:
     void after_sending(const Key& key, bool sent);
     void close(Retrieval retrieval, Delivery delivery);
 
-    Rules rules_;
+    mns::Live<Rules> rules_;
     Store& store_;
     Directory& directory_;
     event_charging::Client& charging_;

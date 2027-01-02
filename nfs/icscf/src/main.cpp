@@ -48,6 +48,7 @@
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
+#include "mns_core/live.hpp"
 #include "nf_config/nf_config.hpp"
 #include "proxy.hpp"
 #include "scscf_selector.hpp"
@@ -110,18 +111,19 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         http_client, reg, std::chrono::seconds(profile.at("heartBeatTimer").get<int>() / 2), stop);
 }
 
+// These throw for a value that cannot be used.
 ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
     try {
         return ims_sip::TrustedNetworks(
             nf_config::require<std::vector<std::string>>(config, "sip_trusted_networks"));
     } catch (const std::invalid_argument& error) {
-        nf_config::fatal(std::string("icscf: sip_trusted_networks: ") + error.what());
+        throw std::invalid_argument(std::string("sip_trusted_networks: ") + error.what());
     }
 }
 
 std::string sip_uri(const std::string& uri) {
     if (!ims_sip::valid_sip_uri(uri)) {
-        nf_config::fatal("icscf: not a SIP URI: " + uri);
+        throw std::invalid_argument("not a SIP URI: " + uri);
     }
     return uri;
 }
@@ -152,9 +154,21 @@ private:
     ims_sip::Endpoint* endpoint_ = nullptr;
 };
 
+int run();
+
 } // namespace
 
 int main() {
+    try {
+        return run();
+    } catch (const std::exception& error) {
+        nf_config::fatal(std::string("icscf: ") + error.what());
+    }
+}
+
+namespace {
+
+int run() {
     sbi_core::init_logging("icscf");
     sbi_core::init_tracing("icscf");
 
@@ -172,8 +186,8 @@ int main() {
     if (workers == 0 || max_pending == 0) {
         nf_config::fatal("icscf: hss_worker_threads and hss_max_pending_queries must not be 0");
     }
-    const auto trusted = sip_trusted_networks(config);
-    const icscf::ScscfSelector selector(scscfs(config));
+    mns::Live trusted(sip_trusted_networks(config));
+    icscf::ScscfSelector selector(scscfs(config));
     icscf::ProxyConfig proxy_config{
         .own_uris = nf_config::require<std::vector<std::string>>(config, "sip_own_uris"),
         .response_timeout = std::chrono::milliseconds(nf_config::require<std::uint32_t>(
@@ -231,7 +245,7 @@ int main() {
             .port = nf_config::require<std::uint16_t>(config, "sip_port", "ICSCF_SIP_PORT")},
         [&](std::unique_ptr<resip::SipMessage> message) {
             endpoint_ready.wait();
-            const bool from_trusted = trusted.sent(*message);
+            const bool from_trusted = trusted.now()->sent(*message);
             proxy.receive(std::move(message), from_trusted);
         });
     sender.attach(endpoint);
@@ -254,6 +268,13 @@ int main() {
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", 30}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    const auto live_servers =
+        nf_config::on_change({"scscfs", "sip_trusted_networks"}, [&](const json& settings) {
+            auto servers = scscfs(settings);
+            trusted.set(sip_trusted_networks(settings));
+            selector.set(std::move(servers));
+            spdlog::info("icscf: the S-CSCFs and the trusted networks are new");
+        });
     spdlog::info("icscf: SIP ready");
     boost::asio::io_context ioc;
     const auto work = boost::asio::make_work_guard(ioc); // runs until SIGTERM
@@ -265,3 +286,5 @@ int main() {
     pool.join();
     return 0;
 }
+
+} // namespace

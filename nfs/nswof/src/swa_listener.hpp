@@ -47,6 +47,9 @@ public:
     SwaListener(const SwaListener&) = delete;
     SwaListener& operator=(const SwaListener&) = delete;
 
+    // Who may connect from now on. A connection that is open stays.
+    void allow(std::vector<std::string> peers);
+
     [[nodiscard]] unsigned short port() const { return port_; }
     [[nodiscard]] std::size_t connections() const;
 

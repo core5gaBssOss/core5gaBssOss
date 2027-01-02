@@ -21,6 +21,7 @@
 #include "entries.hpp"
 #include "event_charging/event_charging.hpp"
 #include "messages.hpp"
+#include "mns_core/live.hpp"
 
 namespace ddnmf {
 
@@ -103,6 +104,8 @@ public:
     using Reply = app_keys::PhoneListener::Reply;
     // The request of a phone whose identity TLS has shown.
     Reply handle(const std::string& supi, const std::string& document);
+    // From the next request on. The network (home, mnc_digits) stays.
+    void set(Rules rules) { rules_.set(std::move(rules)); }
 
 private:
     // Nothing to answer now: the UDM or the CHF fails. The phone sends it again.
@@ -118,7 +121,7 @@ private:
     Result
     charged(const Event& event, std::int64_t transaction, const std::function<Answer()>& service);
 
-    const Rules rules_;
+    mns::Live<Rules> rules_;
     const Secret secret_;
     const nlohmann::json home_;
     Entries& entries_;

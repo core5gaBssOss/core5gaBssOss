@@ -389,6 +389,17 @@ protected:
 
 } // namespace
 
+TEST_F(DdnmfService, FollowsTheSettings) {
+    auto other = rules();
+    other.applications.clear();
+    service->set(other);
+    EXPECT_NE(cause_of(ask("imsi-1", request_of(1, 1))), 0) << "the application is not there";
+    other = rules();
+    other.code_minutes = 7;
+    service->set(other);
+    EXPECT_EQ(value(ask("imsi-1", request_of(2, 1)), "validity-timer-T5060"), "7");
+}
+
 TEST_F(DdnmfService, OnePhoneFindsAnother) {
     EXPECT_EQ(cause_of(ask("imsi-2", request_of(1, 2))), 17) << "nobody announces it yet";
     const auto anna = ask(

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -93,6 +94,32 @@ void run_nrf_lifecycle(const std::stop_token& stop,
                                   stop);
 }
 
+// Throws for a value that cannot be used.
+nswof::Logins::Config read_rules(const json& config) {
+    nswof::Logins::Config out{
+        .home = {},
+        .login_time = std::chrono::seconds(nf_config::require<int>(config, "login_seconds")),
+        .most_logins = nf_config::require<std::size_t>(config, "max_logins"),
+        .session_seconds = nf_config::require<std::uint32_t>(config, "session_seconds")};
+    for (const auto& plmn : nf_config::require<json>(config, "home_plmns")) {
+        out.home.push_back(
+            {.mcc = plmn.at("mcc").get<std::string>(), .mnc = plmn.at("mnc").get<std::string>()});
+    }
+    const auto digits = [](const std::string& text) {
+        return text.find_first_not_of("0123456789") == std::string::npos;
+    };
+    if (out.home.empty() || std::ranges::any_of(out.home, [&](const nswof::Plmn& plmn) {
+            return plmn.mcc.size() != 3 || plmn.mnc.size() < 2 || plmn.mnc.size() > 3 ||
+                   !digits(plmn.mcc) || !digits(plmn.mnc);
+        })) {
+        throw std::invalid_argument("home_plmns needs an mcc of 3 and an mnc of 2 or 3 digits");
+    }
+    if (out.login_time < std::chrono::seconds(1) || out.most_logins < 1) {
+        throw std::invalid_argument("login_seconds and max_logins must be 1 or more");
+    }
+    return out;
+}
+
 } // namespace
 
 int main() {
@@ -106,19 +133,12 @@ int main() {
     const auto ausf_base =
         nf_config::require<std::string>(config, "ausf_base_url", "NSWOF_AUSF_BASE_URL");
     const auto timeout = nf_config::require<int>(config, "timeout_ms");
-    const auto login_seconds = nf_config::require<int>(config, "login_seconds");
-    const auto session_seconds = nf_config::require<std::uint32_t>(config, "session_seconds");
     const auto watchdog = nf_config::require<int>(config, "watchdog_seconds");
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
         "nswof",
         nf_config::require<std::string>(config, "advertised_ipv4", "NSWOF_ADVERTISED_IPV4"),
         nrf_base);
 
-    nswof::Logins::Config rules{.home = {},
-                                .login_time = std::chrono::seconds(login_seconds),
-                                .most_logins =
-                                    nf_config::require<std::size_t>(config, "max_logins"),
-                                .session_seconds = session_seconds};
     nswof::SwaListener::Config swa;
     swa.address = nf_config::require<std::string>(config, "swa_bind_address");
     swa.port = nf_config::require<unsigned short>(config, "swa_port", "NSWOF_SWA_PORT");
@@ -131,31 +151,18 @@ int main() {
                                   .key = CERTS_DIR "/nswof/key.pem",
                                   .ca = CERTS_DIR "/ca/ca.crt"};
     }
+    nswof::Logins::Config rules;
     try {
-        swa.peers = nf_config::require<json>(config, "wlan_peers").get<std::vector<std::string>>();
-        for (const auto& plmn : nf_config::require<json>(config, "home_plmns")) {
-            rules.home.push_back({.mcc = plmn.at("mcc").get<std::string>(),
-                                  .mnc = plmn.at("mnc").get<std::string>()});
-        }
-    } catch (const json::exception& e) {
-        spdlog::critical("nswof: wlan_peers or home_plmns: {}", e.what());
-        return 1;
-    }
-    const auto digits = [](const std::string& text) {
-        return text.find_first_not_of("0123456789") == std::string::npos;
-    };
-    if (rules.home.empty() || std::ranges::any_of(rules.home, [&](const nswof::Plmn& plmn) {
-            return plmn.mcc.size() != 3 || plmn.mnc.size() < 2 || plmn.mnc.size() > 3 ||
-                   !digits(plmn.mcc) || !digits(plmn.mnc);
-        })) {
-        spdlog::critical("nswof: home_plmns needs an mcc of 3 and an mnc of 2 or 3 digits");
+        rules = read_rules(config);
+        swa.peers = nf_config::require<std::vector<std::string>>(config, "wlan_peers");
+    } catch (const std::exception& e) {
+        spdlog::critical("nswof: {}", e.what());
         return 1;
     }
     // RFC 3539 3.4.1: a watchdog of less than 6 seconds must not be used.
-    if (timeout < 1 || login_seconds < 1 || watchdog < 6 || rules.most_logins < 1 ||
-        swa.self.host.empty() || swa.self.realm.empty()) {
-        spdlog::critical("nswof: timeout_ms, login_seconds, watchdog_seconds, max_logins, "
-                         "origin_host or origin_realm cannot be used");
+    if (timeout < 1 || watchdog < 6 || swa.self.host.empty() || swa.self.realm.empty()) {
+        spdlog::critical("nswof: timeout_ms, watchdog_seconds, origin_host or origin_realm cannot "
+                         "be used");
         return 1;
     }
     if (swa.peers.empty()) {
@@ -181,13 +188,21 @@ int main() {
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile_ipv4);
     const auto where = swa.address + ":" + std::to_string(swa.port);
     try {
-        const nswof::SwaListener listener(
+        nswof::SwaListener listener(
             std::move(swa), [&](const std::string& peer, const nswof::EapRequest& request) {
                 auto answer = logins.handle(peer, request, nswof::Clock::now());
                 answers->Add(1, {{"result", std::to_string(answer.result)}});
                 return answer;
             });
         spdlog::info("nswof: listening for WLAN access networks on {}", where);
+        const auto live_rules = nf_config::on_change(
+            {"home_plmns", "login_seconds", "max_logins", "session_seconds", "wlan_peers"},
+            [&](const json& settings) {
+                auto next = read_rules(settings);
+                listener.allow(settings.at("wlan_peers").get<std::vector<std::string>>());
+                logins.set(std::move(next));
+                spdlog::info("nswof: the networks and the limits are new");
+            });
         sbi_core::run_multi_threaded(ioc);
     } catch (const std::exception& e) {
         spdlog::critical("nswof: cannot listen on {}: {}", where, e.what());

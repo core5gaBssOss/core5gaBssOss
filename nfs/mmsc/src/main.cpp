@@ -25,6 +25,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -126,7 +127,7 @@ int main() {
     const auto seconds = [](const json& from, const char* name) {
         const auto value = nf_config::require<std::int64_t>(from, name);
         if (value < 1) {
-            nf_config::fatal(std::string("mmsc: ") + name + " must be 1 or more");
+            throw std::invalid_argument(std::string(name) + " must be 1 or more");
         }
         return std::chrono::seconds(value);
     };
@@ -145,15 +146,25 @@ int main() {
         nf_config::fatal("mmsc: mms_charging.retrieval_mode must be ECUR, IEC or PEC, not \"" +
                          mode + "\"");
     }
-    const mmsc::Rules rules{
-        .message_id_domain = nf_config::require<std::string>(config, "message_id_domain"),
-        .rating_group = nf_config::require<std::int64_t>(ch, "rating_group"),
-        .retrieval_mode = *retrieval_mode,
-        .max_recipients = nf_config::require<std::size_t>(config, "max_recipients"),
-        .max_content_octets = nf_config::require<std::size_t>(config, "max_content_octets"),
-        .default_validity = seconds(config, "default_validity_seconds"),
-        .max_validity = seconds(config, "max_validity_seconds"),
-        .acknowledge_time = seconds(config, "acknowledge_seconds")};
+    const auto read_rules = [&](const json& config) {
+        const auto most_content = nf_config::require<std::size_t>(config, "max_content_octets");
+        return mmsc::Rules{
+            .message_id_domain = nf_config::require<std::string>(config, "message_id_domain"),
+            .rating_group = nf_config::require<std::int64_t>(ch, "rating_group"),
+            .retrieval_mode = *retrieval_mode,
+            .max_recipients = nf_config::require<std::size_t>(config, "max_recipients"),
+            .max_content_octets = most_content,
+            .default_validity = seconds(config, "default_validity_seconds"),
+            .max_validity = seconds(config, "max_validity_seconds"),
+            .acknowledge_time = seconds(config, "acknowledge_seconds")};
+    };
+    const auto rules = [&] {
+        try {
+            return read_rules(config);
+        } catch (const std::exception& e) {
+            nf_config::fatal(std::string("mmsc: ") + e.what());
+        }
+    }();
 
     sbi_core::init_metrics(metrics_bind_address);
     auto requests = sbi_core::get_meter("mmsc")->CreateUInt64Counter(
@@ -232,6 +243,23 @@ int main() {
                  address,
                  listener.port(),
                  metrics_bind_address);
+    const auto live_rules =
+        nf_config::on_change({"message_id_domain",
+                              "max_recipients",
+                              "max_content_octets",
+                              "default_validity_seconds",
+                              "max_validity_seconds",
+                              "acknowledge_seconds"},
+                             [&](const json& settings) {
+                                 auto next = read_rules(settings);
+                                 if (next.max_content_octets > rules.max_content_octets) {
+                                     throw nf_config::LiveSettings::NeedsRestart(
+                                         "MM1 was opened for messages of at most " +
+                                         std::to_string(rules.max_content_octets) + " octets");
+                                 }
+                                 service.set(std::move(next));
+                                 spdlog::info("mmsc: the limits of messages are new");
+                             });
     int signal = 0;
     sigwait(&stop_signals, &signal);
     spdlog::info("mmsc: signal {}, stopping", signal);
