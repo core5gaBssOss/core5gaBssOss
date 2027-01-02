@@ -275,12 +275,15 @@ Edge enabler server. 34 settings.
 
 ## NEF
 
-Network exposure. 49 settings.
+Network exposure. 52 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `background_data_at_pcf` | The PCF decides about background data transfers; off: a request is only stored | Behaviour | on or off | `false` |
+| `group_message_bit_rate` | Bit rate of a message to a group of devices on the air, such as 300 Kbps | Behaviour | text | `"300 Kbps"` |
 | `vn_groups_at_udm` | 5G LAN groups of applications are made in the subscriber data; off: a request is only stored | Behaviour | on or off | `true` |
+| `group_message_max_octets` | Longest message to a group of devices (octets) | Capacity and timers | whole number, 1 to any | `65536` |
+| `group_message_repeat_seconds` | How often a message to a group is sent again until its end time (s; 0: only once) | Capacity and timers | whole number, 0 to any | `60` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `subscription_max_lifetime_seconds` | Longest life of a subscription, in seconds | Capacity and timers | whole number | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |

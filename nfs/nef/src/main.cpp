@@ -181,6 +181,7 @@
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
+#include "group_messages.hpp"
 #include "ims_parameters.hpp"
 #include "mbs_broadcasts.hpp"
 #include "mbs_sessions.hpp"
@@ -918,7 +919,6 @@ int main() {
     nef::AfDocumentStore af_dnai_mapping{store_limits};
     nef::AfDocumentStore af_ecs_addr_prov{store_limits};
     nef::AfDocumentStore af_ims_sm{store_limits};
-    nef::AfDocumentStore af_mbs_group_msg{store_limits};
     nef::AfDocumentStore af_ms_event{store_limits};
     nef::AfDocumentStore af_musa{store_limits};
     nef::AfDocumentStore af_pdtq{store_limits};
@@ -1262,36 +1262,76 @@ int main() {
         return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
     };
     std::optional<nef::MbsBroadcasts> mbs_broadcasts;
+    // ADR-1103: messages to groups of devices, by planned broadcasts of the NEF itself.
+    const auto message_kept = nef_state.has_value() ? nef_state->map("group-messages") : nullptr;
+    const auto message_parts =
+        nef_state.has_value() ? nef_state->map("group-message-broadcasts") : nullptr;
+    std::optional<nef::GroupMessages> group_messages;
     // ADR-1102: the cards of companies, at the IMS AS.
     const auto ims_kept = nef_state.has_value() ? nef_state->map("ims-parameters") : nullptr;
     std::optional<nef::ImsParameters> ims_parameters;
+    const nef::MbsBroadcasts::Settings of_companies{
+        .self_base = self_base_url,
+        .nrf_base = nrf_base,
+        .most = static_cast<std::size_t>(store_limits.max_entries),
+        .most_of_one = static_cast<std::size_t>(store_limits.max_per_consumer)};
+    const nef::MbsBroadcasts::Payer payer =
+        [&application_functions](const std::string& caller,
+                                 const std::string& wanted) -> std::optional<std::string> {
+        if (application_functions->empty()) {
+            return wanted.empty() ? caller : wanted; // not checked, as elsewhere
+        }
+        auto who = caller;
+        std::ranges::transform(who, who.begin(), [](unsigned char c) { return std::tolower(c); });
+        const auto it = application_functions->find(who);
+        if (it == application_functions->end() || it->second.empty()) {
+            return std::nullopt;
+        }
+        if (wanted.empty()) {
+            return *it->second.begin();
+        }
+        return it->second.contains(wanted) ? std::optional(wanted) : std::nullopt;
+    };
+    const auto message_octets =
+        nf_config::require<std::int64_t>(config, "group_message_max_octets");
+    const auto message_repeat =
+        nf_config::require<std::int64_t>(config, "group_message_repeat_seconds");
+    if (message_octets < 1 || message_repeat < 0) {
+        nf_config::fatal("nef: group_message_max_octets must be at least 1, and "
+                         "group_message_repeat_seconds not negative");
+    }
     try {
         mbs_broadcasts.emplace(
             mbs_kept != nullptr ? *mbs_kept : static_cast<nf_config::StateMap&>(nothing_kept),
-            nef::MbsBroadcasts::Settings{
-                .self_base = self_base_url,
-                .nrf_base = nrf_base,
-                .most = static_cast<std::size_t>(store_limits.max_entries),
-                .most_of_one = static_cast<std::size_t>(store_limits.max_per_consumer)},
+            of_companies,
             to_provider,
             tell_mbs(kAfMbsIngestApiRoot, "MBS ingest session notification"),
-            [&application_functions](const std::string& caller,
-                                     const std::string& wanted) -> std::optional<std::string> {
-                if (application_functions->empty()) {
-                    return wanted.empty() ? caller : wanted; // not checked, as elsewhere
-                }
-                auto who = caller;
-                std::ranges::transform(
-                    who, who.begin(), [](unsigned char c) { return std::tolower(c); });
-                const auto it = application_functions->find(who);
-                if (it == application_functions->end() || it->second.empty()) {
-                    return std::nullopt;
-                }
-                if (wanted.empty()) {
-                    return *it->second.begin();
-                }
-                return it->second.contains(wanted) ? std::optional(wanted) : std::nullopt;
-            });
+            payer);
+        group_messages.emplace(
+            message_kept != nullptr ? *message_kept
+                                    : static_cast<nf_config::StateMap&>(nothing_kept),
+            message_parts != nullptr ? *message_parts
+                                     : static_cast<nf_config::StateMap&>(nothing_kept),
+            nef::GroupMessages::Settings{
+                .broadcasts = of_companies,
+                .bit_rate = nf_config::require<std::string>(config, "group_message_bit_rate"),
+                .most_octets = static_cast<std::size_t>(message_octets),
+                .repeat = std::chrono::seconds(message_repeat)},
+            to_provider,
+            [&mbsmf_client](const std::string& url,
+                            const std::vector<std::uint8_t>& content,
+                            const std::string& etag) {
+                sbi_core::http2::ClientRequest out;
+                out.method = "PUT";
+                out.url = url;
+                out.headers.emplace("content-type", "application/octet-stream");
+                out.headers.emplace("etag", etag);
+                out.body.assign(content.begin(), content.end());
+                const auto resp = mbsmf_client.send(out);
+                return resp.has_value() && resp->status >= 200 && resp->status < 300;
+            },
+            tell_mbs(kAfMbsGroupMsgApiRoot, "group message notification"),
+            payer);
         ims_parameters.emplace(
             ims_kept != nullptr ? *ims_kept : static_cast<nf_config::StateMap&>(nothing_kept),
             nef::ImsParameters::Settings{
@@ -4591,11 +4631,16 @@ int main() {
     server.add_route(
         "POST",
         "/nnef-callback/v1/mbs-ingest-notify/{id}",
-        [&mbs_broadcasts](const sbi_core::http2::Request& req) {
+        [&mbs_broadcasts, &group_messages](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             const auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::MBSUserDataIngStatNotif>(req, err);
-            return body ? mbs_broadcasts->notified(req.path_params.at("id"), json(*body)) : err;
+            if (!body) {
+                return err;
+            }
+            const auto& hook = req.path_params.at("id");
+            auto answer = mbs_broadcasts->notified(hook, json(*body));
+            return answer.status == 404 ? group_messages->notified(hook, json(*body)) : answer;
         },
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
         sbi_core::http2::RouteAuth::None);
@@ -5790,81 +5835,52 @@ int main() {
                          resp.status = 204;
                          return resp;
                      });
-    // TS29522_MBSGroupMsgDelivery -- /3gpp-mbs-group-msg/v1, root and method set read from the YAML
-    // (ADR-0326).
-    server.add_route("GET",
-                     std::string(kAfMbsGroupMsgApiRoot) + "/deliveries",
-                     [&af_mbs_group_msg](const sbi_core::http2::Request& req) {
-                         json out = json::array();
-                         for (const auto& doc : af_mbs_group_msg.list("")) {
-                             out.push_back(doc);
-                         }
-                         return sbi_core::http2::Response::json(200, out.dump());
-                     });
-
-    server.add_route("POST",
-                     std::string(kAfMbsGroupMsgApiRoot) + "/deliveries",
-                     [&af_mbs_group_msg](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body =
-                             sbi_core::http2::parse_json_body<sbi_gen::MbsGroupMsgDel>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         json j = *body;
-                         const auto id_created = af_mbs_group_msg.create("", j, req.token_sub);
-                         if (!id_created) {
-                             return nef_store_refused(req, id_created.error());
-                         }
-                         const auto& id = *id_created;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace(
-                             "location", std::string(kAfMbsGroupMsgApiRoot) + "/deliveries/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
-
+    // --- TS29522_MBSGroupMsgDelivery : /3gpp-mbs-group-msg/v1, by an MBSF (ADR-1103) ---
+    const auto deliveries = std::string(kAfMbsGroupMsgApiRoot) + "/deliveries";
+    const auto this_second = [] {
+        return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    };
+    server.add_route("GET", deliveries, [&group_messages](const sbi_core::http2::Request& req) {
+        return group_messages->list(req.token_sub);
+    });
     server.add_route(
-        "GET",
-        std::string(kAfMbsGroupMsgApiRoot) + "/deliveries/{delRef}",
-        [&af_mbs_group_msg](const sbi_core::http2::Request& req) {
-            auto doc = af_mbs_group_msg.get("", req.path_params.at("delRef"));
-            if (!doc.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such MBS group message delivery", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, doc->dump());
+        "POST",
+        deliveries,
+        [&group_messages, deliveries, this_second](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = sbi_core::http2::parse_json_body<sbi_gen::MbsGroupMsgDel>(req, err);
+            return body ? group_messages->create(
+                              req.token_sub, deliveries, json(*body), this_second())
+                        : err;
+        });
+    server.add_route(
+        "GET", deliveries + "/{delRef}", [&group_messages](const sbi_core::http2::Request& req) {
+            return group_messages->get(req.token_sub, req.path_params.at("delRef"));
         });
     server.add_route(
         "PATCH",
-        std::string(kAfMbsGroupMsgApiRoot) + "/deliveries/{delRef}",
-        [&af_mbs_group_msg](const sbi_core::http2::Request& req) {
+        deliveries + "/{delRef}",
+        [&group_messages, this_second](const sbi_core::http2::Request& req) {
+            const auto at = req.headers.find("content-type");
+            if (at == req.headers.end() ||
+                !at->second.starts_with("application/merge-patch+json")) {
+                return sbi_core::http2::problem_response(415,
+                                                         "Unsupported Media Type",
+                                                         "application/merge-patch+json is needed",
+                                                         "UNSUPPORTED_MEDIA_TYPE");
+            }
             sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::MbsGroupMsgDelPatch>(req, err)
-                     .has_value()) {
-                return err;
-            }
-            auto patched = af_mbs_group_msg.merge_patch(
-                "", req.path_params.at("delRef"), json::parse(req.body));
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such MBS group message delivery", std::nullopt);
-            }
-            return sbi_core::http2::Response::json(200, patched->dump());
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::MbsGroupMsgDelPatch>(req, err);
+            return body ? group_messages->change(req.token_sub,
+                                                 req.path_params.at("delRef"),
+                                                 json(*body),
+                                                 this_second())
+                        : err;
         });
     server.add_route(
-        "DELETE",
-        std::string(kAfMbsGroupMsgApiRoot) + "/deliveries/{delRef}",
-        [&af_mbs_group_msg](const sbi_core::http2::Request& req) {
-            if (!af_mbs_group_msg.remove("", req.path_params.at("delRef"))) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such MBS group message delivery", std::nullopt);
-            }
-            sbi_core::http2::Response resp;
-            resp.status = 204;
-            return resp;
+        "DELETE", deliveries + "/{delRef}", [&group_messages](const sbi_core::http2::Request& req) {
+            return group_messages->remove(req.token_sub, req.path_params.at("delRef"));
         });
     // TS29522_MSEventExposure -- /3gpp-ms-event-exposure/v1, root and method set read from the YAML
     // (ADR-0326).
@@ -9668,6 +9684,20 @@ int main() {
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
     std::jthread nrf_lifecycle(run_nrf_lifecycle, nef_instance_id, nrf_base, profile_ipv4);
 
+    // ADR-1103: sends the messages that are due.
+    std::jthread messenger([&group_messages, this_second](const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!wake.wait_for(lock, stop, std::chrono::milliseconds(500), [] { return false; }) &&
+               !stop.stop_requested()) {
+            try {
+                group_messages->step(this_second());
+            } catch (const std::exception& e) {
+                spdlog::error("nef: group messages: {}", e.what());
+            }
+        }
+    });
     // ADR-0538 (REVIEW-5ae0ef1 SUS-02): the expiries the APIs make mandatory, swept on a timer.
     // A removed monitoring subscription's UDM ee-subscription is deleted there too; nothing else
     // swept here has a peer-side resource. Declared after the stores, so it stops first.

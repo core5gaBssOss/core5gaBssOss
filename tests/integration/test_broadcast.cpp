@@ -27,6 +27,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "TS29522_MBSGroupMsgDelivery.hpp"
 #include "TS29580_Nmbsf_MBSUserDataIngestSession_grp.hpp"
 #include "TS29580_Nmbsf_MBSUserService.hpp"
 #include "ngap_core/broadcast.hpp"
@@ -246,6 +247,13 @@ protected:
             done.status = 204;
             return done;
         });
+        listener_.add_route("POST", "/message", [this](const http2::Request& req) { // of the NEF
+            const std::lock_guard lock(mutex_);
+            news_.push_back(json::parse(req.body).at("delStatus") == true ? "delivered" : "failed");
+            http2::Response done;
+            done.status = 204;
+            return done;
+        });
         // A CHF that grants 300 octets at a time, as long as there is credit.
         const std::string charging = "/nchf-convergedcharging/v3/chargingdata";
         for (const std::string what : {"", "/update", "/release"}) {
@@ -369,8 +377,9 @@ protected:
         req.url = url;
         if (!body.is_null()) {
             req.headers.emplace("content-type",
-                                method == "PATCH" ? "application/json-patch+json"
-                                                  : "application/json");
+                                method != "PATCH" ? "application/json"
+                                : body.is_array() ? "application/json-patch+json"
+                                                  : "application/merge-patch+json");
             req.body = body.dump();
         }
         const auto resp = client_.send(req);
@@ -813,6 +822,78 @@ TEST_F(Broadcast, ACompanyOutsidePlansIt) {
     EXPECT_EQ(send("DELETE", made.location).status, 204);
     EXPECT_EQ(send("GET", made.location).status, 404);
     EXPECT_EQ(send("DELETE", service.location).status, 204);
+}
+
+// ADR-1103: TS 23.247 7.5.1. A message to meters goes from a company to both base stations.
+TEST_F(Broadcast, AMessageReachesAGroup) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    start_upf();
+    give_credit(100);
+    for (const auto& [nf, variable] : {std::pair{"mbstf", "MBSTF_CONFIG_FILE"},
+                                       std::pair{"mbsf", "MBSF_CONFIG_FILE"},
+                                       std::pair{"nef", "NEF_CONFIG_FILE"}}) {
+        json own{{"state_name", std::string(nf) + "-air"}, {"redis_url", valkey_}};
+        if (std::string(nf) == "nef") {
+            own["group_message_repeat_seconds"] = 2;
+            own["application_functions"] = json::object();
+        } else {
+            own["notification_retry_ms"] = 200;
+        }
+        settings(nf, variable, own);
+    }
+    mbstf_.emplace(MBSTF_PATH);
+    mbsf_.emplace(MBSF_PATH);
+    nef_.emplace(NEF_PATH);
+    nf_test::wait_tcp_listening(7864);
+    nf_test::wait_tcp_listening(7790);
+    ASSERT_TRUE(nf_test::wait_registered("MBSTF", "nmbstf-distsession"));
+    ASSERT_TRUE(nf_test::wait_registered("MBSF", "nmbsf-mbs-us"));
+    const std::string deliveries = "https://127.0.0.1:7790/3gpp-mbs-group-msg/v1/deliveries";
+    const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    const json wanted{
+        {"afId", "tv-company"},
+        {"extGroupId", "meters@power.example"},
+        {"payload", "b2ZmIHBlYWsgZnJvbSBub3c="}, // "off peak from now"
+        {"mbsServArea", area({"000001", "000002"})},
+        {"startTime", sbi_core::format_rfc3339(now)},
+        {"endTime", sbi_core::format_rfc3339(now + 1h)},
+        {"notifUri", "https://127.0.0.1:" + std::to_string(listener_.local_port()) + "/message"}};
+    Answer made;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            made = send("POST", deliveries, wanted);
+            return made.status == 201;
+        },
+        20s))
+        << made.body;
+    EXPECT_NO_THROW(made.body.get<sbi_gen::MbsGroupMsgDel>());
+    EXPECT_TRUE(made.body.contains("mbsUserServAnmt")) << made.body;
+    const auto heard = [&](const std::string& text) {
+        std::set<std::uint32_t> who;
+        const auto last = std::chrono::steady_clock::now() + 20s;
+        while (std::chrono::steady_clock::now() < last && who.size() < 2) {
+            const auto [teid, data] = air.next();
+            if (data.ends_with(text)) {
+                who.insert(teid);
+            }
+        }
+        return who;
+    };
+    const std::set<std::uint32_t> both{0x100, 0x200};
+    EXPECT_EQ(heard("off peak from now"), both);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return send("GET", made.location).body.value("delStatus", false); }, 10s));
+    EXPECT_TRUE(told({"delivered"}));
+    EXPECT_EQ(heard("off peak from now"), both) << "again, for those that slept";
+
+    EXPECT_EQ(send("PATCH", made.location, {{"payload", "cGVhayBub3c="}}).status, 200);
+    EXPECT_EQ(heard("peak now"), both);
+    EXPECT_TRUE(told({"delivered", "delivered"}));
+    EXPECT_EQ(send("DELETE", made.location).status, 204);
+    EXPECT_TRUE(is_released());
+    EXPECT_EQ(send("GET", made.location).status, 404);
 }
 
 // ADR-1097: TS 32.279 5.2.2.2.

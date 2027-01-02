@@ -25,6 +25,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   its files or its stream. The network starts and ends each broadcast by itself, and the company pays for each one
   ([ADR-1098](docs/decisions/ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md), [ADR-1099](docs/decisions/ADR-1099-the-mbsf-plans-the-broadcasts-of-content-providers-and.md)).
   Companies outside the network do this through the NEF ([ADR-1101](docs/decisions/ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md)).
+- **One message to all devices of a town:** a company gives a text, an area and a time to the NEF, and the network broadcasts it and
+  tells whether it went out ([ADR-1103](docs/decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md)).
 - **A company shows its name and logo when it calls:** it gives its card once, through the NEF, and the called phone gets it with
   each call ([ADR-1102](docs/decisions/ADR-1102-the-card-of-a-company-goes-on-the-calls-of-its-numbers.md)).
 - **Speed steps come when they should:** a session that uses nothing, such as an idle voice session, no longer slows a customer

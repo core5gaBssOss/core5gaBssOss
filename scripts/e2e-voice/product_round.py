@@ -66,7 +66,7 @@ DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
 # config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR, STREAM, PLANNED, CARDS = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR, STREAM, PLANNED, CARDS, MESSAGES = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
              PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery",
@@ -74,7 +74,7 @@ API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-u
              WATCH: "ss-nrm", KEYS: "ss-kir",  # config/seal.json, ADR-1091, 1092
              GROUP_IDS: "3gpp-mbs-tmgi", BROADCASTS: "3gpp-mbs-session",  # ADR-1094, 1095
              PLANNED: "nmbsf-mbs-ud-ingest",  # config/mbsf.json, ADR-1099
-             CARDS: "3gpp-ims-pp",  # ADR-1102
+             CARDS: "3gpp-ims-pp", MESSAGES: "3gpp-mbs-group-msg",  # ADR-1102, 1103
              ON_AIR: "3gpp-mbs-session"}  # its notifications, "3gpp-mbs-session:NOTIFICATION" (ADR-1096)
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
@@ -180,6 +180,7 @@ OFFERINGS = {
     "broadcast data": [p("data to all", STREAM, 1, "GB", 20.0)],
     "planned broadcast": [p("broadcast", PLANNED, 20, "unit", 100.0)],
     "company card": [p("card", CARDS, 20, "unit", 200.0)],
+    "group message": [p("message", MESSAGES, 50, "unit", 100.0)],
     "day pass, one price": [gb("data", 0.0)],
     "7-day pass, one price": [gb("data", 0.0)],
     "30-day pass, one price": [gb("data", 0.0)],
@@ -616,6 +617,8 @@ CASES += [(name, "planned broadcast", api_call(n, PLANNED), 5.0 * n)
           for name, n in (("1 broadcast", 1), ("5 broadcasts", 5), ("all 20 broadcasts", 20))]
 CASES += [(name, "company card", api_call(n, CARDS), 10.0 * n)
           for name, n in (("1 card", 1), ("5 cards", 5), ("all 20 cards", 20))]
+CASES += [(name, "group message", api_call(n, MESSAGES), 2.0 * n)
+          for name, n in (("1 message", 1), ("10 messages", 10), ("all 50 messages", 50))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:), the
 # command or, for what has no price or no phone in the round, the test program (test:, in tests/integration) that test it. test_product_round.py fails in CI when a row has none.
@@ -689,6 +692,7 @@ README_PRODUCTS = {
     "Broadcast on the air": ["round:broadcast on the air", "test:Broadcast.StartsChangesAndEndsAtTheStationsOfItsArea",
                              "test:Broadcast.IsTriedAgainUntilAStationTakesIt"],
     "Broadcast data": ["round:broadcast data", "test:Broadcast.TheProviderPaysForWhatWasSent", "test:Broadcast.TheDataGoesToEachStation"],
+    "Message to a group": ["round:group message", "test:Broadcast.AMessageReachesAGroup", "test:GroupMessage.IsSentWhenAStationHasTheBroadcast"],
     "Company card on calls": ["round:company card", "test:PcscfCall.TheCalledPhoneSeesTheCardOfTheCompany", "test:CompanyCard.GoesOnTheCallsItsUserStarts"],
     "Planned broadcast": ["round:planned broadcast", "test:Broadcast.AProviderPlansIt", "test:Broadcast.ACompanyOutsidePlansIt", "test:Broadcast.AFileGoesToEachStation",
                           "test:Mbsf.EachPeriodHasItsOwnResourcesAndOneIdentity"],

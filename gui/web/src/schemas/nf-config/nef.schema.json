@@ -831,6 +831,24 @@
       "x-cpp-type": "std::int64_t",
       "title": "Seconds between two looks for subscriptions that have ended"
     },
+    "group_message_bit_rate": {
+      "type": "string",
+      "pattern": "^[0-9]+([.][0-9]+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+      "title": "Bit rate of a message to a group of devices on the air, such as 300 Kbps",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
+    "group_message_max_octets": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest message to a group of devices (octets)",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
+    "group_message_repeat_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "How often a message to a group is sent again until its end time (s; 0: only once)",
+      "x-parsed-by": "nfs/nef/src/main.cpp"
+    },
     "uss_base_urls": {
       "type": "object",
       "additionalProperties": {
@@ -984,6 +1002,9 @@
   "required": [
     "advertised_ipv4",
     "background_data_at_pcf",
+    "group_message_bit_rate",
+    "group_message_max_octets",
+    "group_message_repeat_seconds",
     "hss_base_url",
     "metrics_bind_address",
     "nrf_base_url",

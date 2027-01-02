@@ -3359,6 +3359,30 @@
     "minLength": 1,
     "title": "Name of the kept state; must begin with \"nef\""
    }
+  },
+  "group_message_bit_rate": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^[0-9]+([.][0-9]+)? (bps|Kbps|Mbps|Gbps|Tbps)$",
+    "title": "Bit rate of a message to a group of devices on the air, such as 300 Kbps"
+   }
+  },
+  "group_message_max_octets": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest message to a group of devices (octets)"
+   }
+  },
+  "group_message_repeat_seconds": {
+   "source": "nfs/nef/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "How often a message to a group is sent again until its end time (s; 0: only once)"
+   }
   }
  },
  "udm": {

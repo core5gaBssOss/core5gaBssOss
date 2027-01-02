@@ -66,6 +66,11 @@ TEST(ExposureCharging, IdentifiersGetTheFormOfTs29571) {
     EXPECT_EQ(user(R"({"gpsi":"msisdn-1"})"), json({{"externalIndividualIdentifier", "msisdn-1"}}));
     EXPECT_EQ(user(R"({"externalGroupId":"g@b"})"),
               json({{"externalGroupIdentifier", "extgroupid-g@b"}}));
+    const auto message = exposure_charging::invocation_of( // ADR-1103
+        call(R"({"extGroupId":"g@b","afId":"power"})"),
+        "/3gpp-mbs-group-msg/v1/deliveries");
+    EXPECT_EQ(message->user, json({{"externalGroupIdentifier", "extgroupid-g@b"}}));
+    EXPECT_EQ(message->af_id, "power");
     EXPECT_TRUE(user("not json").empty());
     EXPECT_TRUE(user(R"({"msisdn":5})").empty());
 }

@@ -18,6 +18,6 @@
 - Several NEFs with one `state_name` are not possible; each needs its own.
 - The feature MBSPatchEnh is not offered, and an area as a map shape is refused, as by the MBSF.
 - The address for files (`objIngUri`) and that of the session description are those of the MBSTF and the MBSF: the operator has to make them reachable for the company and its phones.
-- MBS group message delivery (4.4.29.7) is not built.
+- MBS group message delivery (4.4.29.7) is not part of this decision; it came with ADR-1103.
 
 **Verified.** `NefBroadcasts.*` with an MBSF of the test, and `Broadcast.ACompanyOutsidePlansIt` with the real NRF, MB-SMF, MBSF and NEF: a broadcast is planned for an hour later, the NEF starts again, and the company still finds, and then removes, it. That test found that the NEF had a new ID after each start.

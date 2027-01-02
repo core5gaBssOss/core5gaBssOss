@@ -26,6 +26,7 @@ const std::set<std::string> kAfInBody{"/3gpp-ims-pp/v1/pp",
                                       "/3gpp-ueid/v1/retrieve",
                                       "/3gpp-ueid/v1/get-msisdn",
                                       "/3gpp-ueid/v1/verify-msisdn",
+                                      "/3gpp-mbs-group-msg/v1/deliveries",
                                       "/3gpp-mbs-tmgi/v1/allocate",
                                       "/3gpp-mbs-tmgi/v1/deallocate",
                                       "/3gpp-mbs-session/v1/mbs-sessions",
@@ -54,8 +55,10 @@ json user_of(const std::string& body) {
     } else if (const auto msisdn = text("msisdn"); !msisdn.empty()) {
         out["externalIndividualIdentifier"] = prefixed(msisdn, "msisdn-");
     }
-    if (const auto group = text("externalGroupId"); !group.empty()) {
-        out["externalGroupIdentifier"] = prefixed(group, "extgroupid-");
+    for (const char* name : {"externalGroupId", "extGroupId"}) { // the second: group messages
+        if (const auto group = text(name); !group.empty()) {
+            out["externalGroupIdentifier"] = prefixed(group, "extgroupid-");
+        }
     }
     return out;
 }
