@@ -20,6 +20,7 @@ CREATE TABLE nef.setting (
     udr_base_url text NOT NULL,
     pcf_base_url text NOT NULL,
     background_data_at_pcf boolean NOT NULL,
+    vn_groups_at_udm boolean NOT NULL,
     bsf_base_url text,
     udm_base_url text NOT NULL,
     aanf_base_url text,

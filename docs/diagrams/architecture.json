@@ -1713,11 +1713,13 @@
     "TS 29.549"
    ],
    "svc": [
-    "SS_* (SEAL servers)"
+    "SS_GroupManagement",
+    "profiles, 5G LAN"
    ],
    "glyph": "hub",
    "color": "#7c3aed",
-   "planned": true
+   "chip": "3 APIs",
+   "source": "nfs/seal"
   },
   {
    "id": "adaes",

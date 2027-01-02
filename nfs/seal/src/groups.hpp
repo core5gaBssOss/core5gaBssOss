@@ -25,6 +25,23 @@ struct Refusal {
     std::string where; // JSON pointer of the attribute, for 400
 };
 
+// The 5G LAN groups at the NEF: 5GLANParameterProvision, TS 29.522 V19.8.0 4.4.15.
+class LanGroups {
+public:
+    LanGroups() = default;
+    LanGroups(const LanGroups&) = delete;
+    LanGroups& operator=(const LanGroups&) = delete;
+    virtual ~LanGroups() = default;
+    // `params`: 5GLanParameters. All answer the URI of the group there. The NEF forgets its
+    // resources when it restarts, the UDM keeps the group: then it is made again first.
+    virtual tl::expected<std::string, Refusal> create(const nlohmann::json& params) = 0;
+    virtual tl::expected<std::string, Refusal> change(const std::string& uri,
+                                                      const nlohmann::json& params) = 0;
+    // `params`: what the group was made of.
+    virtual tl::expected<void, Refusal> remove(const std::string& uri,
+                                               const nlohmann::json& params) = 0;
+};
+
 class Groups {
 public:
     struct Created {
@@ -32,7 +49,8 @@ public:
         nlohmann::json document;
     };
 
-    Groups(nf_config::StateMap& state, std::size_t most);
+    // `lan`: nullptr when there is no NEF. `domain`: of the external group IDs made here.
+    Groups(nf_config::StateMap& state, std::size_t most, LanGroups* lan, std::string domain);
 
     // `document`: VALGroupDocument.
     tl::expected<Created, Refusal>
@@ -58,15 +76,38 @@ public:
                                                const std::string& service_id) const;
 
 private:
-    tl::expected<nlohmann::json, Refusal>
+    // A group as it is kept.
+    struct Kept {
+        nlohmann::json document;
+        // Its 5G LAN group, or an empty URI.
+        std::string uri;
+        nlohmann::json params;
+    };
+    static Kept kept(const nlohmann::json& stored);
+    static nlohmann::json stored(const Kept& group);
+    // The group, when the caller may change it.
+    tl::expected<Kept, Refusal>
     mine(const ValServices& services, const std::string& caller, const std::string& id) const;
     std::optional<Refusal> refused(const ValServices& services,
                                    const std::string& caller,
                                    nlohmann::json& document,
                                    const std::string& own_id) const;
+    // 5GLanParameters of a group, TS 23.434 10.3.2.2 step 4.
+    static tl::expected<nlohmann::json, Refusal> lan_params(const ValServices& services,
+                                                            const nlohmann::json& document);
+    // Makes, changes or ends the 5G LAN group. What is to be kept.
+    tl::expected<Kept, Refusal>
+    at_nef(const ValServices& services, const Kept& before, nlohmann::json document);
+    // Stores `document` in place of `before`; the 5G LAN group first.
+    tl::expected<nlohmann::json, Refusal> put(const ValServices& services,
+                                              const std::string& id,
+                                              const Kept& before,
+                                              nlohmann::json document);
 
     std::mutex changing_; // one change at a time, so that a group ID stays the only one
     ue_tracking::Resources groups_;
+    LanGroups* const lan_;
+    const std::string domain_;
 };
 
 // What a read of one group answers: all of it, or its ID with what the query asks for.

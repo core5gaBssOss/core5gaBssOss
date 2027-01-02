@@ -35,7 +35,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 | v0.3.2 | 14 December 2026 | 200,000 | 21,093,963 |
 | v0.3.3 | 24 December 2026 | 1,000,000 | 32,731,356 |
 | v0.4.0: main run, product cases, roaming, retest | 29 December 2026 | 143,014 | 2,185,244 |
-| v0.4.0: longer run after the release | 31 December 2026 | 0 (the same 100,000) | 8,010,321 |
+| v0.4.0: longer run after the release, with the 100,000 customers of the main run | 31 December 2026 | 0 | 8,010,321 |
 | **Total** | | **1,642,998** | **93,345,763** |
 
 - A run is added when it has ended and its CDRs are counted, before the diagrams of that release are drawn. In v0.4.0 the main run wrote 2,007,731 rows, the product cases 78,200, roaming 15,000 and the retest with grants of at most 512 MB 84,313, for 21,614 more customers.
@@ -51,6 +51,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
 | v0.5.0 | 250, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.6.0 | 253, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -101,6 +102,7 @@ The 107 cases above, and these 143:
 | partner applications | 4 |
 | drone traffic management | 3 |
 | connected vehicle services | 3 |
+| team groups | 3 |
 | drone operator package | 10 |
 | vehicle fleet package | 12 |
 | warehouse package | 10 |
@@ -143,6 +145,8 @@ buys each, uses every included amount inside, to its last unit and beyond, and o
 is bought 100 times: 16,800 customers. A package is for consumers or for enterprises, so it has 100 cases of its segment.
 
 **Transfer time of a volume** (from v0.6.0, ADR-1086): `NwdafTransferTime.*`, `NwdafTransferTimeE2e.*`, and on the test machine ask for 10 MB downlink in the area of both cells, with phones in each.
+
+**Groups of an application** (from v0.6.0, ADR-1088): `SealGroups.*`, `SealLan.*`, `SealServices.*`, `Seal.*`, and on the test machine: an application server makes a group of 20 phones as a 5G LAN, two of them exchange data, one is taken out and the group is ended; each request is charged to the application. The cases of `team groups` are in the product round.
 
 **Orders that break off** (from v0.6.0, ADR-1084): `CustomerOrders.AnOrderThatBreaksOffLeavesMoneyAndProductTogether`, and on the test
 machine the customer or the balance management is stopped for a minute while customers buy; afterwards no purchase is open

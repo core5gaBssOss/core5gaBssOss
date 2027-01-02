@@ -253,6 +253,7 @@
 #include "time_distribution.hpp"
 #include "uav_auth.hpp" // ADR-0798
 #include "ue_identity.hpp"
+#include "vn_group_provision.hpp"
 
 namespace {
 
@@ -1200,6 +1201,28 @@ int main() {
                     out.body = body.dump();
                 }
                 auto resp = (url.starts_with(pcf_base_url) ? pcf_client : udr_client).send(out);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            });
+    }
+    // ADR-1088: an AF's 5G VN groups are made at the UDM. Off: only kept, as before.
+    std::optional<nef::VnGroupProvision> vn_groups;
+    if (nf_config::require<bool>(config, "vn_groups_at_udm", "NEF_VN_GROUPS_AT_UDM")) {
+        vn_groups.emplace(
+            udm_base_url,
+            af_5glan_pp,
+            [&udr_client](const std::string& method,
+                          const std::string& url,
+                          const json& body) -> std::optional<sbi_core::http2::ClientResponse> {
+                sbi_core::http2::ClientRequest out;
+                out.method = method;
+                out.url = url;
+                if (!body.is_null()) {
+                    out.headers.emplace("content-type",
+                                        method == "PATCH" ? "application/merge-patch+json"
+                                                          : "application/json");
+                    out.body = body.dump();
+                }
+                auto resp = udr_client.send(out);
                 return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
             });
     }
@@ -4989,7 +5012,7 @@ int main() {
     server.add_route(
         "POST",
         std::string(kAf5glanPpApiRoot) + "/{afId}/subscriptions",
-        [&af_5glan_pp](const sbi_core::http2::Request& req) {
+        [&af_5glan_pp, &vn_groups](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::N5GLanParametersProvision>(req, err);
@@ -5003,6 +5026,11 @@ int main() {
                 return nef_store_refused(req, id_created.error());
             }
             const auto& id = *id_created;
+            if (vn_groups) {
+                if (auto refused = vn_groups->create(req.path_params.at("afId"), id, j)) {
+                    return *std::move(refused);
+                }
+            }
             sbi_core::http2::Response resp;
             resp.status = 201;
             resp.headers.emplace("content-type", "application/json");
@@ -5030,7 +5058,7 @@ int main() {
     server.add_route(
         "PUT",
         std::string(kAf5glanPpApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_5glan_pp](const sbi_core::http2::Request& req) {
+        [&af_5glan_pp, &vn_groups](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body =
                 sbi_core::http2::parse_json_body<sbi_gen::N5GLanParametersProvision>(req, err);
@@ -5038,6 +5066,10 @@ int main() {
                 return err;
             }
             json j = *body;
+            if (vn_groups) {
+                return vn_groups->replace(
+                    req.path_params.at("afId"), req.path_params.at("subscriptionId"), j);
+            }
             if (!af_5glan_pp.put(
                     req.path_params.at("afId"), req.path_params.at("subscriptionId"), j)) {
                 return sbi_core::http2::problem_response(404,
@@ -5050,7 +5082,7 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kAf5glanPpApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-        [&af_5glan_pp](const sbi_core::http2::Request& req) {
+        [&af_5glan_pp, &vn_groups](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             if (!sbi_core::http2::parse_json_body<sbi_gen::N5GLanParametersProvisionPatch>(req, err)
                      .has_value()) {
@@ -5087,6 +5119,9 @@ int main() {
                     e.what(),
                     sbi_core::http2::dto_error_cause(e));
             }
+            if (vn_groups) {
+                return vn_groups->replace(af_id, sub_id, *updated);
+            }
             if (!af_5glan_pp.put(af_id, sub_id, *updated)) {
                 return sbi_core::http2::problem_response(404,
                                                          "Not Found",
@@ -5097,7 +5132,11 @@ int main() {
         });
     server.add_route("DELETE",
                      std::string(kAf5glanPpApiRoot) + "/{afId}/subscriptions/{subscriptionId}",
-                     [&af_5glan_pp](const sbi_core::http2::Request& req) {
+                     [&af_5glan_pp, &vn_groups](const sbi_core::http2::Request& req) {
+                         if (vn_groups) {
+                             return vn_groups->end(req.path_params.at("afId"),
+                                                   req.path_params.at("subscriptionId"));
+                         }
                          if (!af_5glan_pp.remove(req.path_params.at("afId"),
                                                  req.path_params.at("subscriptionId"))) {
                              return sbi_core::http2::problem_response(

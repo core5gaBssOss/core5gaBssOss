@@ -604,6 +604,7 @@ jobs:
           EES_REDIS_URL: tcp://127.0.0.1:16379
           ECS_REDIS_URL: tcp://127.0.0.1:16379
           ADAES_REDIS_URL: tcp://127.0.0.1:16379
+          SEAL_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0972: the UAE server.
           UAE_REDIS_URL: tcp://127.0.0.1:16379
           VAE_REDIS_URL: tcp://127.0.0.1:16379
@@ -1113,6 +1114,7 @@ jobs:
           EES_REDIS_URL: tcp://127.0.0.1:16379
           ECS_REDIS_URL: tcp://127.0.0.1:16379
           ADAES_REDIS_URL: tcp://127.0.0.1:16379
+          SEAL_REDIS_URL: tcp://127.0.0.1:16379
           # ADR-0972: the UAE server.
           UAE_REDIS_URL: tcp://127.0.0.1:16379
           VAE_REDIS_URL: tcp://127.0.0.1:16379

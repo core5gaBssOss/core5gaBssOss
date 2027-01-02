@@ -275,11 +275,12 @@ Edge enabler server. 34 settings.
 
 ## NEF
 
-Network exposure. 44 settings.
+Network exposure. 45 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `background_data_at_pcf` | The PCF decides about background data transfers; off: a request is only stored | Behaviour | on or off | `false` |
+| `vn_groups_at_udm` | 5G LAN groups of applications are made in the subscriber data; off: a request is only stored | Behaviour | on or off | `true` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `subscription_max_lifetime_seconds` | Longest life of a subscription, in seconds | Capacity and timers | whole number | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
@@ -326,15 +327,18 @@ Network exposure. 44 settings.
 
 ## SEAL
 
-Vertical applications. 21 settings.
+Vertical applications. 24 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `external_group_domain` | Domain of the group names towards the network | Behaviour | text | `"5gc.mnc070.mcc999.3gppnetwork.org"` |
+| `nef_af_id` | Name of this server as an application function at the NEF | Behaviour | text | `"seal"` |
 | `seal_servers` | Other SEAL servers that may ask for the users of every service; empty: nobody | Behaviour | list | `[]` |
 | `max_groups` | Most groups | Capacity and timers | whole number, 1 to any | `10000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
+| `nef_base_url` | Address of the NEF, for 5G LAN groups (empty: none) | Connections to other functions | text | `"https://127.0.0.1:7790"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address that application servers reach this server at | Connections to other functions | text | `"https://127.0.0.1:7861"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |

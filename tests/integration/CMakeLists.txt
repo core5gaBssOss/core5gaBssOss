@@ -664,11 +664,14 @@ gtest_discover_tests(adaes_tests PROPERTIES TIMEOUT 300)
 # ADR-1088: the SEAL server with the real nrf.
 add_executable(seal_tests test_seal.cpp)
 target_link_libraries(seal_tests PRIVATE seal_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(seal_tests nrf seal)
+add_dependencies(seal_tests nrf udr udm nef seal)
 target_compile_definitions(seal_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
+    UDR_PATH="$<TARGET_FILE:udr>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    NEF_PATH="$<TARGET_FILE:nef>"
     SEAL_PATH="$<TARGET_FILE:seal>")
 gtest_discover_tests(seal_tests PROPERTIES TIMEOUT 120)
 

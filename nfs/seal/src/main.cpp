@@ -7,7 +7,7 @@
 // registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for a SEAL server.
 //
 // DISCLOSED, not hidden: no SEAL client on phones (GM-UU, CM-UU). No interface writes profiles;
-// they are the setting `val_services`. No groups by place, no 5G LAN groups, no events.
+// they are the setting `val_services`. No groups by place, no events.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -48,6 +48,7 @@
 #include "exposure_charging/exposure_charging.hpp"
 #include "groups.hpp"
 #include "mns_core/live.hpp"
+#include "nef_lan.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "val_services.hpp"
@@ -112,6 +113,8 @@ Response refuse(const seal::Refusal& refusal) {
         case 500:
             return problem_response(
                 500, "Internal Server Error", refusal.why, "INSUFFICIENT_RESOURCES");
+        case 503:
+            return problem_response(503, "Service Unavailable", refusal.why, std::nullopt);
         default:
             return problem_response(
                 400,
@@ -182,9 +185,23 @@ int main() {
         "seal_requests_total", "Requests of application servers, by operation and result");
 
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
+    std::unique_ptr<seal::NefLan> lan; // 5G LAN groups, when there is a NEF
+    if (const auto nef_base =
+            nf_config::require<std::string>(config, "nef_base_url", "SEAL_NEF_BASE_URL");
+        !nef_base.empty()) {
+        lan = std::make_unique<seal::NefLan>(
+            seal::NefLan::Settings{.nef_base = nef_base,
+                                   .af_id = nf_config::require<std::string>(config, "nef_af_id"),
+                                   .nrf_base = nrf_base,
+                                   .instance_id = instance_id},
+            seal_tls());
+    }
     std::optional<seal::Groups> groups;
     try {
-        groups.emplace(*state.map("groups"), most_groups);
+        groups.emplace(*state.map("groups"),
+                       most_groups,
+                       lan.get(),
+                       nf_config::require<std::string>(config, "external_group_domain"));
     } catch (const std::exception& e) {
         spdlog::critical("seal: its state cannot be read: {}", e.what());
         return 1;

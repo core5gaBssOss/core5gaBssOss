@@ -390,6 +390,7 @@ vehicle_messages = Messages to vehicles: the port, how long an answer may take, 
 visited_network_id = Name of this network towards the home network of a caller
 vlr_peer_address = Address of the 2G and 3G exchange that gets subscriber data; empty: none
 vlr_peer_port = Port of that exchange
+vn_groups_at_udm = 5G LAN groups of applications are made in the subscriber data; off: a request is only stored
 x1_admf_identifier = Name of this administration function towards the others
 x1_keepalive = Checks between the administration function and this one: when silence counts as a loss
 x1_port = Port for orders of the administration function

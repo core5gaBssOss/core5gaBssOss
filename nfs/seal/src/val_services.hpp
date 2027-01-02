@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <optional>
 #include <set>
 #include <string>
 #include <tl/expected.hpp>
@@ -16,6 +17,7 @@ namespace seal {
 struct ValUser {
     std::string user_id; // the VAL user, or empty
     std::string ue_id;   // the VAL UE, or empty; one of the two is there
+    std::string gpsi;    // who it is in the 5G system, for 5G LAN groups; or empty
     std::string profile; // the application's own text
     std::string service_information;
 
@@ -23,10 +25,19 @@ struct ValUser {
     nlohmann::json target() const;               // ValTargetUe: the user, or else the UE
 };
 
+// What a 5G LAN group of a service gets (TS 23.434 V19.8.0 10.3.2.2).
+struct Lan {
+    std::string dnn;
+    nlohmann::json snssai;
+    std::string os_id; // OsId: the applications below run on it
+    std::vector<std::string> app_ids;
+};
+
 struct ValService {
     std::string id;
     std::set<std::string> servers; // who may act for it: NF instance IDs, or API invoker IDs
     std::vector<ValUser> users;
+    std::optional<Lan> lan; // nothing: its groups cannot be 5G LAN groups
 
     const ValUser* find(const nlohmann::json& target) const;
 };

@@ -25,6 +25,9 @@ CREATE TABLE seal.setting (
     max_groups bigint NOT NULL,
     val_services_set boolean NOT NULL DEFAULT false,
     seal_servers_set boolean NOT NULL DEFAULT false,
+    nef_base_url text NOT NULL,
+    nef_af_id text NOT NULL,
+    external_group_domain text NOT NULL,
     exposure_charging_set boolean NOT NULL DEFAULT false,
     capif_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
@@ -115,6 +118,7 @@ CREATE TABLE seal.val_services (
     id_ text NOT NULL,
     servers_set boolean NOT NULL DEFAULT false,
     users_set boolean NOT NULL DEFAULT false,
+    lan_set boolean NOT NULL DEFAULT false,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE seal.servers (
@@ -132,6 +136,24 @@ CREATE TABLE seal.users (
     val_ue_id text,
     profile text,
     service_information text,
+    gpsi text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE seal.lan (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES seal.val_services(id) ON DELETE CASCADE,
+    dnn text NOT NULL,
+    sst bigint NOT NULL,
+    sd text,
+    os_id text NOT NULL,
+    app_ids_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE seal.app_ids (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES seal.lan(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE seal.seal_servers (

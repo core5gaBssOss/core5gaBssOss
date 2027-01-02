@@ -32,7 +32,8 @@ tl::expected<ValServices, std::string> parse_val_services(const json& setting) {
         for (const auto& entry : setting) {
             ValService service{.id = entry.at("id").get<std::string>(),
                                .servers = entry.at("servers").get<std::set<std::string>>(),
-                               .users = {}};
+                               .users = {},
+                               .lan = std::nullopt};
             if (service.id.empty() || find_service(out, service.id) != nullptr) {
                 return bad("each service needs an id of its own");
             }
@@ -43,6 +44,7 @@ tl::expected<ValServices, std::string> parse_val_services(const json& setting) {
             for (const auto& one : entry.value("users", json::array())) {
                 ValUser user{.user_id = one.value("val_user_id", ""),
                              .ue_id = one.value("val_ue_id", ""),
+                             .gpsi = one.value("gpsi", ""),
                              .profile = one.value("profile", ""),
                              .service_information = one.value("service_information", "")};
                 if (user.user_id.empty() && user.ue_id.empty()) {
@@ -53,6 +55,19 @@ tl::expected<ValServices, std::string> parse_val_services(const json& setting) {
                     return bad(service.id + ": two users with one ID");
                 }
                 service.users.push_back(std::move(user));
+            }
+            if (const auto lan = entry.find("lan"); lan != entry.end()) {
+                json snssai{{"sst", lan->at("sst").get<int>()}};
+                if (const auto sd = lan->value("sd", ""); !sd.empty()) {
+                    snssai["sd"] = sd;
+                }
+                service.lan = Lan{.dnn = lan->at("dnn").get<std::string>(),
+                                  .snssai = std::move(snssai),
+                                  .os_id = lan->at("os_id").get<std::string>(),
+                                  .app_ids = lan->at("app_ids").get<std::vector<std::string>>()};
+                if (service.lan->dnn.empty() || service.lan->app_ids.empty()) {
+                    return bad(service.id + ": lan needs a dnn and app_ids");
+                }
             }
             out.push_back(std::move(service));
         }

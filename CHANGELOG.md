@@ -36,6 +36,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 - **A full edge site sheds load:** a new function, the analytics server `nfs/adaes`, tells how loaded edge sites and their
   applications are. The operator sets a limit, and above it some applications move to the next site
   ([ADR-1078](docs/decisions/ADR-1078-edge-sites-tell-their-load-and-applications-leave-a-site.md)).
+- **Groups for applications:** a new function, `nfs/seal`, keeps groups and profiles for applications such as dispatch or
+  transport, and makes a 5G LAN of a group. The NEF now makes 5G LAN groups in the subscriber data; it only stored them before
+  ([ADR-1088](docs/decisions/ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md)).
 - **A permission that is taken away ends at once:** the limits of slices and the lists of which providers may do what are taken
   by the running functions ([ADR-1087](docs/decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md)).
 - **How long will this file take?** The analytics function tells how long a given volume takes to or from which phones

@@ -66,10 +66,11 @@ DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
 # config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED = 14, 15, 16, 17, 18, 19, 22
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS = 14, 15, 16, 17, 18, 19, 22, 23
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
-             PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery"}
+             PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery",
+             GROUPS: "ss-gm"}  # config/seal.json, ADR-1088
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -163,6 +164,7 @@ OFFERINGS = {
     "partner applications": [p("call", PARTNERS, 500, "unit", 15.0)],
     "drone traffic management": [p("request", DRONE_TRAFFIC, 200, "unit", 24.0)],
     "connected vehicle services": [p("request", CONNECTED, 500, "unit", 20.0)],
+    "team groups": [p("request", GROUPS, 200, "unit", 6.0)],
     "day pass, one price": [gb("data", 0.0)],
     "7-day pass, one price": [gb("data", 0.0)],
     "30-day pass, one price": [gb("data", 0.0)],
@@ -555,8 +557,12 @@ for name, few, many, use in (("SMS", 10, 50, sms), ("MMS", 5, 20, mms), ("edge r
                              ("nearby matches", 10, 50, nearby), ("API calls", 50, 200, api_call)):
     limited("employee", "%d %s" % (few, name), use(few), "%d %s" % (many, name), refused_event(use(many)), 0.5 if name != "nearby matches" else 0.4)
 
-# Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:) or the
-# command that test it. test_product_round.py fails in CI when a row has none.
+# From v0.6.0. New cases are added here, at the end: the numbers of the others stay.
+CASES += [(name, "team groups", api_call(n, GROUPS), 0.03 * n)
+          for name, n in (("1 request", 1), ("20 requests", 20), ("all 200 requests", 200))]
+
+# Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:), the
+# command or, for what has no price or no phone in the round, the test program (test:, in tests/integration) that test it. test_product_round.py fails in CI when a row has none.
 README_PRODUCTS = {
     "Slice- / UPF- / DNN-scoped bundle": ["bundle:business-slice", "round:price per slice", "round:price per UPF",
                                           "round:price per data network"],
@@ -600,6 +606,22 @@ README_PRODUCTS = {
     "Event pass": ["round:event pass, one price", "command:shared-bills"],
     "Travel pass": ["round:travel pass, one price", "command:shared-bills"],
     "Pocket money": ["round:company limits"],
+    "Edge near you": ["round:edge services", "test:Ees.AClientRegistersBeforeItMayLookForServers",
+                      "test:Ecs.APhoneIsToldTheServerWhereItIs"],
+    "Edge abroad": ["round:edge services", "test:Ecs.APartnerIsAskedWhenNoServerHereServesThePhone"],
+    "Team play": ["round:edge services", "test:Ees.AGroupPlaysTogetherAlthoughItsPhonesAreAtTwoSites"],
+    "Always the best server": ["test:Ecs.ASubscriberIsToldWhenItMovesAndWhenServersChange"],
+    "Play on while you travel": ["test:Ees.AnApplicationMovesToAnotherSiteWhileItIsUsed"],
+    "Edge that does not overload": ["test:Adaes.ApplicationsLeaveASiteThatHasTooMany"],
+    "Figures for application providers": ["test:Adaes.AnApplicationServerHearsHowFastItsPhonesAre",
+                                          "test:Adaes.AnApplicationServerHearsHowItsSliceIsUsed"],
+    "Who travels together": ["test:Adaes.AnApplicationServerHearsWhoTravelsTogether"],
+    "Follow my customer": ["round:edge services", "test:Ees.AnApplicationServerLearnsWhereAPhoneIs"],
+    "Game boost from the game itself": ["round:edge services", "test:Ees.AnApplicationServerOrdersTheQualityOfAConnection"],
+    "Know your players": ["round:edge services", "test:Ees.AnApplicationServerLearnsWhichPhonesHaveAClientForIt"],
+    "The short way to the server": ["test:Ees.AnApplicationServerHasPhonesLedToIt"],
+    "Pay by how you call": ["test:PcscfToldMessages.ThePriceKnowsTheCellAndTheKindOfACall"],
+    "Team groups": ["round:team groups", "test:Seal.EachRequestIsCharged", "test:Seal.AFiveGLanGroupIsInTheSubscriberData"],
 }
 
 

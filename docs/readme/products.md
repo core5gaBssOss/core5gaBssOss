@@ -40,6 +40,7 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Game boost from the game itself** (e.g. a tournament that orders a better connection for its players) | **Supported from v0.6.0** | the application server at the edge site orders, changes and ends the quality; its provider pays for each order ([ADR-1062](../decisions/ADR-1062-an-application-server-orders-the-quality-of-a-phone-s.md)) |
 | **Know your players** (e.g. a game company that hears which phones near its edge site have its game) | **Supported from v0.6.0** | only providers that the operator allows, and only about their own applications; the subscription and each message can have a price for the provider. The phone's owner is not asked for consent ([ADR-1074](../decisions/ADR-1074-an-application-server-hears-which-phones-have-an.md)) |
 | **The short way to the server** (e.g. a video wall in a stadium whose pictures stay in the stadium) | **Supported from v0.6.0** | an application server asks that its phones' traffic goes to it at the edge site; only providers that the operator allows. The standard has no price for it at the edge site; the NEF can charge its calls, and the operator then pays as the edge site's owner ([ADR-1073](../decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md)) |
+| **Team groups** (e.g. a fire brigade whose dispatch application makes a group for each operation, and its phones and vehicles are one network) | **Supported from v0.6.0** | an application server makes, changes and ends groups of its own users, and can make each a 5G LAN; it reads profiles that the operator keeps. Each request can have a price for the application. Without the client on the phone ([ADR-1088](../decisions/ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md)) |
 | **Pay by how you call** (e.g. calls from the stadium cell or in HD video) | **Supported from v0.6.0** in part | the P-CSCF tells the CHF the cell, codec, or any other parameter of the phone's SIP messages, and a price can use it ([ADR-1047](../decisions/ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md)). Tested up to the CHF's door; a real call at such a price is not tested yet |
 | **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
@@ -90,6 +91,7 @@ does not price is charged at the standard tariff.
 
 The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 144: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company, speed steps, partner applications, drone traffic management and connected vehicle services are new (cases 108 to 144).
 With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md) it has 250 (cases 145 to 250), which divide 100,000 customers evenly: 200 consumers and 200 enterprise customers each.
+From v0.6.0 it has 253: the groups of an application are new (cases 251 to 253).
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -343,6 +345,9 @@ With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000
 | 248 | company limits | 50 nearby matches over the limit of the employee | 0 | 0 |
 | 249 | company limits | 50 API calls within the limit of the employee | 0.5 | 0.25 |
 | 250 | company limits | 200 API calls over the limit of the employee | 0 | 0 |
+| 251 | team groups | 1 request | 0.03 | 0.015 |
+| 252 | team groups | 20 requests | 0.6 | 0.3 |
+| 253 | team groups | all 200 requests | 6 | 3 |
 
 **53 products that are not common**, from "Ask-me money" (a person earns when an application asks about them) to "Bill you can check": the list with the rule of each is in [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md). Their charging works and is tested
 with [`ideas-in-containers.sh`](../../scripts/test/ideas-in-containers.sh), each for a consumer and an enterprise ([ADR-1001](../decisions/ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md),

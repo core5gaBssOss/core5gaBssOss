@@ -27,6 +27,9 @@
   "max_groups": 10000,
   "val_services": [],
   "seal_servers": [],
+  "nef_base_url": "https://nef:7790",
+  "nef_af_id": "seal",
+  "external_group_domain": "5gc.mnc070.mcc999.3gppnetwork.org",
   "exposure_charging": {
     "enabled": false,
     "chf_base_url": "https://chf:7784",

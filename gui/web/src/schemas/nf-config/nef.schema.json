@@ -334,6 +334,12 @@
       "x-cpp-type": "bool",
       "title": "The PCF decides about background data transfers; off: a request is only stored"
     },
+    "vn_groups_at_udm": {
+      "type": "boolean",
+      "x-env-override": "NEF_VN_GROUPS_AT_UDM",
+      "x-cpp-type": "bool",
+      "title": "5G LAN groups of applications are made in the subscriber data; off: a request is only stored"
+    },
     "bsf_base_url": {
       "type": "string",
       "title": "Address of the BSF, which knows the PCF of each phone address"
@@ -963,7 +969,8 @@
     "store_sweep_interval_seconds",
     "subscription_max_lifetime_seconds",
     "udm_base_url",
-    "udr_base_url"
+    "udr_base_url",
+    "vn_groups_at_udm"
   ],
   "x-config-file": "config/nef.json",
   "x-source": [

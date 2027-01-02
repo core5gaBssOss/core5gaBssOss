@@ -35,6 +35,7 @@ NSSF_PORT = 23882
 AMF_PORT = 23884
 NSACF_PORT = 23886
 ADAES_PORT = 23888
+SEAL_PORT = 23890
 passed = failed = 0
 
 
@@ -353,7 +354,7 @@ def main():
         check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
         until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
         # ADR-1087: the limits of slices, and the lists of who may do what.
-        for name, own in (('nsacf', NSACF_PORT), ('adaes', ADAES_PORT)):
+        for name, own in (('nsacf', NSACF_PORT), ('adaes', ADAES_PORT), ('seal', SEAL_PORT)):
             config = json.loads((SOURCE / f'config/{name}.json').read_text())
             config |= {'port': own, 'metrics_bind_address': f'127.0.0.1:{own + 1}', 'sbi_bind_address': '127.0.0.1',
                        'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
@@ -361,6 +362,8 @@ def main():
                        'node_config_certs_dir': str(CERTS)}
             if name == 'adaes':
                 config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'config-test', 'consumers': []}
+            if name == 'seal':
+                config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'seal-config-test', 'nef_base_url': ''}
             (work / f'{name}.json').write_text(json.dumps(config))
             program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
 
@@ -389,9 +392,18 @@ def main():
         check('only one may ask now', slices('adaes', 0, 'consumers', ['somebody-else']) == 200)
         until('and the others are refused without a restart', lambda: not may_ask(), 15)
 
+        # ADR-1088. Without tokens no caller has a name, so none gets a service: the SEAL server says what it took.
+        until('the SEAL server runs', lambda: running('seal'), 30)
+        check('a service and its users are new', slices('seal', 0, 'val_services', [
+            {'id': 'buses', 'servers': ['company'], 'users': [{'val_user_id': 'ann'}]}]) == 200)
+        until('the SEAL server has them without a restart', lambda: running('seal') == [(1, [], [])], 15)
+        check('two users with one ID are stored', slices('seal', 1, 'val_services', [
+            {'id': 'buses', 'servers': [], 'users': [{'val_user_id': 'ann'}, {'val_user_id': 'ann'}]}]) == 200)
+        until('and refused by the SEAL server', lambda: [i[2] for i in running('seal')] == [['val_services']], 15)
+
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,eir,nrf,nsacf,nssf,pcf,sepp,smf', 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,eir,nrf,nsacf,nssf,pcf,seal,sepp,smf', 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

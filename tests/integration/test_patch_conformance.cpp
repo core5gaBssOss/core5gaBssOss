@@ -113,7 +113,9 @@ TEST(PatchConformance, NefMonitoringEventAppliesAJsonPatchAndRejectsAMergePatch)
 TEST(PatchConformance, Nef5glanPatchMergesIntoTheStored5gLanParams) {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0);
+    ::setenv("NEF_VN_GROUPS_AT_UDM", "false", 1); // ADR-1088; there is no UDM here
     nf_test::SpawnedProcess nef(NEF_PATH);
+    ::unsetenv("NEF_VN_GROUPS_AT_UDM");
     ASSERT_GT(nef.pid(), 0);
     auto c = make_client();
     nf_test::attach_test_tokens(c);

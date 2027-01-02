@@ -2,6 +2,7 @@
 """Tests of product_round.py: every product of the README has a test, and a wrong charge is found."""
 import argparse
 import contextlib
+import glob
 import io
 import json
 import os
@@ -98,7 +99,12 @@ class Products(unittest.TestCase):
         bundles = {b["key"] for b in sb.load_bundles(sb.HERE + "/bundles.json")["bundles"]}
         tested = {offering for _, offering, _, _ in pr.CASES}
         self.assertEqual(tested, set(pr.OFFERINGS))
-        known = {"bundle": bundles, "round": tested, "command": {"bills", "shared-bills"}}
+        programs = set()
+        for path in glob.glob(sb.ROOT + "/tests/integration/test_*.cpp"):
+            with open(path) as f:
+                programs |= {".".join(name) for name in re.findall(r"^TEST(?:_F)?\((\w+),\s*(\w+)\)", f.read(), re.M)}
+        known = {"bundle": bundles, "round": tested, "command": {"bills", "shared-bills"},
+                 "test": programs}
         for product, tests in pr.README_PRODUCTS.items():
             self.assertTrue(tests, product)
             for test in tests:

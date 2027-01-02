@@ -366,6 +366,55 @@
                 "service_information": {
                   "type": "string",
                   "title": "Information for other servers of this kind"
+                },
+                "gpsi": {
+                  "type": "string",
+                  "pattern": "^(msisdn-[0-9]{5,15}|extid-[^@]+@[^@]+)?$",
+                  "title": "Phone number or external ID in the network, for 5G LAN groups"
+                }
+              }
+            }
+          },
+          "lan": {
+            "type": "object",
+            "title": "5G LAN of its groups (empty: none)",
+            "additionalProperties": false,
+            "required": [
+              "dnn",
+              "sst",
+              "os_id",
+              "app_ids"
+            ],
+            "properties": {
+              "dnn": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Data network name"
+              },
+              "sst": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "title": "Slice type (SST)"
+              },
+              "sd": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{6}$",
+                "title": "Slice differentiator (SD)"
+              },
+              "os_id": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+                "title": "Operating system of the phones (UUID)"
+              },
+              "app_ids": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "title": "Applications on the phones",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             }
@@ -382,6 +431,24 @@
         "type": "string",
         "minLength": 1
       },
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "nef_base_url": {
+      "type": "string",
+      "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
+      "title": "Address of the NEF, for 5G LAN groups (empty: none)",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "nef_af_id": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Name of this server as an application function at the NEF",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "external_group_domain": {
+      "type": "string",
+      "pattern": "^[^@ ]+$",
+      "title": "Domain of the group names towards the network",
       "x-parsed-by": "nfs/seal/src/main.cpp"
     },
     "exposure_charging": {
@@ -607,8 +674,11 @@
   "required": [
     "advertised_ipv4",
     "exposure_charging",
+    "external_group_domain",
     "max_groups",
     "metrics_bind_address",
+    "nef_af_id",
+    "nef_base_url",
     "nrf_base_url",
     "oauth2_required",
     "port",

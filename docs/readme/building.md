@@ -75,6 +75,7 @@ nfs/<nf>/          One independent binary + library per Network Function: nrf, a
                    ees (application servers near the phones, charged on N49),
                    ecs (tells phones which edge server to use, and when to change it),
                    adaes (tells how loaded edge sites and applications are),
+                   seal (groups, profiles and 5G LANs for applications such as dispatch or transport),
                    ddnmf (phones find each other nearby with ProSe, charged on N48),
                    uae (tells drone operators where their drones are and which are near, and sends their
                    settings, warnings and no-transmit zones to the drones),
