@@ -28,6 +28,7 @@ namespace scscf {
 
 struct AsRegistrationsConfig {
     std::string server_name;  // this S-CSCF's SIP URI
+    std::string route_uri;    // where it can be reached: a name need not be in a DNS
     std::string home_network; // the type 3 orig-ioi
     SharedIfcSets shared_ifc_sets;
     std::size_t max_pending = 100'000; // REGISTERs without an answer yet

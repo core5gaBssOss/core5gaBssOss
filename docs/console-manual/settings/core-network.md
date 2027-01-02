@@ -424,6 +424,80 @@ Files and streams of broadcasts. 31 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## MSGGW
+
+Messages to phones and devices. 28 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `server_caller` | A name in the certificate of the MSGin5G server; only it sends messages here | Behaviour | text | `"msgin5g"` |
+| `sms_domain` | Domain of the phones: &lt;number>@&lt;this>; the same as at the MSGin5G server | Behaviour | text | `"sms.msgin5g.5gc.mnc070.mcc999.3gppnetwork.org"` |
+| `smsc_caller` | A name in the certificate of the SMS centre; only it sends SMS here | Behaviour | text | `"smsc"` |
+| `device_answer_seconds` | How many seconds the SMS centre or a platform may need; less than the MSGin5G server waits | Capacity and timers | whole number, 1 to 60 | `8` |
+| `max_report_seconds` | How long it waits for a report, in seconds | Capacity and timers | whole number, 1 to any | `604800` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `max_waiting_reports` | Most reports that wait | Capacity and timers | whole number, 1 to any | `100000` |
+| `sms_report_seconds` | How often it asks the SMS centre whether a phone has an SMS, in seconds | Capacity and timers | whole number, 1 to any | `5` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `cbcf_base_url` | Cell broadcast centre (CBCF) | Connections to other functions | text | `"https://127.0.0.1:7836"` |
+| `msgin5g_base_url` | MSGin5G server | Connections to other functions | text | `"https://127.0.0.1:7869"` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `smsc_base_url` | SMS centre | Connections to other functions | text | `"https://127.0.0.1:7832"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps reports that wait | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "msggw" | Databases and state | text | `"msggw"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9575"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7870` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `application_numbers` | The number of each application for SMS; the SMS centre has the same numbers | its own entry in the menu | list | `[]` |
+| `broadcast_areas` | Areas for messages to everyone; phones show such a message as a public warning | its own entry in the menu | list | `[]` |
+| `device_platforms` | Platforms of devices that are not phones | its own entry in the menu | list | `[]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
+## MSGIN5G
+
+Messages between applications and devices. 32 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `delivery_workers` | How many messages it delivers at the same time | Capacity and timers | whole number, 1 to 64 | `4` |
+| `max_group_recipients` | Most recipients of one message | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_registration_seconds` | Longest time of a registration, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
+| `max_registrations` | Most applications that are registered | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_stored_messages` | Most messages that are kept | Capacity and timers | whole number, 1 to any | `100000` |
+| `max_subscription_seconds` | Longest time of a subscription to a topic, in seconds | Capacity and timers | whole number, 1 to any | `2592000` |
+| `max_topic_subscribers` | Most recipients of one topic | Capacity and timers | whole number, 1 to 1000000 | `1000` |
+| `max_topics` | Most topics | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `recipient_answer_seconds` | How many seconds an application or gateway may need to take a message | Capacity and timers | whole number, 1 to 60 | `10` |
+| `retry_seconds` | After how many seconds it tries again to deliver | Capacity and timers | whole number, 1 to any | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `seal_base_url` | SEAL server that knows the groups | Connections to other functions | text | `"https://127.0.0.1:7861"` |
+| `self_base_url` | Address that applications reach this server at | Connections to other functions | text | `"https://127.0.0.1:7869"` |
+| `max_store_seconds` | Longest time that a message is kept for a recipient, in seconds | Databases and state | whole number, 1 to any | `604800` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps messages that wait, registrations and topics | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "msgin5g" | Databases and state | text | `"msgin5g"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9574"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7869` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `applications` | Applications that may send and get messages | its own entry in the menu | list | `[]` |
+| `broadcast_gateway` | Gateway for messages to everyone in an area | its own entry in the menu | group | `{"base_url": "", "caller": "msggw"}` |
+| `networks` | Where devices are, by the part of their service ID after the @ | its own entry in the menu | list | `[]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## NRF
 
 Repository: knows every network function. 16 settings.
@@ -769,7 +843,7 @@ Radio capability store. 24 settings.
 
 ## UDM
 
-Subscriber data management. 32 settings.
+Subscriber data management. 33 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -803,6 +877,7 @@ Subscriber data management. 32 settings.
 | `sim_key_file` | File with the keys that encrypt the SIM keys | Security and access | text | `"udm/sim-keys"` |
 | `af_identifiers` | Identifiers of phones that are different for each application function | its own entry in the menu | group | `{"realm": "", "key_file": "udm/af-identifiers.key"}` |
 | `amf_deregistration_notice` | Tell an AMF that a phone is no longer its own (N8) | its own entry in the menu | group | see the screen |
+| `sms_routing` | Who gets SMS through the SMS router, so that nobody learns where they are | its own entry in the menu | group | `{"router": "LISTED", "private_numbers": []}` |
 | `suci` | Concealed identity of phones (SUCI) | its own entry in the menu | group | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 

@@ -241,7 +241,7 @@
 {"npkmf-discovery", "npkmf-disc", "PKMF"},
 {"npkmf-keyrequest", "npkmf-keyrequest", "PKMF"},
 {"npkmf-userid", "npkmf-userid", "PKMF"},
-{"nrouter-smservice", "nrouter-smservice", ""},
+{"nrouter-smservice", "nrouter-smservice", "SMS_ROUTER"},
 {"nsce-esc", "", ""},
 {"nsce-fd", "", ""},
 {"nsce-ic", "", ""},

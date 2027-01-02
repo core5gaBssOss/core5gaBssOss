@@ -371,6 +371,18 @@
       "title": "Longest wait for the DCSF (ms); then the call goes on without data channels",
       "x-parsed-by": "nfs/imsas/src/main.cpp"
     },
+    "mf_base_url": {
+      "type": "string",
+      "pattern": "^(https://.+)?$",
+      "title": "Media function for data channels that end in the network; empty: the NRF names it",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
+    "max_network_sessions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most calls at the same time in which a company has an application",
+      "x-parsed-by": "nfs/imsas/src/main.cpp"
+    },
     "max_calls": {
       "type": "integer",
       "minimum": 1,
@@ -418,7 +430,9 @@
     "dcsf_notification_uri",
     "hss_base_url",
     "max_calls",
+    "max_network_sessions",
     "metrics_bind_address",
+    "mf_base_url",
     "nrf_base_url",
     "port",
     "sbi_bind_address",

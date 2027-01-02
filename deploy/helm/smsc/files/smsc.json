@@ -29,6 +29,7 @@
     "number": "99970000001",
     "answers_url": "https://chf:7784/chf-admin/v1/strange-use/answers"
   },
+  "application_numbers": [],
   "delivery": {
     "workers": 2,
     "poll_interval_ms": 1000,

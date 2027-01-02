@@ -1,0 +1,41 @@
+{
+  "port": 7870,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9575",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "advertised_fqdn": "",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
+  "told_parameters": {
+    "chf_base_url": "https://127.0.0.1:7784",
+    "rules": []
+  },
+  "oauth2_required": true,
+  "redis_url": "tcp://127.0.0.1:6379",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "msggw",
+  "msgin5g_base_url": "https://127.0.0.1:7869",
+  "smsc_base_url": "https://127.0.0.1:7832",
+  "cbcf_base_url": "https://127.0.0.1:7836",
+  "server_caller": "msgin5g",
+  "smsc_caller": "smsc",
+  "sms_domain": "sms.msgin5g.5gc.mnc070.mcc999.3gppnetwork.org",
+  "application_numbers": [],
+  "device_platforms": [],
+  "broadcast_areas": [],
+  "device_answer_seconds": 8,
+  "sms_report_seconds": 5,
+  "max_waiting_reports": 100000,
+  "max_report_seconds": 604800,
+  "max_tps": 0,
+  "tps_burst": 0
+}

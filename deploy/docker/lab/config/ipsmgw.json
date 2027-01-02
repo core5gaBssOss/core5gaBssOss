@@ -1,0 +1,43 @@
+{
+  "port": 7868,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "172.30.0.44",
+  "metrics_bind_address": "0.0.0.0:9573",
+  "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "ipsmgw.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
+  "oauth2_required": true,
+  "hss_base_url": "https://hss:7828",
+  "udm_base_url": "https://udm:7780",
+  "sip_bind_address": "0.0.0.0",
+  "sip_port": 6072,
+  "sip_uri": "sip:ipsmgw:6072",
+  "sip_trusted_networks": [
+    "172.30.0.0/24"
+  ],
+  "sip_worker_threads": 8,
+  "max_registers_waiting": 10000,
+  "max_users": 100000,
+  "way_to_phones": "IMS_FIRST",
+  "phone_report_seconds": 40,
+  "max_sms_waiting": 500,
+  "smsf_answer_seconds": 50,
+  "max_routes": 100000,
+  "route_seconds": 300,
+  "max_tps": 0,
+  "tps_burst": 0,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
+}

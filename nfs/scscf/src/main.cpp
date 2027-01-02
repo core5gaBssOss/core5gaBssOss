@@ -288,6 +288,7 @@ int main() {
     // ADR-0920: application servers are told of registrations (TS 24.229 5.4.1.7).
     scscf::AsRegistrations as_registrations(
         {.server_name = registrar_config.server_name,
+         .route_uri = calls_config.route_uri,
          .home_network = registrar_config.home_network,
          .shared_ifc_sets = calls_config.shared_ifc_sets},
         [&](std::unique_ptr<resip::SipMessage> m) {

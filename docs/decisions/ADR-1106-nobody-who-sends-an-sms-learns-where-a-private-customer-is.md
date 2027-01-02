@@ -32,4 +32,6 @@
 - No MPS priority, no guidance times (`ipSmGwGuidance`), no correlation ID, and no report of the delivery to the UDM.
 - TS 32.291 has no `NodeFunctionality` for an SMS router; the CHF gets `SMSF`, with the router's own instance as the name.
 
-**Verified.** @@
+**The S-CSCF** has two changes for it. Its REGISTER to an application server carries its address in place of a name that the server cannot resolve. And a filter criterion sends a phone's report (a MESSAGE with the content type `application/vnd.3gpp.sms`) to the gateway.
+
+**Verified.** 2027-01-02: `SmscEndToEnd.*` (6, one with a private customer) and `PcscfCall.AnSmsReachesAPhoneInTheIms` with the real programs and phones of the test, `sms_routing_tests` (8), `scscf_registrar_tests` (54), `smsc_conformance_tests` (14), and the 13 tests of `integration_tests` for SMS and UDM registrations. Not tried with a real phone.

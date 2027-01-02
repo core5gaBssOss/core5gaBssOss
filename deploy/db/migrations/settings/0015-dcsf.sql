@@ -20,6 +20,10 @@ CREATE TABLE dcsf.setting (
     service_indication text NOT NULL,
     ims_domain_names_set boolean NOT NULL DEFAULT false,
     answer_time_ms bigint NOT NULL,
+    application_list_address text NOT NULL,
+    application_list_port bigint NOT NULL,
+    application_repository_url text NOT NULL,
+    max_application_lists bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
 );

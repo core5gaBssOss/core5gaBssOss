@@ -325,6 +325,31 @@
       "x-cpp-type": "json",
       "title": "Messages of the operator to customers: switched on or off, and the number they come from"
     },
+    "application_numbers": {
+      "type": "array",
+      "title": "Numbers of applications: an SMS to one goes to the application, and SMS can come from it",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "url"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "pattern": "^[0-9]{1,15}$",
+            "title": "Number, with the country code and without +"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://.+$",
+            "title": "Where the SMS go, e.g. https://msggw:7870/msggw/v1/sms"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/smsc/src/main.cpp"
+    },
     "delivery": {
       "type": "object",
       "additionalProperties": false,
@@ -378,6 +403,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "application_numbers",
     "database_url",
     "db_pool_size",
     "metrics_bind_address",

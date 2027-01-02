@@ -87,6 +87,22 @@
             ]
           },
           "appServer": {"asUri": "sip:127.0.0.1:6072", "sessionContinue": true}
+        },
+        {
+          "priority": 6,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {"conditionNegated": false, "sptGroup": [0], "sipMethod": "MESSAGE"},
+              {"conditionNegated": false, "sptGroup": [1], "sessionCase": "ORIGINATING_REGISTERED"},
+              {
+                "conditionNegated": false,
+                "sptGroup": [2],
+                "sipHeader": {"header": "Content-Type", "content": "application/vnd\\.3gpp\\.sms"}
+              }
+            ]
+          },
+          "appServer": {"asUri": "sip:127.0.0.1:6072", "sessionContinue": false}
         }
       ]
     },

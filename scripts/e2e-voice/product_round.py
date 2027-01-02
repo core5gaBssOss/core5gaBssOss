@@ -66,7 +66,7 @@ DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
 # config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR, STREAM, PLANNED, CARDS, MESSAGES, LIVE_APPS, PRIVATE_SMS = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS, GROUP_IDS, BROADCASTS, ON_AIR, STREAM, PLANNED, CARDS, MESSAGES, LIVE_APPS, PRIVATE_SMS, MACHINES = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
              PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery",
@@ -76,6 +76,7 @@ API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-u
              PLANNED: "nmbsf-mbs-ud-ingest",  # config/mbsf.json, ADR-1099
              CARDS: "3gpp-ims-pp", MESSAGES: "3gpp-mbs-group-msg",  # ADR-1102, 1103
              LIVE_APPS: "3gpp-ims-sm",  # ADR-1105
+             MACHINES: "msgs-msgdelivery",  # config/msgin5g.json, ADR-1107
              ON_AIR: "3gpp-mbs-session"}  # its notifications, "3gpp-mbs-session:NOTIFICATION" (ADR-1096)
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
@@ -184,6 +185,7 @@ OFFERINGS = {
     "group message": [p("message", MESSAGES, 50, "unit", 100.0)],
     "live app": [p("live app", LIVE_APPS, 100, "unit", 50.0)],
     "private SMS": [p("private SMS", PRIVATE_SMS, 100, "unit", 1.0)],
+    "machine message": [p("machine message", MACHINES, 100, "unit", 2.0)],
     "day pass, one price": [gb("data", 0.0)],
     "7-day pass, one price": [gb("data", 0.0)],
     "30-day pass, one price": [gb("data", 0.0)],
@@ -630,6 +632,8 @@ CASES += [(name, "live app", api_call(n, LIVE_APPS), 0.5 * n)
           for name, n in (("1 app in a call", 1), ("20 apps in calls", 20), ("all 100 apps in calls", 100))]
 CASES += [(name, "private SMS", private_sms(n), 0.01 * n)
           for name, n in (("1 private SMS", 1), ("20 private SMS", 20), ("all 100 private SMS", 100))]
+CASES += [(name, "machine message", api_call(n, MACHINES), 0.02 * n)
+          for name, n in (("1 message", 1), ("20 messages", 20), ("all 100 messages", 100))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:), the
 # command or, for what has no price or no phone in the round, the test program (test:, in tests/integration) that test it. test_product_round.py fails in CI when a row has none.
@@ -705,6 +709,7 @@ README_PRODUCTS = {
     "Broadcast data": ["round:broadcast data", "test:Broadcast.TheProviderPaysForWhatWasSent", "test:Broadcast.TheDataGoesToEachStation"],
     "Live app inside a call": ["round:live app", "test:PcscfCall.ACompanyBringsItsApplicationIntoACall", "test:NefImsSessions.AChangeGoesToTheServerThatHasTheCall"],
     "Private SMS routing": ["round:private SMS", "test:SmscEndToEnd.APrivateCustomerGetsSmsThroughTheRouter", "test:SmsWay.TheRouterGetsTheSmsfAndTheAskerOnlyTheRouter"],
+    "Messages for machines": ["round:machine message", "test:MessagesEndToEnd.AnApplicationReachesPhonesMetersAGroupAndAnArea", "test:Messages.WhatWaitsOutlivesARestartAndGoesWhenTheApplicationIsBack"],
     "Message to a group": ["round:group message", "test:Broadcast.AMessageReachesAGroup", "test:GroupMessage.IsSentWhenAStationHasTheBroadcast"],
     "Company card on calls": ["round:company card", "test:PcscfCall.TheCalledPhoneSeesTheCardOfTheCompany", "test:CompanyCard.GoesOnTheCallsItsUserStarts"],
     "Planned broadcast": ["round:planned broadcast", "test:Broadcast.AProviderPlansIt", "test:Broadcast.ACompanyOutsidePlansIt", "test:Broadcast.AFileGoesToEachStation",

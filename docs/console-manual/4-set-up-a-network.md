@@ -95,5 +95,6 @@ Then check: the overview has nothing under "Needs a person", a test phone connec
 | Partner networks | [Roaming](../operations/roaming.md) |
 | Servers at the edge | [Edge servers](../operations/edge-servers.md) |
 | Public warnings | [Public warnings](../operations/public-warnings.md) |
+| Messages between applications and devices | [Messages for machines](../operations/messages-for-machines.md) |
 | Functions that take over from each other | [Failover](../operations/failover.md) |
 | Backup and new versions | [Migrations and backup](../operations/schema-migrations-and-backup.md) |

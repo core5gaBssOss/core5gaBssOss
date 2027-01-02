@@ -25,7 +25,7 @@ struct EnforcedRoute {
     std::string body;             // sent as application/json when not empty
     std::string scope;            // the API's service-level scope
     std::string nf_type;          // the producer's NFType (the token's aud)
-    std::string other_scope;      // a scope the route does not accept
+    std::string other_scope;      // a scope the route does not accept; empty: the NRF gives none
     long authorized_status = 200; // what the handler answers once authorized
 };
 
@@ -99,12 +99,14 @@ inline void expect_oauth2_enforced(const EnforcedRoute& route) {
     EXPECT_NE(www_authenticate(resp).find("error=\"invalid_token\""), std::string::npos)
         << www_authenticate(resp);
 
-    const auto wrong_scope = oauth2_test_token(client, route.other_scope, route.nf_type);
-    ASSERT_FALSE(wrong_scope.empty());
-    resp = send_to(client, route, wrong_scope);
-    EXPECT_EQ(resp.status, 403) << resp.body;
-    EXPECT_NE(www_authenticate(resp).find("error=\"insufficient_scope\""), std::string::npos)
-        << www_authenticate(resp);
+    if (!route.other_scope.empty()) {
+        const auto wrong_scope = oauth2_test_token(client, route.other_scope, route.nf_type);
+        ASSERT_FALSE(wrong_scope.empty());
+        resp = send_to(client, route, wrong_scope);
+        EXPECT_EQ(resp.status, 403) << resp.body;
+        EXPECT_NE(www_authenticate(resp).find("error=\"insufficient_scope\""), std::string::npos)
+            << www_authenticate(resp);
+    }
 
     const auto token = oauth2_test_token(client, route.scope, route.nf_type);
     ASSERT_FALSE(token.empty());

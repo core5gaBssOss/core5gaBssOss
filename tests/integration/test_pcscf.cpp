@@ -314,6 +314,7 @@ public:
     // `must`: a failure if nothing comes.
     Message wait_for(resip::MethodTypes method, int status = 0, bool must = true) {
         const auto end = std::chrono::steady_clock::now() + 10s;
+        std::string other;
         while (std::chrono::steady_clock::now() < end) {
             if (tcp_ && !incoming_ && !(incoming_ = server_->accept(1s))) {
                 continue;
@@ -325,6 +326,7 @@ public:
             // 33.203 7.1: whatever comes from the P-CSCF here leaves its client port.
             EXPECT_EQ(got->from_port, pcscf_.port_client);
             auto& m = *got->message;
+            other = m.isResponse() ? std::to_string(code(m)) : m.methodStr().c_str();
             if (status == 0 ? m.isRequest() && m.method() == method
                             : m.isResponse() && code(m) == status && m.method() == method) {
                 return std::move(got->message);
@@ -333,7 +335,8 @@ public:
         if (!must) {
             return nullptr;
         }
-        ADD_FAILURE() << user() << " never got " << resip::getMethodName(method) << ' ' << status;
+        ADD_FAILURE() << user() << " never got " << resip::getMethodName(method) << ' ' << status
+                      << "; the last that came: " << other;
         return nullptr;
     }
 
@@ -1331,7 +1334,7 @@ TEST(PcscfCall, AnSmsReachesAPhoneInTheIms) {
     const auto again = phone.wait_for(resip::MESSAGE);
     ASSERT_TRUE(again);
     phone.reply(*again, 480);
-    EXPECT_EQ(sent.get().status, 404) << "no SMSF has the user";
+    EXPECT_EQ(sent.get().status, 504) << "not now, and no SMSF has the user";
 }
 
 // ADR-1102: TS 23.228 AF.4 and AF.3 over real processes: a company gives its card to the NEF, which

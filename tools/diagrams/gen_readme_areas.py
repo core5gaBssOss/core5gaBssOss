@@ -69,8 +69,10 @@ def table() -> str:
             if n["id"] in seen:
                 sys.exit(f"gen_readme_areas: tile {n['id']} is in both '{seen[n['id']]}' and '{name}'")
             seen[n["id"]] = name
-        b = [n["acronym"] for n in mine if not n.get("planned")]
-        p = [n["acronym"] for n in mine if n.get("planned")]
+        # `with`: a function that shares the tile of another
+        names = {n["id"]: " with ".join([n["acronym"], *n.get("with", [])]) for n in mine}
+        b = [names[n["id"]] for n in mine if not n.get("planned")]
+        p = [names[n["id"]] for n in mine if n.get("planned")]
         cell = lambda xs: f"{len(xs)} — {', '.join(xs)}" if xs else "0"
         rows.append(f"| {name} | {cell(b)} | {cell(p)} | {adrs} | {override or status(len(b), len(p))} |")
     missing = [n["id"] for n in nodes if n["id"] not in seen]

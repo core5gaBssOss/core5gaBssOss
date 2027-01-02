@@ -329,6 +329,8 @@ TEST(SmsInTheIms, OnlyThePhoneThatGotTheSmsCanReportIt) {
                         static_cast<resip::Data::size_type>(octets.size())),
             resip::Mime("application", "vnd.3gpp.sms"));
         m->setContents(&body);
+        m->header(resip::h_Vias).front().transport() = "UDP";
+        m->header(resip::h_Vias).front().sentHost() = "127.0.0.1";
         const auto text = resip::Data::from(*m); // as it comes from the network
         const std::unique_ptr<resip::SipMessage> wire(resip::SipMessage::make(text));
         sip.request(*wire);

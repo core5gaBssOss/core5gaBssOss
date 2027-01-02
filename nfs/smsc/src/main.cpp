@@ -40,7 +40,9 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <charconv>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -294,6 +296,36 @@ int main() {
         (!smsc::msisdn_digits("msisdn-" + own_number) || !answers_url.starts_with("https://"))) {
         nf_config::fatal("smsc: operator_messages needs a number and an answers_url");
     }
+    // ADR-1107: numbers of applications. An SMS to one goes to its URL, and texts can come from it.
+    std::map<std::string, std::string> application_numbers;
+    for (const auto& one : nf_config::require<json>(config, "application_numbers")) {
+        const auto number = one.at("number").get<std::string>();
+        const auto url = one.at("url").get<std::string>();
+        if (!smsc::msisdn_digits("msisdn-" + number) || !url.starts_with("https://") ||
+            number == own_number || !application_numbers.emplace(number, url).second) {
+            nf_config::fatal("smsc: application_numbers: each needs a number of its own, other "
+                             "than that of operator_messages, and an https url");
+        }
+    }
+    http2::Client applications_client(smsc_tls());
+    applications_client.set_timeouts(std::chrono::seconds(3), std::chrono::seconds(10));
+    // False: the application could not take it now. The address has no token: the receiver knows
+    // this SMS centre by its certificate.
+    const auto pass_to_application = [&](const std::string& url, const json& body) {
+        http2::ClientRequest req;
+        req.method = "POST";
+        req.url = url;
+        req.headers.emplace("content-type", "application/json");
+        req.body = body.dump();
+        const auto resp = applications_client.send(req);
+        if (!resp.has_value() || resp->status != 204) {
+            spdlog::warn("smsc: an SMS to the application at {} is not taken: {}",
+                         url,
+                         resp.has_value() ? std::to_string(resp->status) : resp.error());
+            return false;
+        }
+        return true;
+    };
     http2::Client answers_client(smsc_tls());
     answers_client.set_timeouts(std::chrono::seconds(3), std::chrono::seconds(3));
     sbi_core::OAuth2Client answers_oauth(
@@ -321,40 +353,64 @@ int main() {
         const auto wrong = [](const std::string& why) {
             return http2::problem_response(400, "Bad Request", why, std::nullopt);
         };
-        if (!texts) {
-            return http2::problem_response(
-                403, "Forbidden", "operator_messages is not enabled", std::nullopt);
+        const auto has = [&body](const char* name) {
+            return body.is_object() && body.contains(name) && body.at(name).is_string();
+        };
+        // ADR-1107: "from" is the number of an application; without it, it is the operator's.
+        const auto from = has("from") ? body.at("from").get<std::string>() : own_number;
+        if (has("from") ? !application_numbers.contains(from) : !texts) {
+            return http2::problem_response(403,
+                                           "Forbidden",
+                                           has("from") ? "no application has this number"
+                                                       : "operator_messages is not enabled",
+                                           std::nullopt);
         }
-        if (!body.is_object() || !body.contains("supi") || !body.at("supi").is_string() ||
-            !body.contains("text") || !body.at("text").is_string()) {
-            return wrong(R"(body must be {"supi", "text"})");
+        if (has("supi") == has("gpsi") || !has("text")) {
+            return wrong(R"(body must be {"supi" or "gpsi", "text"})");
         }
         const auto text = smsc::encode_text(body.at("text").get<std::string>());
         if (!text.has_value()) {
             return wrong("the text must have 1 to 160 characters of the GSM 7 bit alphabet");
         }
-        const auto gpsi = originator_gpsi(udm_client, udm_base, body.at("supi").get<std::string>());
+        const auto gpsi =
+            has("gpsi") ? tl::expected<std::string, smsc::MoRefusal>(body.at("gpsi"))
+                        : originator_gpsi(udm_client, udm_base, body.at("supi").get<std::string>());
         if (!gpsi) {
             return refusal(gpsi.error());
+        }
+        if (!smsc::msisdn_digits(*gpsi)) {
+            return wrong("gpsi must be a number, msisdn-<digits>");
         }
         smsc::ParsedMo message;
         message.submit.destination_digits = *smsc::msisdn_digits(*gpsi);
         message.submit.user_data_length = text->septets;
         message.submit.user_data = text->user_data;
+        std::int64_t id = 0;
         try {
-            const auto id = store.enqueue(smsc::queued_message(message,
-                                                               "",
-                                                               "msisdn-" + own_number,
-                                                               std::chrono::system_clock::now(),
-                                                               validity_policy));
+            id = store.enqueue(smsc::queued_message(
+                message, "", "msisdn-" + from, std::chrono::system_clock::now(), validity_policy));
             spdlog::info("smsc: a text of the operator to {} is queued as {}", *gpsi, id);
         } catch (const std::exception& e) {
             return http2::problem_response(500, "Internal Server Error", e.what(), std::nullopt);
         }
         gmsc.nudge();
-        http2::Response resp;
-        resp.status = 202;
-        return resp;
+        return http2::Response::json(202, json{{"id", std::to_string(id)}}.dump());
+    });
+    // ADR-1107: whether the phone has it. "pending", "delivered", "failed" or "expired".
+    server.add_route("GET", "/smsc-admin/v1/messages/{id}", [&](const http2::Request& req) {
+        const auto& text = req.path_params.at("id");
+        std::int64_t id = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
+        try {
+            const auto state = error == std::errc{} && end == text.data() + text.size()
+                                   ? store.state_of(id)
+                                   : std::string{};
+            return state.empty()
+                       ? http2::problem_response(404, "Not Found", "no such message", std::nullopt)
+                       : http2::Response::json(200, json{{"id", text}, {"state", state}}.dump());
+        } catch (const std::exception& e) {
+            return http2::problem_response(500, "Internal Server Error", e.what(), std::nullopt);
+        }
     });
 
     // TS 29.579 5.2.2.2.2 SendSMS (stage 2 Niwmsc_SMService_MoForwardSm).
@@ -405,7 +461,15 @@ int main() {
                 return refuse(gpsi.error());
             }
             const auto now = std::chrono::system_clock::now();
-            if (texts && mo->submit.destination_digits == own_number) {
+            const auto application = application_numbers.find(mo->submit.destination_digits);
+            if (application != application_numbers.end()) {
+                if (!pass_to_application(application->second,
+                                         {{"from", *gpsi},
+                                          {"number", application->first},
+                                          {"text", smsc::read_text(mo->submit).value_or("")}})) {
+                    return refuse({500, "SYSTEM_FAILURE", "the application did not take it"});
+                }
+            } else if (texts && mo->submit.destination_digits == own_number) {
                 // The phone tries again, or its user does.
                 if (!pass_on(supi, smsc::read_text(mo->submit).value_or(""))) {
                     return refuse({500, "SYSTEM_FAILURE", "the answer could not be passed on"});

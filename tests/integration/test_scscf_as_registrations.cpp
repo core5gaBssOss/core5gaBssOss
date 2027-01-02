@@ -34,7 +34,10 @@ protected:
     std::vector<std::unique_ptr<resip::SipMessage>> sent;
     std::vector<std::string> deregistered;
     scscf::AsRegistrations as{
-        {.server_name = "sip:scscf.test", .home_network = "ims.test", .shared_ifc_sets = {}},
+        {.server_name = "sip:scscf.test",
+         .route_uri = "sip:192.0.2.60:6060",
+         .home_network = "ims.test",
+         .shared_ifc_sets = {}},
         [this](std::unique_ptr<resip::SipMessage> m) { sent.push_back(std::move(m)); },
         [this](const std::string& impi) { deregistered.push_back(impi); }};
 
@@ -76,6 +79,8 @@ TEST_F(AsRegistrations, TellsTheServerWhoCameAndWhoLeft) {
     EXPECT_EQ(m.header(resip::h_RequestLine).uri().host(), "as.test");
     EXPECT_EQ(m.header(resip::h_To).uri().toString(), kAlice) << "the first one not barred";
     EXPECT_EQ(m.header(resip::h_From).uri().host(), "scscf.test");
+    EXPECT_EQ(m.header(resip::h_Contacts).front().uri().toString(), "sip:192.0.2.60:6060")
+        << "where an application server sends its own requests to";
     EXPECT_GT(m.header(resip::h_Expires).value(), 590U);
     leaves(b);
     ASSERT_EQ(sent.size(), 2U);

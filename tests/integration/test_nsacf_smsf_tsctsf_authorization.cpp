@@ -46,7 +46,7 @@ TEST(SmsfAuthorization, NsmsfSmsNeedsATokenForTheSmsfAndItsService) {
         .body = "{}",
         .scope = "nsmsf-sms",
         .nf_type = "SMSF",
-        .other_scope = "namf-comm",
+        .other_scope = "", // its profile lists this one service (ADR-1106)
         .authorized_status = 400,
     });
 }

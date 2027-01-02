@@ -49,6 +49,8 @@ void AsRegistrations::changed(const Change& change) {
 void AsRegistrations::tell(const Change& change, const Binding& binding, const std::string& type) {
     const bool leaves = type == Type::DE_REGISTRATION;
     const resip::NameAddr self{resip::Uri(resip::Data(config_.server_name))};
+    // Application servers send the requests they start to the Contact (5.7.3).
+    const resip::NameAddr reachable{resip::Uri(resip::Data(config_.route_uri))};
     for (const auto& service : binding.profile.services) {
         const auto* identity = first_usable(service, binding.profile);
         if (identity == nullptr) {
@@ -59,7 +61,8 @@ void AsRegistrations::tell(const Change& change, const Binding& binding, const s
              ordered_ifcs(service.ifcs, service.shared_ifc_sets, config_.shared_ifc_sets)) {
             try {
                 // 5.4.1.7 a) to f)
-                std::unique_ptr<resip::SipMessage> m(resip::Helper::makeRegister(user, self, self));
+                std::unique_ptr<resip::SipMessage> m(
+                    resip::Helper::makeRegister(user, self, reachable));
                 if (!matches(
                         ifc.trigger, change.request != nullptr ? *change.request : *m, "", type)) {
                     continue;

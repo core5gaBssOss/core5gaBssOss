@@ -1,0 +1,69 @@
+{
+  "port": 7869,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "auto",
+  "metrics_bind_address": "0.0.0.0:9574",
+  "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "msgin5g.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
+  "oauth2_required": true,
+  "redis_url": "tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core",
+  "redis_mode": "single",
+  "redis_pool_size": 4,
+  "state_name": "msgin5g",
+  "self_base_url": "https://msgin5g:7869",
+  "seal_base_url": "https://seal:7861",
+  "applications": [],
+  "networks": [],
+  "broadcast_gateway": {
+    "base_url": "",
+    "caller": "msggw"
+  },
+  "recipient_answer_seconds": 10,
+  "delivery_workers": 4,
+  "retry_seconds": 30,
+  "max_store_seconds": 604800,
+  "max_stored_messages": 100000,
+  "max_group_recipients": 1000,
+  "max_registrations": 1000,
+  "max_registration_seconds": 86400,
+  "max_topics": 1000,
+  "max_topic_subscribers": 1000,
+  "max_subscription_seconds": 2592000,
+  "exposure_charging": {
+    "enabled": false,
+    "chf_base_url": "https://chf:7784",
+    "mode": "PEC",
+    "no_answer": "reject",
+    "rating_group": 37,
+    "rating_groups": {},
+    "apis": [
+      "msgs-msgdelivery"
+    ],
+    "charge": [
+      "INVOCATION"
+    ],
+    "timeout_ms": 3000,
+    "retry_interval_ms": 2000,
+    "workers": 2,
+    "max_queued": 10000
+  },
+  "max_tps": 0,
+  "tps_burst": 0,
+  "redis_user": "msgin5g",
+  "redis_password_file": "/build/certs/msgin5g/valkey.password",
+  "node_config_base_url": "https://node-config:7857",
+  "node_config_certs_dir": "/build/certs"
+}

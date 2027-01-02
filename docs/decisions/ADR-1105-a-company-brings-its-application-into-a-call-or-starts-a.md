@@ -35,4 +35,4 @@
 - `/ims-sessions/event-subscriptions` of the YAML is not there: TS 29.175 has no text for it.
 - Each request of a company is trusted to name a session that it may touch; the number is a random UUID, and the rights of the user still decide.
 
-**Verified.** @@
+**Verified.** 2027-01-02, against the real programs: `PcscfCall.ACompanyBringsItsApplicationIntoACall` (P-CSCF, S-CSCF, IMS AS, DCSF, NEF, and phones of the test), `NefImsSessions.*` (3), `imsas_tests` (51), `scscf_integration_tests` (11). The call test found an error: an application server could not resolve the name by which the S-CSCF registered itself there, so a call that the network starts got 503. The third-party REGISTER now carries the S-CSCF's address (`ScscfAsRegistrations.*`).

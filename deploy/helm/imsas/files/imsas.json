@@ -34,6 +34,8 @@
   "caller_card_refresh_seconds": 300,
   "dcsf_notification_uri": "",
   "dcsf_answer_time_ms": 3000,
+  "mf_base_url": "",
+  "max_network_sessions": 10000,
   "max_calls": 100000,
   "store_max_entries": 100000,
   "store_max_entries_per_consumer": 100000,

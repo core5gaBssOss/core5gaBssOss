@@ -1,0 +1,9 @@
+apiVersion: v2
+name: msggw
+description: >
+  Message gateways of MSGin5G -- SMS, other devices and cell broadcast, MSGG_L3GDelivery,
+  MSGG_N3GDelivery and MSGG_BGDelivery (TS 23.554, TS 29.538, ADR-1107). Lab-grade Helm chart,
+  config and certificates as in the other charts.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

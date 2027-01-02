@@ -222,7 +222,7 @@ LOCKED_OF = {"oam-gui-bff": dict.fromkeys(
 # What the console calls each component, by group (ADR-1022). Hand-maintained.
 NODES = {
     "Core network": {
-        "nrf": "Repository: knows every network function", "amf": "Access and mobility", "smf": "Session management", "mbsmf": "Broadcast and multicast sessions", "mbstf": "Files and streams of broadcasts", "mbsf": "Planned broadcasts of content providers",
+        "nrf": "Repository: knows every network function", "amf": "Access and mobility", "smf": "Session management", "mbsmf": "Broadcast and multicast sessions", "mbstf": "Files and streams of broadcasts", "msgin5g": "Messages between applications and devices", "msggw": "Messages to phones and devices", "mbsf": "Planned broadcasts of content providers",
         "upf": "User plane: carries the data", "pcf": "Policy", "udm": "Subscriber data management",
         "udr": "Subscriber data store", "ausf": "Authentication server", "nssf": "Network slice selection",
         "nsacf": "Network slice admission", "nssaaf": "Slice-specific authentication", "bsf": "Session binding",

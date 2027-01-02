@@ -1916,7 +1916,7 @@
    ],
    "glyph": "monitor",
    "color": "#be185d",
-   "planned": true
+   "source": "nfs/mf"
   },
   {
    "id": "mmtel",
@@ -1943,6 +1943,7 @@
    "col": 3,
    "row": 1,
    "acronym": "SMS-R",
+   "with": ["IP-SM-GW"],
    "name": [
     "router · IP-SM-GW"
    ],
@@ -1954,7 +1955,7 @@
    ],
    "glyph": "chat",
    "color": "#be185d",
-   "planned": true
+   "source": "nfs/smsrouter"
   },
   {
    "id": "iwkmsc",
@@ -1982,6 +1983,7 @@
    "col": 6,
    "row": 1,
    "acronym": "MSGin5G",
+   "with": ["MSGGW"],
    "name": [
     "Messaging server"
    ],
@@ -1993,7 +1995,7 @@
    ],
    "glyph": "chat",
    "color": "#be185d",
-   "planned": true
+   "source": "nfs/msgin5g"
   },
   {
    "id": "ddnmf",

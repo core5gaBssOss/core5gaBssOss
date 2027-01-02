@@ -30,6 +30,8 @@ CREATE TABLE imsas.setting (
     caller_card_refresh_seconds bigint NOT NULL,
     dcsf_notification_uri text NOT NULL,
     dcsf_answer_time_ms bigint NOT NULL,
+    mf_base_url text NOT NULL,
+    max_network_sessions bigint NOT NULL,
     max_calls bigint NOT NULL,
     store_max_entries bigint NOT NULL,
     store_max_entries_per_consumer bigint NOT NULL,

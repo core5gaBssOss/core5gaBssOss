@@ -38,6 +38,7 @@ CREATE TABLE udm.setting (
     store_max_entries_per_consumer bigint NOT NULL,
     subscription_max_lifetime_seconds bigint NOT NULL,
     store_sweep_interval_seconds bigint NOT NULL,
+    sms_routing_set boolean NOT NULL DEFAULT false,
     max_tps numeric,
     tps_burst numeric
 );
@@ -207,5 +208,20 @@ CREATE TABLE udm.home_plmns (
     position integer NOT NULL,
     mcc text NOT NULL,
     mnc text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE udm.sms_routing (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.setting(id) ON DELETE CASCADE,
+    router text NOT NULL CHECK (router IN ('NOBODY', 'LISTED', 'EVERYBODY')),
+    private_numbers_set boolean NOT NULL DEFAULT false,
+    UNIQUE (parent_id)
+);
+CREATE TABLE udm.private_numbers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES udm.sms_routing(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    first text NOT NULL,
+    last text NOT NULL,
     UNIQUE (parent_id, position)
 );

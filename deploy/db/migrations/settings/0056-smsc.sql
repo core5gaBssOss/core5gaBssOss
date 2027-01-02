@@ -24,6 +24,7 @@ CREATE TABLE smsc.setting (
     operator_messages_enabled boolean,
     operator_messages_number text,
     operator_messages_answers_url text,
+    application_numbers_set boolean NOT NULL DEFAULT false,
     delivery_set boolean NOT NULL DEFAULT false,
     validity_set boolean NOT NULL DEFAULT false,
     validity_default_seconds bigint,
@@ -107,6 +108,14 @@ CREATE TABLE smsc.rules (
     fact text NOT NULL,
     forget_after_minutes bigint,
     first boolean,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE smsc.application_numbers (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES smsc.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    number text NOT NULL,
+    url text NOT NULL,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE smsc.delivery (

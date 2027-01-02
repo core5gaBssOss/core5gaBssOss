@@ -1,0 +1,9 @@
+apiVersion: v2
+name: msgin5g
+description: >
+  MSGin5G server -- messages between applications and devices, MSGS_ASRegistration,
+  MSGS_MSGDelivery and MSGS_TopiclistEvent (TS 23.554, TS 29.538, ADR-1107). Lab-grade Helm chart,
+  config and certificates as in the other charts.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

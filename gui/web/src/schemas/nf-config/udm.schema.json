@@ -584,6 +584,51 @@
       "x-cpp-type": "std::int64_t",
       "title": "Seconds between two looks for subscriptions that have ended"
     },
+    "sms_routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "title": "Who gets SMS through the SMS router, so that nobody learns where they are",
+      "required": [
+        "router",
+        "private_numbers"
+      ],
+      "properties": {
+        "router": {
+          "type": "string",
+          "enum": [
+            "NOBODY",
+            "LISTED",
+            "EVERYBODY"
+          ],
+          "title": "Who gets SMS through the SMS router"
+        },
+        "private_numbers": {
+          "type": "array",
+          "title": "The numbers for LISTED",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "first",
+              "last"
+            ],
+            "properties": {
+              "first": {
+                "type": "string",
+                "pattern": "^[0-9]{1,15}$",
+                "title": "First number, with the country code and without +"
+              },
+              "last": {
+                "type": "string",
+                "pattern": "^[0-9]{1,15}$",
+                "title": "Last number"
+              }
+            }
+          }
+        }
+      },
+      "x-parsed-by": "nfs/udm/src/sms_way.cpp"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,

@@ -316,6 +316,31 @@
       "title": "Longest wait for the HSS and the IMS AS (ms)",
       "x-parsed-by": "nfs/dcsf/src/main.cpp"
     },
+    "application_list_address": {
+      "type": "string",
+      "pattern": "^(auto|[0-9]{1,3}([.][0-9]{1,3}){3})$",
+      "title": "IPv4 address where phones get the list of their applications, through the media function (MDC1); auto: the address of this function",
+      "x-parsed-by": "nfs/dcsf/src/main.cpp"
+    },
+    "application_list_port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "title": "TCP port of that list",
+      "x-parsed-by": "nfs/dcsf/src/main.cpp"
+    },
+    "application_repository_url": {
+      "type": "string",
+      "pattern": "^(https?://.+)?$",
+      "title": "Where the applications are kept; the name of one follows after a slash. Empty: phones see the list, but cannot load an application",
+      "x-parsed-by": "nfs/dcsf/src/main.cpp"
+    },
+    "max_application_lists": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most calls at the same time that can show the list",
+      "x-parsed-by": "nfs/dcsf/src/main.cpp"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,
@@ -332,7 +357,11 @@
   "required": [
     "advertised_ipv4",
     "answer_time_ms",
+    "application_list_address",
+    "application_list_port",
+    "application_repository_url",
     "hss_base_url",
+    "max_application_lists",
     "metrics_bind_address",
     "nrf_base_url",
     "oauth2_required",

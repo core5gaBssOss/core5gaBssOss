@@ -2,7 +2,7 @@
   "port": 7802,
   "sbi_bind_address": "0.0.0.0",
   "metrics_bind_address": "0.0.0.0:9498",
-  "advertised_ipv4": "172.30.0.85",
+  "advertised_ipv4": "172.30.0.88",
   "orchestration_database_url": "postgresql://provisioning@postgres-chf:5432/orchestration",
   "db_pool_size": 8,
   "product_end_check_seconds": 5,

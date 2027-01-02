@@ -1,0 +1,36 @@
+{
+  "port": 7867,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "172.30.0.99",
+  "metrics_bind_address": "0.0.0.0:9572",
+  "nrf_base_url": "https://nrf:7777",
+  "advertised_fqdn": "smsrouter.5gc.mnc070.mcc999.3gppnetwork.org",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
+  "told_parameters": {
+    "chf_base_url": "https://chf:7784",
+    "rules": []
+  },
+  "oauth2_required": true,
+  "max_sms_waiting": 500,
+  "smsf_answer_seconds": 50,
+  "max_routes": 100000,
+  "route_seconds": 300,
+  "charging": {
+    "enabled": true,
+    "chf_base_url": "https://chf:7784",
+    "rating_group": 36,
+    "spool_dir": ""
+  },
+  "max_tps": 0,
+  "tps_burst": 0,
+  "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
+  "node_config_certs_dir": "/build/certs"
+}

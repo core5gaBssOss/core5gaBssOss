@@ -57,7 +57,7 @@ services:
     entrypoint:
       - /bin/bash
       - -c
-      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs adaes seal mbsmf mbstf mbsf uae vae adm aiotf mmsc dcsf mf smsrouter ipsmgw easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem && chown ${LAB_UID:-1000}:0 oam-gui-bff/key.pem"
+      - "apt-get update >/dev/null && apt-get install -y --no-install-recommends openssl >/dev/null && ./scripts/gen-lab-pki.sh node-config postgres-chf openbao nsms nssms ddnmf ees ecs adaes seal mbsmf mbstf mbsf msgin5g msggw uae vae adm aiotf mmsc dcsf mf smsrouter ipsmgw easdf nswof gba-bsf cbcf cbe ucmf nssaaf nrf amf smf udm udr ausf pcf nssf bsf nef scp eir nsacf smsf gmlc lmf product-catalog balance-management chf subscriber-management roaming-interconnect provisioning nwdaf mfaf dccf adrf li-mdf li-mdf3 li-admf udsf keycloak oam-gui-bff upf sepp sepp-b aanf akma-af tsctsf oam-pm capif hss scscf icscf pcscf imsgwf imsas smsc n3iwf tngf && chown -R 10001:0 /state && find /build/certs ! -path /build/certs/ca/ca.key -exec chown -h 10001:0 {} + && chown -R 999:999 /build/certs/postgres-chf && chown -R 10002:10002 /build/certs/openbao /state/openbao-1 /state/openbao-2 /state/openbao-3 && chmod 700 /build/certs/openbao && chmod 771 /build/certs && cd /build/certs && chmod 600 udr/key.pem adrf/key.pem smsc/key.pem mmsc/key.pem node-config/key.pem postgres-chf/key.pem postgres-chf/etcd/key.pem chf/key.pem product-catalog/key.pem balance-management/key.pem subscriber-management/key.pem roaming-interconnect/key.pem provisioning/key.pem oam-gui-bff/key.pem && chown ${LAB_UID:-1000}:0 oam-gui-bff/key.pem"
 
   nrf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "nrf", "/bin/bash", "-c", "./scripts/gen-lab-pki.sh nrf && exec ./nrf"] # ADR-1025
@@ -1206,6 +1206,70 @@ services:
     ports:
       - "${LAB_BIND:-127.0.0.1}:7863:7863"   # Nmbstf_MBSDistributionSession (TLS 1.3 + mTLS)
       - "${LAB_BIND:-127.0.0.1}:9569:9569"   # Prometheus /metrics
+
+  # ADR-1107: messages between applications and devices (MSGin5G, TS 23.554, TS 29.538).
+  msgin5g:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "msgin5g", "/build/msgin5g"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
+    build:
+      context: ../..
+      dockerfile: deploy/docker/msgin5g.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
+    environment:
+      MSGIN5G_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
+    volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "${LAB_BIND:-127.0.0.1}:7869:7869"   # Nmsgin5g_MBSDistributionSession (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9574:9574"   # Prometheus /metrics
+
+  # ADR-1107: and the gateways to SMS, to other devices and to cell broadcast.
+  msggw:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "msggw", "/build/msggw"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
+    restart: unless-stopped # ADR-1022
+    build:
+      context: ../..
+      dockerfile: deploy/docker/msggw.Dockerfile
+    cap_drop: [ALL] # ADR-1021
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      pki-init:
+        condition: service_completed_successfully
+      nrf:
+        condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
+    environment:
+      MSGGW_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core
+    volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
+      - certs_data:/build/certs
+      - ../../config:/build/config:ro
+    ports:
+      - "${LAB_BIND:-127.0.0.1}:7870:7870"   # Nmsggw_MBSDistributionSession (TLS 1.3 + mTLS)
+      - "${LAB_BIND:-127.0.0.1}:9575:9575"   # Prometheus /metrics
 
   # ADR-1099: MBSF, planned broadcasts of content providers (TS 26.502, TS 29.580).
   mbsf:

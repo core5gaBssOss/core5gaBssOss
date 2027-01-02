@@ -69,6 +69,8 @@ def main(spec_dir: str, out_path: str) -> int:
             continue
         m = re.match(r"TS\d+_N([A-Za-z0-9-]+?)_", os.path.basename(path))
         nf_type = m.group(1).upper().replace("-", "_") if m else ""
+        # TS29577_Nrouter_SMService.yaml: the SMS Router is the producer (TS 29.577 5.1, ADR-1106).
+        nf_type = {"ROUTER": "SMS_ROUTER"}.get(nf_type, nf_type)
         if nf_type not in known_types:
             compact = [t for t in known_types if t.replace("_", "") == nf_type.replace("_", "")]
             nf_type = compact[0] if len(compact) == 1 else nf_type

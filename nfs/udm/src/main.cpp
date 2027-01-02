@@ -1997,7 +1997,7 @@ int main() {
     const sms_routing::Send sms_send = [&sms_client](const auto& req) {
         return sms_client.send(req);
     };
-    sms_routing::Finder sms_finder(sms_send, nrf_base, "UDM", std::chrono::seconds(60));
+    sms_routing::Finder sms_finder(sms_send, nrf_base_url, "UDM", std::chrono::seconds(60));
     server.add_route(
         "POST",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/send-routing-info-sm",

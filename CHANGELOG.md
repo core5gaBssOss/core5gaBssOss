@@ -29,6 +29,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   starts a call with it; a new function, the MF, carries the data ([ADR-1104](docs/decisions/ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md), [ADR-1105](docs/decisions/ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md)).
 - **Private SMS routing:** whoever asks the network where a private customer is learns only the address of the SMS router; and a phone that
   is in the IMS, as with calls over Wi-Fi, gets SMS there ([ADR-1106](docs/decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md)).
+- **Messages for machines:** an application sends in one way to phones, other devices, groups, topics and areas, gets their answers, and
+  learns what has arrived ([ADR-1107](docs/decisions/ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md)).
 - **One message to all devices of a town:** a company gives a text, an area and a time to the NEF, and the network broadcasts it and
   tells whether it went out ([ADR-1103](docs/decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md)).
 - **A company shows its name and logo when it calls:** it gives its card once, through the NEF, and the called phone gets it with

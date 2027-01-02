@@ -1,7 +1,7 @@
 {
   "port": 7829,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.89",
+  "advertised_ipv4": "172.30.0.92",
   "metrics_bind_address": "0.0.0.0:9501",
   "nrf_base_url": "https://nrf:7777",
   "advertised_fqdn": "scscf.5gc.mnc070.mcc999.3gppnetwork.org",
@@ -122,6 +122,61 @@
           "appServer": {
             "asUri": "sip:imsas:6071",
             "sessionContinue": true
+          }
+        },
+        {
+          "priority": 5,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "REGISTER"
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:ipsmgw:6072",
+            "sessionContinue": true
+          }
+        },
+        {
+          "priority": 6,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  0
+                ],
+                "sipMethod": "MESSAGE"
+              },
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  1
+                ],
+                "sessionCase": "ORIGINATING_REGISTERED"
+              },
+              {
+                "conditionNegated": false,
+                "sptGroup": [
+                  2
+                ],
+                "sipHeader": {
+                  "header": "Content-Type",
+                  "content": "application/vnd\\.3gpp\\.sms"
+                }
+              }
+            ]
+          },
+          "appServer": {
+            "asUri": "sip:ipsmgw:6072",
+            "sessionContinue": false
           }
         }
       ]

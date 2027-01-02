@@ -693,6 +693,19 @@ target_compile_definitions(broadcast_tests PRIVATE
     NEF_PATH="$<TARGET_FILE:nef>")
 gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
 
+# ADR-1107: messages between applications and devices; the real msgin5g and msggw with seal.
+add_executable(msgin5g_tests test_msgin5g.cpp)
+target_link_libraries(msgin5g_tests PRIVATE msgin5g_core msggw_core sbi_generated redis++::redis++_static GTest::gtest GTest::gtest_main)
+add_dependencies(msgin5g_tests nrf seal msgin5g msggw)
+target_compile_definitions(msgin5g_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    SEAL_PATH="$<TARGET_FILE:seal>"
+    MSGIN5G_PATH="$<TARGET_FILE:msgin5g>"
+    MSGGW_PATH="$<TARGET_FILE:msggw>")
+gtest_discover_tests(msgin5g_tests PROPERTIES TIMEOUT 120)
+
 # ADR-1099: the MBSF with a clock and other functions of the test.
 add_executable(mbsf_tests test_mbsf.cpp test_nef_mbs_broadcasts.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_broadcasts.cpp

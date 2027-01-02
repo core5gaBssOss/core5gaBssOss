@@ -10639,6 +10639,512 @@
    }
   }
  },
+ "msgin5g": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps messages that wait, registrations and topics"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"msgin5g\""
+   }
+  },
+  "self_base_url": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that applications reach this server at"
+   }
+  },
+  "seal_base_url": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "SEAL server that knows the groups"
+   }
+  },
+  "applications": {
+   "source": "nfs/msgin5g/src/directory.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Applications that may send and get messages",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "as_svc_id",
+      "caller",
+      "may_send_to"
+     ],
+     "properties": {
+      "as_svc_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Service ID of the application"
+      },
+      "caller": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Who it is: the NF instance ID in its token, or a name in its certificate"
+      },
+      "may_send_to": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "To whom it may send",
+       "items": {
+        "type": "string",
+        "enum": [
+         "UE",
+         "AS",
+         "GROUP",
+         "TOPIC",
+         "BC"
+        ],
+        "title": "UE: a device; AS: an application; GROUP: a group; TOPIC: who wants a topic; BC: everyone in an area"
+       }
+      }
+     }
+    }
+   }
+  },
+  "networks": {
+   "source": "nfs/msgin5g/src/directory.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Where devices are, by the part of their service ID after the @",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "domain",
+      "kind",
+      "base_url",
+      "caller"
+     ],
+     "properties": {
+      "domain": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Domain of the service IDs",
+       "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+      },
+      "kind": {
+       "type": "string",
+       "enum": [
+        "L3G",
+        "N3G",
+        "SERVER"
+       ],
+       "title": "L3G: phones, by SMS; N3G: other devices; SERVER: another MSGin5G server"
+      },
+      "base_url": {
+       "type": "string",
+       "pattern": "^https://[^ ]*[^ /]$",
+       "title": "Address of the gateway or server"
+      },
+      "caller": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Who may send for them: a name in the certificate of the gateway or server"
+      }
+     }
+    }
+   }
+  },
+  "broadcast_gateway": {
+   "source": "nfs/msgin5g/src/directory.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "base_url",
+     "caller"
+    ],
+    "title": "Gateway for messages to everyone in an area",
+    "properties": {
+     "base_url": {
+      "type": "string",
+      "pattern": "^(https://[^ ]*[^ /])?$",
+      "title": "Its address; empty: no broadcasts"
+     },
+     "caller": {
+      "type": "string",
+      "title": "A name in its certificate"
+     }
+    }
+   }
+  },
+  "recipient_answer_seconds": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 60,
+    "title": "How many seconds an application or gateway may need to take a message"
+   }
+  },
+  "delivery_workers": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 64,
+    "title": "How many messages it delivers at the same time"
+   }
+  },
+  "retry_seconds": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "After how many seconds it tries again to deliver"
+   }
+  },
+  "max_store_seconds": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time that a message is kept for a recipient, in seconds"
+   }
+  },
+  "max_stored_messages": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most messages that are kept"
+   }
+  },
+  "max_group_recipients": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most recipients of one message"
+   }
+  },
+  "max_registrations": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most applications that are registered"
+   }
+  },
+  "max_registration_seconds": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a registration, in seconds"
+   }
+  },
+  "max_topics": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most topics"
+   }
+  },
+  "max_topic_subscribers": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1000000,
+    "title": "Most recipients of one topic"
+   }
+  },
+  "max_subscription_seconds": {
+   "source": "nfs/msgin5g/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription to a topic, in seconds"
+   }
+  }
+ },
+ "msggw": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps reports that wait"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"msggw\""
+   }
+  },
+  "msgin5g_base_url": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "MSGin5G server"
+   }
+  },
+  "smsc_base_url": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "SMS centre"
+   }
+  },
+  "cbcf_base_url": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Cell broadcast centre (CBCF)"
+   }
+  },
+  "server_caller": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "A name in the certificate of the MSGin5G server; only it sends messages here"
+   }
+  },
+  "smsc_caller": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "A name in the certificate of the SMS centre; only it sends SMS here"
+   }
+  },
+  "sms_domain": {
+   "source": "nfs/msggw/src/gateway.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Domain of the phones: <number>@<this>; the same as at the MSGin5G server",
+    "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+   }
+  },
+  "application_numbers": {
+   "source": "nfs/msggw/src/gateway.cpp",
+   "schema": {
+    "type": "array",
+    "title": "The number of each application for SMS; the SMS centre has the same numbers",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "as_svc_id",
+      "number"
+     ],
+     "properties": {
+      "as_svc_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Service ID of the application"
+      },
+      "number": {
+       "type": "string",
+       "pattern": "^[0-9]{1,15}$",
+       "title": "Number, with the country code and without +"
+      }
+     }
+    }
+   }
+  },
+  "device_platforms": {
+   "source": "nfs/msggw/src/gateway.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Platforms of devices that are not phones",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "domain",
+      "url",
+      "caller",
+      "reports"
+     ],
+     "properties": {
+      "domain": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Domain of the service IDs of its devices",
+       "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"
+      },
+      "url": {
+       "type": "string",
+       "pattern": "^https://.+$",
+       "title": "Where it gets messages"
+      },
+      "caller": {
+       "type": "string",
+       "minLength": 1,
+       "title": "A name in its certificate"
+      },
+      "reports": {
+       "type": "boolean",
+       "title": "It tells by itself when a device has a message; else its answer counts"
+      }
+     }
+    }
+   }
+  },
+  "broadcast_areas": {
+   "source": "nfs/msggw/src/gateway.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Areas for messages to everyone; phones show such a message as a public warning",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "area_id",
+      "tracking_areas",
+      "message_identifier",
+      "on_air_seconds"
+     ],
+     "properties": {
+      "area_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Broadcast Area ID"
+      },
+      "tracking_areas": {
+       "type": "array",
+       "minItems": 1,
+       "title": "Tracking areas",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "mcc",
+         "mnc",
+         "tac"
+        ],
+        "properties": {
+         "mcc": {
+          "type": "string",
+          "pattern": "^[0-9]{3}$",
+          "title": "MCC"
+         },
+         "mnc": {
+          "type": "string",
+          "pattern": "^[0-9]{2,3}$",
+          "title": "MNC"
+         },
+         "tac": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{6}$",
+          "title": "TAC, 6 hexadecimal digits"
+         }
+        }
+       }
+      },
+      "message_identifier": {
+       "type": "integer",
+       "minimum": 4352,
+       "maximum": 6399,
+       "title": "Kind of warning, TS 23.041 clause 9.4.1.2.2"
+      },
+      "on_air_seconds": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "How long it is broadcast, in seconds"
+      }
+     }
+    }
+   }
+  },
+  "device_answer_seconds": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 60,
+    "title": "How many seconds the SMS centre or a platform may need; less than the MSGin5G server waits"
+   }
+  },
+  "sms_report_seconds": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often it asks the SMS centre whether a phone has an SMS, in seconds"
+   }
+  },
+  "max_waiting_reports": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most reports that wait"
+   }
+  },
+  "max_report_seconds": {
+   "source": "nfs/msggw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How long it waits for a report, in seconds"
+   }
+  }
+ },
  "mbsf": {
   "redis_url": {
    "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
@@ -10824,6 +11330,35 @@
       "type": "integer",
       "title": "Most events that wait for the CHF",
       "minimum": 1
+     }
+    }
+   }
+  }
+ },
+ "smsc": {
+  "application_numbers": {
+   "source": "nfs/smsc/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Numbers of applications: an SMS to one goes to the application, and SMS can come from it",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "number",
+      "url"
+     ],
+     "properties": {
+      "number": {
+       "type": "string",
+       "pattern": "^[0-9]{1,15}$",
+       "title": "Number, with the country code and without +"
+      },
+      "url": {
+       "type": "string",
+       "pattern": "^https://.+$",
+       "title": "Where the SMS go, e.g. https://msggw:7870/msggw/v1/sms"
+      }
      }
     }
    }
