@@ -77,6 +77,16 @@
             ]
           },
           "appServer": {"asUri": "sip:127.0.0.1:6071", "sessionContinue": true}
+        },
+        {
+          "priority": 5,
+          "trigger": {
+            "conditionType": "CNF",
+            "sptList": [
+              {"conditionNegated": false, "sptGroup": [0], "sipMethod": "REGISTER"}
+            ]
+          },
+          "appServer": {"asUri": "sip:127.0.0.1:6072", "sessionContinue": true}
         }
       ]
     },

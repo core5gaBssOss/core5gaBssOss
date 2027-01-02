@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  # The NF's name: what every peer's config and the NF's certificate (DNS:smsrouter) use.
+  name: {{ .Values.service.name | default "smsrouter" }}
+  labels:
+    app.kubernetes.io/name: smsrouter
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/name: smsrouter
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: sbi
+      port: 7867
+      targetPort: sbi
+    - name: metrics
+      port: 9572
+      targetPort: metrics
+      protocol: TCP

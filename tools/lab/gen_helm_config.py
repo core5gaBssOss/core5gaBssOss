@@ -47,7 +47,7 @@ BINARY_OF = {'nwdaf-mtlf': 'nwdaf'}
 # for the 17 NFs that use the address only for their NFProfile.
 ADVERTISED_AUTO = {'upf', 'aanf', 'ausf', 'bsf', 'chf', 'eir', 'gmlc', 'lmf', 'nef', 'nssf', 'pcf',
                    'scp', 'sepp', 'smf', 'smsf', 'tsctsf', 'akma-af', 'udm', 'udr', 'hss', 'scscf',
-                   'icscf', 'pcscf', 'imsgwf', 'imsas', 'dcsf', 'mf', 'smsc', 'nssaaf', 'easdf', 'ucmf',
+                   'icscf', 'pcscf', 'imsgwf', 'imsas', 'dcsf', 'mf', 'smsrouter', 'ipsmgw', 'smsc', 'nssaaf', 'easdf', 'ucmf',
                    'cbcf', 'gba-bsf', 'nswof', 'mmsc', 'ees', 'ecs', 'adaes', 'seal', 'mbsmf', 'mbstf', 'mbsf', 'ddnmf',
                    'uae', 'vae', 'adm', 'aiotf'}
 # Each reads <NF>_ADVERTISED_IPV4 before the file; its chart sets it from the pod IP (ADR-0515 for

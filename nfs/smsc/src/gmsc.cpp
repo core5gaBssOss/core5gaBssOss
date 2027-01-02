@@ -1,13 +1,10 @@
 #include "gmsc.hpp"
 
-#include "sbi_core/multipart.hpp"
-
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
 // TS29503_Nudm_UECM.yaml RoutingInfoSm*, TS29503_Nudm_EE.yaml EeSubscription (grouped header).
 #include "TS26510_CommonData_grp.hpp"
-#include "TS29577_Nipsmgw_SMService.hpp" // SmsData / SmsDeliveryData, as TS29540 send-mt-sms uses
 #include "sms_core/sms.hpp"
 
 namespace smsc {
@@ -16,7 +13,8 @@ using nlohmann::json;
 
 namespace {
 
-constexpr const char* kPayloadId = "smsPayload";
+// An SMSF waits 40 s for a phone's report (its tr1n_seconds), a node in between a little longer.
+constexpr std::chrono::seconds kPhoneTime{60};
 constexpr std::uint8_t kRpCauseMemoryCapacityExceeded = 22; // TS 24.011 table 8.4 part 2
 
 std::string cause_of(const std::string& body) {
@@ -48,6 +46,11 @@ Outcome classify_routing_error(long status, const std::string& cause) {
 
 Outcome classify_mt_error(long status, const std::string& cause) {
     const auto why = "MtForwardSm " + std::to_string(status) + " " + cause;
+    // ADR-1106: the node in between has lost the route; the next question to the UDM makes a new
+    // one.
+    if (cause == "ROUTING_INFO_NOT_FOUND") {
+        return outcome(Verdict::TryAgainLater, why);
+    }
     // TS 23.540 5.1.5 step 7: "e.g. UE is not reachable" -- the SMSF has no UE SMS context (404)
     // or got no answer from the UE / AMF (504, ADR-0486).
     if (status == 404 || status == 504) {
@@ -112,7 +115,11 @@ Bytes mt_payload(const ClaimedMessage& m, const std::string& sc_address_digits) 
 }
 
 Gmsc::Gmsc(SmsStore& store, GmscConfig config, sbi_core::http2::TlsConfig tls)
-    : store_(store), config_(std::move(config)), client_(std::move(tls)) {
+    : store_(store), config_(std::move(config)), client_(std::move(tls)),
+      finder_([this](const auto& req) { return client_.send(req); },
+              config_.nrf_base_url,
+              "SMS_GMSC",
+              std::chrono::seconds(60)) {
     const std::size_t n = config_.workers == 0 ? 1 : config_.workers;
     for (std::size_t i = 0; i < n; ++i) {
         workers_.emplace_back([this](const std::stop_token& stop) { run(stop); });
@@ -199,28 +206,31 @@ Outcome Gmsc::deliver(const ClaimedMessage& m) {
         return outcome(Verdict::TryAgainLater,
                        std::string("SendRoutingInfoForSM 200: ") + e.what());
     }
-    if (!routing.supi || (!routing.smsf3Gpp && !routing.smsfNon3Gpp)) {
-        return outcome(Verdict::Absent, "SendRoutingInfoForSM: no SMSF registered");
+    // Step 5: MtForwardSm at the node that the UDM names: the IP-SM-GW, the SMS router (TS 23.540
+    // 5.1.4, 5.1.3, ADR-1106), or the SMSF. 3GPP access first when both are registered (5.1.2 step
+    // 5 leaves the order to operator policy; disclosed: one SMSF address, smsf_base_url).
+    std::string url;
+    const auto at_node = [&](const char* type, const char* service, const std::string& instance) {
+        if (const auto root = finder_.root(type, service, instance)) {
+            url = *root + "/" + service + "/v1/mt-sm-infos/" + m.recipient_gpsi + "/sendsms";
+        }
+    };
+    if (routing.ipSmGw && routing.ipSmGw->ipSmGwRegistration &&
+        routing.ipSmGw->ipSmGwRegistration->nfInstanceId &&
+        routing.ipSmGw->ipSmGwRegistration->ipSmGwSbiSupInd.value_or(false)) {
+        at_node("IP_SM_GW", "nipsmgw-smservice", *routing.ipSmGw->ipSmGwRegistration->nfInstanceId);
+    } else if (routing.smsRouter && routing.smsRouter->nfInstanceId) {
+        at_node("SMS_ROUTER", "nrouter-smservice", *routing.smsRouter->nfInstanceId);
+    } else if (routing.supi && (routing.smsf3Gpp || routing.smsfNon3Gpp)) {
+        url = config_.smsf_base_url + "/nsmsf-sms/v2/ue-contexts/" + *routing.supi + "/send-mt-sms";
+    } else {
+        return outcome(Verdict::Absent, "SendRoutingInfoForSM: no node for SMS registered");
     }
-
-    // Step 5: Nsmsf_SMService_MtForwardSm. 3GPP access first when both are registered (5.1.2
-    // step 5 leaves the order to operator policy; disclosed: one SMSF address, smsf_base_url).
-    sbi_gen::SmsData_Nipsmgw_SMService data;
-    data.smsPayload.contentId = kPayloadId;
-    sbi_core::multipart::Part json_part;
-    json_part.content_type = "application/json";
-    json_part.body = json(data).dump();
-    sbi_core::multipart::Part bin_part;
-    bin_part.content_type = "application/vnd.3gpp.sms";
-    bin_part.content_id = kPayloadId;
-    const auto payload = mt_payload(m, config_.sc_address);
-    bin_part.body.assign(payload.begin(), payload.end());
-    const auto encoded = sbi_core::multipart::encode({json_part, bin_part});
-    sbi_core::http2::ClientRequest mt;
-    mt.method = "POST";
-    mt.url = config_.smsf_base_url + "/nsmsf-sms/v2/ue-contexts/" + *routing.supi + "/send-mt-sms";
-    mt.headers.emplace("content-type", encoded.content_type_header);
-    mt.body = encoded.body;
+    if (url.empty()) {
+        return outcome(Verdict::TryAgainLater, "the NRF does not know the node for SMS any more");
+    }
+    auto mt = sms_routing::sms_request(url, mt_payload(m, config_.sc_address));
+    mt.timeout = kPhoneTime;
     const auto mt_resp = client_.send(mt);
     if (!mt_resp) {
         return outcome(Verdict::TryAgainLater, "MtForwardSm: " + mt_resp.error());
@@ -228,29 +238,11 @@ Outcome Gmsc::deliver(const ClaimedMessage& m) {
     if (mt_resp->status != 200) {
         return classify_mt_error(mt_resp->status, cause_of(mt_resp->body));
     }
-    const auto ct = mt_resp->headers.find("content-type");
-    if (ct == mt_resp->headers.end()) {
-        return outcome(Verdict::TryAgainLater, "MtForwardSm 200 without a content-type");
+    const auto report = sms_routing::read_report(*mt_resp);
+    if (!report) {
+        return outcome(Verdict::TryAgainLater, "MtForwardSm 200: " + report.error());
     }
-    const auto parts = sbi_core::multipart::parse(ct->second, mt_resp->body);
-    if (!parts || parts->empty()) {
-        return outcome(Verdict::TryAgainLater, "MtForwardSm 200 is not multipart/related");
-    }
-    std::string content_id;
-    try {
-        content_id = json::parse((*parts)[0].body)
-                         .get<sbi_gen::SmsDeliveryData_Nipsmgw_SMService>()
-                         .smsPayload.contentId;
-    } catch (const json::exception& e) {
-        return outcome(Verdict::TryAgainLater, std::string("MtForwardSm 200: ") + e.what());
-    }
-    for (const auto& part : *parts) {
-        if (part.content_id && *part.content_id == content_id) {
-            const Bytes report(part.body.begin(), part.body.end());
-            return classify_mt_report(report, mt_message_reference(m));
-        }
-    }
-    return outcome(Verdict::TryAgainLater, "MtForwardSm 200 without the report part");
+    return classify_mt_report(*report, mt_message_reference(m));
 }
 
 void Gmsc::settle(const ClaimedMessage& m, const Outcome& o) {

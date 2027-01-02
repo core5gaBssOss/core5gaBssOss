@@ -223,6 +223,7 @@ int main() {
     const auto& delivery = config.at("delivery");
     const auto& validity = config.at("validity");
     smsc::GmscConfig gmsc_config{
+        .nrf_base_url = nrf_base,
         .udm_base_url = udm_base,
         .smsf_base_url =
             nf_config::require<std::string>(config, "smsf_base_url", "SMSC_SMSF_BASE_URL"),

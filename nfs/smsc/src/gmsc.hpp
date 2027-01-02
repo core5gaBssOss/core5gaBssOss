@@ -9,9 +9,8 @@
 //
 // Disclosed simplifications / not conformant yet (ADR-0844):
 // - The UDM and the SMSF are reached at configured base URLs (`udm_base_url`, `smsf_base_url`),
-//   not discovered: the NRF has no target-nf-instance-id query and the SMSF's NFProfile carries no
-//   endpoint, so the SRI-SM answer's smsfInstanceId cannot be turned into an address yet. With
-//   one SMSF (the lab) that is the same SMSF.
+//   not discovered. With one SMSF (the lab) that is the same SMSF. An SMS router or an IP-SM-GW is
+//   found through the NRF by the instance that the UDM names (ADR-1106).
 // - Nudm_ReportSMDeliveryStatus (5.1.2 step 8 / 5.1.5 step 8) is not sent: the YAML gives
 //   SmDeliveryStatus.smStatusReport only as `type: string`, and the text that defines its values
 //   (TS 29.503) is not on disk -- an invented value would be worse than no report.
@@ -32,6 +31,7 @@
 #include <thread>
 #include <vector>
 
+#include "sms_routing/sms_routing.hpp"
 #include "store.hpp"
 
 namespace smsc {
@@ -66,6 +66,7 @@ Bytes mt_payload(const ClaimedMessage& m, const std::string& sc_address_digits);
 std::uint8_t mt_message_reference(const ClaimedMessage& m);
 
 struct GmscConfig {
+    std::string nrf_base_url;
     std::string udm_base_url;
     std::string smsf_base_url;
     std::string sc_address;        // E.164 digits, the RP-OA of every MT RP-DATA
@@ -106,6 +107,7 @@ private:
     SmsStore& store_;
     GmscConfig config_;
     sbi_core::http2::Client client_;
+    sms_routing::Finder finder_; // the SMS router and the IP-SM-GW
     std::mutex mutex_;
     std::condition_variable_any cv_;
     bool nudged_ = false;

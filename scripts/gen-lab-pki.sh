@@ -74,6 +74,12 @@ extra_sans() {
         # ADR-0844: the SMSC registers as NFType SMS_IWMSC; the NRF reads the type's "_" as "-".
         printf ',DNS:sms-iwmsc'
     fi
+    if [ "$1" = "smsrouter" ]; then
+        printf ',DNS:sms-router' # ADR-1106: NFType SMS_ROUTER ("_" as "-")
+    fi
+    if [ "$1" = "ipsmgw" ]; then
+        printf ',DNS:ip-sm-gw' # ADR-1106: NFType IP_SM_GW
+    fi
     if [ "$1" = "mbsmf" ]; then
         printf ',DNS:mb-smf' # ADR-1094: NFType MB_SMF ("_" as "-")
     fi
@@ -136,6 +142,8 @@ nf_type_of() {
     mbsmf) echo MB_SMF ;;
     imsas | imsgwf) echo IMS_AS ;;
     smsc) echo SMS_IWMSC ;;
+    smsrouter) echo SMS_ROUTER ;;
+    ipsmgw) echo IP_SM_GW ;;
     mmsc | ees | ecs | adaes | seal | uae | vae | akma-af) echo AF ;;
     esac
 }

@@ -19,14 +19,17 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <resip/stack/GenericContents.hxx>
+#include <resip/stack/OctetContents.hxx>
 #include <set>
 #include <thread>
 
 #include "data_channel/engine.hpp"
 #include "enabler_peers.hpp"
 #include "pcscf_test_ue.hpp"
+#include "sms_routing/sms_routing.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 
@@ -984,43 +987,41 @@ Offered offered_channel(const resip::SipMessage& offer) {
 // The end of a data channel in a phone or at a company.
 class ChannelEnd {
 public:
-    explicit ChannelEnd(std::uint16_t port) : port_(port), engine_(certificate_) {
-        id_ = engine_
+    explicit ChannelEnd(std::uint16_t port) : port_(port) {
+        id_ = engine()
                   .open({"127.0.0.1", port},
                         5000,
                         {.message =
-                             [this](const data_channel::Message& message) {
-                                 const std::scoped_lock lock(mutex_);
-                                 heard_ += message.data;
+                             [heard = heard_](const data_channel::Message& message) {
+                                 const std::scoped_lock lock(heard->mutex);
+                                 heard->text += message.data;
                              },
                          .state = [](data_channel::State) {}})
                   .value();
     }
+    ~ChannelEnd() { engine().close(id_); }
+    ChannelEnd(const ChannelEnd&) = delete;
+    ChannelEnd& operator=(const ChannelEnd&) = delete;
     void meet(std::uint16_t port, std::uint16_t sctp, const std::string& fingerprint, bool active) {
-        engine_.connect(
+        engine().connect(
             id_,
             {.at = {"127.0.0.1", port}, .sctp_port = sctp, .fingerprints = {fingerprint}},
             active);
     }
     void say(std::uint16_t stream, const std::string& text) {
-        engine_.send(id_,
-                     {.stream = stream,
-                      .kind = static_cast<std::uint32_t>(data_channel::Kind::Text),
-                      .data = text});
+        engine().send(id_,
+                      {.stream = stream,
+                       .kind = static_cast<std::uint32_t>(data_channel::Kind::Text),
+                       .data = text});
     }
     bool hears(const std::string& text) {
-        return nf_test::wait_until_ready(
-            [&] {
-                const std::scoped_lock lock(mutex_);
-                return heard_.contains(text);
-            },
-            10s);
+        return nf_test::wait_until_ready([&] { return heard().contains(text); }, 10s);
     }
     std::string heard() {
-        const std::scoped_lock lock(mutex_);
-        return heard_;
+        const std::scoped_lock lock(heard_->mutex);
+        return heard_->text;
     }
-    const std::string& fingerprint() const { return certificate_.fingerprint(); }
+    const std::string& fingerprint() const { return certificate().fingerprint(); }
     // The answer of a phone to an offer that ends with this channel.
     std::string media(const Offered& offer) const {
         auto out = offer.text;
@@ -1036,11 +1037,21 @@ public:
     }
 
 private:
+    struct Heard {
+        std::mutex mutex;
+        std::string text;
+    };
+    static data_channel::Certificate& certificate() {
+        static data_channel::Certificate one;
+        return one;
+    }
+    static data_channel::Engine& engine() { // a process has one
+        static data_channel::Engine one(certificate());
+        return one;
+    }
+
     std::uint16_t port_;
-    data_channel::Certificate certificate_;
-    std::mutex mutex_;
-    std::string heard_;
-    data_channel::Engine engine_;
+    std::shared_ptr<Heard> heard_ = std::make_shared<Heard>();
     data_channel::Engine::Id id_ = 0;
 };
 
@@ -1220,6 +1231,107 @@ TEST(PcscfCall, ACompanyBringsItsApplicationIntoACall) {
     const auto over = alice.wait_for(resip::BYE);
     ASSERT_TRUE(over);
     alice.reply(*over, 200);
+}
+
+// ADR-1106, TS 23.540 5.1.4 with TS 24.341 5.3.3: an SMS reaches a phone in the IMS as a MESSAGE,
+// and its report goes back. A phone that refuses it, and one that left, do not have it.
+TEST(PcscfCall, AnSmsReachesAPhoneInTheIms) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    const Network network(false, true);
+    const nf_test::SpawnedProcess udm(UDM_PATH);
+    const nf_test::SpawnedProcess gateway(IPSMGW_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7780));
+    ASSERT_TRUE(nf_test::wait_registered("UDM", "nudm-uecm"));
+    ASSERT_TRUE(nf_test::wait_registered("IP_SM_GW", "nipsmgw-smservice"));
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    Phone phone(false, {.integrity = "null", .encryption = "aes-gcm-us"});
+    ASSERT_NO_FATAL_FAILURE(phone.enroll());
+    const auto at_udm = [&] {
+        sbi_core::http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7780/nudm-uecm/v1/imsi-999700000000101/registrations/ip-sm-gw";
+        const auto r = client.send(req);
+        return r ? r->status : 0;
+    };
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return at_udm() == 200; }, 15s))
+        << "the UDM did not hear of the phone";
+
+    // RP-DATA from the SMS centre with an SMS-DELIVER, in CP-DATA.
+    sms_core::RpMessage data;
+    data.mti = sms_core::RpMti::DataNetworkToMs;
+    data.message_reference = 0x42;
+    data.originator_address = {0x91, 0x99, 0x79, 0x00, 0x00, 0x00, 0xF0};
+    data.user_data = sms_core::Bytes{0x04,
+                                     0x04,
+                                     0x91,
+                                     0x99,
+                                     0x79,
+                                     0x00,
+                                     0x00,
+                                     0x72,
+                                     0x10,
+                                     0x20,
+                                     0x00,
+                                     0x00,
+                                     0x00,
+                                     0x00,
+                                     0x02,
+                                     0xE8,
+                                     0x34};
+    sms_core::CpMessage cp;
+    cp.rpdu = sms_core::encode_rp(data);
+    const auto sms = [&] {
+        return std::async(std::launch::async, [&] {
+            const auto r = client.send(sms_routing::sms_request(
+                "https://127.0.0.1:7868/nipsmgw-smservice/v1/mt-sm-infos/msisdn-999700000000101/"
+                "sendsms",
+                sms_core::encode_cp(cp)));
+            return r ? *r : sbi_core::http2::ClientResponse{};
+        });
+    };
+    auto sent = sms();
+    const auto message = phone.wait_for(resip::MESSAGE);
+    ASSERT_TRUE(message);
+    const auto& raw = message->getRawBody();
+    EXPECT_EQ(std::string(raw.getBuffer(), raw.getLength()),
+              std::string(cp.rpdu.begin(), cp.rpdu.end()));
+    EXPECT_EQ(message->header(resip::h_ContentType).subType(), "vnd.3gpp.sms");
+    EXPECT_TRUE(message->exists(resip::h_AcceptContacts));
+    phone.reply(*message, 200);
+
+    const auto report = [&](const resip::SipMessage& about, std::uint8_t reference) {
+        sms_core::RpMessage ack;
+        ack.mti = sms_core::RpMti::AckMsToNetwork;
+        ack.message_reference = reference;
+        const auto octets = sms_core::encode_rp(ack);
+        const auto uri = about.header(resip::h_PAssertedIdentities).front().uri();
+        const auto m = phone.request(resip::MESSAGE, uri.toString().c_str());
+        m->header(resip::h_InReplyTo) = about.header(resip::h_CallId);
+        const resip::OctetContents body(
+            resip::Data(reinterpret_cast<const char*>(octets.data()),
+                        static_cast<resip::Data::size_type>(octets.size())),
+            resip::Mime("application", "vnd.3gpp.sms"));
+        m->setContents(&body);
+        phone.send(*m);
+    };
+    report(*message, 0x43);
+    EXPECT_TRUE(phone.wait_for(resip::MESSAGE, 488)) << "that is another SMS";
+    report(*message, 0x42);
+    EXPECT_TRUE(phone.wait_for(resip::MESSAGE, 202));
+    const auto done = sent.get();
+    ASSERT_EQ(done.status, 200) << done.body;
+    EXPECT_TRUE(sms_routing::acknowledged(*sms_routing::read_report(done)));
+
+    sent = sms();
+    const auto again = phone.wait_for(resip::MESSAGE);
+    ASSERT_TRUE(again);
+    phone.reply(*again, 480);
+    EXPECT_EQ(sent.get().status, 404) << "no SMSF has the user";
 }
 
 // ADR-1102: TS 23.228 AF.4 and AF.3 over real processes: a company gives its card to the NEF, which

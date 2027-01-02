@@ -3547,6 +3547,53 @@
      "title": "Realm, the part of the identity after the @"
     }
    }
+  },
+  "sms_routing": {
+   "source": "nfs/udm/src/sms_way.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "Who gets SMS through the SMS router, so that nobody learns where they are",
+    "required": [
+     "router",
+     "private_numbers"
+    ],
+    "properties": {
+     "router": {
+      "type": "string",
+      "enum": [
+       "NOBODY",
+       "LISTED",
+       "EVERYBODY"
+      ],
+      "title": "Who gets SMS through the SMS router"
+     },
+     "private_numbers": {
+      "type": "array",
+      "title": "The numbers for LISTED",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "first",
+        "last"
+       ],
+       "properties": {
+        "first": {
+         "type": "string",
+         "pattern": "^[0-9]{1,15}$",
+         "title": "First number, with the country code and without +"
+        },
+        "last": {
+         "type": "string",
+         "pattern": "^[0-9]{1,15}$",
+         "title": "Last number"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "aanf": {
@@ -6456,6 +6503,175 @@
     "minimum": 1,
     "maximum": 86400,
     "title": "After how many seconds without a connection the channels of a call are taken back"
+   }
+  }
+ },
+ "smsrouter": {
+  "max_sms_waiting": {
+   "source": "nfs/smsrouter/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10000,
+    "title": "Most SMS that wait for a phone at the same time"
+   }
+  },
+  "smsf_answer_seconds": {
+   "source": "nfs/smsrouter/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "title": "How many seconds the SMSF may need for the phone's report; a little more than its own limit"
+   }
+  },
+  "max_routes": {
+   "source": "nfs/smsrouter/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most users with routing information here at the same time"
+   }
+  },
+  "route_seconds": {
+   "source": "nfs/smsrouter/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 86400,
+    "title": "How many seconds the routing information of a user stays"
+   }
+  },
+  "charging": {
+   "source": "nfs/smsrouter/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "title": "The fee for an SMS through this router, beside the charge for the SMS itself",
+    "required": [
+     "enabled",
+     "chf_base_url",
+     "rating_group",
+     "spool_dir"
+    ],
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Tell the CHF about every SMS delivered through this router"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "pattern": "^https://.+$",
+      "title": "CHF (N46)"
+     },
+     "rating_group": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Rating group of the fee; a price in the product catalogue has the same"
+     },
+     "spool_dir": {
+      "type": "string",
+      "title": "Folder where fees wait for the CHF; empty: in memory"
+     }
+    }
+   }
+  }
+ },
+ "ipsmgw": {
+  "hss_base_url": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "HSS that knows the numbers of a user in the IMS"
+   }
+  },
+  "udm_base_url": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "UDM that hears which users this gateway serves"
+   }
+  },
+  "sip_uri": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^sip:.+$",
+    "title": "SIP URI of this gateway; phones send their reports to it, and the S-CSCF's filter criteria name it"
+   }
+  },
+  "way_to_phones": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "enum": [
+     "IMS_FIRST",
+     "SMSF_FIRST",
+     "IMS_ONLY"
+    ],
+    "title": "Which way an SMS goes first, for a phone that is in the IMS; the other one is next"
+   }
+  },
+  "phone_report_seconds": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "title": "How many seconds a phone may need for its report"
+   }
+  },
+  "max_users": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most users in the IMS that this gateway serves"
+   }
+  },
+  "max_registers_waiting": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most registrations that wait for the HSS and the UDM"
+   }
+  },
+  "max_sms_waiting": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10000,
+    "title": "Most SMS that wait for a phone at the same time"
+   }
+  },
+  "smsf_answer_seconds": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "title": "How many seconds the SMSF may need for the phone's report; a little more than its own limit"
+   }
+  },
+  "max_routes": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most users with routing information here at the same time"
+   }
+  },
+  "route_seconds": {
+   "source": "nfs/ipsmgw/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 86400,
+    "title": "How many seconds the routing information of a user stays"
    }
   }
  },

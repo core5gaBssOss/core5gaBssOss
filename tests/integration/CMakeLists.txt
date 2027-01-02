@@ -905,13 +905,16 @@ gtest_discover_tests(customer_products_tests PROPERTIES TIMEOUT 120)
 add_executable(smsc_e2e_integration_tests test_smsc_e2e.cpp)
 target_link_libraries(smsc_e2e_integration_tests PRIVATE
     sms_core sbi_core sbi_generated provisioning_store libpqxx::pqxx GTest::gtest GTest::gtest_main)
-add_dependencies(smsc_e2e_integration_tests nrf udr udm smsf smsc)
+add_dependencies(smsc_e2e_integration_tests nrf udr udm smsf smsc smsrouter)
 target_compile_definitions(smsc_e2e_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     UDR_PATH="$<TARGET_FILE:udr>"
     UDM_PATH="$<TARGET_FILE:udm>"
     SMSF_PATH="$<TARGET_FILE:smsf>"
     SMSC_PATH="$<TARGET_FILE:smsc>"
+    SMSROUTER_PATH="$<TARGET_FILE:smsrouter>"
+    UDM_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/udm.json"
+    SMSROUTER_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsrouter.json"
     SMSF_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsf.json"
     SMSC_CONFIG_TEMPLATE="${CMAKE_SOURCE_DIR}/config/smsc.json"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
@@ -1630,8 +1633,8 @@ target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest
 gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
-target_link_libraries(pcscf_integration_tests PRIVATE data_channel pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf mf)
+target_link_libraries(pcscf_integration_tests PRIVATE data_channel pcscf_core sms_routing sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf mf udm ipsmgw)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1643,10 +1646,18 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     IMSAS_PATH="$<TARGET_FILE:imsas>"
     DCSF_PATH="$<TARGET_FILE:dcsf>"
     MF_PATH="$<TARGET_FILE:mf>"
+    UDM_PATH="$<TARGET_FILE:udm>"
+    IPSMGW_PATH="$<TARGET_FILE:ipsmgw>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")
 gtest_discover_tests(pcscf_integration_tests PROPERTIES TIMEOUT 120)
+
+# ADR-1106: who gets the SMS of a user, and which way it goes to the phone. No processes.
+add_executable(sms_routing_tests test_sms_routing.cpp ${CMAKE_SOURCE_DIR}/nfs/udm/src/sms_way.cpp)
+target_include_directories(sms_routing_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/udm/src)
+target_link_libraries(sms_routing_tests PRIVATE ipsmgw_core sms_routing GTest::gtest GTest::gtest_main)
+gtest_discover_tests(sms_routing_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0873: what the NFs keep for their next start, and the UPF's repeated Session Reports. The two
 # ValkeyState tests need the Valkey of the AMF tests.

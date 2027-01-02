@@ -90,6 +90,7 @@ add_subdirectory(libs/cap-core)
 add_subdirectory(libs/map-core)
 add_subdirectory(libs/tbcd-core)
 add_subdirectory(libs/sms-core) # ADR-0486
+add_subdirectory(libs/sms-routing) # ADR-1106
 add_subdirectory(libs/event-charging) # ADR-0926
 add_subdirectory(libs/exposure-charging) # ADR-0996
 add_subdirectory(libs/app-keys) # ADR-0928
@@ -134,6 +135,8 @@ add_subdirectory(nfs/adaes) # ADR-1078: analytics of edge sites and applications
 add_subdirectory(nfs/mbsmf)
 add_subdirectory(nfs/mbsf) # ADR-1099: planned broadcasts of content providers, TS 26.502
 add_subdirectory(nfs/mf) # ADR-1104: data channels of calls, TS 23.228 annex AC
+add_subdirectory(nfs/smsrouter) # ADR-1106: TS 23.540 5.1.3
+add_subdirectory(nfs/ipsmgw) # ADR-1106: TS 23.540 5.1.4
 add_subdirectory(nfs/mbstf) # ADR-1098: files and streams of broadcasts, TS 26.502
 add_subdirectory(nfs/seal) # ADR-1088: groups, profiles and service data of vertical applications
 add_subdirectory(nfs/ecs) # ADR-1032: tells phones which edge enabler server to use

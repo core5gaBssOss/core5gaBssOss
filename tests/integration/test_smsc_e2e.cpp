@@ -146,6 +146,18 @@ public:
                               resp.status = 204;
                               return resp;
                           });
+        // ADR-1106: as the CHF, what the SMS router reports.
+        server_.add_route(
+            "POST",
+            "/nchf-convergedcharging/v3/chargingdata",
+            [this](const sbi_core::http2::Request& req) {
+                fees.push({.ue_context_id = "", .body = json::parse(req.body)});
+                auto resp = sbi_core::http2::Response::json(
+                    201,
+                    R"({"invocationTimeStamp":"2027-01-02T00:00:00Z","invocationSequenceNumber":1})");
+                resp.headers.emplace("location", "/nchf-convergedcharging/v3/chargingdata/1");
+                return resp;
+            });
         server_.add_route("PUT",
                           "/namf-mt/v1/ue-contexts/{ueContextId}/ue-reachind",
                           [this](const sbi_core::http2::Request&) {
@@ -172,6 +184,7 @@ public:
     }
     Inbox<N1n2Call> calls;
     Inbox<N1n2Call> answers;
+    Inbox<N1n2Call> fees;
     std::atomic<bool> reachable = true;
 
 private:
@@ -306,7 +319,19 @@ struct Lab {
                                "/chf-admin/v1/strange-use/answers"}}},
                         {"delivery", {{"poll_interval_ms", 200}, {"retry_seconds", 3600}}}},
                    "smsc_e2e_smsc.json");
-    std::optional<nf_test::SpawnedProcess> nrf, udr, udm, smsf, smsc;
+    // ADR-1106: these numbers get SMS through the SMS router.
+    std::string udm_cfg = write_json(
+        UDM_CONFIG_TEMPLATE,
+        json{{"sms_routing",
+              {{"router", "LISTED"},
+               {"private_numbers",
+                json::array({{{"first", "99971860000000"}, {"last", "99971869999999"}}})}}}},
+        "smsc_e2e_udm.json");
+    std::string router_cfg = write_json(
+        SMSROUTER_CONFIG_TEMPLATE,
+        json{{"charging", {{"chf_base_url", "https://127.0.0.1:" + std::to_string(amf.port())}}}},
+        "smsc_e2e_smsrouter.json");
+    std::optional<nf_test::SpawnedProcess> nrf, udr, udm, smsf, smsc, smsrouter;
     sbi_core::http2::Client client{tls_of("hello-nf")};
 
     Lab() {
@@ -315,7 +340,12 @@ struct Lab {
         nf_test::register_test_nf(kAmfId, "AMF");
         udr.emplace(UDR_PATH);
         nf_test::wait_tcp_listening(7781);
+        ::setenv("UDM_CONFIG_FILE", udm_cfg.c_str(), 1);
         udm.emplace(UDM_PATH);
+        ::unsetenv("UDM_CONFIG_FILE");
+        ::setenv("SMSROUTER_CONFIG_FILE", router_cfg.c_str(), 1);
+        smsrouter.emplace(SMSROUTER_PATH);
+        ::unsetenv("SMSROUTER_CONFIG_FILE");
         nf_test::wait_tcp_listening(7780);
         ::setenv("SMSF_CONFIG_FILE", smsf_cfg.c_str(), 1);
         smsf.emplace(SMSF_PATH);
@@ -326,6 +356,8 @@ struct Lab {
         ::unsetenv("SMSC_CONFIG_FILE");
         nf_test::wait_tcp_listening(7832);
         EXPECT_TRUE(nf_test::wait_registered("UDM", "nudm-ueau")); // the SMSF asks it
+        EXPECT_TRUE(nf_test::wait_registered("SMS_ROUTER", "nrouter-smservice"));
+        EXPECT_TRUE(nf_test::wait_registered("SMSF", "nsmsf-sms"));
         nf_test::attach_test_tokens(client);
     }
 };
@@ -470,6 +502,62 @@ TEST(SmscEndToEnd, AbsentRecipientGetsTheMessageWhenTheUdmAlerts) {
     // 5.1.8: C's phone registers, so the SMSF does; the UDM notifies, the SMS-GMSC delivers.
     ASSERT_NO_FATAL_FAILURE(activate(lab.client, c));
     ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, c));
+}
+
+// ADR-1106, TS 23.540 5.1.3: who asks where a private customer is learns only the SMS router. The
+// SMS goes through it, and the CHF hears of one SMS with the fee's rating group.
+TEST(SmscEndToEnd, APrivateCustomerGetsSmsThroughTheRouter) {
+    if (!database_reachable()) {
+        GTEST_SKIP() << "no SMSC PostgreSQL at " << database_url();
+    }
+    Lab lab;
+    const auto run = run_digits();
+    const Subscriber a{"imsi-999708852" + run, "99971852" + run};
+    const Subscriber p{"imsi-999708860" + run, "99971860" + run};
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, a));
+    ASSERT_NO_FATAL_FAILURE(provision(lab.client, p));
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, a));
+    const auto where = [&](const Subscriber& s) {
+        return send(lab.client,
+                    "POST",
+                    std::string(kUdm) + "/nudm-uecm/v1/" + s.gpsi() +
+                        "/registrations/send-routing-info-sm",
+                    "application/json",
+                    "{}");
+    };
+    const auto absent = where(p);
+    EXPECT_EQ(absent.status, 404);
+    EXPECT_EQ(json::parse(absent.body).value("cause", ""), "ABSENT_SUBSCRIBER_SM");
+    ASSERT_NO_FATAL_FAILURE(activate(lab.client, p));
+
+    const auto open = where(a);
+    ASSERT_EQ(open.status, 200) << open.body;
+    EXPECT_TRUE(json::parse(open.body).contains("smsf3Gpp"));
+    const auto hidden = where(p);
+    ASSERT_EQ(hidden.status, 200) << hidden.body;
+    const auto told = json::parse(hidden.body);
+    EXPECT_EQ(told.size(), 1U) << told;
+    EXPECT_TRUE(told.at("smsRouter").contains("nfInstanceId")) << told;
+    EXPECT_FALSE(hidden.body.contains(p.supi.substr(5))) << told;
+
+    ASSERT_NO_FATAL_FAILURE(uplink(lab.client, a, submit_to(p.msisdn)));
+    ASSERT_NO_FATAL_FAILURE(expect_submit_accepted(lab.amf, a));
+    ASSERT_NO_FATAL_FAILURE(expect_delivered(lab, a, p));
+    EXPECT_EQ(wait_state(p.gpsi(), "delivered", 10s), "delivered");
+    const auto fee = lab.amf.fees.wait_for([](const N1n2Call&) { return true; }, 10s);
+    ASSERT_TRUE(fee) << "the CHF heard nothing";
+    EXPECT_EQ(fee->body.at("subscriberIdentifier"), p.supi);
+    EXPECT_EQ(fee->body.at("oneTimeEventType"), "PEC");
+    const auto& usage = fee->body.at("multipleUnitUsage").at(0);
+    EXPECT_EQ(usage.at("ratingGroup"), 36);
+    EXPECT_EQ(usage.at("usedUnitContainer").at(0).at("serviceSpecificUnits"), 1);
+    EXPECT_FALSE(lab.amf.fees.wait_for([](const N1n2Call&) { return true; }, 1s)) << "once";
+
+    // The router is gone: the SMS waits, and nobody is told where the customer is instead.
+    lab.smsrouter.reset();
+    const auto without = where(p);
+    EXPECT_EQ(without.status, 500);
+    EXPECT_FALSE(without.body.contains("smsf")) << without.body;
 }
 
 // The recipient's phone was registered and went out of reach; its UE SMS context stays. When it

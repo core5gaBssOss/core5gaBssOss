@@ -139,6 +139,7 @@
 #include "map_client.hpp"
 #include "map_server.hpp"
 #include "session_events.hpp"
+#include "sms_way.hpp"
 #include "stores.hpp"
 #include "suci.hpp"
 #include "tbcd_core/tbcd.hpp"
@@ -1979,20 +1980,33 @@ int main() {
     // Gap-closure (docs/CAPABILITY_GAP_ANALYSIS.md task #169, ADR-0221): real, previously
     // undisclosed `SendRoutingInfoSm` custom operation -- composes `RoutingInfoSmResponse` from
     // the real SMSF/IP-SM-GW stores, the last open item in `Nudm_UECM`'s own Tier-B backlog.
-    // Real, disclosed: `smsRouter` (an SMS-Router-at-UDM concept this project hasn't built any
-    // config surface for) and `ipSmGwGuidance` (delivery-time hints this project has no source of
-    // data for) are never populated; `mpsMsgIndication` is left absent, which is
-    // schema-equivalent to its own documented `false` default, not an omission of real data.
-    // Real, spec-consistent judgment call: a UE with neither SMSF nor IP-SM-GW registration has no
-    // real addressing information to return, so this returns a real `404` rather than a `200`
-    // with an empty body -- the real spec's own general-error responses list `404` as valid here
-    // and this project has no fabricated-empty-body convention to fall back on for this operation.
+    // ADR-1106: the SMS router or the IP-SM-GW in its place (sms_way.hpp). `ipSmGwGuidance` and
+    // `mpsMsgIndication` are never set. Nobody has the user: 404 ABSENT_SUBSCRIBER_SM (TS 29.503
+    // 5.3.2.13.2 step 2b).
+    const udm::SmsRouterUse sms_router_use = [&config] {
+        try {
+            return udm::SmsRouterUse(config.at("sms_routing"));
+        } catch (const std::exception& e) {
+            nf_config::fatal(std::string("udm: sms_routing: ") + e.what());
+        }
+    }();
+    sbi_core::http2::Client sms_client({.cert_path = CERTS_DIR "/udm/cert.pem",
+                                        .key_path = CERTS_DIR "/udm/key.pem",
+                                        .ca_path = CERTS_DIR "/ca/ca.crt",
+                                        .verify = {}});
+    const sms_routing::Send sms_send = [&sms_client](const auto& req) {
+        return sms_client.send(req);
+    };
+    sms_routing::Finder sms_finder(sms_send, nrf_base, "UDM", std::chrono::seconds(60));
     server.add_route(
         "POST",
         std::string(kUecmApiRoot) + "/{ueId}/registrations/send-routing-info-sm",
         [&smsf_3gpp_registrations,
          &smsf_non3gpp_registrations,
          &ip_sm_gw_registrations,
+         &sms_router_use,
+         &sms_send,
+         &sms_finder,
          &send_routing_info_sm_counter,
          &resolve_supi](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
@@ -2012,32 +2026,28 @@ int main() {
             }
             const auto& ue_id = *supi;
 
-            sbi_gen::RoutingInfoSmResponse result{};
-            bool found_any = false;
-            if (auto v = smsf_3gpp_registrations.get(ue_id); v.has_value()) {
-                result.smsf3Gpp = v->get<sbi_gen::SmsfRegistration>();
-                found_any = true;
+            const auto way = udm::sms_way(sms_router_use,
+                                          {.smsf_3gpp = smsf_3gpp_registrations.get(ue_id),
+                                           .smsf_non_3gpp = smsf_non3gpp_registrations.get(ue_id),
+                                           .ip_sm_gw = ip_sm_gw_registrations.get(ue_id)},
+                                          req.path_params.at("ueId"),
+                                          ue_id,
+                                          sms_send,
+                                          sms_finder);
+            if (!way) {
+                return way.error() == udm::SmsWayError::Absent
+                           ? sbi_core::http2::problem_response(404,
+                                                               "Not Found",
+                                                               "no node has this user for SMS",
+                                                               "ABSENT_SUBSCRIBER_SM")
+                           : sbi_core::http2::problem_response(
+                                 500,
+                                 "Internal Server Error",
+                                 "the node that takes SMS for this user does not work",
+                                 "SYSTEM_FAILURE");
             }
-            if (auto v = smsf_non3gpp_registrations.get(ue_id); v.has_value()) {
-                result.smsfNon3Gpp = v->get<sbi_gen::SmsfRegistration>();
-                found_any = true;
-            }
-            if (auto v = ip_sm_gw_registrations.get(ue_id); v.has_value()) {
-                sbi_gen::IpSmGwInfo info{};
-                info.ipSmGwRegistration = v->get<sbi_gen::IpSmGwRegistration>();
-                result.ipSmGw = info;
-                found_any = true;
-            }
-            if (!found_any) {
-                return sbi_core::http2::problem_response(
-                    404,
-                    "Not Found",
-                    "No SMS routing information available for ueId " + ue_id,
-                    "CONTEXT_NOT_FOUND");
-            }
-            result.supi = ue_id;
             send_routing_info_sm_counter->Add(1);
-            json j = result;
+            const json j = way->get<sbi_gen::RoutingInfoSmResponse>();
             return sbi_core::http2::Response::json(200, j.dump());
         });
 

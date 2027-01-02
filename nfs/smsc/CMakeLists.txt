@@ -8,7 +8,7 @@ configure_file(src/schema_sql.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/schem
 target_include_directories(smsc_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
     PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(smsc_core PUBLIC sbi_core sbi_generated nf_config sms_core libpqxx::pqxx)
+target_link_libraries(smsc_core PUBLIC sbi_core sbi_generated nf_config sms_core sms_routing libpqxx::pqxx)
 
 add_executable(smsc src/main.cpp)
 target_link_libraries(smsc PRIVATE smsc_core)

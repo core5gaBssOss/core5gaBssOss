@@ -59,6 +59,7 @@
 #include "sbi_core/metrics.hpp"
 #include "sbi_core/multipart.hpp"
 #include "sbi_core/nf_profile.hpp"
+#include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
@@ -182,7 +183,8 @@ smsf::LiIdentities li_identities(const std::string& supi,
 void run_nrf_lifecycle(const std::stop_token& stop,
                        const std::string& smsf_instance_id,
                        const std::string& nrf_base,
-                       const std::string& profile_ipv4) {
+                       const std::string& profile_ipv4,
+                       std::uint16_t port) {
     sbi_core::http2::TlsConfig client_tls{
         .cert_path = CERTS_DIR "/smsf/cert.pem",
         .key_path = CERTS_DIR "/smsf/key.pem",
@@ -214,6 +216,10 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         {"nfStatus", "REGISTERED"},
         {"ipv4Addresses", json::array({profile_ipv4})},
         {"heartBeatTimer", kHeartbeatSeconds},
+        // ADR-1106: the SMS router and the IP-SM-GW find it here.
+        {"nfServices",
+         json::array(
+             {sbi_core::nrf::service_entry("nsmsf-sms", "v2", "2.4.0", profile_ipv4, port)})},
     };
 
     while (!stop.stop_requested()) {
@@ -1074,7 +1080,7 @@ int main() {
         });
 
     // ADR-0757: joined (after a stop request) when main() returns, before the exit handlers run.
-    std::jthread nrf_lifecycle(run_nrf_lifecycle, smsf_instance_id, nrf_base, profile_ipv4);
+    std::jthread nrf_lifecycle(run_nrf_lifecycle, smsf_instance_id, nrf_base, profile_ipv4, port);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

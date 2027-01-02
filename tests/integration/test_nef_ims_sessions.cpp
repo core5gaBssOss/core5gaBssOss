@@ -123,10 +123,10 @@ TEST_F(NefImsSessions, AChangeGoesToTheServerThatHasTheCall) {
     const auto done = sessions.replace("shop-1", "s-1", wanted(draw()));
     ASSERT_EQ(done.status, 200) << done.body;
     ASSERT_EQ(sent.size(), 2U) << "first of the called user, then of the calling one";
-    EXPECT_EQ(std::get<1>(sent[0]), "https://as-bob.test/nimsas-ism/v1/ims-sessions/s-1");
+    EXPECT_EQ(std::get<1>(sent[0]), "https://as-bob.test:443/nimsas-ism/v1/ims-sessions/s-1");
     const auto& [method, url, body] = sent[1];
     EXPECT_EQ(method, "PUT");
-    EXPECT_EQ(url, "https://as-alice.test/nimsas-ism/v1/ims-sessions/s-1");
+    EXPECT_EQ(url, "https://as-alice.test:443/nimsas-ism/v1/ims-sessions/s-1");
     const auto hook = body.at("notifUri").get<std::string>();
     ASSERT_TRUE(hook.starts_with("https://nef.test/nnef-callback/v1/ims-session-notify/"));
     const auto key = hook.substr(hook.rfind('/') + 1);

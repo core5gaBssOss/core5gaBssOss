@@ -27,6 +27,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   Companies outside the network do this through the NEF ([ADR-1101](docs/decisions/ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md)).
 - **A live app inside a call:** a company puts its application into a running call, for one phone or for both, takes it away again, or
   starts a call with it; a new function, the MF, carries the data ([ADR-1104](docs/decisions/ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md), [ADR-1105](docs/decisions/ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md)).
+- **Private SMS routing:** whoever asks the network where a private customer is learns only the address of the SMS router; and a phone that
+  is in the IMS, as with calls over Wi-Fi, gets SMS there ([ADR-1106](docs/decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md)).
 - **One message to all devices of a town:** a company gives a text, an area and a time to the NEF, and the network broadcasts it and
   tells whether it went out ([ADR-1103](docs/decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md)).
 - **A company shows its name and logo when it calls:** it gives its card once, through the NEF, and the called phone gets it with

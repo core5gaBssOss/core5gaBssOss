@@ -1,0 +1,34 @@
+{
+  "port": 7867,
+  "sbi_bind_address": "0.0.0.0",
+  "advertised_ipv4": "127.0.0.1",
+  "metrics_bind_address": "0.0.0.0:9572",
+  "nrf_base_url": "https://127.0.0.1:7777",
+  "advertised_fqdn": "",
+  "managedNFProfile": {
+    "nfInstanceName": "",
+    "allowedNfTypes": [],
+    "allowedNfDomains": [],
+    "allowedPLMNs": [],
+    "allowedNSSAIs": [],
+    "nfSetIdList": [],
+    "servingScope": []
+  },
+  "told_parameters": {
+    "chf_base_url": "https://127.0.0.1:7784",
+    "rules": []
+  },
+  "oauth2_required": true,
+  "max_sms_waiting": 500,
+  "smsf_answer_seconds": 50,
+  "max_routes": 100000,
+  "route_seconds": 300,
+  "charging": {
+    "enabled": true,
+    "chf_base_url": "https://127.0.0.1:7784",
+    "rating_group": 36,
+    "spool_dir": ""
+  },
+  "max_tps": 0,
+  "tps_burst": 0
+}

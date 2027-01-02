@@ -1,0 +1,9 @@
+apiVersion: v2
+name: ipsmgw
+description: >
+  IP-SM-GW -- brings an SMS to a phone in the IMS, Nipsmgw_SMService (TS 29.577, TS 23.540 5.1.4,
+  ADR-1106). Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml
+  (ADR-0513). Set configOverrides.sip_trusted_networks. Its users are held in memory.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
