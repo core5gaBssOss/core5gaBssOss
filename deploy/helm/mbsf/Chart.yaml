@@ -1,0 +1,9 @@
+apiVersion: v2
+name: mbsf
+description: >
+  MBSTF -- TS 29.581 Nmbsf_MBSDistributionSession, files and streams of broadcasts (ADR-1098).
+  Lab-grade Helm chart, config and certificates as deploy/helm/ausf/Chart.yaml (ADR-0513). Its
+  sessions are in Valkey, which the chart does not provision.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

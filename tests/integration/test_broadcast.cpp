@@ -234,6 +234,15 @@ protected:
             done.status = 204;
             return done;
         });
+        listener_.add_route("POST", "/planned", [this](const http2::Request& req) { // of the MBSF
+            const std::lock_guard lock(mutex_);
+            for (const auto& one : json::parse(req.body).at("eventNotifs")) {
+                news_.push_back(one.at("statusEvent"));
+            }
+            http2::Response done;
+            done.status = 204;
+            return done;
+        });
         // A CHF that grants 300 octets at a time, as long as there is credit.
         const std::string charging = "/nchf-convergedcharging/v3/chargingdata";
         for (const std::string what : {"", "/update", "/release"}) {
@@ -274,6 +283,7 @@ protected:
         thread_ = std::thread([this] { ioc_.run(); });
     }
     ~Broadcast() override {
+        mbsf_.reset();
         mbstf_.reset();
         mbsmf_.reset();
         upf_.reset();
@@ -289,7 +299,7 @@ protected:
         try {
             sw::redis::Redis redis(valkey_);
             std::vector<std::string> old;
-            for (const char* pattern : {"*mbsmf-air*", "*amf-air*", "*mbstf-air*"}) {
+            for (const char* pattern : {"*mbsmf-air*", "*amf-air*", "*mbstf-air*", "*mbsf-air*"}) {
                 long long cursor = 0;
                 do {
                     cursor = redis.scan(cursor, pattern, 1000, std::back_inserter(old));
@@ -328,6 +338,7 @@ protected:
         ::unsetenv("AMF_CONFIG_FILE");
         ::unsetenv("MBSMF_CONFIG_FILE");
         ::unsetenv("MBSTF_CONFIG_FILE");
+        ::unsetenv("MBSF_CONFIG_FILE");
     }
     void start_amf() {
         amf_.emplace(AMF_PATH);
@@ -437,7 +448,7 @@ protected:
     http2::Server listener_;
     std::thread thread_;
     std::vector<std::unique_ptr<Station>> stations_;
-    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_;
+    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_, mbsf_;
 };
 
 TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
@@ -604,6 +615,104 @@ TEST_F(Broadcast, AFileGoesToEachStation) {
     EXPECT_EQ(tables, (std::set<std::uint32_t>{0x100, 0x200}));
     EXPECT_EQ(send("DELETE", made.location).status, 204);
     EXPECT_EQ(send("DELETE", at).status, 204);
+}
+
+// ADR-1099: a provider plans a broadcast at the MBSF and pushes its file; the MBSF does the rest.
+TEST_F(Broadcast, AProviderPlansIt) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    start_upf();
+    give_credit(100);
+    for (const auto& [nf, variable] :
+         {std::pair{"mbstf", "MBSTF_CONFIG_FILE"}, std::pair{"mbsf", "MBSF_CONFIG_FILE"}}) {
+        settings(nf,
+                 variable,
+                 {{"state_name", std::string(nf) + "-air"},
+                  {"redis_url", valkey_},
+                  {"notification_retry_ms", 200}});
+    }
+    mbstf_.emplace(MBSTF_PATH);
+    mbsf_.emplace(MBSF_PATH);
+    nf_test::wait_tcp_listening(7864);
+    ASSERT_TRUE(nf_test::wait_registered("MBSTF", "nmbstf-distsession"));
+    ASSERT_TRUE(nf_test::wait_registered("MBSF", "nmbsf-mbs-us"));
+    const std::string mbsf = "https://127.0.0.1:7864";
+    const auto planned =
+        send("POST",
+             mbsf + "/nmbsf-mbs-us/v1/mbs-user-services",
+             {{"extServiceIds", {"https://tv.example/news"}},
+              {"servType", "BROADCAST"},
+              {"servClass", "urn:oma:bcast:oma_bsc:st:1.0"},
+              {"servAnnModes", {"PASSED_BACK"}},
+              {"servNameDescs", json::array({{{"servName", "News"}, {"language", "eng"}}})}});
+    ASSERT_EQ(planned.status, 201) << planned.body;
+    const auto sessions = mbsf + "/nmbsf-mbs-ud-ingest/v1/sessions";
+    json ingest{{"mbsUserServId", planned.location.substr(planned.location.rfind('/') + 1)},
+                {"mbsDisSessInfos",
+                 {{"text",
+                   {{"distrMethod", "OBJECT"},
+                    {"maxContBitRate", "300 Kbps"},
+                    {"tgtServAreas", area({"000001", "000002"})},
+                    {"objDistrInfo",
+                     {{"operatingMode", "SINGLE"},
+                      {"objAcqMethod", "PUSH"},
+                      {"objAcqIds", {"news.txt"}}}}}}}}};
+    auto too_much = ingest;
+    too_much["mbsDisSessInfos"]["text"]["maxContBitRate"] = "900 Mbps";
+    const auto no = send("POST", sessions, too_much);
+    EXPECT_EQ(no.status, 403) << no.body;
+    EXPECT_EQ(no.body.at("causes").at("text").at("cause"), "MBS_SERVICE_INFO_NOT_AUTHORIZED");
+
+    const auto made = send("POST", sessions, ingest);
+    ASSERT_EQ(made.status, 201) << made.body;
+    const auto& part = made.body.at("mbsDisSessInfos").at("text");
+    EXPECT_EQ(part.at("mbsDistSessState"), "ACTIVE");
+    const auto subscribed = send(
+        "POST",
+        mbsf + "/nmbsf-mbs-ud-ingest/v1/status-subscriptions",
+        {{"mbsIngSessionId", made.location.substr(made.location.rfind('/') + 1)},
+         {"eventSubscs", json::array({{{"statusEvent", "DIST_SESS_STARTED"}}})},
+         {"notifUri", "https://127.0.0.1:" + std::to_string(listener_.local_port()) + "/planned"}});
+    ASSERT_EQ(subscribed.status, 201) << subscribed.body;
+
+    http2::ClientRequest put;
+    put.method = "PUT";
+    put.url = part.at("objDistrInfo").at("objIngUri").get<std::string>() + "news.txt";
+    put.headers.emplace("content-type", "text/plain");
+    put.body = "the news of today";
+    // The base stations take the broadcast a moment after the answer, and a file goes out once.
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] { return !stations_[0]->heard().empty() && !stations_[1]->heard().empty(); }, 10s));
+    std::this_thread::sleep_for(1s);
+    const auto taken = client_.send(put);
+    ASSERT_TRUE(taken.has_value());
+    EXPECT_EQ(taken->status, 204);
+    std::set<std::uint32_t> files;
+    for (int packets = 0; packets < 100 && files.size() < 2; ++packets) {
+        const auto [teid, data] = air.next();
+        if (data.ends_with("the news of today")) {
+            files.insert(teid);
+        }
+    }
+    EXPECT_EQ(files, (std::set<std::uint32_t>{0x100, 0x200}));
+    EXPECT_TRUE(told({"DIST_SESS_STARTED"}));
+
+    const auto changed = send("PUT", made.location, made.body);
+    ASSERT_EQ(changed.status, 200) << changed.body;
+    http2::ClientRequest get; // what the phones need to hear it
+    get.method = "GET";
+    get.url = changed.body.at("mbsUserServiceAnmt")
+                  .at("distributionSessionDescriptions")
+                  .at(0)
+                  .at("sessionDescriptionLocator");
+    const auto sdp = client_.send(get);
+    ASSERT_TRUE(sdp.has_value());
+    EXPECT_NE(sdp->body.find("a=mbs-servicetype:broadcast "), std::string::npos) << sdp->body;
+
+    EXPECT_EQ(send("DELETE", made.location).status, 204);
+    EXPECT_EQ(send("GET", made.location).status, 404);
+    EXPECT_TRUE(is_released()) << "the MB-SMF ended its session too";
 }
 
 // ADR-1097: TS 32.279 5.2.2.2.

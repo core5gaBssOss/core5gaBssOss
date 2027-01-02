@@ -1,0 +1,50 @@
+{
+ "port": 7864,
+ "sbi_bind_address": "0.0.0.0",
+ "advertised_ipv4": "127.0.0.1",
+ "metrics_bind_address": "0.0.0.0:9570",
+ "nrf_base_url": "https://127.0.0.1:7777",
+ "advertised_fqdn": "",
+ "managedNFProfile": {
+  "nfInstanceName": "",
+  "allowedNfTypes": [],
+  "allowedNfDomains": [],
+  "allowedPLMNs": [],
+  "allowedNSSAIs": [],
+  "nfSetIdList": [],
+  "servingScope": []
+ },
+ "told_parameters": {
+  "chf_base_url": "https://127.0.0.1:7784",
+  "rules": []
+ },
+ "oauth2_required": true,
+ "redis_url": "tcp://127.0.0.1:6379",
+ "redis_mode": "single",
+ "redis_pool_size": 4,
+ "state_name": "mbsf",
+ "first_group_address": "232.1.0.1",
+ "group_addresses": 1000,
+ "group_port": 5005,
+ "source_address": "auto",
+ "establish_before_seconds": 60,
+ "retry_seconds": 30,
+ "broadcast_charging": {
+  "enabled": false,
+  "chf_base_url": "https://127.0.0.1:7784",
+  "mode": "PEC",
+  "no_answer": "reject",
+  "rating_group": 32,
+  "timeout_ms": 3000,
+  "retry_interval_ms": 2000,
+  "workers": 2,
+  "max_queued": 10000
+ },
+ "max_sessions": 100,
+ "max_distributions_per_session": 20,
+ "max_subscriptions": 1000,
+ "max_waiting_notifications": 100,
+ "notification_retry_ms": 5000,
+ "max_tps": 0,
+ "tps_burst": 0
+}

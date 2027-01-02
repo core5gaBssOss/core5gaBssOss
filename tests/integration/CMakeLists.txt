@@ -680,7 +680,7 @@ gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 add_executable(broadcast_tests test_broadcast.cpp ngap_test_gnb.cpp)
 target_link_libraries(broadcast_tests PRIVATE
     mbsmf_core sbi_generated ngap_core ngap_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(broadcast_tests nrf amf mbsmf upf mbstf)
+add_dependencies(broadcast_tests nrf amf mbsmf upf mbstf mbsf)
 target_compile_definitions(broadcast_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
@@ -688,8 +688,14 @@ target_compile_definitions(broadcast_tests PRIVATE
     AMF_PATH="$<TARGET_FILE:amf>"
     UPF_PATH="$<TARGET_FILE:upf>"
     MBSMF_PATH="$<TARGET_FILE:mbsmf>"
-    MBSTF_PATH="$<TARGET_FILE:mbstf>")
+    MBSTF_PATH="$<TARGET_FILE:mbstf>"
+    MBSF_PATH="$<TARGET_FILE:mbsf>")
 gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
+
+# ADR-1099: the MBSF with a clock and other functions of the test.
+add_executable(mbsf_tests test_mbsf.cpp)
+target_link_libraries(mbsf_tests PRIVATE mbsf_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(mbsf_tests PROPERTIES TIMEOUT 120)
 
 # ADR-1098: the MBSTF, its packets read by a receiver of the test, and with the real nrf.
 add_executable(mbstf_tests test_mbstf_distribution.cpp test_mbstf.cpp)

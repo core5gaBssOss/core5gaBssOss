@@ -10212,5 +10212,195 @@
     "title": "Most sessions at one time"
    }
   }
+ },
+ "mbsf": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the planned broadcasts"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"mbsf\""
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions to news of sessions"
+   }
+  },
+  "max_waiting_notifications": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most news that wait for one subscriber"
+   }
+  },
+  "notification_retry_ms": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time until a notification is sent again, in milliseconds"
+   }
+  },
+  "first_group_address": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(22[4-9]|23[0-9])(\\.[0-9]{1,3}){3}$",
+    "title": "First multicast address for broadcasts that do not bring one"
+   }
+  },
+  "group_addresses": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65536,
+    "title": "How many addresses from there; each broadcast needs one"
+   }
+  },
+  "group_port": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "UDP port in the packets of a broadcast"
+   }
+  },
+  "source_address": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(auto|[0-9]{1,3}(\\.[0-9]{1,3}){3})$",
+    "title": "IPv4 address of the sender in those packets; auto: the address of this function"
+   }
+  },
+  "establish_before_seconds": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 3600,
+    "title": "How many seconds before its start a broadcast gets what it needs"
+   }
+  },
+  "retry_seconds": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "After how many seconds a broadcast that could not start is tried again"
+   }
+  },
+  "max_sessions": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most planned broadcasts, and most services"
+   }
+  },
+  "max_distributions_per_session": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most parts in one broadcast, each with its files or stream"
+   }
+  },
+  "broadcast_charging": {
+   "source": "nfs/mbsf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge the provider for each broadcast that goes on the air (TS 32.254)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge broadcasts"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF",
+      "pattern": "^https?://"
+     },
+     "mode": {
+      "type": "string",
+      "title": "PEC: broadcast, then report. IEC: broadcast only what the CHF grants",
+      "enum": [
+       "PEC",
+       "IEC"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "With IEC, when the CHF gives no answer",
+      "enum": [
+       "reject",
+       "allow"
+      ]
+     },
+     "rating_group": {
+      "type": "integer",
+      "title": "Rating group of one broadcast; 0: recorded without a price",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Wait for the CHF's answer, ms",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again, ms, doubled each time",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Events sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most events that wait for the CHF",
+      "minimum": 1
+     }
+    }
+   }
+  }
  }
 }

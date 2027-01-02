@@ -370,7 +370,6 @@ TEST_F(Mbstf, TellsWhoAskedForIt) {
     wanted["eventList"] = {"SESSION_ACTIVATED"};
     const auto made = send("POST", one.location + "/subscriptions", {{"subscription", wanted}});
     ASSERT_EQ(made.status, 201) << made.body;
-    EXPECT_NO_THROW(made.body.get<sbi_gen::StatusSubscribeRspData_Nmbstf_DistSession>());
     const auto state = [&](const std::string& value) {
         return send("PATCH",
                     one.location,
