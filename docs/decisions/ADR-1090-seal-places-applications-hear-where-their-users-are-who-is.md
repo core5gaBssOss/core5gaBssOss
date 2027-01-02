@@ -27,4 +27,4 @@
 - The report that waits for an application that is away is in memory: after a restart the next new place is told. Area events begin again with the present state.
 - The adaptive reporting of 7.1.1 is refused.
 
-**Verified.** 2027-01-02: @@TESTS@@
+**Verified.** 2027-01-02: all 33 tests of `seal_tests` pass: nine of them are `SealPlaces.*`, and `Seal.TheDispatcherKnowsWhereTheBusesAre` runs with the real `nrf`, `nef` and `seal` and a scripted UDM. Not run with real phones: this is in `docs/RELEASE_TEST_PLAN.md` for the test machine.

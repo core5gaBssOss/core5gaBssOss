@@ -53,6 +53,17 @@ inline json services_setting(const std::string& company, const std::string& city
          {"servers", {city}},
          {"users", {{{"val_user_id", "ann"}, {"profile", "inspector"}}, {{"val_user_id", "bo"}}}}}};
 }
+
+// The same with the phones of two users: ann (the bus 1) and the bus 2.
+inline const std::string kAnn = "msisdn-9997000001";
+inline const std::string kBus = "msisdn-9997000002";
+inline json services_with_phones(const std::string& company, const std::string& city) {
+    auto out = services_setting(company, city);
+    out[0]["users"][0]["gpsi"] = kAnn;
+    out[0]["users"][1]["gpsi"] = kBus;
+    return out;
+}
+
 inline json group(const std::string& id, json more = json::object()) {
     json out{{"valGroupId", id}, {"valGrpConf", "channel 4"}};
     out.update(more);

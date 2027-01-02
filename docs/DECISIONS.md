@@ -983,6 +983,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1088](decisions/ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md) Groups and profiles of vertical applications: the SEAL server
 - [1089](decisions/ADR-1089-seal-events-applications-hear-of-groups-and-profiles-and.md) SEAL events: applications hear of groups and profiles, and nothing is lost while either side is away
 - [1090](decisions/ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md) SEAL places: applications hear where their users are, who is near and where they were
+- [1091](decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md) SEAL network resources: quality and night data for a whole group
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

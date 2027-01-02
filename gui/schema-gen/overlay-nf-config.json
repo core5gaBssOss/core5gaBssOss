@@ -7781,6 +7781,34 @@
      }
     }
    }
+  },
+  "background_costs": {
+   "source": "nfs/seal/src/background.cpp",
+   "schema": {
+    "type": "array",
+    "title": "What a rating group of background data costs, to choose the cheapest offer",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "rating_group",
+      "cost"
+     ],
+     "properties": {
+      "rating_group": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 4294967295,
+       "title": "Rating group of the offer"
+      },
+      "cost": {
+       "type": "integer",
+       "minimum": 0,
+       "title": "Cost, in the unit agreed with the application"
+      }
+     }
+    }
+   }
   }
  },
  "uae": {

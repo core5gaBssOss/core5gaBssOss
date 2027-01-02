@@ -51,6 +51,7 @@
 #include "TS29549_SS_GroupManagement.hpp"
 #include "TS29549_SS_UserProfileRetrieval.hpp"
 #include "answers.hpp"
+#include "background.hpp"
 #include "capif_aef/exposer.hpp"
 #include "events.hpp"
 #include "exposure_charging/exposure_charging.hpp"
@@ -161,6 +162,11 @@ int main() {
         spdlog::critical("seal: the setting qualities cannot be used: {}", qualities.error());
         return 1;
     }
+    const auto costs = seal::parse_costs(nf_config::require<json>(config, "background_costs"));
+    if (!costs.has_value()) {
+        spdlog::critical("seal: the setting background_costs cannot be used: {}", costs.error());
+        return 1;
+    }
     if (!cells.has_value()) {
         spdlog::critical("seal: the setting cells cannot be used: {}", cells.error());
         return 1;
@@ -264,8 +270,13 @@ int main() {
     std::optional<seal::PlaceHistory> history;
     std::optional<seal::Events> events;
     std::optional<seal::PlaceService> follower;
-    std::unique_ptr<seal::NefQuality> orders; // quality of connections, when there is a NEF
-    std::optional<seal::NetworkQuality> quality;
+    // When there is a NEF.
+    std::unique_ptr<seal::NefQuality> quality_orders;
+    std::optional<seal::UserQuality> quality_kind;
+    std::optional<seal::Standing> quality;
+    std::unique_ptr<seal::NefBackground> background_orders;
+    std::optional<seal::BackgroundData> background_kind;
+    std::optional<seal::Standing> background;
     try {
         areas.emplace(*state.map("areas"),
                       nf_config::require<std::size_t>(config, "max_service_areas"),
@@ -306,32 +317,32 @@ int main() {
                 *events,
                 *reports,
                 *history);
-            orders = std::make_unique<seal::NefQuality>(
-                seal::NefClient::Settings{.nef_base = nf_config::require<std::string>(
-                                              config, "nef_base_url", "SEAL_NEF_BASE_URL"),
-                                          .af_id =
-                                              nf_config::require<std::string>(config, "nef_af_id"),
-                                          .nrf_base = nrf_base,
-                                          .instance_id = instance_id},
-                self_base + kQosCallback,
-                seal_tls());
-            quality.emplace(
-                *state.map("quality"),
-                seal::NetworkQuality::Settings{.most = most_subscriptions,
-                                               .longest = mailbox.longest},
-                [&val_services] { return val_services.now(); },
-                *groups,
-                *qualities,
-                *orders);
+            const seal::NefClient::Settings nef{
+                .nef_base =
+                    nf_config::require<std::string>(config, "nef_base_url", "SEAL_NEF_BASE_URL"),
+                .af_id = nf_config::require<std::string>(config, "nef_af_id"),
+                .nrf_base = nrf_base,
+                .instance_id = instance_id};
+            const seal::Standing::Settings standing{.most = most_subscriptions};
+            const auto now = [&val_services] { return val_services.now(); };
+            quality_orders =
+                std::make_unique<seal::NefQuality>(nef, self_base + kQosCallback, seal_tls());
+            quality_kind.emplace(*qualities, mailbox.longest, *quality_orders);
+            quality.emplace(*state.map("quality"), standing, now, *groups, *quality_kind);
+            background_orders = std::make_unique<seal::NefBackground>(nef, seal_tls());
+            background_kind.emplace(*costs, *background_orders);
+            background.emplace(*state.map("background"), standing, now, *groups, *background_kind);
         }
     } catch (const std::exception& e) {
         spdlog::critical("seal: its state cannot be read: {}", e.what());
         return 1;
     }
-    groups->tell([&events, &quality](const auto& services, const json& before, const json& after) {
+    groups->tell([&events, &quality, &background](
+                     const auto& services, const json& before, const json& after) {
         events->group(services, before, after);
         if (quality.has_value()) {
             quality->look_soon();
+            background->look_soon();
         }
     });
 
@@ -372,16 +383,18 @@ int main() {
     if (const auto tps_limit = sbi_core::read_tps_limit(config); tps_limit.enabled()) {
         server.set_tps_limit(tps_limit.sustained_tps, tps_limit.burst);
     }
-    const auto route =
-        [&](const char* method, const std::string& path, const char* operation, auto handler) {
-            server.add_route(
-                method, path, [&, operation, handler = std::move(handler)](const Request& req) {
-                    auto resp = handler(req);
-                    requests_total->Add(
-                        1, {{"operation", operation}, {"result", std::to_string(resp.status)}});
-                    return resp;
-                });
-        };
+    const auto route = [&](const char* method,
+                           const std::string& path,
+                           const std::string& operation,
+                           auto handler) {
+        server.add_route(
+            method, path, [&, operation, handler = std::move(handler)](const Request& req) {
+                auto resp = handler(req);
+                requests_total->Add(
+                    1, {{"operation", operation}, {"result", std::to_string(resp.status)}});
+                return resp;
+            });
+    };
 
     // --- SS_GroupManagement, TS 29.549 5.3.1 and 7.2.1 ---
     const auto shown = [&](json document, const std::string& id) {
@@ -586,7 +599,7 @@ int main() {
                             .history = *history,
                             .follower = follower.has_value() ? &*follower : nullptr});
     if (quality.has_value()) {
-        seal::add_resource_routes(route, self_base, *quality);
+        seal::add_resource_routes(route, self_base, *quality, *background);
     }
     // UserPlaneNotificationData of the NEF. SS_NetworkResourceAdaptation has no event for it: its
     // NrmEvent is the delivery mode only.
@@ -667,6 +680,7 @@ int main() {
             look();
             if (quality.has_value()) {
                 quality->look_soon();
+                background->look_soon();
             }
             spdlog::info("seal: the services and their users are new");
         });

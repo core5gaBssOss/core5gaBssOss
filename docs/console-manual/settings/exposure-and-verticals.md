@@ -327,7 +327,7 @@ Network exposure. 45 settings.
 
 ## SEAL
 
-Vertical applications. 31 settings.
+Vertical applications. 32 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -357,6 +357,7 @@ Vertical applications. 31 settings.
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7861` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `background_costs` | What a rating group of background data costs, to choose the cheapest offer | its own entry in the menu | list | `[]` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `cells` | Where the cells are: the coordinates of a phone in one | its own entry in the menu | list | `[]` |
 | `qualities` | Qualities that an application server can order by name | its own entry in the menu | list | `[]` |

@@ -34,6 +34,7 @@
   "seal_servers": [],
   "cells": [],
   "qualities": [],
+  "background_costs": [],
   "nef_base_url": "https://nef:7790",
   "nef_af_id": "seal",
   "external_group_domain": "5gc.mnc070.mcc999.3gppnetwork.org",

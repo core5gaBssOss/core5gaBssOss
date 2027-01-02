@@ -24,8 +24,11 @@ public:
               std::string thing,
               const sbi_core::http2::TlsConfig& tls);
 
-    // A new resource of the collection `name` of this application function; its URI.
-    tl::expected<std::string, Refusal> create(const std::string& name, const nlohmann::json& body);
+    // A new resource of the collection `name` of this application function; its URI, and in
+    // `answer` what the NEF made of it.
+    tl::expected<std::string, Refusal>
+    create(const std::string& name, const nlohmann::json& body, nlohmann::json* answer = nullptr);
+    bool remove(const std::string& uri); // true: it is gone
     // 403 and 404 are those of the NEF, and everything else that is no success is 503.
     tl::expected<sbi_core::http2::ClientResponse, Refusal>
     send(const std::string& method, const std::string& url, const nlohmann::json& body);

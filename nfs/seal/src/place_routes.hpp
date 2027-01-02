@@ -20,7 +20,7 @@ constexpr const char* kHistory = "/ss-lhie/v1/reports";
 
 using Route = std::function<void(const char* method,
                                  const std::string& path,
-                                 const char* operation,
+                                 const std::string& operation,
                                  sbi_core::http2::Handler handler)>;
 
 struct PlaceParts {

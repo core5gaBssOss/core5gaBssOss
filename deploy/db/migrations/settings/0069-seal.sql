@@ -32,6 +32,7 @@ CREATE TABLE seal.setting (
     seal_servers_set boolean NOT NULL DEFAULT false,
     cells_set boolean NOT NULL DEFAULT false,
     qualities_set boolean NOT NULL DEFAULT false,
+    background_costs_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,
     nef_af_id text NOT NULL,
     external_group_domain text NOT NULL,
@@ -189,6 +190,14 @@ CREATE TABLE seal.qualities (
     dnn text,
     sst bigint,
     sd text,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE seal.background_costs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES seal.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    rating_group bigint NOT NULL,
+    cost bigint NOT NULL,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE seal.exposure_charging (

@@ -56,7 +56,13 @@ NefClient::send(const std::string& method, const std::string& url, const json& b
     return tl::make_unexpected(no_network);
 }
 
-tl::expected<std::string, Refusal> NefClient::create(const std::string& name, const json& body) {
+bool NefClient::remove(const std::string& uri) {
+    const auto removed = send("DELETE", uri, json());
+    return removed.has_value() || removed.error().status == 404;
+}
+
+tl::expected<std::string, Refusal>
+NefClient::create(const std::string& name, const json& body, json* answer) {
     const auto made = send("POST", mine_ + name, body);
     if (!made.has_value()) {
         return tl::make_unexpected(made.error());
@@ -65,6 +71,12 @@ tl::expected<std::string, Refusal> NefClient::create(const std::string& name, co
     if (at == made->headers.end()) {
         return tl::make_unexpected(
             Refusal{.status = 503, .why = "the network named no " + thing_, .where = ""});
+    }
+    if (answer != nullptr) {
+        *answer = json::parse(made->body, nullptr, false);
+        if (!answer->is_object()) {
+            *answer = json::object();
+        }
     }
     return at->second.starts_with("/") ? base_ + at->second : at->second;
 }

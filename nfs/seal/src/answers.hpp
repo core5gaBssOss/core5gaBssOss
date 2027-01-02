@@ -19,7 +19,8 @@ std::string query(const sbi_core::http2::Request& req, const char* name);
 std::set<std::string> query_all(const sbi_core::http2::Request& req, const char* name);
 
 inline constexpr const char* kMergePatch = "application/merge-patch+json";
+bool has_type(const sbi_core::http2::Request& req, const std::string& type);
 bool is_merge_patch(const sbi_core::http2::Request& req);
-sbi_core::http2::Response wrong_patch_type();
+sbi_core::http2::Response wrong_patch_type(const std::string& needed = kMergePatch);
 
 } // namespace seal

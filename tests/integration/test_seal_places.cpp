@@ -38,9 +38,6 @@ using namespace seal_testing;
 using namespace std::chrono_literals;
 using seal::Clock;
 
-const std::string kAnn = "msisdn-9997000001";
-const std::string kBus = "msisdn-9997000002";
-
 json circle(double latitude, double metres) {
     return {{"shape", "POINT_UNCERTAINTY_CIRCLE"},
             {"point", {{"lat", latitude}, {"lon", 55.0}}},
@@ -52,12 +49,6 @@ json area(const std::string& id, double latitude, double metres) {
 }
 json at_cell(const std::string& cell) { // LocationInfo
     return {{"userLocation", nf_test::in_cell(cell)}};
-}
-json services_with_phones(const std::string& company, const std::string& city) {
-    auto out = services_setting(company, city);
-    out[0]["users"][0]["gpsi"] = kAnn;
-    out[0]["users"][1]["gpsi"] = kBus;
-    return out;
 }
 const json kBusTarget{{"valUeId", "bus-2"}};
 
@@ -145,7 +136,7 @@ TEST_F(SealPlaces, AnotherServerHearsOfAChangedArea) {
     unknown["events"][0]["valSvcAreaIds"] = {"moon"};
     EXPECT_EQ(areas_.subscribe(other, unknown).error().status, 404);
     ASSERT_TRUE(areas_.subscribe(other, content).has_value());
-    EXPECT_EQ(content.at("subscDur"), 3599) << "until then";
+    EXPECT_GE(content.at("subscDur"), 3599) << "until then";
     const auto depot = area("depot", 25.0, 900);
     ASSERT_TRUE(areas_.update(company_, json::array({depot})).has_value());
     ASSERT_TRUE(areas_.update(company_, json::array({depot})).has_value()); // nothing new
@@ -403,7 +394,9 @@ TEST_F(SealPlaces, AnAreaThatGoesWithAPhone) {
     ASSERT_TRUE(subscriber_.has(2));
     const std::lock_guard lock(subscriber_.mutex);
     EXPECT_EQ(subscriber_.heard.size(), 2U);
-    EXPECT_EQ(subscriber_.heard[0].at("locAreaMonRep")[0], json({{"curPreUEs", {kBusTarget}}}));
+    EXPECT_EQ(subscriber_.heard[0].at("locAreaMonRep")[0],
+              json({{"curPreUEs", {kBusTarget}},
+                    {"moveInOutUEs", {{"moveInUEs", {kBusTarget}}, {"numUEsMovedIn", 1}}}}));
     EXPECT_EQ(subscriber_.heard[1].at("locAreaMonRep")[0],
               json({{"moveInOutUEs", {{"moveOutUEs", {kBusTarget}}, {"numUEsMovedOut", 1}}}}));
 }

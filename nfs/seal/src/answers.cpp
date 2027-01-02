@@ -50,14 +50,17 @@ std::set<std::string> query_all(const Request& req, const char* name) {
     return out;
 }
 
-bool is_merge_patch(const Request& req) {
-    const auto type = req.headers.find("content-type");
-    return type != req.headers.end() && type->second.starts_with(kMergePatch);
+bool has_type(const Request& req, const std::string& type) {
+    const auto sent = req.headers.find("content-type");
+    return sent != req.headers.end() && sent->second.starts_with(type);
 }
-Response wrong_patch_type() {
-    auto resp = problem_response(
-        415, "Unsupported Media Type", std::string("PATCH needs ") + kMergePatch, std::nullopt);
-    resp.headers.emplace("accept-patch", kMergePatch);
+bool is_merge_patch(const Request& req) {
+    return has_type(req, kMergePatch);
+}
+Response wrong_patch_type(const std::string& needed) {
+    auto resp =
+        problem_response(415, "Unsupported Media Type", "PATCH needs " + needed, std::nullopt);
+    resp.headers.emplace("accept-patch", needed);
     return resp;
 }
 

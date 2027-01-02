@@ -540,6 +540,32 @@
       },
       "x-parsed-by": "nfs/seal/src/quality.cpp"
     },
+    "background_costs": {
+      "type": "array",
+      "title": "What a rating group of background data costs, to choose the cheapest offer",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rating_group",
+          "cost"
+        ],
+        "properties": {
+          "rating_group": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "title": "Rating group of the offer"
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Cost, in the unit agreed with the application"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/seal/src/background.cpp"
+    },
     "nef_base_url": {
       "type": "string",
       "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
@@ -780,6 +806,7 @@
   },
   "required": [
     "advertised_ipv4",
+    "background_costs",
     "cells",
     "exposure_charging",
     "external_group_domain",
