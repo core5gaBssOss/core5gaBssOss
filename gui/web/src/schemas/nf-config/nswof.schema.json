@@ -295,8 +295,7 @@
     "swa_port",
     "swa_tls",
     "timeout_ms",
-    "watchdog_seconds",
-    "wlan_peers"
+    "watchdog_seconds"
   ],
   "x-config-file": "config/nswof.json",
   "x-source": [

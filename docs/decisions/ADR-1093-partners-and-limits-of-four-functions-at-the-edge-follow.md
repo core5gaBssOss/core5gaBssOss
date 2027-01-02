@@ -22,9 +22,9 @@ A value that cannot be used is refused, the program says so on the console, and 
 
 **Limits.**
 
-- `max_content_octets` above the value at the start needs a restart, because the listener for phones was opened with that size. The console says so.
+- `max_content_octets` above the value at the start needs a restart, because the listener for phones was opened with that size. The console says so. Until then the other limits of the MMSC wait with it, because they are taken together.
 - What a phone got stays valid for its time: a ProSe code of an application that was taken out, a Wi-Fi session.
 - The charging settings of the MMSC and the DDNMF still need a restart.
 - Still without any live setting: the IMS gateway, N3IWF, TNGF, LI MDF and MDF3, the MCP server, the console's own server, and the measurement simulator.
 
-**Verified.** 2027-01-02: @@TESTS@@
+**Verified.** 2027-01-02: `scripts/test/node-config-cluster.py`, 113 of 113: each of the four programs takes a good change while it runs, and refuses a wrong one. `nswof_tests` (12), `icscf_proxy_tests` (21), `ddnmf_tests` (15) and `mmsc_tests` (13) pass. Not tried: a change while logins, calls or messages are under way on the test machine.
