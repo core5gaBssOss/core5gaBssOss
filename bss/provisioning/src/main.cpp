@@ -40,7 +40,15 @@ using nlohmann::json;
 
 namespace {
 
-sbi_core::http2::Response order_answer(const provisioning::ProvisionResult& result, int done) {
+template <typename Order> sbi_core::http2::Response order_answer(const Order& order, int done) {
+    provisioning::ProvisionResult result;
+    try {
+        result = order();
+    } catch (const provisioning::Unavailable& e) { // before anything was done
+        spdlog::warn("provisioning: {}", e.what());
+        result.status = "unavailable";
+        result.error = "another service does not answer now; send the same order again";
+    }
     const auto why = result.error.value_or("");
     if (result.status == "rejected") {
         return provisioning::order_api::order_rejected(why);
@@ -81,8 +89,6 @@ int main() {
         config, "metrics_bind_address", "PROVISIONING_METRICS_BIND_ADDRESS");
     const auto orchestration_url = nf_config::require<std::string>(
         config, "orchestration_database_url", "PROVISIONING_ORCHESTRATION_DATABASE_URL");
-    const auto charging_url = nf_config::require<std::string>(
-        config, "charging_database_url", "PROVISIONING_CHARGING_DATABASE_URL");
     const auto db_pool_size = static_cast<std::size_t>(
         nf_config::require<int>(config, "db_pool_size", "PROVISIONING_DB_POOL_SIZE"));
 
@@ -109,8 +115,21 @@ int main() {
         nf_config::require<std::string>(
             config, "product_catalog_base_url", "PROVISIONING_PRODUCT_CATALOG_BASE_URL"),
         std::chrono::seconds(nf_config::require<int>(config, "product_catalog_keep_seconds")));
-    provisioning::ProvisioningStore store(
-        orchestration_url, charging_url, db_pool_size, udr, catalog);
+    // ADR-1084: customers and balances belong to others too.
+    sbi_core::http2::Client owner_client({.cert_path = CERTS_DIR "/provisioning/cert.pem",
+                                          .key_path = CERTS_DIR "/provisioning/key.pem",
+                                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                                          .verify = {}});
+    const auto ask_owner = [&owner_client](const auto& req) { return owner_client.send(req); };
+    const auto balances_url = nf_config::require<std::string>(
+        config, "balance_management_base_url", "PROVISIONING_BALANCE_MANAGEMENT_BASE_URL");
+    provisioning::Owners owners(
+        ask_owner,
+        nf_config::require<std::string>(config,
+                                        "subscriber_management_base_url",
+                                        "PROVISIONING_SUBSCRIBER_MANAGEMENT_BASE_URL"),
+        balances_url);
+    provisioning::ProvisioningStore store(orchestration_url, db_pool_size, udr, catalog, owners);
     // ADR-0569: TMF640 Services live in the same orchestration DB, on their own pool.
     provisioning::tmf640::ServiceStore service_store(orchestration_url, db_pool_size);
     // ADR-0936: network slices are Services too; realised by the network slice manager.
@@ -131,7 +150,7 @@ int main() {
     } catch (const std::exception& e) {
         nf_config::fatal("provisioning: " + std::string(e.what()));
     }
-    spdlog::info("provisioning: connected to orchestration + charging PostgreSQL");
+    spdlog::info("provisioning: connected to PostgreSQL");
 
     auto meter = sbi_core::get_meter("provisioning");
     auto order_counter = meter->CreateUInt64Counter("provisioning_customer_orders_total",
@@ -172,31 +191,6 @@ int main() {
             }
         },
         &store);
-    auto charging_pool_in_use_gauge =
-        meter->CreateInt64ObservableGauge("provisioning_charging_db_pool_in_use",
-                                          "Connections currently leased from the charging-DB pool");
-    charging_pool_in_use_gauge->AddCallback(
-        [](opentelemetry::metrics::ObserverResult observer_result, void* state) {
-            auto* s = static_cast<provisioning::ProvisioningStore*>(state);
-            if (auto obs = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
-                    opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&observer_result)) {
-                (*obs)->Observe(static_cast<std::int64_t>(s->charging_pool_in_use()));
-            }
-        },
-        &store);
-    auto charging_pool_exhaustion_gauge = meter->CreateInt64ObservableGauge(
-        "provisioning_charging_db_pool_exhaustion_total",
-        "Total times the charging-DB pool had no connection free within its timeout");
-    charging_pool_exhaustion_gauge->AddCallback(
-        [](opentelemetry::metrics::ObserverResult observer_result, void* state) {
-            auto* s = static_cast<provisioning::ProvisioningStore*>(state);
-            if (auto obs = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
-                    opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&observer_result)) {
-                (*obs)->Observe(static_cast<std::int64_t>(s->charging_pool_exhaustion_count()));
-            }
-        },
-        &store);
-
     sbi_core::http2::TlsConfig server_tls{
         .cert_path = CERTS_DIR "/provisioning/cert.pem",
         .key_path = CERTS_DIR "/provisioning/key.pem",
@@ -218,7 +212,8 @@ int main() {
                              return provisioning::order_api::malformed_body();
                          }
                          order_counter->Add(1);
-                         return order_answer(store.create_customer_order(body), 201);
+                         return order_answer([&] { return store.create_customer_order(body); },
+                                             201);
                      });
 
     // ADR-0876, ADR-0986: change, suspend, resume or end a customer's service, or add a product for
@@ -231,20 +226,12 @@ int main() {
                              return provisioning::order_api::malformed_body();
                          }
                          order_counter->Add(1);
-                         return order_answer(store.change_customer(body), 200);
+                         return order_answer([&] { return store.change_customer(body); }, 200);
                      });
 
     // ADR-1083: the limits of a company (ADR-0987) and purses (ADR-1002) belong to the balance
     // management, which checks the request and answers.
-    sbi_core::http2::Client balance_client({.cert_path = CERTS_DIR "/provisioning/cert.pem",
-                                            .key_path = CERTS_DIR "/provisioning/key.pem",
-                                            .ca_path = CERTS_DIR "/ca/ca.crt",
-                                            .verify = {}});
-    provisioning::add_forwarded_routes(
-        server,
-        [&balance_client](const auto& req) { return balance_client.send(req); },
-        nf_config::require<std::string>(
-            config, "balance_management_base_url", "PROVISIONING_BALANCE_MANAGEMENT_BASE_URL"));
+    provisioning::add_forwarded_routes(server, ask_owner, balances_url);
 
     // ADR-1065: what a customer agrees to. It is kept in the UDR, where the core reads it.
     const auto consent_answer = [&udr](const std::string& supi, const json& change) {
@@ -275,8 +262,12 @@ int main() {
     // ADR-1006: what is left of the included amounts.
     server.add_route(
         "GET", "/provisioning/v1/included/{supi}", [&store](const sbi_core::http2::Request& req) {
-            return sbi_core::http2::Response::json(
-                200, store.included(req.path_params.at("supi")).dump());
+            try {
+                return sbi_core::http2::Response::json(
+                    200, store.included(req.path_params.at("supi")).dump());
+            } catch (const provisioning::Unavailable& e) {
+                return provisioning::order_api::unavailable(e.what());
+            }
         });
 
     server.add_route("GET",
@@ -473,6 +464,7 @@ int main() {
             }
             try {
                 // ADR-1072: many can end at the same moment, such as at the start of a month.
+                store.settle_purchases(std::chrono::minutes(1));
                 std::size_t ended = 1;
                 while (ended > 0 && !stop.stop_requested()) {
                     ended = store.end_expired_products();

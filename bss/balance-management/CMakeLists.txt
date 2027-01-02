@@ -1,7 +1,7 @@
 # libpqxx: real PostgreSQL persistence (see schema.sql's own header for the ADR/design rationale).
 find_package(libpqxx CONFIG REQUIRED)
 
-add_library(balance_management_store STATIC src/store.cpp src/bill_run.cpp src/purse.cpp src/company_limits.cpp src/shared_balance_routes.cpp)
+add_library(balance_management_store STATIC src/store.cpp src/bill_run.cpp src/purse.cpp src/company_limits.cpp src/shared_balance_routes.cpp src/order_balances.cpp)
 target_link_libraries(balance_management_store PUBLIC bss_sid libpqxx::pqxx nf_config sbi_core)
 target_include_directories(balance_management_store PUBLIC src)
 

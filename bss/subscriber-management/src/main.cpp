@@ -57,6 +57,7 @@
 
 #include "api_errors.hpp"
 #include "bss_sid/party.hpp"
+#include "customer_orders.hpp"
 #include "store.hpp"
 #include "tmf_core/error.hpp"
 
@@ -341,6 +342,10 @@ int main() {
             return sbi_core::http2::Response::json(
                 200, subscriber_store.product_charges(query("supi"), *from, *to).dump());
         }));
+
+    subscriber_management::CustomerOrders customer_orders(
+        conninfo, static_cast<std::size_t>(nf_config::require<int>(config, "db_pool_size")));
+    subscriber_management::add_customer_order_routes(server, customer_orders);
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

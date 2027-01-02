@@ -272,7 +272,7 @@ target_include_directories(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf
                                                     ${CMAKE_SOURCE_DIR}/nfs/udr/src
                                                     ${CMAKE_SOURCE_DIR}/tools/mcp-server/src)
 target_link_libraries(integration_tests PRIVATE non3gpp_gateway libpqxx::pqxx redis++::redis++_static unofficial::libmariadb RdKafka::rdkafka++ ss7_core tcap_core map_core tbcd_core diameter_core imsgwf_core cap_core sbi_core sbi_generated aka_crypto product_catalog_store subscriber_management_store roaming_interconnect_store balance_management_store provisioning_store ngap_core ngap_generated pfcp_core nf_config GTest::gtest GTest::gtest_main)
-add_dependencies(integration_tests cbcf ucmf nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
+add_dependencies(integration_tests subscriber-management cbcf ucmf nssaaf nrf amf smf udm udr ausf pcf chf hello-nf upf nef nsacf product-catalog balance-management nwdaf mfaf dccf adrf eir gmlc lmf nssf bsf smsf tsctsf scp udsf)
 target_compile_definitions(integration_tests PRIVATE
     NSSAAF_PATH="$<TARGET_FILE:nssaaf>"
     UCMF_PATH="$<TARGET_FILE:ucmf>"
@@ -293,6 +293,7 @@ target_compile_definitions(integration_tests PRIVATE
     # ADR-0353: the CAP scoping test needs the charging backends running, not just CHF --
     # a rating decision cannot be made without a catalog to rate against and a balance to
     # reserve from, which is exactly why the ceilings test could not assert one.
+    SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
     PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
     BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
     NWDAF_PATH="$<TARGET_FILE:nwdaf>"
@@ -1646,12 +1647,13 @@ gtest_discover_tests(service_traffic_tests PROPERTIES TIMEOUT 120)
 # ADR-0857: the bundles and customers of the load run, through the real BSS and UDR.
 add_executable(seed_bundles_tests test_seed_bundles.cpp)
 target_link_libraries(seed_bundles_tests PRIVATE sbi_core libpqxx::pqxx GTest::gtest GTest::gtest_main)
-add_dependencies(seed_bundles_tests nrf udr product-catalog subscriber-management provisioning)
+add_dependencies(seed_bundles_tests nrf udr product-catalog subscriber-management balance-management provisioning)
 target_compile_definitions(seed_bundles_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     UDR_PATH="$<TARGET_FILE:udr>"
     PRODUCT_CATALOG_PATH="$<TARGET_FILE:product-catalog>"
     SUBSCRIBER_MANAGEMENT_PATH="$<TARGET_FILE:subscriber-management>"
+    BALANCE_MANAGEMENT_PATH="$<TARGET_FILE:balance-management>"
     PROVISIONING_PATH="$<TARGET_FILE:provisioning>"
     SUBSCRIBERS_ROOT="/bss-api/subscriberManagement/v1"
     SOURCE_DIR="${CMAKE_SOURCE_DIR}"

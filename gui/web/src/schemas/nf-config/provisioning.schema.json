@@ -37,13 +37,6 @@
       "x-sensitivity": "credential",
       "title": "Address of the database with the state of orders"
     },
-    "charging_database_url": {
-      "type": "string",
-      "x-env-override": "PROVISIONING_CHARGING_DATABASE_URL",
-      "x-cpp-type": "std::string",
-      "x-sensitivity": "credential",
-      "title": "Address of the database with products, customers and balances"
-    },
     "db_pool_size": {
       "type": "integer",
       "x-env-override": "PROVISIONING_DB_POOL_SIZE",
@@ -67,6 +60,12 @@
       "minimum": 0,
       "title": "How long an answer of the product catalogue is used again; a new price counts for orders after this time (0: asked each time)",
       "x-parsed-by": "bss/provisioning/src/main.cpp"
+    },
+    "subscriber_management_base_url": {
+      "type": "string",
+      "x-env-override": "PROVISIONING_SUBSCRIBER_MANAGEMENT_BASE_URL",
+      "x-cpp-type": "std::string",
+      "title": "Address of the subscriber management"
     },
     "balance_management_base_url": {
       "type": "string",
@@ -236,7 +235,6 @@
   },
   "required": [
     "balance_management_base_url",
-    "charging_database_url",
     "db_pool_size",
     "metrics_bind_address",
     "orchestration_database_url",
@@ -244,7 +242,8 @@
     "product_catalog_base_url",
     "product_catalog_keep_seconds",
     "product_end_check_seconds",
-    "sbi_bind_address"
+    "sbi_bind_address",
+    "subscriber_management_base_url"
   ],
   "x-config-file": "config/provisioning.json",
   "x-source": [

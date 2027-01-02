@@ -85,7 +85,7 @@ postgresql:
     - local replication all trust
     - hostssl replication replicator all cert map=certificate
     - hostssl all postgres all cert map=certificate
-    - hostssl charging chf,product_catalog,subscriber_management,balance_management,roaming_interconnect,provisioning all cert map=certificate
+    - hostssl charging chf,product_catalog,subscriber_management,balance_management,roaming_interconnect all cert map=certificate
     - hostssl orchestration provisioning all cert map=certificate
     # The console looks at the structure and the figures of each (ADR-1068); it has no right on their tables.
     - hostssl operator_iam,charging,orchestration,udr,adrf,smsc,mmsc oam_gui_bff all cert map=certificate

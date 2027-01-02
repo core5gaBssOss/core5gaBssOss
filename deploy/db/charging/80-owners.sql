@@ -46,7 +46,7 @@ GRANT USAGE ON SCHEMA product_catalog TO subscriber_management;
 GRANT SELECT ON product_catalog.product_offering TO subscriber_management;
 
 -- The TMF651 agreements behind the interconnect agreements.
-GRANT USAGE ON SCHEMA subscriber_mgmt TO roaming_interconnect, provisioning;
+GRANT USAGE ON SCHEMA subscriber_mgmt TO roaming_interconnect;
 DO $$
 DECLARE
     t TEXT;
@@ -59,18 +59,18 @@ BEGIN
     END LOOP;
 END $$;
 
--- An order: the customer, the subscription, the first balance.
-GRANT USAGE ON SCHEMA party, balance_mgmt TO provisioning;
--- ADR-1082: provisioning asks the product catalogue; what an earlier version was given is taken back.
-REVOKE ALL ON ALL TABLES IN SCHEMA product_catalog FROM provisioning;
-REVOKE ALL ON SCHEMA product_catalog FROM provisioning;
-GRANT SELECT, INSERT ON party.individual, party.contact_medium, party.individual_identification,
-    subscriber_mgmt.subscriber_lifecycle_event, balance_mgmt.adjust_balance TO provisioning;
-GRANT SELECT, INSERT, UPDATE ON subscriber_mgmt.account, subscriber_mgmt.subscriber,
-    subscriber_mgmt.product_subscription, subscriber_mgmt.resource, balance_mgmt.bucket TO provisioning;
-GRANT SELECT, INSERT, UPDATE, DELETE ON balance_mgmt.bucket_logical_resource, balance_mgmt.spending_limit TO provisioning;
--- ADR-1083: purses and the members of a balance are written by the balance management alone.
-REVOKE ALL ON balance_mgmt.purse, balance_mgmt.bucket_related_party FROM provisioning;
+-- ADR-1082 to ADR-1084: provisioning asks the owners of products, customers and balances. What an earlier version was
+-- given is taken back.
+DO $$
+DECLARE
+    space TEXT;
+BEGIN
+    FOREACH space IN ARRAY ARRAY['product_catalog', 'party', 'subscriber_mgmt', 'balance_mgmt'] LOOP
+        EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM provisioning', space);
+        EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM provisioning', space);
+        EXECUTE format('REVOKE ALL ON SCHEMA %I FROM provisioning', space);
+    END LOOP;
+END $$;
 
 -- Who may insert into a table may also take the numbers that its columns count with.
 DO $$
@@ -81,7 +81,7 @@ BEGIN
         SELECT DISTINCT s.oid::regclass AS sequence, r.rolname AS login
         FROM pg_class s
         JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i') AND d.refclassid = 'pg_class'::regclass
-        JOIN pg_roles r ON r.rolname IN ('roaming_interconnect', 'provisioning')
+        JOIN pg_roles r ON r.rolname = 'roaming_interconnect'
         WHERE s.relkind = 'S' AND has_table_privilege(r.oid, d.refobjid, 'INSERT')
     LOOP
         EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %s TO %I', needed.sequence, needed.login);

@@ -11,6 +11,7 @@ CREATE TABLE subscriber_management.setting (
     metrics_bind_address text NOT NULL,
     self_base_url text NOT NULL,
     database_url text NOT NULL,
+    db_pool_size bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
 );

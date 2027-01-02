@@ -26,147 +26,47 @@ std::string key_of(const std::string& supi) {
 } // namespace
 
 ProvisioningStore::ProvisioningStore(const std::string& orchestration_conninfo,
-                                     const std::string& charging_conninfo,
                                      std::size_t pool_size,
                                      UdrAdapter& udr,
-                                     ProductCatalog& catalog)
+                                     ProductCatalog& catalog,
+                                     Owners& owners)
     : orch_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)),
-      charging_(std::make_unique<nf_config::PgPool>(charging_conninfo, pool_size)),
       locks_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)), udr_(udr),
-      catalog_(catalog), ending_workers_(std::max<std::size_t>(pool_size / 2, 1)) {}
+      catalog_(catalog), owners_(owners), ending_workers_(std::max<std::size_t>(pool_size / 2, 1)) {
+}
 
-void ProvisioningStore::provision_bss(const json& request,
-                                      const ProvisionResult& r,
-                                      const std::string& k) {
-    const std::string supi = r.supi;
-    const std::string msisdn = r.msisdn;
-    const std::string segment = jval(request, "segment", "CONSUMER");
-    const std::string charging_mode = jval(request, "chargingMode", "PREPAID");
-    const std::string offering = jval(request, "productOfferingId");
-    const json indiv = request.value("individual", json::object());
-    // ---- BSS provisioning: the full SID chain, ONE atomic charging-DB transaction ----
-    auto clease = charging_->acquire();
-    pqxx::work c(clease.conn());
-    if (!c.exec_params(
-              "SELECT 1 FROM subscriber_mgmt.subscriber_lifecycle_event WHERE subscriber_id=$1 "
-              "AND reason=$2",
-              r.subscriber_id,
-              "order " + r.order_id)
-             .empty()) {
-        return; // stored before, only the order did not hear of it
+// The customer first, then their first balance. Each is done once for an order, and until the UDR
+// has the SIM nobody can use either.
+void ProvisioningStore::provision_bss(const json& request, const ProvisionResult& r) {
+    const auto customer =
+        owners_.customers.ask("POST",
+                              "/order",
+                              {{"order", r.order_id},
+                               {"subscriber", r.subscriber_id},
+                               {"account", r.customer_account_id},
+                               {"action", "activate"},
+                               {"supi", r.supi},
+                               {"msisdn", r.msisdn},
+                               {"segment", jval(request, "segment", "CONSUMER")},
+                               {"chargingMode", jval(request, "chargingMode", "PREPAID")},
+                               {"individual", request.value("individual", json::object())},
+                               {"offering", jval(request, "productOfferingId")}});
+    if (!customer.ok) {
+        throw std::runtime_error(customer.why);
     }
-    // ADR-0876: somebody who left comes back. Their records are used again.
-    const auto before = c.exec_params(
-        "SELECT status FROM subscriber_mgmt.subscriber WHERE id=$1 FOR UPDATE", r.subscriber_id);
-    const bool returns = !before.empty();
-    const std::string ind_id = "ind-" + k;
-    c.exec_params("INSERT INTO party.individual(id,given_name,family_name,full_name,status) "
-                  "VALUES($1,$2,$3,$4,'validated') ON CONFLICT (id) DO NOTHING",
-                  ind_id,
-                  jval(indiv, "givenName"),
-                  jval(indiv, "familyName"),
-                  jval(indiv, "givenName") + " " + jval(indiv, "familyName"));
-    if (indiv.contains("email") || indiv.contains("phone")) {
-        c.exec_params(
-            "INSERT INTO "
-            "party.contact_medium(id,individual_id,medium_type,email_address,phone_number) "
-            "VALUES($1,$2,'email',$3,$4) ON CONFLICT (id) DO NOTHING",
-            "cm-" + k,
-            ind_id,
-            jval(indiv, "email"),
-            jval(indiv, "phone"));
+    // ADR-0385: a customer's own balance has the SUPI as its name; the CHF looks for it so.
+    const auto balance =
+        owners_.balances.ask("POST",
+                             "/opening",
+                             {{"order", r.order_id},
+                              {"balance", r.supi},
+                              {"account", r.customer_account_id},
+                              {"msisdn", r.msisdn},
+                              {"returns", customer.body.at("returns")},
+                              {"initial", request.value("initialBalance", json::object())}});
+    if (!balance.ok) {
+        throw std::runtime_error(balance.why);
     }
-    // SUPI as the party's identity (docs/CHARGING_MAPPING.md resolution)
-    c.exec_params(
-        "INSERT INTO "
-        "party.individual_identification(id,individual_id,identification_type,identification_id) "
-        "VALUES($1,$2,'SUPI',$3) ON CONFLICT (id) DO NOTHING",
-        "iid-" + k,
-        ind_id,
-        supi);
-    c.exec_params("INSERT INTO subscriber_mgmt.account(id,account_kind,individual_id,status) "
-                  "VALUES($1,$2,$3,'active') ON CONFLICT (id) DO UPDATE SET "
-                  "account_kind=EXCLUDED.account_kind, "
-                  "status='active'",
-                  r.customer_account_id,
-                  segment,
-                  ind_id);
-    c.exec_params(
-        "INSERT INTO subscriber_mgmt.subscriber(id,account_id,individual_id,charging_mode,status) "
-        "VALUES($1,$2,$3,$4,'active') ON CONFLICT (id) DO UPDATE SET status='active', "
-        "charging_mode=EXCLUDED.charging_mode, updated_at=now()",
-        r.subscriber_id,
-        r.customer_account_id,
-        ind_id,
-        charging_mode);
-    c.exec_params(
-        "INSERT INTO subscriber_mgmt.resource(id,subscriber_id,resource_type,resource_value) "
-        "VALUES($1,$2,'SUPI',$3) ON CONFLICT (id) DO UPDATE SET status='active', valid_from=now(), "
-        "valid_to=NULL",
-        "res-s-" + k,
-        r.subscriber_id,
-        supi);
-    if (!msisdn.empty()) {
-        c.exec_params(
-            "INSERT INTO subscriber_mgmt.resource(id,subscriber_id,resource_type,resource_value) "
-            "VALUES($1,$2,'MSISDN',$3) ON CONFLICT (id) DO UPDATE SET status='active', "
-            "resource_value=EXCLUDED.resource_value, valid_from=now(), valid_to=NULL",
-            "res-m-" + k,
-            r.subscriber_id,
-            msisdn);
-    }
-    if (!offering.empty()) {
-        c.exec_params("INSERT INTO "
-                      "subscriber_mgmt.product_subscription(id,subscriber_id,account_id,product_"
-                      "offering_id,status) "
-                      "VALUES($1,$2,$3,$4,'active') ON CONFLICT (id) DO NOTHING",
-                      "ps-" + (returns ? r.order_id : k),
-                      r.subscriber_id,
-                      r.customer_account_id,
-                      offering);
-    }
-    // ADR-0385: the subscriber's own bucket is keyed by SUPI -- the CHF resolves a subscriber's
-    // bucket as (shared bucket by relatedParty) else bucket.id == SUPI, on every reserve. The SID
-    // logicalResource link below is kept as well.
-    const json bal = request.value("initialBalance", json::object());
-    c.exec_params("INSERT INTO "
-                  "balance_mgmt.bucket(id,party_account_id,usage_type,remaining_value_unit,"
-                  "remaining_value_amount,status) "
-                  "VALUES($1,$2,$3,$4,$5,'active') ON CONFLICT (id) DO NOTHING",
-                  supi,
-                  r.customer_account_id,
-                  bal.value("usageType", "monetary"),
-                  bal.value("unit", "USD"),
-                  bal.value("amount", 0.0));
-    if (returns) { // what was left is still theirs, the new amount is added to it
-        c.exec_params(
-            "UPDATE balance_mgmt.bucket SET remaining_value_amount=remaining_value_amount+$2 "
-            "WHERE id=$1",
-            supi,
-            bal.value("amount", 0.0));
-    }
-    c.exec_params(
-        "INSERT INTO "
-        "subscriber_mgmt.subscriber_lifecycle_event(subscriber_id,from_status,to_status,reason) "
-        "VALUES($1,$2,'active',$3)",
-        r.subscriber_id,
-        returns ? std::optional<std::string>(before[0][0].as<std::string>()) : std::nullopt,
-        "order " + r.order_id);
-    c.exec_params("INSERT INTO balance_mgmt.bucket_logical_resource(bucket_id,resource_id) "
-                  "VALUES($1,$2) ON CONFLICT DO NOTHING",
-                  supi,
-                  supi);
-    if (!msisdn.empty()) { // ADR-1001: a number belongs to one balance
-        c.exec_params("DELETE FROM balance_mgmt.bucket_logical_resource WHERE resource_id = $2 OR "
-                      "(bucket_id = $1 AND resource_id LIKE 'msisdn-%')",
-                      supi,
-                      "msisdn-" + msisdn);
-        c.exec_params("INSERT INTO balance_mgmt.bucket_logical_resource(bucket_id,resource_id) "
-                      "VALUES($1,$2)",
-                      supi,
-                      "msisdn-" + msisdn);
-    }
-    c.commit();
 }
 
 void ProvisioningStore::record_task(const std::string& task_id,
@@ -369,7 +269,7 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
     // ---- Task 1: BSS SID chain (one atomic charging-DB transaction). ----
     if (!task_done(bss_task)) {
         try {
-            provision_bss(request, r, k);
+            provision_bss(request, r);
             record_task(bss_task, true, json::object(), "");
         } catch (const std::exception& e) {
             record_task(bss_task, false, json::object(), e.what());
@@ -382,7 +282,7 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
                 if (auto profile = network_profile(offering); !profile.empty()) {
                     spec.offering_id = std::move(profile); // the key the adapter looks for
                 }
-            } catch (const ProductCatalog::Unavailable& e) {
+            } catch (const Unavailable& e) {
                 return tl::unexpected(std::string(e.what()));
             }
             return udr_.provision(spec);

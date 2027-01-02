@@ -4,7 +4,7 @@
 # (bss_sid, libs/bss-sid) plus this project's own Account/Subscriber linking tables.
 find_package(libpqxx CONFIG REQUIRED)
 
-add_library(subscriber_management_store STATIC src/store.cpp)
+add_library(subscriber_management_store STATIC src/store.cpp src/customer_orders.cpp)
 target_link_libraries(subscriber_management_store PUBLIC bss_sid libpqxx::pqxx nf_config sbi_core)
 target_include_directories(subscriber_management_store PUBLIC src)
 

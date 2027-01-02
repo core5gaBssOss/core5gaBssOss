@@ -1,20 +1,16 @@
 #pragma once
 
-#include "sbi_core/http2_client.hpp"
-
 #include <chrono>
-#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
-#include <tl/expected.hpp>
 #include <unordered_map>
 
 #include "bss_sid/included_amount.hpp"
 #include "bss_sid/product.hpp"
+#include "owners.hpp"
 
 // ADR-1082: what provisioning needs to know about a product, asked of its owner, the product
 // catalogue, over TMF620 (GET /productOffering/{id} and /productOfferingPrice/{id}).
@@ -22,14 +18,6 @@ namespace provisioning {
 
 class ProductCatalog {
 public:
-    using Send = std::function<tl::expected<sbi_core::http2::ClientResponse, std::string>(
-        const sbi_core::http2::ClientRequest&)>;
-
-    // No usable answer. It says nothing about the product: to be asked again.
-    struct Unavailable : std::runtime_error {
-        using std::runtime_error::runtime_error;
-    };
-
     // What an offering costs once and how long it lasts.
     struct Timed {
         std::string price, unit; // of the one-time prices, decimals; "0" without one

@@ -4,6 +4,7 @@
   "metrics_bind_address": "0.0.0.0:9475",
   "self_base_url": "https://127.0.0.1:7787",
   "database_url": "postgresql://subscriber_management@127.0.0.1:5434/charging",
+  "db_pool_size": 8,
   "max_tps": 0,
   "tps_burst": 0
 }

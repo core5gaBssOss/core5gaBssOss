@@ -72,8 +72,13 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
     nf_test::wait_tcp_listening(7781);
     nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
     nf_test::wait_tcp_listening(7785);
+    // The database of this test: it need not be where the settings of config/ have it.
+    ::setenv("SUBSCRIBER_MANAGEMENT_DATABASE_URL", charging_url().c_str(), 1);
+    ::setenv("BALANCE_MANAGEMENT_DATABASE_URL", charging_url().c_str(), 1);
     nf_test::SpawnedProcess subscribers(SUBSCRIBER_MANAGEMENT_PATH);
     nf_test::wait_tcp_listening(7787);
+    nf_test::SpawnedProcess balances(BALANCE_MANAGEMENT_PATH);
+    nf_test::wait_tcp_listening(7786);
 
     int code = 0;
     auto out = seed("catalog --out " + ids_file, code);
@@ -85,8 +90,6 @@ TEST(SeedBundles, EveryCustomerGetsTheirBundleThroughTheRealBss) {
                          std::to_string(first - 900000000000000ULL) + " --count 200";
     out = seed("settings --ids " + ids_file + " --config-dir " + dir.string() + numbers, code);
     ASSERT_EQ(code, 0) << out;
-    // The database of this test: it need not be where the settings of config/ have it.
-    ::setenv("PROVISIONING_CHARGING_DATABASE_URL", charging_url().c_str(), 1);
     ::setenv("PROVISIONING_CONFIG_FILE", (dir / "provisioning.json").c_str(), 1);
     nf_test::SpawnedProcess provisioning(PROVISIONING_PATH);
     ::unsetenv("PROVISIONING_CONFIG_FILE");

@@ -2909,10 +2909,8 @@ services:
       db-migrate:
         condition: service_completed_successfully
     environment:
-      # ADR-0384: the consolidated domain DBs on postgres-chf -- orchestration (the saga) and
-      # charging (the BSS SID chain it writes).
+      # ADR-0384: the orders. Customers, products and balances are asked of their owners (ADR-1084).
       PROVISIONING_ORCHESTRATION_DATABASE_URL: postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/orchestration?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem
-      PROVISIONING_CHARGING_DATABASE_URL: postgresql://provisioning@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/provisioning/cert.pem&sslkey=/build/certs/provisioning/key.pem
     volumes:
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of

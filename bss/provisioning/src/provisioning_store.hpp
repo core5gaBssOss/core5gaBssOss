@@ -16,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <nf_config/pg_pool.hpp>
@@ -23,6 +24,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "owners.hpp"
 #include "product_catalog.hpp"
 #include "udr_adapter.hpp"
 
@@ -46,10 +48,10 @@ struct ProvisionResult {
 class ProvisioningStore {
 public:
     ProvisioningStore(const std::string& orchestration_conninfo,
-                      const std::string& charging_conninfo,
                       std::size_t pool_size,
                       UdrAdapter& udr,
-                      ProductCatalog& catalog);
+                      ProductCatalog& catalog,
+                      Owners& owners);
 
     // Create + run a customer order. Idempotent on the caller-supplied idempotency key: a repeat
     // returns the same order without double-provisioning. Request shape (our own API, not a
@@ -77,6 +79,9 @@ public:
     // sessions and the next ones have the price of what is left. Returns how many steps are done;
     // the others are tried again at the next call. ADR-1072: renewals first.
     std::size_t end_expired_products();
+    // ADR-1084: purchases that were not finished for so long: the money goes back if the customer
+    // does not have the product. Returns how many went back.
+    std::size_t settle_purchases(std::chrono::seconds older_than);
 
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
@@ -86,61 +91,60 @@ public:
     std::uint64_t orch_pool_exhaustion_count() const {
         return orch_ ? orch_->exhaustion_count() : 0;
     }
-    std::size_t charging_pool_in_use() const { return charging_ ? charging_->in_use() : 0; }
-    std::uint64_t charging_pool_exhaustion_count() const {
-        return charging_ ? charging_->exhaustion_count() : 0;
-    }
 
 private:
-    std::unique_ptr<nf_config::PgPool> orch_;     // orchestration DB
-    std::unique_ptr<nf_config::PgPool> charging_; // charging DB (SID entities)
+    std::unique_ptr<nf_config::PgPool> orch_; // orchestration DB
     // Connections that only hold the lock of a customer: orders of one customer run one after the
     // other (ADR-0876). A pool of their own, so that waiting orders cannot take the others' work
     // connections.
     std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
     ProductCatalog& catalog_;
+    Owners& owners_;
 
     // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else
     // the service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
     std::string network_profile(const std::string& offering);
 
-    void
-    provision_bss(const nlohmann::json& request, const ProvisionResult& r, const std::string& k);
-    // One transaction in the charging database; a repeat finds its own event and does nothing.
+    void provision_bss(const nlohmann::json& request, const ProvisionResult& r);
+    // Once for an order, however often it is asked for.
     void change_bss(const ProvisionResult& r,
                     const std::string& action,
                     const std::string& offering,
+                    bool prepaid,
                     const nlohmann::json& sharing);
+    static nlohmann::json purchase_request(const ProvisionResult& r,
+                                           const std::string& offering,
+                                           const ProductCatalog::Product& product,
+                                           bool prepaid,
+                                           const nlohmann::json& sharing);
+    void purchase(const nlohmann::json& balance_request, nlohmann::json customer_request);
     struct Ended {
         std::string product;
         bool overdue = false; // for a day
         ProvisionResult who;
     };
-    // TellOfRenewal: renewed, and the UDR has not heard of it (`networkToTell`).
-    enum class Step { Renew, TellOfRenewal, End };
-    std::vector<Ended> products_to(Step step, std::size_t most);
-    bool with_the_customer(const Ended& one, const std::function<void()>& work);
+    // `step`: renew, tell (renewed, and the UDR has not heard of it) or end.
+    std::vector<Ended> products_to(const char* step);
+    // `work` gets the product, while no order of its customer runs.
+    bool with_the_customer(const Ended& one,
+                           const std::function<void(const nlohmann::json&)>& work);
+    void mark(const std::string& product, const char* what); // ended | told | not-renewed
     // ADR-1006: buys a product again. Refused: it cannot be paid, or is not sold any more.
-    // Wait: the product catalogue does not answer.
+    // Wait: another program does not answer.
     enum class Renewal { Done, Refused, TryAgain, Wait };
-    Renewal renew(const std::string& purchase);
-    void do_not_renew(const std::string& purchase);
+    Renewal renew(const Ended& one, const nlohmann::json& product);
     std::size_t ending_workers_; // half of the connections; the orders have the others
     tl::expected<nlohmann::json, std::string> change_udr(const ProvisionResult& r,
                                                          const std::string& action);
     bool task_done(const std::string& task_id);
     // Derives the order's state from its tasks and fills in the answer.
     void finish_order(ProvisionResult& r);
-    // What the charging database says about a customer; nullopt: nobody has or had this SUPI.
+    // What the customer management says about a customer; nullopt: nobody has or had this SUPI.
     struct Customer {
         std::string status, segment, charging_mode, msisdn, offering;
     };
     std::optional<Customer> customer(const std::string& subscriber_id);
-    // Why this customer cannot pay `product`; empty: they can.
-    std::string cannot_pay(const std::string& supi,
-                           const Customer& customer,
-                           const ProductCatalog::Timed& product);
     bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,

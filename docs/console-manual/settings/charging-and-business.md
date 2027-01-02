@@ -116,8 +116,8 @@ Orders and activation. 18 settings.
 | `product_end_check_seconds` | How often products bought for a time are looked for that have ended; a pass can last this much longer | Charging and prices | whole number, 1 to any | `5` |
 | `balance_management_base_url` | Address of the balance management | Connections to other functions | text | `"https://127.0.0.1:7786"` |
 | `product_catalog_base_url` | Address of the product catalog | Connections to other functions | text | `"https://127.0.0.1:7785"` |
+| `subscriber_management_base_url` | Address of the subscriber management | Connections to other functions | text | `"https://127.0.0.1:7787"` |
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
-| `charging_database_url` | Address of the database with products, customers and balances | Databases and state | text | a secret, never shown |
 | `orchestration_database_url` | Address of the database with the state of orders | Databases and state | text | a secret, never shown |
 | `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9498"` |
@@ -144,10 +144,11 @@ Roaming agreements. 7 settings.
 
 ## Subscriber management
 
-Customers. 7 settings.
+Customers. 8 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
+| `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `8` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `self_base_url` | Address at which others send their notices to this function | Connections to other functions | text | `"https://127.0.0.1:7787"` |

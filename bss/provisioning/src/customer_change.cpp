@@ -1,6 +1,9 @@
 // ADR-0876: orders that change a customer who exists -- modify (another product), buy, suspend,
-// resume, terminate. Same saga as the activation (ADR-0382): a task in the charging database, then
-// one at the UDR; a repeat of the order finishes what is not done and never does a task twice.
+// resume, terminate. Same saga as the activation (ADR-0382): a task at the owners of customers
+// and balances (ADR-1084), then one at the UDR; a repeat of the order finishes what is not done and
+// never does a task twice.
+
+#include "sbi_core/uri.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -54,176 +57,157 @@ ProvisionResult refused(ProvisionResult r, const char* status, std::string why) 
     return r;
 }
 
-std::string event_reason(const std::string& order_id) {
-    return "order " + order_id;
-}
-
-// Why a product cannot be bought again. Anything else that fails is no reason to end it.
-struct NotRenewable : std::runtime_error {
-    using std::runtime_error::runtime_error;
+// A definite refusal by an owner. Nothing of the order is there.
+struct Refused : std::runtime_error {
+    bool for_good; // the customer cannot pay, or has left: it makes no sense to ask again
+    Refused(const std::string& why, bool good) : std::runtime_error(why), for_good(good) {}
 };
 
-// ADR-0986: the price from the balance (prepaid) and the product, in one transaction. What was paid
-// stands with the product; the bill takes it from there.
-void pay_and_add(pqxx::work& t,
-                 const ProvisionResult& r,
-                 const std::string& account_id,
-                 const std::string& offering,
-                 const ProductCatalog::Product* catalogued,
-                 const json& sharing,
-                 const std::string& after = "") { // the product that this one follows
-    if (catalogued == nullptr || !catalogued->timed.has_value()) {
-        throw NotRenewable("the product is not sold for a time any more");
-    }
-    const auto* product = &*catalogued->timed;
-    const bool prepaid =
-        t.exec("SELECT charging_mode = 'PREPAID' FROM subscriber_mgmt.subscriber WHERE id = $1",
-               pqxx::params{r.subscriber_id})
-            .one_row()[0]
-            .as<bool>();
-    if (prepaid) {
-        const auto paid =
-            t.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = remaining_value_amount "
-                   "- $2::numeric, updated_at = now() WHERE id = $1 AND ($2::numeric = 0 OR "
-                   "(remaining_value_amount >= $2::numeric AND remaining_value_unit = $3))",
-                   pqxx::params{r.supi, product->price, product->unit});
-        if (paid.affected_rows() != 1) {
-            throw NotRenewable("the balance does not cover the price of the product");
-        }
-        t.exec(
-            "INSERT INTO balance_mgmt.adjust_balance (id, description, bucket_id, "
-            "party_account_id, reason, amount_value, amount_units, status, usage_type) VALUES "
-            "($1, $2, $3, $4, 'product bought', -($5::numeric), $6, 'completed', 'monetary')",
-            pqxx::params{r.order_id, offering, r.supi, account_id, product->price, product->unit});
-    }
-    t.exec(
-        "INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
-        "product_offering_id, status, start_date, end_date, characteristics) SELECT $1, $2, $3, "
-        "$4, 'active', s.at, s.at + make_interval(mins => CASE $6 WHEN 'minutes' THEN $5::int WHEN "
-        "'hours' THEN $5::int * 60 WHEN 'days' THEN $5::int * 1440 ELSE $5::int * 10080 END), "
-        "jsonb_build_object('oneTimePrice', jsonb_build_object('value', $7::numeric, 'unit', "
-        "$8::text), 'includedOf', $1::text) || $9::jsonb FROM (SELECT coalesce((SELECT end_date "
-        "FROM subscriber_mgmt.product_subscription WHERE id = $10 AND end_date > now() - "
-        "interval '1 hour'), now()) AS at) s",
-        pqxx::params{"ps-" + r.order_id,
-                     r.subscriber_id,
-                     account_id,
-                     offering,
-                     product->amount,
-                     product->duration,
-                     product->price,
-                     product->unit,
-                     (sharing.empty() ? json::object() : json{{"sharing", sharing}}).dump(),
-                     after});
-    add_included(t, "ps-" + r.order_id, offering, *catalogued, sharing);
-}
-
-void end_purchase(pqxx::work& t, const std::string& purchase) {
-    t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'expired' WHERE (id = $1 OR "
-           "characteristics->>'includedOf' = $1) AND status = 'active'",
-           pqxx::params{purchase});
+std::string path(const std::string& part) {
+    return "/" + sbi_core::uri::encode_path_segment(part);
 }
 
 } // namespace
 
 std::optional<ProvisioningStore::Customer>
 ProvisioningStore::customer(const std::string& subscriber_id) {
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
-    const auto rows = n.exec(
-        "SELECT s.status, a.account_kind, s.charging_mode, "
-        "(SELECT resource_value FROM subscriber_mgmt.resource WHERE subscriber_id = s.id AND "
-        " resource_type = 'MSISDN' AND status = 'active' LIMIT 1), "
-        "(SELECT product_offering_id FROM subscriber_mgmt.product_subscription WHERE "
-        " subscriber_id = s.id AND status = 'active' AND end_date IS NULL "
-        " ORDER BY start_date DESC, id DESC LIMIT 1) "
-        "FROM subscriber_mgmt.subscriber s JOIN subscriber_mgmt.account a ON a.id = s.account_id "
-        "WHERE s.id = $1",
-        pqxx::params{subscriber_id});
-    if (rows.empty()) {
+    const auto reply = owners_.customers.ask("GET", "/customer" + path(subscriber_id));
+    if (!reply.ok) {
         return std::nullopt;
     }
-    const auto row = rows[0];
-    return Customer{.status = row[0].as<std::string>(),
-                    .segment = row[1].as<std::string>(),
-                    .charging_mode = row[2].as<std::string>(),
-                    .msisdn = row[3].as<std::string>(""),
-                    .offering = row[4].as<std::string>("")};
+    const auto& c = reply.body;
+    return Customer{.status = c.at("status").get<std::string>(),
+                    .segment = c.at("segment").get<std::string>(),
+                    .charging_mode = c.at("chargingMode").get<std::string>(),
+                    .msisdn = c.at("msisdn").get<std::string>(),
+                    .offering = c.at("offering").get<std::string>()};
 }
 
 bool ProvisioningStore::bss_applied(const std::string& subscriber_id, const std::string& order_id) {
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
-    return !n.exec("SELECT 1 FROM subscriber_mgmt.subscriber_lifecycle_event WHERE subscriber_id = "
-                   "$1 AND reason = $2",
-                   pqxx::params{subscriber_id, event_reason(order_id)})
-                .empty();
+    return owners_.customers
+        .ask("GET", "/customer" + path(subscriber_id) + "/order" + path(order_id))
+        .ok;
 }
 
-std::string ProvisioningStore::cannot_pay(const std::string& supi,
-                                          const Customer& customer,
-                                          const ProductCatalog::Timed& product) {
-    if (customer.charging_mode == "POSTPAID") {
-        return {}; // on the bill
+// What the balance management is to do for a purchase (ADR-1084).
+json ProvisioningStore::purchase_request(const ProvisionResult& r,
+                                         const std::string& offering,
+                                         const ProductCatalog::Product& product,
+                                         bool prepaid,
+                                         const json& sharing) {
+    if (!product.included_error.empty()) {
+        throw std::runtime_error(product.included_error);
     }
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
-    const auto rows = n.exec("SELECT $2::numeric = 0 OR (remaining_value_amount >= $2::numeric AND "
-                             "remaining_value_unit = $3) FROM balance_mgmt.bucket WHERE id = $1",
-                             pqxx::params{supi, product.price, product.unit});
-    return !rows.empty() && rows[0][0].as<bool>(false)
-               ? std::string()
-               : "the balance does not cover the price of the product";
+    json out{{"order", r.order_id},
+             {"balance", r.supi},
+             {"account", r.customer_account_id},
+             {"offering", offering},
+             {"prepaid", prepaid},
+             {"price", {{"value", product.timed->price}, {"unit", product.timed->unit}}},
+             {"amount", product.timed->amount},
+             {"duration", product.timed->duration},
+             {"included", json::array()}};
+    for (const auto& [name, amount] : product.included) {
+        // Whole octets, seconds or units again, as the catalogue's words for them.
+        const bool octets = amount.kind == bss_sid::IncludedAmount::Kind::kOctets;
+        out["included"].push_back(
+            {{"name", name},
+             {"amount", octets ? amount.amount / 1e6 : amount.amount},
+             {"unit",
+              octets                                                   ? "MB"
+              : amount.kind == bss_sid::IncludedAmount::Kind::kSeconds ? "SEC"
+                                                                       : "UNIT"}});
+    }
+    for (const char* key : {"members", "memberLimits"}) {
+        if (const auto it = sharing.find(key); it != sharing.end()) {
+            out[key] = *it;
+        }
+    }
+    return out;
+}
+
+// The money and the included amounts first, then the product. When the customer does not get it,
+// the money goes back: here, or later in settle_purchases() if this program ends in between.
+void ProvisioningStore::purchase(const json& balance_request, json customer_request) {
+    const auto bought = owners_.balances.ask("POST", "/purchase", balance_request);
+    if (!bought.ok) {
+        throw Refused(bought.why, bought.status == 409);
+    }
+    customer_request["product"]["start"] = bought.body.at("start");
+    customer_request["product"]["end"] = bought.body.at("end");
+    customer_request["product"]["price"] = balance_request.at("price");
+    const auto has = owners_.customers.ask("POST", "/order", customer_request);
+    if (!has.ok) {
+        const auto& order = balance_request.at("order").get_ref<const std::string&>();
+        try {
+            owners_.balances.ask("POST", "/purchase" + path(order) + "/undo");
+        } catch (const Unavailable& e) {
+            spdlog::warn(
+                "provisioning: the money of order {} goes back later: {}", order, e.what());
+        }
+        throw Refused(has.why, has.status == 409);
+    }
+}
+
+std::size_t ProvisioningStore::settle_purchases(std::chrono::seconds older_than) {
+    const auto open =
+        owners_.balances.ask("GET", "/purchase?olderThan=" + std::to_string(older_than.count()));
+    if (!open.ok || open.body.empty()) {
+        return 0;
+    }
+    json orders = json::array();
+    for (const auto& one : open.body) {
+        orders.push_back(one.at("order"));
+    }
+    const auto kept = owners_.customers.ask("POST", "/order/products", orders);
+    if (!kept.body.empty()) {
+        owners_.balances.ask("POST", "/purchase/keep", kept.body);
+    }
+    const auto has = kept.body.get<std::set<std::string>>();
+    std::size_t undone = 0;
+    for (const auto& one : open.body) {
+        const auto order = one.at("order").get<std::string>();
+        if (has.contains(order)) {
+            continue;
+        }
+        // The order may be on its way again: after it, look once more.
+        auto lock = locks_->acquire();
+        pqxx::work one_at_a_time(lock.conn());
+        one_at_a_time.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                           pqxx::params{one.at("balance").get<std::string>()});
+        if (!owners_.customers.ask("POST", "/order/products", json::array({order})).body.empty()) {
+            continue; // kept next time
+        }
+        if (owners_.balances.ask("POST", "/purchase" + path(order) + "/undo").ok) {
+            spdlog::warn("provisioning: order {} was not finished; its money is back", order);
+            ++undone;
+        }
+    }
+    return undone;
 }
 
 void ProvisioningStore::change_bss(const ProvisionResult& r,
                                    const std::string& action,
                                    const std::string& offering,
+                                   bool prepaid,
                                    const json& sharing) {
-    const auto& transition = transitions().at(action);
-    const auto product = action == "buy" ? catalog_.product(offering) : nullptr;
-    auto lease = charging_->acquire();
-    pqxx::work t(lease.conn());
-    const auto status =
-        t.exec("SELECT status, account_id FROM subscriber_mgmt.subscriber WHERE id = $1 FOR UPDATE",
-               pqxx::params{r.subscriber_id})
-            .one_row();
-    if (!t.exec("SELECT 1 FROM subscriber_mgmt.subscriber_lifecycle_event WHERE subscriber_id = $1 "
-                "AND reason = $2",
-                pqxx::params{r.subscriber_id, event_reason(r.order_id)})
-             .empty()) {
-        return; // stored before, only the order did not hear of it
+    json request{{"order", r.order_id},
+                 {"subscriber", r.subscriber_id},
+                 {"account", r.customer_account_id},
+                 {"action", action},
+                 {"offering", offering}};
+    if (action != "buy") {
+        if (const auto done = owners_.customers.ask("POST", "/order", request); !done.ok) {
+            throw std::runtime_error(done.why);
+        }
+        return;
     }
-    const auto from = status[0].as<std::string>();
-    if (!transition.from.contains(from)) {
-        throw std::runtime_error("the customer is " + from);
+    const auto product = catalog_.product(offering);
+    if (product == nullptr || !product->timed.has_value()) {
+        throw std::runtime_error("the product is not sold for a time any more");
     }
-    const auto to = transition.to.empty() ? from : transition.to;
-    if (action == "modify" || action == "terminate") { // a bought product outlives a modify
-        t.exec("UPDATE subscriber_mgmt.product_subscription SET status = 'terminated', end_date = "
-               "now() WHERE subscriber_id = $1 AND status = 'active' AND (end_date IS NULL OR $2)",
-               pqxx::params{r.subscriber_id, action == "terminate"});
-    }
-    if (action == "buy") {
-        pay_and_add(t, r, status[1].as<std::string>(), offering, product.get(), sharing);
-    }
-    if (action == "modify") {
-        t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
-               "product_offering_id, status) VALUES ($1, $2, $3, $4, 'active')",
-               pqxx::params{
-                   "ps-" + r.order_id, r.subscriber_id, status[1].as<std::string>(), offering});
-    }
-    if (action == "terminate") {
-        t.exec("UPDATE subscriber_mgmt.resource SET status = 'released', valid_to = now() WHERE "
-               "subscriber_id = $1 AND status = 'active'",
-               pqxx::params{r.subscriber_id});
-    }
-    t.exec("UPDATE subscriber_mgmt.subscriber SET status = $2, updated_at = now() WHERE id = $1",
-           pqxx::params{r.subscriber_id, to});
-    t.exec("INSERT INTO subscriber_mgmt.subscriber_lifecycle_event (subscriber_id, from_status, "
-           "to_status, reason) VALUES ($1, $2, $3, $4)",
-           pqxx::params{r.subscriber_id, from, to, event_reason(r.order_id)});
-    t.commit();
+    request["product"] = {{"sharing", sharing}};
+    purchase(purchase_request(r, offering, *product, prepaid, sharing), std::move(request));
 }
 
 tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionResult& r,
@@ -249,7 +233,7 @@ tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionRes
     std::string profile;
     try {
         profile = network_profile(now->offering);
-    } catch (const ProductCatalog::Unavailable& e) {
+    } catch (const Unavailable& e) {
         return tl::unexpected(std::string(e.what()));
     }
     if (profile.empty()) {
@@ -287,36 +271,14 @@ static void at_the_same_time(const std::vector<T>& items, std::size_t workers, c
     }
 }
 
-std::vector<ProvisioningStore::Ended> ProvisioningStore::products_to(Step step, std::size_t most) {
-    // ADR-1072: the steps that ask the UDR take customers in any order, so that those it does not
-    // take cannot keep the others waiting.
-    static const std::map<Step, std::string> kWhich{
-        {Step::Renew,
-         "p.end_date < now() - interval '1 day' FROM %s AND p.end_date <= now() AND "
-         "p.characteristics ? 'oneTimePrice' AND coalesce(p.characteristics->'sharing'->'renew' = "
-         "'true'::jsonb, false) ORDER BY p.end_date"},
-        {Step::TellOfRenewal,
-         "p.start_date < now() - interval '1 day' FROM %s AND p.characteristics ? 'networkToTell' "
-         "ORDER BY random()"},
-        {Step::End,
-         "p.end_date < now() - interval '1 day' FROM %s AND p.end_date <= now() AND "
-         "p.characteristics ? 'oneTimePrice' AND NOT coalesce(p.characteristics->'sharing'->"
-         "'renew' = 'true'::jsonb, false) ORDER BY random()"}};
-    std::string which = kWhich.at(step);
-    which.replace(which.find("%s"),
-                  2,
-                  "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.resource r ON "
-                  "r.subscriber_id = p.subscriber_id AND r.resource_type = 'SUPI' AND r.status = "
-                  "'active' WHERE p.status = 'active'");
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
+std::vector<ProvisioningStore::Ended> ProvisioningStore::products_to(const char* step) {
     std::vector<Ended> out;
-    for (const auto& row :
-         n.exec("SELECT p.id, p.subscriber_id, r.resource_value, " + which + " LIMIT $1",
-                pqxx::params{most})) {
-        Ended one{.product = row[0].as<std::string>(), .overdue = row[3].as<bool>(), .who = {}};
-        one.who.subscriber_id = row[1].as<std::string>();
-        one.who.supi = row[2].as<std::string>();
+    for (const auto& row : owners_.customers.ask("GET", std::string("/due/") + step).body) {
+        Ended one{.product = row.at("product").get<std::string>(),
+                  .overdue = row.at("overdue").get<bool>(),
+                  .who = {}};
+        one.who.subscriber_id = row.at("subscriber").get<std::string>();
+        one.who.supi = row.at("supi").get<std::string>();
         out.push_back(std::move(one));
     }
     return out;
@@ -324,48 +286,47 @@ std::vector<ProvisioningStore::Ended> ProvisioningStore::products_to(Step step, 
 
 // One order of a customer runs after the other. False: another instance did it, or the customer
 // left.
-bool ProvisioningStore::with_the_customer(const Ended& one, const std::function<void()>& work) {
+bool ProvisioningStore::with_the_customer(const Ended& one,
+                                          const std::function<void(const json&)>& work) {
     auto lock = locks_->acquire();
     pqxx::work one_at_a_time(lock.conn());
     one_at_a_time.exec("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                        pqxx::params{one.who.supi});
-    {
-        auto lease = charging_->acquire();
-        pqxx::nontransaction n(lease.conn());
-        if (n.exec("SELECT 1 FROM subscriber_mgmt.product_subscription WHERE id = $1 AND status = "
-                   "'active'",
-                   pqxx::params{one.product})
-                .empty()) {
-            return false;
-        }
+    const auto product = owners_.customers.ask("GET", "/product" + path(one.product));
+    if (!product.ok) {
+        return false;
     }
-    work();
+    work(product.body);
     return true;
 }
 
+void ProvisioningStore::mark(const std::string& product, const char* what) {
+    owners_.customers.ask("POST", "/product" + path(product) + "/" + what);
+}
+
 std::size_t ProvisioningStore::end_expired_products() {
-    constexpr std::size_t kRenewAtOnce = 1000;
-    constexpr std::size_t kTellAtOnce = 100; // the UDR takes most of the time
+    constexpr std::size_t kRenewAtOnce = 1000; // as the customer management lists them
     std::atomic<std::size_t> done{0};
 
-    // ADR-1072: all renewals first, in the database only. Until then a customer has no package and
+    // ADR-1072: all renewals first, without the network. Until then a customer has no package and
     // pays the price of their own product.
-    const auto to_renew = products_to(Step::Renew, kRenewAtOnce);
+    const auto to_renew = products_to("renew");
     at_the_same_time(to_renew, ending_workers_, [&](const Ended& one) {
-        with_the_customer(one, [&] {
-            switch (renew(one.product)) {
+        with_the_customer(one, [&](const json& product) {
+            switch (renew(one, product)) {
                 case Renewal::Done:
                     ++done;
                     break;
                 case Renewal::Refused:
-                    do_not_renew(one.product); // it is ended below
+                    mark(one.product, "not-renewed"); // it is ended below
                     break;
                 case Renewal::TryAgain:
                     if (one.overdue) {
-                        do_not_renew(one.product);
+                        mark(one.product, "not-renewed");
                     }
                     break;
-                case Renewal::Wait: // also after a day: the customer is not to blame
+                case Renewal::Wait: // also after a day: no customer is to blame for a silent
+                                    // program
                     break;
             }
         });
@@ -391,30 +352,21 @@ std::size_t ProvisioningStore::end_expired_products() {
 
     // Sessions that began between the end and the renewal go on at the price they have until the
     // SMF ends them. The package is there whether the UDR hears of it or not.
-    at_the_same_time(
-        products_to(Step::TellOfRenewal, kTellAtOnce), ending_workers_, [&](const Ended& one) {
-            with_the_customer(one, [&] {
-                if (told(one, "renewal")) {
-                    auto lease = charging_->acquire();
-                    pqxx::work t(lease.conn());
-                    t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = "
-                           "characteristics - 'networkToTell' WHERE id = $1",
-                           pqxx::params{one.product});
-                    t.commit();
-                    ++done;
-                }
-            });
+    at_the_same_time(products_to("tell"), ending_workers_, [&](const Ended& one) {
+        with_the_customer(one, [&](const json&) {
+            if (told(one, "renewal")) {
+                mark(one.product, "told");
+                ++done;
+            }
         });
+    });
 
     // The CHF grants nothing from an ended product any more. After a day it is closed even if the
     // UDR did not hear of it.
-    at_the_same_time(products_to(Step::End, kTellAtOnce), ending_workers_, [&](const Ended& one) {
-        with_the_customer(one, [&] {
+    at_the_same_time(products_to("end"), ending_workers_, [&](const Ended& one) {
+        with_the_customer(one, [&](const json&) {
             if (told(one, "end")) {
-                auto lease = charging_->acquire();
-                pqxx::work t(lease.conn());
-                end_purchase(t, one.product);
-                t.commit();
+                mark(one.product, "ended");
                 ++done;
             }
         });
@@ -422,65 +374,47 @@ std::size_t ProvisioningStore::end_expired_products() {
     return done;
 }
 
-void ProvisioningStore::do_not_renew(const std::string& purchase) {
-    auto lease = charging_->acquire();
-    pqxx::work t(lease.conn());
-    t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = "
-           "jsonb_set(characteristics, '{sharing,renew}', 'false') WHERE id = $1",
-           pqxx::params{purchase});
-    t.commit();
-}
-
-ProvisioningStore::Renewal ProvisioningStore::renew(const std::string& purchase) {
+ProvisioningStore::Renewal ProvisioningStore::renew(const Ended& one, const json& product) {
     try {
-        ProvisionResult r;
-        std::string offering;
-        std::string account;
-        json sharing;
-        {
-            auto lease = charging_->acquire();
-            pqxx::nontransaction n(lease.conn());
-            const auto row =
-                n.exec("SELECT p.product_offering_id, coalesce(p.characteristics->'sharing', "
-                       "'{}')::text, p.subscriber_id, p.account_id, s.status, (SELECT "
-                       "resource_value FROM subscriber_mgmt.resource WHERE subscriber_id = s.id "
-                       "AND resource_type = 'SUPI' AND status = 'active' LIMIT 1) FROM "
-                       "subscriber_mgmt.product_subscription p JOIN subscriber_mgmt.subscriber s "
-                       "ON s.id = p.subscriber_id WHERE p.id = $1",
-                       pqxx::params{purchase})
-                    .one_row();
-            offering = row[0].as<std::string>();
-            sharing = json::parse(row[1].as<std::string>());
-            r.subscriber_id = row[2].as<std::string>();
-            account = row[3].as<std::string>();
-            r.supi = row[5].as<std::string>("");
-            if (row[4].as<std::string>() != "active" || r.supi.empty()) {
-                return Renewal::Refused;
-            }
+        if (product.at("status") != "active") {
+            return Renewal::Refused;
         }
+        const auto offering = product.at("offering").get<std::string>();
+        auto sharing = product.at("sharing");
+        ProvisionResult r = one.who;
+        r.customer_account_id = product.at("account").get<std::string>();
         // ps-ord-<key>, ps-ord-<key>.r2, ps-ord-<key>.r3, ...
         const int number = sharing.value("number", 1) + 1;
-        const auto first = sharing.value("first", purchase.substr(3));
+        const auto first = sharing.value("first", one.product.substr(3));
         r.order_id = first + ".r" + std::to_string(number);
         sharing["number"] = number;
         sharing["first"] = first;
-        const auto product = catalog_.product(offering);
-        auto lease = charging_->acquire();
-        pqxx::work t(lease.conn());
-        pay_and_add(t, r, account, offering, product.get(), sharing, purchase);
-        end_purchase(t, purchase);
-        t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = characteristics "
-               "|| '{\"networkToTell\": true}' WHERE id = $1",
-               pqxx::params{"ps-" + r.order_id});
-        t.commit();
+        const auto sold = catalog_.product(offering);
+        if (sold == nullptr || !sold->timed.has_value()) {
+            throw Refused("the product is not sold for a time any more", true);
+        }
+        auto balance =
+            purchase_request(r, offering, *sold, product.at("chargingMode") == "PREPAID", sharing);
+        if (const auto next = product.find("next"); next != product.end()) {
+            balance["start"] = *next;
+        }
+        purchase(balance,
+                 {{"order", r.order_id},
+                  {"subscriber", r.subscriber_id},
+                  {"account", r.customer_account_id},
+                  {"action", "renew"},
+                  {"offering", offering},
+                  {"after", one.product},
+                  {"product", {{"sharing", sharing}}}});
         return Renewal::Done;
-    } catch (const NotRenewable& e) {
-        spdlog::warn("provisioning: the product {} is not renewed: {}", purchase, e.what());
-        return Renewal::Refused;
-    } catch (const ProductCatalog::Unavailable&) { // it has said so in the log
+    } catch (const Refused& e) {
+        spdlog::warn("provisioning: the product {} is not renewed: {}", one.product, e.what());
+        return e.for_good ? Renewal::Refused : Renewal::TryAgain;
+    } catch (const Unavailable& e) {
+        spdlog::warn("provisioning: the renewal of {} waits: {}", one.product, e.what());
         return Renewal::Wait;
-    } catch (const std::exception& e) { // the database or its connections, not the customer
-        spdlog::warn("provisioning: the renewal of {} is tried again: {}", purchase, e.what());
+    } catch (const std::exception& e) {
+        spdlog::warn("provisioning: the renewal of {} is tried again: {}", one.product, e.what());
         return Renewal::TryAgain;
     }
 }
@@ -581,7 +515,7 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
                 std::shared_ptr<const ProductCatalog::Product> product;
                 try {
                     product = catalog_.product(offering);
-                } catch (const ProductCatalog::Unavailable&) {
+                } catch (const Unavailable&) {
                     return refused(r, "unavailable", "the product catalogue does not answer now");
                 }
                 if (product == nullptr || !product->timed.has_value()) {
@@ -590,8 +524,16 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
                                    "productOfferingId is not sold for a time: it needs a term and "
                                    "must be active");
                 }
-                if (const auto why = cannot_pay(r.supi, *known, *product->timed); !why.empty()) {
-                    return refused(r, "conflict", why);
+                if (!product->included_error.empty()) {
+                    return refused(r, "rejected", product->included_error);
+                }
+                auto check = purchase_request(
+                    r, offering, *product, known->charging_mode == "PREPAID", sharing);
+                check["check"] = true;
+                if (const auto possible = owners_.balances.ask("POST", "/purchase", check);
+                    !possible.ok) {
+                    return refused(
+                        r, possible.status == 409 ? "conflict" : "rejected", possible.why);
                 }
             }
             // The SIM keys come with the activation only: without it there is nothing to change.
@@ -641,11 +583,11 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
         o.commit();
     }
 
-    // The charging database first: a session that starts because of the change at the UDR finds the
-    // new product and price there.
+    // The customer and the balance first: a session that starts because of the change at the UDR
+    // finds the new product and price there.
     if (!task_done(bss_task)) {
         try {
-            change_bss(r, action, offering, sharing);
+            change_bss(r, action, offering, known->charging_mode == "PREPAID", sharing);
             record_task(bss_task, true, json::object(), "");
         } catch (const std::exception& e) {
             record_task(bss_task, false, json::object(), e.what());

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <map>
@@ -111,6 +112,19 @@ protected:
         udr_.emplace(UDR_PATH);
         nf_test::wait_tcp_listening(7781);
         start_catalogue();
+        start_customers();
+        start_balances();
+    }
+    // The owners of the data, the real ones (ADR-1084), on the database of this test.
+    void start_customers() {
+        ::setenv("SUBSCRIBER_MANAGEMENT_DATABASE_URL", charging_.c_str(), 1);
+        customers_.emplace(SUBSCRIBER_MANAGEMENT_PATH);
+        nf_test::wait_tcp_listening(7787);
+    }
+    void start_balances() {
+        ::setenv("BALANCE_MANAGEMENT_DATABASE_URL", charging_.c_str(), 1);
+        balances_.emplace(BALANCE_MANAGEMENT_PATH);
+        nf_test::wait_tcp_listening(7786);
     }
     // The real one (ADR-1082), on the database of this test.
     void start_catalogue() {
@@ -226,13 +240,24 @@ protected:
                 {"ue_ambr", {{"uplink", "1 Gbps"}, {"downlink", "1 Gbps"}}}}}}}}),
         tls("provisioning")};
     http2::Client catalog_client_{tls("provisioning")};
+    // What a request of provisioning to an owner becomes: a test can lose the answer.
+    std::function<bool(const http2::ClientRequest&)> lose_answer_;
+    provisioning::Owners owners_{[this](const http2::ClientRequest& req) {
+                                     auto answer = catalog_client_.send(req);
+                                     if (lose_answer_ && lose_answer_(req)) {
+                                         answer = tl::unexpected(std::string("lost by the test"));
+                                     }
+                                     return answer;
+                                 },
+                                 "https://127.0.0.1:7787",
+                                 "https://127.0.0.1:7786"};
     provisioning::ProductCatalog catalog_{
         [this](const auto& req) { return catalog_client_.send(req); },
         "https://127.0.0.1:7785",
         0s};
-    provisioning::ProvisioningStore store_{orchestration_, charging_, 4, adapter_, catalog_};
+    provisioning::ProvisioningStore store_{orchestration_, 4, adapter_, catalog_, owners_};
     http2::Client client_{tls("hello-nf")};
-    std::optional<nf_test::SpawnedProcess> nrf_, udr_, offers_;
+    std::optional<nf_test::SpawnedProcess> nrf_, udr_, offers_, customers_, balances_;
 };
 
 } // namespace
@@ -579,7 +604,7 @@ TEST_F(CustomerOrders, PackagesThatEndTogetherAreRenewedBeforeTheNetworkIsTold) 
 
     udr_.emplace(UDR_PATH);
     nf_test::wait_tcp_listening(7781);
-    provisioning::ProvisioningStore restarted{orchestration_, charging_, 4, adapter_, catalog_};
+    provisioning::ProvisioningStore restarted{orchestration_, 4, adapter_, catalog_, owners_};
     std::size_t told = 0;
     while (const auto steps = restarted.end_expired_products()) {
         told += steps;
@@ -637,16 +662,14 @@ TEST_F(CustomerOrders, ARenewalThatTheDatabaseMissedIsTriedAgain) {
                pqxx::params{"sub-" + who.substr(5)});
         t.commit();
     }
-    provisioning::ProvisioningStore impatient{
-        orchestration_, charging_ + "?options=-c%20lock_timeout%3D300ms", 4, adapter_, catalog_};
     {
         pqxx::work busy(c);
         busy.exec("SELECT 1 FROM balance_mgmt.bucket WHERE 'sub-' || substr(id, 6) = $1 FOR UPDATE",
                   pqxx::params{"sub-" + who.substr(5)});
-        impatient.end_expired_products();
+        store_.end_expired_products(); // the balance management gives up after 5 s
         EXPECT_EQ(packages(), "0 of 1");
     }
-    impatient.end_expired_products();
+    store_.end_expired_products(); // the balance management gives up after 5 s
     EXPECT_EQ(packages(), "1 of 2");
 }
 
@@ -808,4 +831,108 @@ TEST(ProductOfTheCatalogue, IsAskedOncePerTimeAndByItsWholeId) {
     const auto before = asked.size();
     EXPECT_THROW(catalog.product("third"), provisioning::ProductCatalog::Unavailable);
     EXPECT_EQ(asked.size(), before) << "a silent catalogue is asked by everyone";
+}
+
+// ADR-1084: customer and balance are changed by two programs. Whatever is lost in between, the
+// money and the product go together.
+TEST_F(CustomerOrders, AnOrderThatBreaksOffLeavesMoneyAndProductTogether) {
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ('po-1084', 'Shared day', 'Active', true) ON CONFLICT DO "
+               "NOTHING");
+        t.exec("INSERT INTO product_catalog.product_offering_price (id, price_type, price_unit, "
+               "price_value) VALUES ('pp-1084', 'oneTime', 'EUR', 3) ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_price_ref (offering_id, price_id) VALUES "
+               "('po-1084', 'pp-1084') ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.prod_spec_char_value_use (id, price_id, name) VALUES "
+               "('u-1084', 'pp-1084', 'included') ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.char_value_specification (char_value_use_id, value) "
+               "SELECT 'u-1084', '{\"name\":\"data\",\"amount\":5,\"unit\":\"GB\"}' WHERE NOT "
+               "EXISTS (SELECT 1 FROM product_catalog.char_value_specification WHERE "
+               "char_value_use_id = 'u-1084')");
+        t.exec("INSERT INTO product_catalog.offering_term (id, offering_id, duration_amount, "
+               "duration_units) VALUES ('t-1084', 'po-1084', 1, 'day') ON CONFLICT DO NOTHING");
+        t.commit();
+    }
+    const auto ends_with = [](const std::string& path) {
+        return [path](const http2::ClientRequest& req) { return req.url.ends_with(path); };
+    };
+    const auto who = supi();
+    const auto has = [&] { // money, active products of the kind, balances for what they include
+        return stored("SELECT (SELECT trim_scale(remaining_value_amount) FROM balance_mgmt.bucket "
+                      "WHERE id = 'imsi-' || substr($1, 5)) || ' EUR, ' || (SELECT count(*) FROM "
+                      "subscriber_mgmt.product_subscription WHERE subscriber_id = $1 AND status = "
+                      "'active' AND product_offering_id = 'po-1084') || ' products, ' || (SELECT "
+                      "count(*) FROM balance_mgmt.bucket WHERE id LIKE 'inc-ps-ord-imsi-' || "
+                      "substr($1, 5) || '.%')",
+                      who);
+    };
+    const auto buy = [&](const std::string& key, json members = json::array()) {
+        json order{{"supi", who},
+                   {"idempotencyKey", who + "." + key},
+                   {"action", "buy"},
+                   {"productOfferingId", "po-1084"}};
+        if (!members.empty()) {
+            order["members"] = members;
+        }
+        return store_.change_customer(order).status;
+    };
+
+    // The activation: the answer of each owner is lost once, and the opening amount counts once.
+    lose_answer_ = ends_with("/order");
+    EXPECT_EQ(activate(who, who + ".1").status, "failed");
+    lose_answer_ = ends_with("/opening");
+    EXPECT_EQ(activate(who, who + ".1").status, "failed");
+    lose_answer_ = nullptr;
+    EXPECT_EQ(activate(who, who + ".1").status, "completed");
+    EXPECT_EQ(has(), "10 EUR, 0 products, 0");
+
+    // Paid, but the customer does not hear of it: the same order goes on.
+    lose_answer_ = ends_with("/purchase");
+    EXPECT_THROW(buy("2"), provisioning::Unavailable) << "not even checked";
+    int asked = 0;
+    lose_answer_ = [&](const auto& req) { return req.url.ends_with("/purchase") && ++asked == 2; };
+    EXPECT_EQ(buy("2"), "failed");
+    EXPECT_EQ(has(), "7 EUR, 0 products, 1");
+    lose_answer_ = nullptr;
+    EXPECT_EQ(buy("2"), "completed");
+    EXPECT_EQ(buy("2"), "completed");
+    EXPECT_EQ(has(), "7 EUR, 1 products, 1");
+
+    // Nobody sends it again: the money comes back by itself, and the order can still be sent.
+    asked = 0;
+    lose_answer_ = [&](const auto& req) { return req.url.ends_with("/purchase") && ++asked == 2; };
+    EXPECT_EQ(buy("3"), "failed");
+    lose_answer_ = nullptr;
+    EXPECT_EQ(store_.settle_purchases(1h), 0U) << "it is still young";
+    EXPECT_EQ(has(), "4 EUR, 1 products, 2");
+    EXPECT_GE(store_.settle_purchases(0s), 1U);
+    EXPECT_EQ(has(), "7 EUR, 1 products, 1");
+    EXPECT_EQ(buy("3"), "completed");
+    EXPECT_EQ(has(), "4 EUR, 2 products, 2");
+
+    // The customer has the product and only the answer is lost: nothing goes back.
+    lose_answer_ = ends_with("/order");
+    EXPECT_EQ(buy("4"), "failed");
+    lose_answer_ = nullptr;
+    EXPECT_EQ(store_.settle_purchases(0s), 0U);
+    EXPECT_EQ(has(), "1 EUR, 3 products, 3");
+    EXPECT_EQ(buy("4"), "completed");
+    EXPECT_EQ(has(), "1 EUR, 3 products, 3");
+
+    // A member who is no customer: the owner of customers refuses, and the money is back at once.
+    const auto rich = supi();
+    ASSERT_EQ(activate(rich, rich + ".1").status, "completed");
+    const auto refused = store_.change_customer({{"supi", rich},
+                                                 {"idempotencyKey", rich + ".2"},
+                                                 {"action", "buy"},
+                                                 {"productOfferingId", "po-1084"},
+                                                 {"members", {"imsi-999990000000001"}}});
+    EXPECT_EQ(refused.status, "failed");
+    EXPECT_EQ(stored("SELECT trim_scale(remaining_value_amount) FROM balance_mgmt.bucket WHERE id "
+                     "= 'imsi-' || substr($1, 5)",
+                     rich),
+              "10");
 }

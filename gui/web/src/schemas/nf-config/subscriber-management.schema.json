@@ -37,6 +37,11 @@
       "x-sensitivity": "credential",
       "title": "Address of the function's database, with login"
     },
+    "db_pool_size": {
+      "type": "integer",
+      "x-cpp-type": "int",
+      "title": "Connections to the database that are kept open"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,
@@ -52,6 +57,7 @@
   },
   "required": [
     "database_url",
+    "db_pool_size",
     "metrics_bind_address",
     "port",
     "sbi_bind_address",

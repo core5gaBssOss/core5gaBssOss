@@ -72,6 +72,7 @@
 
 #include "balance_errors.hpp"
 #include "bss_sid/balance.hpp"
+#include "order_balances.hpp"
 #include "shared_balances.hpp"
 #include "store.hpp"
 #include "tmf_core/error.hpp"
@@ -405,6 +406,8 @@ int main() {
                      }));
 
     balance_management::add_shared_balance_routes(server, shared);
+    balance_management::OrderBalances orders(conninfo, std::min<std::size_t>(db_pool_size, 8));
+    balance_management::add_order_balance_routes(server, orders);
 
     // ADR-1002: a purse ends by itself, and its rest goes back.
     const std::chrono::seconds end_check(
