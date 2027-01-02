@@ -1,18 +1,16 @@
 #include "events.hpp"
 
 #include "sbi_core/datetime.hpp"
-
-#include <spdlog/spdlog.h>
+#include "sbi_core/uuid.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <set>
+#include <iterator>
 #include <utility>
 
 namespace seal {
 
 using nlohmann::json;
-using ue_tracking::Clock;
 using ue_tracking::Rules;
 
 namespace {
@@ -21,18 +19,25 @@ constexpr const char* kGroupCreated = "GM_GROUP_CREATE";
 constexpr const char* kGroupChanged = "GM_GROUP_INFO_CHANGE";
 constexpr const char* kGroupEnded = "GM_GROUP_DELETION";
 constexpr const char* kProfileChanged = "CM_USER_PROFILE_CHANGE";
+constexpr const char* kMoved = "LM_LOCATION_INFO_CHANGE";
+constexpr const char* kDeviation = "LM_LOCATION_DEVIATION_MONITOR";
+constexpr const char* kArea = "LM_LOCATION_AREA_MONITOR";
 
-// Table 7.5.1.6-1: GM_GroupInfoChange (4), CM_UserProfileChange (5), GM_GroupCreate (6),
-// SubscUpdate (12), PartialFailureSupport (15) and GM_GroupDeletion (18), the first being the
-// lowest bit.
-constexpr std::uint64_t kFeatures = 0x24838;
+// Table 7.5.1.6-1, the first being the lowest bit: LM_LocationInfoChange (3), GM_GroupInfoChange
+// (4), CM_UserProfileChange (5), GM_GroupCreate (6), LM_LocationDeviation (9),
+// LM_LocationAreaMonitor (11), SubscUpdate (12), PartialFailureSupport (15), ValSrvArea (16) and
+// GM_GroupDeletion (18).
+constexpr std::uint64_t kFeatures = 0x2CD3C;
+constexpr std::uint64_t kPlaceFeatures = 0x8504;
 constexpr std::uint64_t kPartialFailure = 0x4000;
 
-std::uint64_t common_features(const json& content) {
+std::uint64_t common_features(const json& content, bool places) {
     // SupportedFeatures is hexadecimal; ours are in its last 16 digits.
     const auto wanted = content.value("suppFeat", std::string{});
     const auto last = wanted.substr(wanted.size() > 16 ? wanted.size() - 16 : 0);
-    return last.empty() ? 0 : std::stoull(last, nullptr, 16) & kFeatures;
+    return last.empty() ? 0
+                        : std::stoull(last, nullptr, 16) &
+                              (places ? kFeatures : kFeatures & ~kPlaceFeatures);
 }
 std::string hexadecimal(std::uint64_t number) {
     std::string out;
@@ -69,16 +74,153 @@ std::set<std::string> services_of_filter(const json& filter, const std::set<std:
     return mine.contains(id) ? std::set{id} : std::set<std::string>{};
 }
 
-std::int64_t seconds(Clock::time_point time) {
-    return std::chrono::duration_cast<std::chrono::seconds>(time.time_since_epoch()).count();
+json circle(const ue_tracking::Coordinates& at, double metres) {
+    return area_of({{"shape", "POINT_UNCERTAINTY_CIRCLE"},
+                    {"point", {{"lat", at.latitude}, {"lon", at.longitude}}},
+                    {"uncertainty", metres}});
 }
 
 } // namespace
 
-Events::Events(nf_config::StateMap& state, Settings settings, const Groups& groups, Deliver deliver)
-    : settings_(settings), groups_(groups), deliver_(std::move(deliver)),
-      subscriptions_(state, settings.most),
-      sender_([this](const std::stop_token& stop) { send(stop); }) {}
+Events::Events(nf_config::StateMap& state,
+               Mailbox::Settings settings,
+               const Groups& groups,
+               std::optional<Places> places,
+               Mailbox::Deliver deliver)
+    : groups_(groups), places_(places),
+      mailbox_(state, settings, std::move(deliver), [](const std::string& id, const json& news) {
+          return json{{"subscriptionId", id}, {"eventDetails", news}};
+      }) {}
+
+std::optional<Refusal> Events::check_groups(Asked& asked) const {
+    if (!asked.event.contains("valGroups")) {
+        return bad("which groups is missing", "/valGroups");
+    }
+    asked.any = false;
+    asked.missing_kind = "valGrpIds";
+    const auto known = groups_.list(asked.services, asked.caller, "", "");
+    for (auto& filter : asked.event.at("valGroups")) {
+        json found = json::array();
+        for (const auto& id : filter.at("valGrpIds")) {
+            auto one = filter;
+            one["valGrpIds"] = json::array({id});
+            bool is_there = false;
+            for (const auto& [_, document] : known) {
+                if (selects(one, document)) {
+                    asked.report["valGroupDocuments"].push_back(document);
+                    is_there = true;
+                }
+            }
+            (is_there ? found : asked.missing).push_back(id);
+        }
+        asked.any = asked.any || !found.empty();
+        filter["valGrpIds"] = std::move(found);
+    }
+    std::erase_if(asked.event.at("valGroups").get_ref<json::array_t&>(),
+                  [](const json& filter) { return filter.at("valGrpIds").empty(); });
+    return std::nullopt;
+}
+
+// `places`: their places are asked for, not their profiles.
+std::optional<Refusal> Events::check_users(Asked& asked, bool places) const {
+    if (!asked.event.contains("identities")) {
+        return bad("the users are missing", "/identities");
+    }
+    asked.any = false;
+    asked.missing_kind = "valTgtUes";
+    for (auto& filter : asked.event.at("identities")) {
+        // Only for features that are not offered.
+        for (const char* extra :
+             {"suppLoc", "locQoS", "velocityReq", "locDataStatsReq", "dataStatisticsReq"}) {
+            filter.erase(extra);
+        }
+        const auto of = services_of_filter(filter, asked.mine);
+        json found = json::array();
+        for (const auto& target : filter.value("valTgtUes", json::array())) {
+            const auto gpsi = gpsi_of(asked.services, of, target);
+            const bool is_there =
+                places ? gpsi.has_value() : std::ranges::any_of(of, [&](const std::string& id) {
+                    return find_service(asked.services, id)->find(target) != nullptr;
+                });
+            (is_there ? found : asked.missing).push_back(target);
+            if (!places) {
+                for (auto& profile : seal::profiles(asked.services, of, target)) {
+                    asked.report["profileDocs"].push_back(std::move(profile));
+                }
+            } else if (const auto place = gpsi ? places_->book.of(*gpsi) : std::nullopt) {
+                asked.report["lmInfos"].push_back(
+                    {{"valTgtUe", target}, {"locInfo", place->location}});
+            }
+        }
+        asked.any = asked.any || !found.empty();
+        filter["valTgtUes"] = std::move(found);
+    }
+    std::erase_if(asked.event.at("identities").get_ref<json::array_t&>(),
+                  [](const json& filter) { return filter.at("valTgtUes").empty(); });
+    return std::nullopt;
+}
+
+std::optional<Refusal> Events::check_deviation(Asked& asked) const {
+    if (!asked.event.contains("areaInt")) {
+        return bad("the users and the area are missing", "/areaInt");
+    }
+    asked.any = false;
+    asked.missing_kind = "valTgtUes";
+    for (auto& filter : asked.event.at("areaInt")) {
+        filter.erase("geofCond"); // its feature is not offered
+        if (filter.contains("locInt")) {
+            const auto shape = filter.at("locInt").value("geographicArea", json::object());
+            if (const auto why = unusable_shape(shape)) {
+                return bad(*why, "/areaInt");
+            }
+        } else if (filter.contains("valSvcId")) { // a ValSvcAreaId, in spite of its name
+            if (!places_->areas.find(asked.caller, filter.at("valSvcId").get<std::string>())) {
+                return Refusal{.status = 404, .why = "no such service area", .where = ""};
+            }
+        } else if (!filter.contains("dynamicLoc") ||
+                   !gpsi_of(asked.services, asked.mine, filter.at("dynamicLoc").at("valTgtUe"))) {
+            return bad("there is no area", "/areaInt");
+        }
+        json found = json::array();
+        for (const auto& target : filter.at("tgtUes")) {
+            (gpsi_of(asked.services, asked.mine, target) ? found : asked.missing).push_back(target);
+        }
+        asked.any = asked.any || !found.empty();
+        filter["tgtUes"] = std::move(found);
+    }
+    std::erase_if(asked.event.at("areaInt").get_ref<json::array_t&>(),
+                  [](const json& filter) { return filter.at("tgtUes").empty(); });
+    return std::nullopt;
+}
+
+std::optional<Refusal> Events::check_area(Asked& asked) const {
+    if (!asked.event.contains("locAreaMon")) {
+        return bad("the area is missing", "/locAreaMon");
+    }
+    for (const auto& filter : asked.event.at("locAreaMon")) {
+        const auto& area = filter.at("locInfoCri");
+        if (filter.contains("trigEvnts")) {
+            return bad("a distance as the reason is not offered", "/locAreaMon");
+        }
+        if (filter.contains("valServiceId") &&
+            !asked.mine.contains(filter.at("valServiceId").get<std::string>())) {
+            return Refusal{.status = 403, .why = "the caller does not act for it", .where = ""};
+        }
+        if (area.contains("geoArea")) {
+            if (const auto why = unusable_shape(area.at("geoArea"))) {
+                return bad(*why, "/locAreaMon");
+            }
+        } else if (area.contains("refUe")) {
+            if (!gpsi_of(asked.services, asked.mine, area.at("refUe").at("valTgtUe"))) {
+                return Refusal{.status = 404, .why = "no such user", .where = ""};
+            }
+        } else if (!area.contains("valSvcAreaId") ||
+                   !places_->areas.find(asked.caller, area.at("valSvcAreaId").get<std::string>())) {
+            return Refusal{.status = 404, .why = "no such service area", .where = ""};
+        }
+    }
+    return std::nullopt;
+}
 
 tl::expected<Events::Checked, Refusal>
 Events::checked(const ValServices& services, const std::string& caller, json content) const {
@@ -94,71 +236,38 @@ Events::checked(const ValServices& services, const std::string& caller, json con
     if (rules->when == Rules::When::Period) {
         return tl::make_unexpected(bad("these events are told when they happen", "/eventReq"));
     }
-    const auto features = common_features(content);
-    Checked out{.content = {}, .reports = json::array(), .rules = *rules};
+    const auto features = common_features(content, places_.has_value());
+    json reports = json::array();
     auto& events = content.at("eventSubs");
     for (std::size_t i = 0; i < events.size(); ++i) {
         auto& event = events.at(i);
-        const auto where = "/eventSubs/" + std::to_string(i);
         event.erase("partialFailRep"); // the server's own
         const auto kind = event.at("eventId").get<std::string>();
-        json missing = json::array();
         json report{{"eventId", kind}};
-        bool any = true;
-        const char* unknown = nullptr; // the attribute of PartialEventSubscFailRep
+        Asked asked{
+            .services = services, .caller = caller, .mine = mine, .event = event, .report = report};
+        std::optional<Refusal> wrong;
         if (kind == kGroupChanged) {
-            if (!event.contains("valGroups")) {
-                return tl::make_unexpected(bad("which groups is missing", where + "/valGroups"));
-            }
-            any = false;
-            unknown = "valGrpIds";
-            const auto known = groups_.list(services, caller, "", "");
-            for (auto& filter : event.at("valGroups")) {
-                json found = json::array();
-                for (const auto& id : filter.at("valGrpIds")) {
-                    auto one = filter;
-                    one["valGrpIds"] = json::array({id});
-                    bool is_there = false;
-                    for (const auto& [_, document] : known) {
-                        if (selects(one, document)) {
-                            report["valGroupDocuments"].push_back(document);
-                            is_there = true;
-                        }
-                    }
-                    (is_there ? found : missing).push_back(id);
-                }
-                any = any || !found.empty();
-                filter["valGrpIds"] = std::move(found);
-            }
-            std::erase_if(event.at("valGroups").get_ref<json::array_t&>(),
-                          [](const json& filter) { return filter.at("valGrpIds").empty(); });
+            wrong = check_groups(asked);
         } else if (kind == kProfileChanged) {
-            if (!event.contains("identities")) {
-                return tl::make_unexpected(bad("whose profile is missing", where + "/identities"));
-            }
-            any = false;
-            unknown = "valTgtUes";
-            for (auto& filter : event.at("identities")) {
-                const auto of = services_of_filter(filter, mine);
-                json found = json::array();
-                for (const auto& target : filter.value("valTgtUes", json::array())) {
-                    const bool is_there = std::ranges::any_of(of, [&](const std::string& id) {
-                        return find_service(services, id)->find(target) != nullptr;
-                    });
-                    (is_there ? found : missing).push_back(target);
-                    for (auto& profile : seal::profiles(services, of, target)) {
-                        report["profileDocs"].push_back(std::move(profile));
-                    }
-                }
-                any = any || !found.empty();
-                filter["valTgtUes"] = std::move(found);
-            }
-            std::erase_if(event.at("identities").get_ref<json::array_t&>(),
-                          [](const json& filter) { return filter.at("valTgtUes").empty(); });
+            wrong = check_users(asked, false);
+        } else if (kind == kMoved && places_) {
+            wrong = check_users(asked, true);
+        } else if (kind == kDeviation && places_) {
+            wrong = check_deviation(asked);
+        } else if (kind == kArea && places_) {
+            wrong = check_area(asked);
         } else if (kind != kGroupCreated && kind != kGroupEnded) {
-            return tl::make_unexpected(bad(kind + " is not offered", where + "/eventId"));
+            wrong = bad(kind + " is not offered", "/eventId");
         }
-        if (!any || (!missing.empty() && (features & kPartialFailure) == 0)) {
+        if (wrong.has_value()) {
+            if (!wrong->where.empty()) {
+                wrong->where.insert(0, "/eventSubs/" + std::to_string(i));
+            }
+            return tl::make_unexpected(*std::move(wrong));
+        }
+        auto& missing = asked.missing;
+        if (!asked.any || (!missing.empty() && (features & kPartialFailure) == 0)) {
             return tl::make_unexpected(Refusal{
                 .status = 404,
                 .why = missing.empty() ? kind + " names nobody"
@@ -166,10 +275,10 @@ Events::checked(const ValServices& services, const std::string& caller, json con
                 .where = ""});
         }
         if (!missing.empty()) {
-            event["partialFailRep"] = {{unknown, std::move(missing)}};
+            event["partialFailRep"] = {{asked.missing_kind, std::move(missing)}};
         }
         if (report.size() > 1) {
-            out.reports.push_back(std::move(report));
+            reports.push_back(std::move(report));
         }
     }
     content.erase("eventDetails");
@@ -178,22 +287,16 @@ Events::checked(const ValServices& services, const std::string& caller, json con
     if (content.contains("suppFeat")) {
         content["suppFeat"] = hexadecimal(features);
     }
-    const auto latest = Clock::now() + settings_.longest;
-    out.rules.until = std::min(out.rules.until.value_or(latest), latest);
-    content["eventReq"]["monDur"] = sbi_core::format_rfc3339(*out.rules.until);
-    out.content = std::move(content);
-    return out;
-}
-
-// What is kept of a subscription: `waiting` has what it still has to hear, `taken` counts what
-// left.
-json Events::stored(const std::string& caller, const Checked& wanted) const {
-    return {{"owner", caller},
-            {"content", wanted.content},
-            {"ends", seconds(*wanted.rules.until)},
-            {"left", wanted.rules.most == 0 ? -1 : wanted.rules.most}, // notifications
-            {"waiting", json::array()},
-            {"taken", 0}};
+    const auto until = mailbox_.end_of(rules->until);
+    content["eventReq"]["monDur"] = sbi_core::format_rfc3339(until);
+    const auto uri = content.at("notificationDestination").get<std::string>();
+    return Checked{.subscription = {.owner = caller,
+                                    .uri = uri,
+                                    .content = std::move(content),
+                                    .until = until,
+                                    .most = static_cast<int>(rules->most)},
+                   .reports = std::move(reports),
+                   .at_once = rules->at_once};
 }
 
 tl::expected<Events::Subscription, Refusal>
@@ -202,34 +305,18 @@ Events::subscribe(const ValServices& services, const std::string& caller, json c
     if (!wanted.has_value()) {
         return tl::make_unexpected(wanted.error());
     }
-    auto kept = stored(caller, *wanted);
-    auto shown = wanted->content;
-    if (wanted->rules.at_once && !wanted->reports.empty()) {
-        shown["eventDetails"] = wanted->reports;
-        if (wanted->rules.most > 0) {
-            kept["left"] = wanted->rules.most - 1;
+    auto& subscription = wanted->subscription;
+    auto shown = subscription.content;
+    if (wanted->at_once && !wanted->reports.empty()) {
+        shown["eventDetails"] = std::move(wanted->reports);
+        if (subscription.most == 1) { // it has heard all that it asked for
+            return Subscription{.id = sbi_core::generate_uuid_v4(), .content = std::move(shown)};
         }
+        subscription.most = std::max(subscription.most - 1, 0);
     }
-    const std::lock_guard lock(changing_);
-    const auto id = subscriptions_.add(std::move(kept));
-    if (!id.has_value()) {
-        return tl::make_unexpected(
-            Refusal{.status = 500, .why = "too many subscriptions", .where = ""});
-    }
-    return Subscription{.id = *id, .content = std::move(shown)};
-}
-
-tl::expected<json, Refusal> Events::mine(const std::string& caller, const std::string& id) const {
-    auto kept = subscriptions_.get(id);
-    if (!kept.has_value() || kept->at("ends") <= seconds(Clock::now()) || kept->at("left") == 0) {
-        return tl::make_unexpected(
-            Refusal{.status = 404, .why = "no such subscription", .where = ""});
-    }
-    if (kept->at("owner") != caller) {
-        return tl::make_unexpected(
-            Refusal{.status = 403, .why = "it is another server's", .where = ""});
-    }
-    return *std::move(kept);
+    return mailbox_.add(subscription).map([&](const std::string& id) {
+        return Subscription{.id = id, .content = std::move(shown)};
+    });
 }
 
 tl::expected<json, Refusal> Events::put(const ValServices& services,
@@ -240,26 +327,16 @@ tl::expected<json, Refusal> Events::put(const ValServices& services,
     if (!wanted.has_value()) {
         return tl::make_unexpected(wanted.error());
     }
-    const std::lock_guard lock(changing_);
-    const auto before = mine(caller, id);
-    if (!before.has_value()) {
-        return before;
-    }
-    auto kept = stored(caller, *wanted);
-    kept["waiting"] = before->at("waiting"); // it happened while the old one was in force
-    kept["taken"] = before->at("taken");
-    if (!subscriptions_.replace(id, std::move(kept))) {
-        return tl::make_unexpected(
-            Refusal{.status = 404, .why = "no such subscription", .where = ""});
-    }
-    return wanted->content;
+    return mailbox_.replace(id, wanted->subscription).map([&] {
+        return wanted->subscription.content;
+    });
 }
 
 tl::expected<json, Refusal> Events::replace(const ValServices& services,
                                             const std::string& caller,
                                             const std::string& id,
                                             json content) {
-    const auto before = mine(caller, id);
+    const auto before = mailbox_.content(caller, id);
     return before.has_value() ? put(services, caller, id, std::move(content)) : before;
 }
 
@@ -267,56 +344,29 @@ tl::expected<json, Refusal> Events::change(const ValServices& services,
                                            const std::string& caller,
                                            const std::string& id,
                                            const json& patch) {
-    const auto before = mine(caller, id);
-    if (!before.has_value()) {
-        return before;
+    auto content = mailbox_.content(caller, id);
+    if (!content.has_value()) {
+        return content;
     }
-    auto content = before->at("content");
-    for (const auto& [name, value] : patch.items()) { // each is replaced as a whole
-        content[name] = value;
-    }
-    return put(services, caller, id, std::move(content));
+    content->update(patch); // each attribute is replaced as a whole
+    return put(services, caller, id, *std::move(content));
 }
 
 tl::expected<void, Refusal> Events::end(const std::string& caller, const std::string& id) {
-    const std::lock_guard lock(changing_);
-    if (const auto before = mine(caller, id); !before.has_value()) {
-        return tl::make_unexpected(before.error());
-    }
-    subscriptions_.remove(id);
-    return {};
+    return mailbox_.end(caller, id);
 }
 
-void Events::tell(const std::function<json(const std::string& owner, const json& event)>& detail) {
-    const std::lock_guard lock(changing_);
-    bool some = false;
-    for (auto& [id, kept] : subscriptions_.all()) {
-        auto changed = kept;
-        const auto owner = kept.at("owner").get<std::string>();
-        for (const auto& event : kept.at("content").at("eventSubs")) {
-            if (auto one = detail(owner, event); !one.is_null()) {
-                changed["waiting"].push_back(std::move(one));
+void Events::tell(
+    const std::function<json(const Mailbox::Reader& reader, const json& event)>& detail) {
+    mailbox_.tell([&](const Mailbox::Reader& reader) {
+        json news = json::array();
+        for (const auto& event : reader.content.at("eventSubs")) {
+            if (auto one = detail(reader, event); !one.is_null()) {
+                news.push_back(std::move(one));
             }
         }
-        if (changed == kept) {
-            continue;
-        }
-        auto& waiting = changed["waiting"];
-        while (waiting.size() > settings_.most_waiting) {
-            waiting.erase(waiting.begin());
-            changed["taken"] = changed.at("taken").get<std::int64_t>() + 1;
-            spdlog::warn("seal: an event of subscription {} is lost, too many wait", id);
-        }
-        subscriptions_.replace(id, std::move(changed));
-        some = true;
-    }
-    if (some) {
-        {
-            const std::lock_guard waking(waking_);
-            news_ = true;
-        }
-        wake_.notify_one();
-    }
+        return news;
+    });
 }
 
 void Events::group(const ValServices& services, const json& before, const json& after) {
@@ -327,9 +377,9 @@ void Events::group(const ValServices& services, const json& before, const json& 
     const std::string kind = before.is_null()  ? kGroupCreated
                              : after.is_null() ? kGroupEnded
                                                : kGroupChanged;
-    tell([&](const std::string& owner, const json& event) -> json {
+    tell([&](const Mailbox::Reader& reader, const json& event) -> json {
         if (event.at("eventId") != kind ||
-            !acts_for_one_of(services_of(services, owner), document) ||
+            !acts_for_one_of(services_of(services, reader.owner), document) ||
             (kind == kGroupChanged &&
              std::ranges::none_of(event.at("valGroups"),
                                   [&](const json& filter) { return selects(filter, document); }))) {
@@ -342,12 +392,12 @@ void Events::group(const ValServices& services, const json& before, const json& 
 }
 
 void Events::profiles(const ValServices& before, const ValServices& after) {
-    tell([&](const std::string& owner, const json& event) -> json {
+    tell([&](const Mailbox::Reader& reader, const json& event) -> json {
         if (event.at("eventId") != kProfileChanged) {
             return {};
         }
         json documents = json::array();
-        const auto mine = services_of(after, owner);
+        const auto mine = services_of(after, reader.owner);
         for (const auto& filter : event.at("identities")) {
             for (const auto& target : filter.at("valTgtUes")) {
                 for (const auto& id : services_of_filter(filter, mine)) {
@@ -364,78 +414,230 @@ void Events::profiles(const ValServices& before, const ValServices& after) {
     });
 }
 
-// True: nothing is left to send to it.
-bool Events::send_one(const std::string& id, json subscription) {
-    const auto waiting = subscription.at("waiting");
-    const bool over =
-        subscription.at("ends") <= seconds(Clock::now()) || subscription.at("left") == 0;
-    if (!over && waiting.empty()) {
-        return true;
-    }
-    const bool taken =
-        !over &&
-        deliver_(subscription.at("owner").get<std::string>(),
-                 subscription.at("content").at("notificationDestination").get<std::string>(),
-                 {{"subscriptionId", id}, {"eventDetails", waiting}});
-    if (!over && !taken) {
-        return false;
-    }
-    const std::lock_guard lock(changing_);
-    auto latest = subscriptions_.get(id); // it may have been changed or ended meanwhile
-    if (!latest.has_value()) {
-        return true;
-    }
-    if (over) {
-        if (latest->at("ends") == subscription.at("ends")) { // not renewed
-            subscriptions_.remove(id);
+void Events::moved(const ValServices& services, const std::string& gpsi, const Place& place) {
+    tell([&](const Mailbox::Reader& reader, const json& event) -> json {
+        if (event.at("eventId") != kMoved) {
+            return {};
         }
-        return true;
-    }
-    const auto sent =
-        subscription.at("taken").get<std::int64_t>() + static_cast<std::int64_t>(waiting.size());
-    auto& rest = (*latest)["waiting"];
-    for (auto at = latest->at("taken").get<std::int64_t>(); at < sent && !rest.empty(); ++at) {
-        rest.erase(rest.begin());
-    }
-    (*latest)["taken"] = std::max(sent, latest->at("taken").get<std::int64_t>());
-    if (const auto left = latest->at("left").get<std::int64_t>(); left > 0) {
-        (*latest)["left"] = left - 1;
-    }
-    const bool done = latest->at("left") == 0;
-    const bool all = rest.empty();
-    if (done) {
-        subscriptions_.remove(id); // it has heard all that it asked for
-    } else {
-        subscriptions_.replace(id, *std::move(latest));
-    }
-    return done || all;
+        json infos = json::array();
+        const auto mine = services_of(services, reader.owner);
+        for (const auto& filter : event.at("identities")) {
+            const auto of = services_of_filter(filter, mine);
+            for (const auto& target : filter.at("valTgtUes")) {
+                if (gpsi_of(services, of, target) != gpsi) {
+                    continue;
+                }
+                json info{{"valTgtUe", target}, {"locInfo", place.location}};
+                if (place.since.has_value()) {
+                    info["timeStamp"] = sbi_core::format_rfc3339(*place.since);
+                }
+                if (filter.contains("valSvcId")) {
+                    info["valSvcId"] = filter.at("valSvcId");
+                }
+                infos.push_back(std::move(info));
+            }
+        }
+        return infos.empty() ? json() : json{{"eventId", kMoved}, {"lmInfos", std::move(infos)}};
+    });
 }
 
-void Events::send(const std::stop_token& stop) {
-    std::map<std::string, Clock::time_point> later; // who did not take a notification
-    while (!stop.stop_requested()) {
-        {
-            std::unique_lock lock(waking_);
-            wake_.wait_for(lock, stop, settings_.again, [this] { return news_; });
-            news_ = false;
+json Events::around(const ValServices& services,
+                    const std::set<std::string>& of,
+                    const json& reference) const {
+    const auto gpsi = gpsi_of(services, of, reference.at("valTgtUe"));
+    const auto place = gpsi ? places_->book.of(*gpsi) : std::nullopt;
+    const auto at =
+        place ? ue_tracking::coordinates_of(place->location, places_->cells) : std::nullopt;
+    return at ? circle(*at,
+                       reference.at("proxRange").get<double>() +
+                           reference.value("proxRangeFrac", 0.0))
+              : json();
+}
+
+// array(LocationDevMonReport).
+json Events::deviations(const ValServices& services,
+                        const Mailbox::Reader& reader,
+                        const json& event,
+                        Clock::time_point now) {
+    json out = json::array();
+    const auto mine = services_of(services, reader.owner);
+    for (const auto& filter : event.at("areaInt")) {
+        json areas;
+        if (filter.contains("locInt")) {
+            areas = area_of(filter.at("locInt").at("geographicArea"));
+        } else if (filter.contains("valSvcId")) {
+            areas = places_->areas.find(reader.owner, filter.at("valSvcId").get<std::string>())
+                        .value_or(json());
+        } else {
+            areas = around(services, mine, filter.at("dynamicLoc"));
         }
-        const auto all = subscriptions_.all();
-        std::erase_if(later, [&](const auto& one) { return !all.contains(one.first); });
-        for (const auto& [id, subscription] : all) {
-            if (stop.stop_requested()) {
-                return;
+        const std::chrono::seconds again(std::max(1, filter.at("notInt").get<int>()));
+        for (const auto& target : filter.at("tgtUes")) {
+            const auto gpsi = gpsi_of(services, mine, target);
+            const auto place = gpsi ? places_->book.of(*gpsi) : std::nullopt;
+            const auto is = place && !areas.is_null()
+                                ? inside(areas, place->location, places_->cells)
+                                : std::nullopt;
+            const auto key = reader.id + filter.dump() + target.dump();
+            const auto before = deviations_.find(key);
+            if (!is.has_value()) {
+                continue; // nothing is known, so nothing was told either
             }
-            if (const auto known = later.find(id);
-                known != later.end() && known->second > Clock::now()) {
-                continue;
-            }
-            if (send_one(id, subscription)) {
-                later.erase(id);
-            } else {
-                later[id] = Clock::now() + settings_.again;
+            const std::string what = *is ? "NOTIFY_PRESENCE" : "NOTIFY_ABSENCE";
+            const bool other = before == deviations_.end() || before->second.what != what;
+            // While a subscriber is away, it does not get the same again and again.
+            const bool repeat = !other && reader.nothing_waits && now - before->second.at >= again;
+            next_deviations_[key] =
+                other || repeat ? Told{.what = what, .at = now} : before->second;
+            const auto asked = filter.value("events", json::array());
+            if ((other || repeat) &&
+                (asked.empty() || std::ranges::find(asked, json(what)) != asked.end())) {
+                out.push_back(
+                    {{"tgtUes", {target}}, {"locInfo", place->location}, {"notifType", what}});
             }
         }
     }
+    return out;
+}
+
+// array(LocationAreaMonReport).
+json Events::in_and_out(const ValServices& services,
+                        const Mailbox::Reader& reader,
+                        const json& event) {
+    json out = json::array();
+    for (const auto& filter : event.at("locAreaMon")) {
+        auto of = services_of(services, reader.owner);
+        const auto& area = filter.at("locInfoCri");
+        json areas;
+        json host;
+        if (area.contains("geoArea")) {
+            areas = area_of(area.at("geoArea"));
+        } else if (area.contains("refUe")) {
+            areas = around(services, of, area.at("refUe"));
+            host = area.at("refUe").at("valTgtUe");
+        } else {
+            areas = places_->areas.find(reader.owner, area.at("valSvcAreaId").get<std::string>())
+                        .value_or(json());
+        }
+        if (filter.contains("valServiceId")) {
+            const auto id = filter.at("valServiceId").get<std::string>();
+            of = of.contains(id) ? std::set{id} : std::set<std::string>{};
+        }
+        const auto key = reader.id + filter.dump();
+        const auto before = present_.find(key);
+        if (areas.is_null()) { // the phone in the middle is not known now
+            if (before != present_.end()) {
+                next_present_[key] = before->second;
+            }
+            continue;
+        }
+        std::set<json> now;
+        for (const auto& id : of) {
+            for (const auto& user : find_service(services, id)->users) {
+                const auto place = user.gpsi.empty() ? std::nullopt : places_->book.of(user.gpsi);
+                if (place && user.target() != host &&
+                    inside(areas, place->location, places_->cells).value_or(false)) {
+                    now.insert(user.target());
+                }
+            }
+        }
+        json in = json::array();
+        json left = json::array();
+        if (before != present_.end()) {
+            std::ranges::set_difference(now, before->second, std::back_inserter(in));
+            std::ranges::set_difference(before->second, now, std::back_inserter(left));
+        }
+        const bool first = before == present_.end();
+        next_present_[key] = now;
+        if (first ? now.empty() : in.empty() && left.empty()) {
+            continue;
+        }
+        json report = json::object();
+        if (!now.empty()) {
+            report["curPreUEs"] = now;
+        }
+        if (!first) {
+            auto& moves = report["moveInOutUEs"];
+            moves = json::object();
+            if (!in.empty()) {
+                moves["numUEsMovedIn"] = in.size();
+                moves["moveInUEs"] = std::move(in);
+            }
+            if (!left.empty()) {
+                moves["numUEsMovedOut"] = left.size();
+                moves["moveOutUEs"] = std::move(left);
+            }
+        }
+        out.push_back(std::move(report));
+    }
+    return out;
+}
+
+void Events::watch(const ValServices& services, Clock::time_point now) {
+    next_deviations_.clear();
+    next_present_.clear();
+    tell([&](const Mailbox::Reader& reader, const json& event) -> json {
+        if (event.at("eventId") == kDeviation) {
+            auto reports = deviations(services, reader, event, now);
+            return reports.empty() ? json()
+                                   : json{{"eventId", kDeviation}, {"locAdhr", std::move(reports)}};
+        }
+        if (event.at("eventId") == kArea) {
+            auto reports = in_and_out(services, reader, event);
+            return reports.empty()
+                       ? json()
+                       : json{{"eventId", kArea}, {"locAreaMonRep", std::move(reports)}};
+        }
+        return {};
+    });
+    deviations_.swap(next_deviations_); // only of subscriptions that are still there
+    present_.swap(next_present_);
+}
+
+std::set<std::string> Events::wanted(const ValServices& services) {
+    std::set<std::string> out;
+    tell([&](const Mailbox::Reader& reader, const json& event) -> json {
+        const auto mine = services_of(services, reader.owner);
+        const auto want = [&](const std::set<std::string>& of, const json& target) {
+            if (auto gpsi = gpsi_of(services, of, target)) {
+                out.insert(*std::move(gpsi));
+            }
+        };
+        const auto& kind = event.at("eventId");
+        for (const auto& filter :
+             event.value(kind == kMoved ? "identities" : "none", json::array())) {
+            for (const auto& target : filter.at("valTgtUes")) {
+                want(services_of_filter(filter, mine), target);
+            }
+        }
+        for (const auto& filter :
+             event.value(kind == kDeviation ? "areaInt" : "none", json::array())) {
+            for (const auto& target : filter.at("tgtUes")) {
+                want(mine, target);
+            }
+            if (filter.contains("dynamicLoc")) {
+                want(mine, filter.at("dynamicLoc").at("valTgtUe"));
+            }
+        }
+        for (const auto& filter :
+             event.value(kind == kArea ? "locAreaMon" : "none", json::array())) {
+            if (filter.at("locInfoCri").contains("refUe")) {
+                want(mine, filter.at("locInfoCri").at("refUe").at("valTgtUe"));
+            }
+            for (const auto& id : services_of_filter(
+                     filter.contains("valServiceId") ? json{{"valSvcId", filter.at("valServiceId")}}
+                                                     : json::object(),
+                     mine)) {
+                for (const auto& user : find_service(services, id)->users) {
+                    if (!user.gpsi.empty()) {
+                        out.insert(user.gpsi);
+                    }
+                }
+            }
+        }
+        return {};
+    });
+    return out;
 }
 
 } // namespace seal

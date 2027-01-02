@@ -25,8 +25,13 @@ CREATE TABLE seal.setting (
     max_groups bigint NOT NULL,
     max_subscriptions bigint NOT NULL,
     subscription_max_lifetime_seconds bigint NOT NULL,
+    max_service_areas bigint NOT NULL,
+    history_max_places bigint NOT NULL,
+    history_keep_days bigint NOT NULL,
     val_services_set boolean NOT NULL DEFAULT false,
     seal_servers_set boolean NOT NULL DEFAULT false,
+    cells_set boolean NOT NULL DEFAULT false,
+    qualities_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,
     nef_af_id text NOT NULL,
     external_group_domain text NOT NULL,
@@ -121,6 +126,7 @@ CREATE TABLE seal.val_services (
     servers_set boolean NOT NULL DEFAULT false,
     users_set boolean NOT NULL DEFAULT false,
     lan_set boolean NOT NULL DEFAULT false,
+    follow_places boolean,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE seal.servers (
@@ -163,6 +169,26 @@ CREATE TABLE seal.seal_servers (
     parent_id bigint NOT NULL REFERENCES seal.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,
     value text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE seal.cells (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES seal.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    nr_cell_id text NOT NULL,
+    latitude numeric NOT NULL,
+    longitude numeric NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE seal.qualities (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES seal.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    name text NOT NULL,
+    qos_reference text NOT NULL,
+    dnn text,
+    sst bigint,
+    sd text,
     UNIQUE (parent_id, position)
 );
 CREATE TABLE seal.exposure_charging (

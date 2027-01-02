@@ -51,7 +51,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
 | v0.5.0 | 250, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
-| v0.6.0 | 253, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.6.0 | 256, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -103,6 +103,7 @@ The 107 cases above, and these 143:
 | drone traffic management | 3 |
 | connected vehicle services | 3 |
 | team groups | 3 |
+| fleet places | 3 |
 | drone operator package | 10 |
 | vehicle fleet package | 12 |
 | warehouse package | 10 |
@@ -147,6 +148,8 @@ is bought 100 times: 16,800 customers. A package is for consumers or for enterpr
 **Transfer time of a volume** (from v0.6.0, ADR-1086): `NwdafTransferTime.*`, `NwdafTransferTimeE2e.*`, and on the test machine ask for 10 MB downlink in the area of both cells, with phones in each.
 
 **Groups of an application** (from v0.6.0, ADR-1088): `SealGroups.*`, `SealLan.*`, `SealServices.*`, `SealEvents.*`, `Seal.*`, and on the test machine: an application server makes a group of 20 phones as a 5G LAN, two of them exchange data, one is taken out and the group is ended; the application hears of each step, also when it was away for a minute; each request is charged to the application. The cases of `team groups` are in the product round.
+
+**Places of a fleet** (from v0.6.0, ADR-1090): `SealPlaces.*`, `Seal.TheDispatcherKnowsWhereTheBusesAre`, and on the test machine: an application server follows 20 phones, one goes to another gNB, and the application hears of it, of the area that it left and of who is near; a customer takes the consent back, and the application hears nothing more and finds no history. The cases of `fleet places` are in the product round.
 
 **Three servers of the records database** (from v0.6.0, ADR-1085): `scripts/test/migrate-cdr-key.py`, and on the test machine, under load: one server of Doris is killed and started again. No acknowledged record is missing on any server, and the CHF goes on charging. Before the run: three times the disk space of the records and 9 GB of memory for Doris.
 

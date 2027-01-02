@@ -20,7 +20,7 @@ The reading of `ReportingInformation` moved from the ADAES to `libs/ue-tracking`
 
 **Limits.**
 
-- Of the other events, those about places come with step C. Those about satellites, core events (`NRM_*`) and temporary groups are refused with 400.
+- The events of places came with step C (ADR-1090). Those about satellites, core events (`NRM_*`) and temporary groups are refused with 400.
 - No test notification and no websocket (features 1 and 2); no periodic reports, because these events happen and are no measured value.
 - A profile changed while the server is down is not told, and neither is a profile that was taken away.
 - One thread sends: a subscriber that does not answer delays the others by up to 5 seconds in each round.

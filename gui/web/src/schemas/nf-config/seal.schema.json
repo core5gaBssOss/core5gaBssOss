@@ -331,6 +331,24 @@
       "title": "Longest time of a subscription (s)",
       "x-parsed-by": "nfs/seal/src/main.cpp"
     },
+    "max_service_areas": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most service areas",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "history_max_places": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Places kept for one request, the oldest goes",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "history_keep_days": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Days that a place is kept",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
     "val_services": {
       "type": "array",
       "title": "Services of vertical applications, with their servers and users",
@@ -382,7 +400,7 @@
                 "gpsi": {
                   "type": "string",
                   "pattern": "^(msisdn-[0-9]{5,15}|extid-[^@]+@[^@]+)?$",
-                  "title": "Phone number or external ID in the network, for 5G LAN groups"
+                  "title": "Phone number or external ID in the network, for 5G LAN groups and places"
                 }
               }
             }
@@ -430,6 +448,10 @@
                 }
               }
             }
+          },
+          "follow_places": {
+            "type": "boolean",
+            "title": "Always follow the places of its users (for \"who is near\")"
           }
         }
       },
@@ -445,10 +467,83 @@
       },
       "x-parsed-by": "nfs/seal/src/main.cpp"
     },
+    "cells": {
+      "type": "array",
+      "title": "Where the cells are: the coordinates of a phone in one",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "nr_cell_id",
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "nr_cell_id": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{9}$",
+            "title": "NR cell identity"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "title": "Latitude (degrees)"
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "title": "Longitude (degrees)"
+          }
+        }
+      },
+      "x-parsed-by": "libs/ue-tracking/src/positions.cpp"
+    },
+    "qualities": {
+      "type": "array",
+      "title": "Qualities that an application server can order by name",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "qos_reference"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "qos_reference": {
+            "type": "string",
+            "minLength": 1,
+            "title": "QoS reference, one of qos_reference_policies of the PCF"
+          },
+          "dnn": {
+            "type": "string",
+            "title": "Data network name (empty: any)"
+          },
+          "sst": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "title": "Slice type (SST)"
+          },
+          "sd": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{6}$",
+            "title": "Slice differentiator (SD)"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/seal/src/quality.cpp"
+    },
     "nef_base_url": {
       "type": "string",
       "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
-      "title": "Address of the NEF, for 5G LAN groups (empty: none)",
+      "title": "Address of the NEF, for 5G LAN groups, places and quality (empty: none)",
       "x-parsed-by": "nfs/seal/src/main.cpp"
     },
     "nef_af_id": {
@@ -685,9 +780,13 @@
   },
   "required": [
     "advertised_ipv4",
+    "cells",
     "exposure_charging",
     "external_group_domain",
+    "history_keep_days",
+    "history_max_places",
     "max_groups",
+    "max_service_areas",
     "max_subscriptions",
     "metrics_bind_address",
     "nef_af_id",
@@ -695,6 +794,7 @@
     "nrf_base_url",
     "oauth2_required",
     "port",
+    "qualities",
     "sbi_bind_address",
     "self_base_url",
     "subscription_max_lifetime_seconds",

@@ -1,6 +1,9 @@
 # SEAL server (ADR-1088): groups, profiles and service data of vertical applications (VAL).
 find_package(redis++ CONFIG REQUIRED)
-add_library(seal_core STATIC src/events.cpp src/groups.cpp src/nef_lan.cpp src/val_services.cpp)
+add_library(seal_core STATIC
+    src/answers.cpp src/events.cpp src/groups.cpp src/mailbox.cpp src/nef_client.cpp src/nef_lan.cpp src/place_history.cpp
+    src/place_reports.cpp src/place_routes.cpp src/place_service.cpp src/places.cpp src/quality.cpp src/resource_routes.cpp
+    src/service_areas.cpp src/val_services.cpp)
 target_include_directories(seal_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(seal_core PUBLIC sbi_core sbi_generated nf_config ue_tracking redis++::redis++_static)
 

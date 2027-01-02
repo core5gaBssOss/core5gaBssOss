@@ -327,20 +327,23 @@ Network exposure. 45 settings.
 
 ## SEAL
 
-Vertical applications. 26 settings.
+Vertical applications. 31 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `external_group_domain` | Domain of the group names towards the network | Behaviour | text | `"5gc.mnc070.mcc999.3gppnetwork.org"` |
+| `history_keep_days` | Days that a place is kept | Behaviour | whole number, 1 to any | `30` |
 | `nef_af_id` | Name of this server as an application function at the NEF | Behaviour | text | `"seal"` |
 | `seal_servers` | Other SEAL servers that may ask for the users of every service; empty: nobody | Behaviour | list | `[]` |
+| `history_max_places` | Places kept for one request, the oldest goes | Capacity and timers | whole number, 1 to any | `500` |
 | `max_groups` | Most groups | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_service_areas` | Most service areas | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `subscription_max_lifetime_seconds` | Longest time of a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
-| `nef_base_url` | Address of the NEF, for 5G LAN groups (empty: none) | Connections to other functions | text | `"https://127.0.0.1:7790"` |
+| `nef_base_url` | Address of the NEF, for 5G LAN groups, places and quality (empty: none) | Connections to other functions | text | `"https://127.0.0.1:7790"` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
 | `self_base_url` | Address that application servers reach this server at | Connections to other functions | text | `"https://127.0.0.1:7861"` |
 | `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
@@ -355,6 +358,8 @@ Vertical applications. 26 settings.
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `cells` | Where the cells are: the coordinates of a phone in one | its own entry in the menu | list | `[]` |
+| `qualities` | Qualities that an application server can order by name | its own entry in the menu | list | `[]` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 | `val_services` | Services of vertical applications, with their servers and users | its own entry in the menu | list | `[]` |
 

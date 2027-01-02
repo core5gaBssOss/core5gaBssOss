@@ -24,6 +24,7 @@
 #include "enabler_peers.hpp"
 #include "events.hpp"
 #include "groups.hpp"
+#include "seal_testing.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "val_services.hpp"
@@ -33,37 +34,8 @@
 namespace {
 
 using nlohmann::json;
+using namespace seal_testing;
 namespace http2 = sbi_core::http2;
-
-struct Memory : nf_config::StateMap {
-    void put(const std::string& key, const std::string& value) override { kept[key] = value; }
-    void remove(const std::string& key) override { kept.erase(key); }
-    std::vector<std::pair<std::string, std::string>> load() override {
-        return {kept.begin(), kept.end()};
-    }
-    std::map<std::string, std::string> kept;
-};
-
-json user(const std::string& id) {
-    return {{"valUserId", id}};
-}
-// The bus company has the service buses, the city has buses and trams.
-json services_setting(const std::string& company, const std::string& city) {
-    return {
-        {{"id", "buses"},
-         {"servers", {company, city}},
-         {"users",
-          {{{"val_user_id", "ann"}, {"val_ue_id", "bus-1"}, {"profile", "driver"}},
-           {{"val_ue_id", "bus-2"}, {"service_information", "line 8"}}}}},
-        {{"id", "trams"},
-         {"servers", {city}},
-         {"users", {{{"val_user_id", "ann"}, {"profile", "inspector"}}, {{"val_user_id", "bo"}}}}}};
-}
-json group(const std::string& id, json more = json::object()) {
-    json out{{"valGroupId", id}, {"valGrpConf", "channel 4"}};
-    out.update(more);
-    return out;
-}
 
 class SealGroups : public ::testing::Test {
 protected:
@@ -260,48 +232,6 @@ TEST(SealServices, ASettingThatCannotBeIsRefused) {
     EXPECT_FALSE(wrong("[]"));
 }
 
-std::string token_of(const std::string& instance_id) {
-    nf_test::register_test_nf(instance_id, "AF");
-    http2::ClientRequest req;
-    req.method = "POST";
-    req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
-    req.headers.emplace("content-type", "application/x-www-form-urlencoded");
-    req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
-               "&scope=ss-gm%20ss-upr%20ss-vsd%20ss-events&targetNfType=AF";
-    const auto resp = nf_test::test_af_client().send(req);
-    return resp.has_value() && resp->status == 200
-               ? json::parse(resp->body).at("access_token").get<std::string>()
-               : "";
-}
-
-// A subscriber that can be away.
-struct Subscriber {
-    bool take(const std::string& uri, const json& notification) {
-        const std::lock_guard lock(mutex);
-        if (away) {
-            return false;
-        }
-        EXPECT_EQ(uri, "https://company/news");
-        for (const auto& event : notification.at("eventDetails")) {
-            heard.push_back(event);
-        }
-        ++notifications;
-        return true;
-    }
-    bool has(std::size_t count) {
-        return nf_test::wait_until_ready(
-            [&] {
-                const std::lock_guard lock(mutex);
-                return heard.size() >= count;
-            },
-            std::chrono::seconds(5));
-    }
-    std::mutex mutex;
-    bool away = false;
-    int notifications = 0;
-    std::vector<json> heard;
-};
-
 class SealEvents : public ::testing::Test {
 protected:
     static json wanted(json events, json rules = json::object()) {
@@ -319,11 +249,12 @@ protected:
         events_.reset();
         groups_.emplace(memory_, 10, nullptr, "lan.example");
         events_.emplace(kept_events_,
-                        seal::Events::Settings{.most = 2,
-                                               .longest = std::chrono::hours(1),
-                                               .most_waiting = 3,
-                                               .again = std::chrono::milliseconds(50)},
+                        seal::Mailbox::Settings{.most = 2,
+                                                .longest = std::chrono::hours(1),
+                                                .most_waiting = 3,
+                                                .again = std::chrono::milliseconds(50)},
                         *groups_,
+                        std::nullopt,
                         [this](const std::string& owner, const std::string& uri, const json& news) {
                             EXPECT_EQ(owner, "company");
                             return subscriber_.take(uri, news);
@@ -461,69 +392,6 @@ TEST_F(SealEvents, WhoAndWhatIsChecked) {
     EXPECT_EQ(status("company", partial), 500) << "two are the most";
     EXPECT_TRUE(events_->end("company", made->id).has_value());
 }
-
-// A Valkey without groups of an earlier run; empty: there is none.
-std::string clean_valkey() {
-    const char* env = std::getenv("SEAL_REDIS_URL");
-    const std::string url = env != nullptr ? env : "tcp://127.0.0.1:6379";
-    try {
-        sw::redis::Redis redis(url);
-        std::vector<std::string> keys;
-        redis.keys("seal-test*", std::back_inserter(keys));
-        for (const auto& key : keys) {
-            redis.del(key);
-        }
-    } catch (const std::exception&) {
-        return "";
-    }
-    return url;
-}
-
-// Makes the seal programs started after this use these settings.
-void settings_of_seal(const std::string& valkey,
-                      const json& services,
-                      const json& servers,
-                      const json& more = json::object()) {
-    std::ifstream in(std::string(CONFIG_TEMPLATES) + "/seal.json");
-    auto config = json::parse(in);
-    config["state_name"] = "seal-test";
-    config["redis_url"] = valkey;
-    config["val_services"] = services;
-    config["seal_servers"] = servers;
-    config.merge_patch(more);
-    const auto file = std::string(::testing::TempDir()) + "seal-test.json";
-    std::ofstream(file) << config.dump();
-    ::setenv("SEAL_CONFIG_FILE", file.c_str(), 1);
-}
-
-// Requests as an application server.
-class Asker {
-public:
-    http2::ClientResponse operator()(const std::string& token,
-                                     const std::string& method,
-                                     const std::string& target,
-                                     const json& body = json(),
-                                     const char* type = "application/json") {
-        http2::ClientRequest req;
-        req.method = method;
-        req.url = target.starts_with("https:") ? target : "https://127.0.0.1:7861" + target;
-        if (!token.empty()) {
-            req.headers.emplace("authorization", "Bearer " + token);
-        }
-        if (!body.is_null()) {
-            req.headers.emplace("content-type", type);
-            req.body = body.dump();
-        }
-        const auto resp = client_.send(req);
-        return resp ? *resp : http2::ClientResponse{};
-    }
-
-private:
-    http2::Client client_{http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
-                                           .key_path = CERTS_DIR "/af/key.pem",
-                                           .ca_path = CERTS_DIR "/ca/ca.crt",
-                                           .verify = {}}};
-};
 
 TEST(Seal, GroupsProfilesAndServiceDataOfARealServer) {
     const auto url = clean_valkey();

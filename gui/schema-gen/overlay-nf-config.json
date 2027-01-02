@@ -7572,7 +7572,7 @@
          "gpsi": {
           "type": "string",
           "pattern": "^(msisdn-[0-9]{5,15}|extid-[^@]+@[^@]+)?$",
-          "title": "Phone number or external ID in the network, for 5G LAN groups"
+          "title": "Phone number or external ID in the network, for 5G LAN groups and places"
          }
         }
        }
@@ -7620,6 +7620,10 @@
          }
         }
        }
+      },
+      "follow_places": {
+       "type": "boolean",
+       "title": "Always follow the places of its users (for \"who is near\")"
       }
      }
     }
@@ -7642,7 +7646,7 @@
    "schema": {
     "type": "string",
     "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
-    "title": "Address of the NEF, for 5G LAN groups (empty: none)"
+    "title": "Address of the NEF, for 5G LAN groups, places and quality (empty: none)"
    }
   },
   "nef_af_id": {
@@ -7675,6 +7679,107 @@
     "type": "integer",
     "minimum": 1,
     "title": "Longest time of a subscription (s)"
+   }
+  },
+  "max_service_areas": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most service areas"
+   }
+  },
+  "history_max_places": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Places kept for one request, the oldest goes"
+   }
+  },
+  "history_keep_days": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Days that a place is kept"
+   }
+  },
+  "cells": {
+   "source": "libs/ue-tracking/src/positions.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Where the cells are: the coordinates of a phone in one",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "nr_cell_id",
+      "latitude",
+      "longitude"
+     ],
+     "properties": {
+      "nr_cell_id": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{9}$",
+       "title": "NR cell identity"
+      },
+      "latitude": {
+       "type": "number",
+       "minimum": -90,
+       "maximum": 90,
+       "title": "Latitude (degrees)"
+      },
+      "longitude": {
+       "type": "number",
+       "minimum": -180,
+       "maximum": 180,
+       "title": "Longitude (degrees)"
+      }
+     }
+    }
+   }
+  },
+  "qualities": {
+   "source": "nfs/seal/src/quality.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Qualities that an application server can order by name",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "qos_reference"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Name"
+      },
+      "qos_reference": {
+       "type": "string",
+       "minLength": 1,
+       "title": "QoS reference, one of qos_reference_policies of the PCF"
+      },
+      "dnn": {
+       "type": "string",
+       "title": "Data network name (empty: any)"
+      },
+      "sst": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255,
+       "title": "Slice type (SST)"
+      },
+      "sd": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "Slice differentiator (SD)"
+      }
+     }
+    }
    }
   }
  },

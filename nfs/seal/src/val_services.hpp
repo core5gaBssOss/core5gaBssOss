@@ -37,7 +37,8 @@ struct ValService {
     std::string id;
     std::set<std::string> servers; // who may act for it: NF instance IDs, or API invoker IDs
     std::vector<ValUser> users;
-    std::optional<Lan> lan; // nothing: its groups cannot be 5G LAN groups
+    bool follow_places = false; // all its users, for who asks who is near a place
+    std::optional<Lan> lan;     // nothing: its groups cannot be 5G LAN groups
 
     const ValUser* find(const nlohmann::json& target) const;
 };

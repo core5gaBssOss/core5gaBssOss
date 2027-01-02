@@ -202,7 +202,12 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     TS29549_SS_ADCCF_DataCollection.yaml
     TS29549_SS_Events.yaml
+    TS29549_SS_LocationHistoryInfoEvent.yaml
+    TS29549_SS_LocationReporting.yaml
+    TS29549_SS_LocationAreaInfoRetrieval.yaml
+    TS29549_SS_VALServiceAreaConfiguration.yaml
     TS29549_SS_GroupManagement.yaml
+    TS29549_SS_NetworkResourceAdaptation.yaml
     TS29549_SS_UserProfileRetrieval.yaml
     TS29549_SS_VALServiceData.yaml
     TS29558_Eecs_EASInfoManagement.yaml
@@ -471,7 +476,12 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADCCF_DataCollection.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_Events.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_LocationHistoryInfoEvent.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_LocationReporting.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_LocationAreaInfoRetrieval.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_VALServiceAreaConfiguration.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_GroupManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_NetworkResourceAdaptation.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_UserProfileRetrieval.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_VALServiceData.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EASInfoManagement.yaml

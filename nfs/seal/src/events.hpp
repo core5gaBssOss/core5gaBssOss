@@ -2,46 +2,43 @@
 
 #include <nlohmann/json.hpp>
 
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstddef>
 #include <functional>
 #include <map>
 #include <mutex>
-#include <stop_token>
+#include <optional>
+#include <set>
 #include <string>
-#include <thread>
 #include <tl/expected.hpp>
-#include <vector>
 
 #include "groups.hpp"
-#include "ue_tracking/report_rules.hpp"
-#include "ue_tracking/resources.hpp"
+#include "mailbox.hpp"
+#include "places.hpp"
+#include "service_areas.hpp"
 #include "val_services.hpp"
 
 namespace seal {
 
 // SS_Events, TS 29.549 V19.9.0 7.5.1 (TS29549_SS_Events.yaml): an application server hears of new,
-// changed and ended groups, and of changed profiles. What a subscriber has to hear is kept with its
-// subscription until it took it, so a pause of either side loses nothing.
+// changed and ended groups, of changed profiles, and of the places of its users.
 class Events {
 public:
-    struct Settings {
-        std::size_t most = 0; // subscriptions
-        std::chrono::seconds longest{0};
-        std::size_t most_waiting = 100;        // events of one subscription; the oldest goes
-        std::chrono::milliseconds again{5000}; // after a notification that was not taken
+    // What the events of places need; without it they are not offered.
+    struct Places {
+        const PlaceBook& book;
+        const ServiceAreas& areas;
+        const Cells& cells;
     };
-    // Sends a notification to `uri`. True: it was taken. Called on one thread.
-    using Deliver = std::function<bool(
-        const std::string& owner, const std::string& uri, const nlohmann::json& notification)>;
     struct Subscription {
         std::string id;
         nlohmann::json content; // SEALEventSubscription, with the time of its end
     };
 
-    Events(nf_config::StateMap& state, Settings settings, const Groups& groups, Deliver deliver);
+    // Throws when `state` cannot be read.
+    Events(nf_config::StateMap& state,
+           Mailbox::Settings settings,
+           const Groups& groups,
+           std::optional<Places> places,
+           Mailbox::Deliver deliver);
 
     tl::expected<Subscription, Refusal>
     subscribe(const ValServices& services, const std::string& caller, nlohmann::json content);
@@ -61,36 +58,71 @@ public:
     group(const ValServices& services, const nlohmann::json& before, const nlohmann::json& after);
     void profiles(const ValServices& before, const ValServices& after);
 
+    // The phone with this GPSI is at another place.
+    void moved(const ValServices& services, const std::string& gpsi, const Place& place);
+    // Compares the places with the areas that are watched. Called again and again, on one thread.
+    void watch(const ValServices& services, Clock::time_point now);
+    // The GPSIs whose places the subscriptions need.
+    std::set<std::string> wanted(const ValServices& services);
+
 private:
     struct Checked {
-        nlohmann::json content;
+        Mailbox::Subscription subscription;
         nlohmann::json reports; // array(SEALEventDetail) for an answer at once
-        ue_tracking::Rules rules;
+        bool at_once = false;
     };
+    // One event of a subscription as it is checked.
+    struct Asked {
+        const ValServices& services;
+        const std::string& caller;
+        const std::set<std::string>& mine; // the services of the caller
+        nlohmann::json& event;             // EventSubscription; what is not known is taken out
+        nlohmann::json& report;            // SEALEventDetail of now
+        nlohmann::json missing = nlohmann::json::array();
+        const char* missing_kind = ""; // the attribute of PartialEventSubscFailRep
+        bool any = true;               // something is known
+    };
+    // What is wrong with it.
+    std::optional<Refusal> check_groups(Asked& asked) const;
+    std::optional<Refusal> check_users(Asked& asked, bool places) const;
+    std::optional<Refusal> check_deviation(Asked& asked) const;
+    std::optional<Refusal> check_area(Asked& asked) const;
+
     tl::expected<Checked, Refusal>
     checked(const ValServices& services, const std::string& caller, nlohmann::json content) const;
-    nlohmann::json stored(const std::string& caller, const Checked& wanted) const;
     tl::expected<nlohmann::json, Refusal> put(const ValServices& services,
                                               const std::string& caller,
                                               const std::string& id,
                                               nlohmann::json content);
-    tl::expected<nlohmann::json, Refusal> mine(const std::string& caller,
-                                               const std::string& id) const;
     // `detail`: SEALEventDetail for a subscriber with this EventSubscription; null: nothing.
-    void tell(const std::function<nlohmann::json(const std::string& owner,
+    void tell(const std::function<nlohmann::json(const Mailbox::Reader& reader,
                                                  const nlohmann::json& event)>& detail);
-    void send(const std::stop_token& stop);
-    bool send_one(const std::string& id, nlohmann::json subscription);
 
-    const Settings settings_;
+    // array(LocationArea5G) around a user, or of a name, or as given. Null: not known now.
+    nlohmann::json around(const ValServices& services,
+                          const std::set<std::string>& of,
+                          const nlohmann::json& reference) const;
+    nlohmann::json deviations(const ValServices& services,
+                              const Mailbox::Reader& reader,
+                              const nlohmann::json& event,
+                              Clock::time_point now);
+    nlohmann::json in_and_out(const ValServices& services,
+                              const Mailbox::Reader& reader,
+                              const nlohmann::json& event);
+
     const Groups& groups_;
-    const Deliver deliver_;
-    std::mutex changing_; // of a stored subscription
-    ue_tracking::Resources subscriptions_;
-    std::mutex waking_;
-    std::condition_variable_any wake_;
-    bool news_ = true;    // some may wait since before the start
-    std::jthread sender_; // last: it uses the others
+    const std::optional<Places> places_;
+
+    // What was told last, by subscription and by what it watches. Gone with a restart: then the
+    // present state is told again.
+    struct Told {
+        std::string what;
+        Clock::time_point at;
+    };
+    std::map<std::string, Told> deviations_, next_deviations_;
+    std::map<std::string, std::set<nlohmann::json>> present_, next_present_; // ValTargetUe
+
+    Mailbox mailbox_; // last: its thread
 };
 
 } // namespace seal

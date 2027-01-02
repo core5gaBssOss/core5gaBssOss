@@ -1,15 +1,18 @@
 // nfs/seal: the SEAL server (ADR-1088), services that applications of vertical industries (VAL)
-// share: the group management server and the configuration management server so far.
+// share: the group, configuration and location management servers so far.
 //
-// Stage 2: TS 23.434 V19.8.0 clauses 10 and 11. Stage 3: TS 29.549 V19.9.0 7.2.1, 7.3.1, 7.3.2
+// Stage 2: TS 23.434 V19.8.0 clauses 9 to 11. Stage 3: TS 29.549 V19.9.0 7.1, 7.2.1, 7.3.1, 7.3.2
 // and 7.5.1 (TS29549_SS_GroupManagement.yaml, TS29549_SS_UserProfileRetrieval.yaml,
-// TS29549_SS_VALServiceData.yaml, TS29549_SS_Events.yaml); specs/5G_APIs-REL-19, forge.3gpp.org
-// REL-19, commit bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no
-// NFType for a SEAL server.
+// TS29549_SS_VALServiceData.yaml, TS29549_SS_Events.yaml,
+// TS29549_SS_VALServiceAreaConfiguration.yaml, TS29549_SS_LocationReporting.yaml,
+// TS29549_SS_LocationAreaInfoRetrieval.yaml, TS29549_SS_LocationHistoryInfoEvent.yaml);
+// specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It registers with the NRF as an AF:
+// TS29510_Nnrf_NFManagement.yaml has no NFType for a SEAL server.
 //
 // DISCLOSED, not hidden: no SEAL client on phones (GM-UU, CM-UU). No interface writes profiles;
-// they are the setting `val_services`. Events of groups and profiles only, none of places;
-// no groups by place.
+// they are the setting `val_services`. No groups by place. Places are those that the NEF says, by
+// cell. SS_ConfirmLocation (7.1.5) is not there: LocConfirmSubsc has no attribute for where its
+// notifications go, and the request comes from a SEAL client.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -47,6 +50,7 @@
 #include "TS29549_SS_Events.hpp"
 #include "TS29549_SS_GroupManagement.hpp"
 #include "TS29549_SS_UserProfileRetrieval.hpp"
+#include "answers.hpp"
 #include "capif_aef/exposer.hpp"
 #include "events.hpp"
 #include "exposure_charging/exposure_charging.hpp"
@@ -55,6 +59,13 @@
 #include "nef_lan.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "place_history.hpp"
+#include "place_reports.hpp"
+#include "place_routes.hpp"
+#include "place_service.hpp"
+#include "quality.hpp"
+#include "resource_routes.hpp"
+#include "service_areas.hpp"
 #include "val_services.hpp"
 
 namespace {
@@ -63,6 +74,13 @@ using nlohmann::json;
 using sbi_core::http2::problem_response;
 using sbi_core::http2::Request;
 using sbi_core::http2::Response;
+using seal::is_merge_patch;
+using seal::no_content;
+using seal::query;
+using seal::query_all;
+using seal::refuse;
+using seal::wrong_patch_type;
+using seal::wrong_query;
 
 #ifndef CERTS_DIR
 #error "CERTS_DIR must be defined by CMake (see nfs/seal/CMakeLists.txt)"
@@ -75,9 +93,10 @@ using sbi_core::http2::Response;
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kGroups = "/ss-gm/v1/group-documents";
 constexpr const char* kEvents = "/ss-events/v1/subscriptions";
+constexpr const char* kCallback = "/seal-callback/v1/monitoring";
+constexpr const char* kQosCallback = "/seal-callback/v1/qos";
 constexpr const char* kProfiles = "/ss-upr/v1/val-services";
 constexpr const char* kServiceData = "/ss-vsd/v1/val-servdata";
-constexpr const char* kMergePatch = "application/merge-patch+json";
 
 sbi_core::http2::TlsConfig seal_tls() {
     return {.cert_path = CERTS_DIR "/seal/cert.pem",
@@ -109,55 +128,6 @@ void run_nrf_lifecycle(const std::stop_token& stop,
         client, reg, std::chrono::seconds(profile.at("heartBeatTimer").get<int>() / 2), stop);
 }
 
-Response refuse(const seal::Refusal& refusal) {
-    switch (refusal.status) {
-        case 403:
-            return problem_response(403, "Forbidden", refusal.why, std::nullopt);
-        case 404:
-            return problem_response(404, "Not Found", refusal.why, std::nullopt);
-        case 500:
-            return problem_response(
-                500, "Internal Server Error", refusal.why, "INSUFFICIENT_RESOURCES");
-        case 503:
-            return problem_response(503, "Service Unavailable", refusal.why, std::nullopt);
-        default:
-            return problem_response(
-                400,
-                "Bad Request",
-                refusal.why,
-                "OPTIONAL_IE_INCORRECT",
-                {sbi_core::invalid_body_ie(json::json_pointer(refusal.where), refusal.why)});
-    }
-}
-Response wrong_query(const std::string& why, const char* cause) {
-    return problem_response(400, "Bad Request", why, cause);
-}
-std::string query(const Request& req, const char* name) {
-    const auto found = req.query_params.find(name);
-    return found == req.query_params.end() ? "" : found->second;
-}
-std::set<std::string> query_all(const Request& req, const char* name) {
-    std::set<std::string> out;
-    const auto [first, last] = req.query_params.equal_range(name);
-    for (auto one = first; one != last; ++one) {
-        if (!one->second.empty()) {
-            out.insert(one->second);
-        }
-    }
-    return out;
-}
-
-bool is_merge_patch(const Request& req) {
-    const auto type = req.headers.find("content-type");
-    return type != req.headers.end() && type->second.starts_with(kMergePatch);
-}
-Response wrong_patch_type() {
-    auto resp = problem_response(
-        415, "Unsupported Media Type", std::string("PATCH needs ") + kMergePatch, std::nullopt);
-    resp.headers.emplace("accept-patch", kMergePatch);
-    return resp;
-}
-
 } // namespace
 
 int main() {
@@ -185,6 +155,16 @@ int main() {
         return 1;
     }
     mns::Live val_services(*std::move(services));
+    const auto cells = ue_tracking::parse_cells(nf_config::require<json>(config, "cells"));
+    const auto qualities = seal::parse_qualities(nf_config::require<json>(config, "qualities"));
+    if (!qualities.has_value()) {
+        spdlog::critical("seal: the setting qualities cannot be used: {}", qualities.error());
+        return 1;
+    }
+    if (!cells.has_value()) {
+        spdlog::critical("seal: the setting cells cannot be used: {}", cells.error());
+        return 1;
+    }
     // Other SEAL servers, which may ask for the users of every service. Empty: nobody.
     mns::Live seal_servers(nf_config::require<std::set<std::string>>(config, "seal_servers"));
     const auto profile_ipv4 = sbi_core::advertised_ipv4_or_die(
@@ -221,10 +201,10 @@ int main() {
             nf_config::require<std::string>(config, "nef_base_url", "SEAL_NEF_BASE_URL");
         !nef_base.empty()) {
         lan = std::make_unique<seal::NefLan>(
-            seal::NefLan::Settings{.nef_base = nef_base,
-                                   .af_id = nf_config::require<std::string>(config, "nef_af_id"),
-                                   .nrf_base = nrf_base,
-                                   .instance_id = instance_id},
+            seal::NefClient::Settings{.nef_base = nef_base,
+                                      .af_id = nf_config::require<std::string>(config, "nef_af_id"),
+                                      .nrf_base = nrf_base,
+                                      .instance_id = instance_id},
             seal_tls());
     }
     std::optional<seal::Groups> groups;
@@ -238,52 +218,121 @@ int main() {
         return 1;
     }
 
-    sbi_core::http2::Client subscribers(seal_tls()); // on the thread of the events only
-    subscribers.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
-    const auto notify = [&](const std::string& owner, const std::string& uri, const json& news) {
-        const auto send = [&] {
-            sbi_core::http2::ClientRequest req;
-            req.method = "POST";
-            req.url = uri;
-            req.headers.emplace("content-type", "application/json");
-            req.body = news.dump();
-            const auto resp = subscribers.send(req);
-            const int status = resp.has_value() ? static_cast<int>(resp->status) : 0;
-            if (status / 100 != 2) {
-                spdlog::warn("seal: a notification was not taken: {}",
-                             status != 0 ? "HTTP " + std::to_string(status) : resp.error());
+    // Sends the notifications of one API, on one thread.
+    const auto notifier = [&](const char* api) -> seal::Mailbox::Deliver {
+        auto client = std::make_shared<sbi_core::http2::Client>(seal_tls());
+        client->set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+        return [client, api, &charging](
+                   const std::string& owner, const std::string& uri, const json& news) {
+            const auto send = [&] {
+                sbi_core::http2::ClientRequest req;
+                req.method = "POST";
+                req.url = uri;
+                req.headers.emplace("content-type", "application/json");
+                req.body = news.dump();
+                const auto resp = client->send(req);
+                const int status = resp.has_value() ? static_cast<int>(resp->status) : 0;
+                if (status / 100 != 2) {
+                    spdlog::warn("seal: a notification was not taken: {}",
+                                 status != 0 ? "HTTP " + std::to_string(status) : resp.error());
+                }
+                return status;
+            };
+            if (!charging) {
+                return send() / 100 == 2;
             }
-            return status;
+            int status = 0;
+            exposure_charging::ApiEvent event;
+            event.af_id = owner;
+            event.api = api;
+            event.direction = "NOTIFICATION";
+            event.operation = "POST";
+            event.resource = "event notification";
+            if (!charging->on_notification(event, [&] { return status = send(); })) {
+                spdlog::warn("seal: a notification for {} waits: the CHF did not grant it", owner);
+            }
+            return status / 100 == 2;
         };
-        if (!charging) {
-            return send() / 100 == 2;
-        }
-        int status = 0;
-        exposure_charging::ApiEvent event;
-        event.af_id = owner;
-        event.api = "ss-events";
-        event.direction = "NOTIFICATION";
-        event.operation = "POST";
-        event.resource = "event notification";
-        if (!charging->on_notification(event, [&] { return status = send(); })) {
-            spdlog::warn("seal: a notification for {} waits: the CHF did not grant it", owner);
-        }
-        return status / 100 == 2;
     };
+    const seal::Mailbox::Settings mailbox{.most = most_subscriptions,
+                                          .longest = std::chrono::seconds(longest_subscription)};
+    // ADR-1090: places, when there is a NEF that says them.
+    seal::PlaceBook book;
+    const bool has_places = lan != nullptr;
+    std::optional<seal::ServiceAreas> areas;
+    std::optional<seal::PlaceReports> reports;
+    std::optional<seal::PlaceHistory> history;
     std::optional<seal::Events> events;
+    std::optional<seal::PlaceService> follower;
+    std::unique_ptr<seal::NefQuality> orders; // quality of connections, when there is a NEF
+    std::optional<seal::NetworkQuality> quality;
     try {
-        events.emplace(
-            *state.map("events"),
-            seal::Events::Settings{.most = most_subscriptions,
-                                   .longest = std::chrono::seconds(longest_subscription)},
-            *groups,
-            notify);
+        areas.emplace(*state.map("areas"),
+                      nf_config::require<std::size_t>(config, "max_service_areas"),
+                      *state.map("area-events"),
+                      mailbox,
+                      notifier("ss-vsac"));
+        reports.emplace(
+            *state.map("place-reports"), mailbox, book, *areas, *cells, notifier("ss-lr"));
+        history.emplace(
+            *state.map("place-history"),
+            seal::PlaceHistory::Settings{
+                .most = most_subscriptions,
+                .longest = std::chrono::seconds(longest_subscription),
+                .most_places = nf_config::require<std::size_t>(config, "history_max_places"),
+                .kept =
+                    std::chrono::hours(24) * nf_config::require<int>(config, "history_keep_days")},
+            book,
+            *cells);
+        events.emplace(*state.map("events"),
+                       mailbox,
+                       *groups,
+                       has_places ? std::optional(seal::Events::Places{
+                                        .book = book, .areas = *areas, .cells = *cells})
+                                  : std::nullopt,
+                       notifier("ss-events"));
+        if (has_places) {
+            follower.emplace(
+                seal::PlaceService::Settings{.nef_base = nf_config::require<std::string>(
+                                                 config, "nef_base_url", "SEAL_NEF_BASE_URL"),
+                                             .nrf_base = nrf_base,
+                                             .instance_id = instance_id,
+                                             .callback_base = self_base + kCallback},
+                seal_tls(),
+                *state.map("followed"),
+                *cells,
+                book,
+                [&val_services] { return val_services.now(); },
+                *events,
+                *reports,
+                *history);
+            orders = std::make_unique<seal::NefQuality>(
+                seal::NefClient::Settings{.nef_base = nf_config::require<std::string>(
+                                              config, "nef_base_url", "SEAL_NEF_BASE_URL"),
+                                          .af_id =
+                                              nf_config::require<std::string>(config, "nef_af_id"),
+                                          .nrf_base = nrf_base,
+                                          .instance_id = instance_id},
+                self_base + kQosCallback,
+                seal_tls());
+            quality.emplace(
+                *state.map("quality"),
+                seal::NetworkQuality::Settings{.most = most_subscriptions,
+                                               .longest = mailbox.longest},
+                [&val_services] { return val_services.now(); },
+                *groups,
+                *qualities,
+                *orders);
+        }
     } catch (const std::exception& e) {
         spdlog::critical("seal: its state cannot be read: {}", e.what());
         return 1;
     }
-    groups->tell([&events](const auto& services, const json& before, const json& after) {
+    groups->tell([&events, &quality](const auto& services, const json& before, const json& after) {
         events->group(services, before, after);
+        if (quality.has_value()) {
+            quality->look_soon();
+        }
     });
 
     boost::asio::io_context ioc;
@@ -293,7 +342,15 @@ int main() {
         capif_exposer = capif::make_exposer(config,
                                             CERTS_DIR,
                                             "seal",
-                                            {"/ss-gm/", "/ss-upr/", "/ss-vsd/", "/ss-events/"},
+                                            {"/ss-gm/",
+                                             "/ss-upr/",
+                                             "/ss-vsd/",
+                                             "/ss-events/",
+                                             "/ss-vsac/",
+                                             "/ss-lr/",
+                                             "/ss-lair/",
+                                             "/ss-lhie/",
+                                             "/ss-nra/"},
                                             server_tls);
     } catch (const std::exception& e) {
         spdlog::critical("{}", e.what());
@@ -411,12 +468,15 @@ int main() {
         if (!removed.has_value()) {
             return refuse(removed.error());
         }
-        Response resp;
-        resp.status = 204;
-        return resp;
+        return no_content();
     });
 
     // --- SS_Events, TS 29.549 5.6.1 and 7.5.1 ---
+    const auto look = [&follower] { // other phones may be asked for
+        if (follower.has_value()) {
+            follower->look_soon();
+        }
+    };
     route("POST", kEvents, "subscribe", [&](const Request& req) {
         Response no;
         const auto body = sbi_core::http2::parse_json_body<sbi_gen::SEALEventSubscription>(req, no);
@@ -427,12 +487,14 @@ int main() {
         if (!made.has_value()) {
             return refuse(made.error());
         }
+        look();
         auto resp = Response::json(201, made->content.dump());
         resp.headers.emplace("location", self_base + kEvents + "/" + made->id);
         return resp;
     });
     const auto one_subscription = std::string(kEvents) + "/{id}";
-    const auto subscription = [](const tl::expected<json, seal::Refusal>& content) {
+    const auto subscription = [&look](const tl::expected<json, seal::Refusal>& content) {
+        look();
         return content.has_value() ? Response::json(200, content->dump()) : refuse(content.error());
     };
     route("PUT", one_subscription, "update_subscription", [&](const Request& req) {
@@ -460,9 +522,8 @@ int main() {
         if (!ended.has_value()) {
             return refuse(ended.error());
         }
-        Response resp;
-        resp.status = 204;
-        return resp;
+        look();
+        return no_content();
     });
 
     // --- SS_UserProfileRetrieval, TS 29.549 5.4.1 and 7.3.1 ---
@@ -508,11 +569,70 @@ int main() {
         return Response::json(200, out.dump());
     });
 
+    // --- The location management APIs, TS 29.549 5.2 and 7.1 ---
+    seal::add_place_routes(route,
+                           {.self_base = self_base,
+                            .services = [&val_services] { return val_services.now(); },
+                            .caller =
+                                [&](const std::string& id) {
+                                    return seal::ServiceAreas::Caller{
+                                        .id = id,
+                                        .is_application =
+                                            !seal::services_of(*val_services.now(), id).empty(),
+                                        .is_seal = seal_servers.now()->contains(id)};
+                                },
+                            .areas = *areas,
+                            .reports = *reports,
+                            .history = *history,
+                            .follower = follower.has_value() ? &*follower : nullptr});
+    if (quality.has_value()) {
+        seal::add_resource_routes(route, self_base, *quality);
+    }
+    // UserPlaneNotificationData of the NEF. SS_NetworkResourceAdaptation has no event for it: its
+    // NrmEvent is the delivery mode only.
+    server.add_route(
+        "POST",
+        kQosCallback,
+        [](const Request& req) {
+            spdlog::info("seal: the NEF tells of a connection with quality: {}", req.body);
+            return no_content();
+        },
+        sbi_core::http2::RouteAuth::None);
+    // MonitoringNotification of the NEF, TS 29.122. No token (TS 33.501 13.4.1.0).
+    server.add_route(
+        "POST",
+        std::string(kCallback) + "/{gpsi}",
+        [&](const Request& req) {
+            const auto body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+            if (!body.is_object()) {
+                return problem_response(
+                    400, "Bad Request", "the body is no JSON object", "INVALID_MSG_FORMAT");
+            }
+            try {
+                return follower.has_value() && follower->notified(req.path_params.at("gpsi"), body)
+                           ? no_content()
+                           : problem_response(
+                                 404, "Not Found", "nobody follows this phone", std::nullopt);
+            } catch (const json::exception& e) {
+                return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
+            }
+        },
+        sbi_core::http2::RouteAuth::None);
+
     auto services_offered = json::array();
     for (const auto& [name, version] : {std::pair{"ss-gm", "1.3.0"},
                                         {"ss-events", "1.3.0"},
                                         {"ss-upr", "1.3.0"},
-                                        {"ss-vsd", "1.0.0"}}) {
+                                        {"ss-vsd", "1.0.0"},
+                                        {"ss-vsac", "1.1.1"},
+                                        {"ss-lr", "1.3.0"},
+                                        {"ss-lair", "1.2.0"},
+                                        {"ss-lhie", "1.0.0"},
+                                        {"ss-nra", "1.3.0"}}) {
+        if (!has_places &&
+            (std::string(name).starts_with("ss-l") || std::string(name).starts_with("ss-n"))) {
+            continue;
+        }
         services_offered.push_back(
             sbi_core::nrf::service_entry(name, "v1", version, profile_ipv4, port));
     }
@@ -544,6 +664,10 @@ int main() {
             val_services.set(*std::move(wanted));
             events->profiles(*before, *val_services.now());
             seal_servers.set(std::move(servers));
+            look();
+            if (quality.has_value()) {
+                quality->look_soon();
+            }
             spdlog::info("seal: the services and their users are new");
         });
     const auto live_common_settings =

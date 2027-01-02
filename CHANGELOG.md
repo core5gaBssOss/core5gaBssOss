@@ -44,6 +44,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-1088](docs/decisions/ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md)).
 - **Applications hear of their groups:** they are told of new, changed and ended groups and of changed profiles, also after a pause
   ([ADR-1089](docs/decisions/ADR-1089-seal-events-applications-hear-of-groups-and-profiles-and.md)).
+- **Applications know where their users are:** reports of places, areas with names, who is near, and where a user was, only with
+  the customer's consent ([ADR-1090](docs/decisions/ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md)).
 - **A permission that is taken away ends at once:** the limits of slices and the lists of which providers may do what are taken
   by the running functions ([ADR-1087](docs/decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md)).
 - **How long will this file take?** The analytics function tells how long a given volume takes to or from which phones

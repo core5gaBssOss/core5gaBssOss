@@ -33,6 +33,7 @@ tl::expected<ValServices, std::string> parse_val_services(const json& setting) {
             ValService service{.id = entry.at("id").get<std::string>(),
                                .servers = entry.at("servers").get<std::set<std::string>>(),
                                .users = {},
+                               .follow_places = entry.value("follow_places", false),
                                .lan = std::nullopt};
             if (service.id.empty() || find_service(out, service.id) != nullptr) {
                 return bad("each service needs an id of its own");

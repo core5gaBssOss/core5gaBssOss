@@ -1714,11 +1714,11 @@
    ],
    "svc": [
     "SS_GroupManagement",
-    "profiles, events"
+    "places, events"
    ],
    "glyph": "hub",
    "color": "#7c3aed",
-   "chip": "4 APIs",
+   "chip": "8 APIs",
    "source": "nfs/seal"
   },
   {
