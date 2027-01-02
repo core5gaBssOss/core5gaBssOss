@@ -1312,6 +1312,8 @@ add_executable(nwdaf_ue_communication_tests test_nwdaf_ue_communication.cpp
     test_nwdaf_dispersion.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/dispersion.cpp
     test_nwdaf_nsi_load.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/nsi_load.cpp
     test_nwdaf_movement_behaviour.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/movement_behaviour.cpp
+    test_nwdaf_transfer_time.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/transfer_time.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/qos_sustainability.cpp
     test_nwdaf_signalling_storm.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/signalling_storm.cpp
     test_nwdaf_pdu_session_traffic.cpp ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/pdu_session_traffic.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nwdaf/src/analytics.cpp
@@ -1439,10 +1441,11 @@ gtest_discover_tests(nef_analytics_e2e_tests PROPERTIES TIMEOUT 300)
 add_executable(nwdaf_sm_congestion_e2e_tests test_nwdaf_sm_congestion_e2e.cpp)
 target_link_libraries(nwdaf_sm_congestion_e2e_tests PRIVATE
     sbi_core redis++::redis++_static GTest::gtest GTest::gtest_main)
-add_dependencies(nwdaf_sm_congestion_e2e_tests nrf smf nwdaf)
+add_dependencies(nwdaf_sm_congestion_e2e_tests nrf smf nwdaf oam-pm)
 target_compile_definitions(nwdaf_sm_congestion_e2e_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     SMF_PATH="$<TARGET_FILE:smf>"
+    OAM_PM_PATH="$<TARGET_FILE:oam-pm>"
     NWDAF_PATH="$<TARGET_FILE:nwdaf>"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")

@@ -147,6 +147,7 @@
 #include "sm_congestion.hpp"
 #include "subscription_store.hpp"
 #include "training_executor.hpp"
+#include "transfer_time.hpp"
 #include "ue_communication.hpp"
 #include "usage_pipeline.hpp"
 #include "user_data_congestion.hpp"
@@ -386,6 +387,7 @@ struct Analytics {
     // USER_DATA_CONGESTION uses (absent: that analytic is not computed).
     std::vector<nwdaf::OamCell> oam_cells;
     std::optional<nwdaf::UserDataCongestionConfig> user_data_congestion;
+    bool transfer_time = false; // ADR-1086: only with data from the OAM
     // ADR-0756: UE_COMMUNICATION is computed only when the SMF it collects through is configured.
     bool ue_communication = false;
     nwdaf::UeCommunicationConfig ue_comm;
@@ -760,6 +762,29 @@ compute(const std::string& event_id,
         if (auto infos = nwdaf::signalling_storm(counts, asked, p.from, p.to, cfg.signalling_storm);
             !infos.empty()) {
             data.signalStormInfos = std::move(infos);
+        }
+        return data;
+    }
+
+    if (event_id == sbi_gen::NwdafEvent::E2E_DATA_VOL_TRANS_TIME && cfg.transfer_time) {
+        // TS 23.288 6.18 (ADR-1086): the phones' cells and the cells' throughput.
+        const json asked = filter ? json(*filter) : json::object();
+        if (nwdaf::transfer_time_request_error(asked, target)) {
+            return data; // the callers answer 400 before computing
+        }
+        const auto p = target_period(report_req, collected.window());
+        std::vector<json> locations;
+        for (const auto& e : collected.events(kAmfSource, p.window_start, p.now)) {
+            locations.push_back(e.event);
+        }
+        std::vector<json> records;
+        for (const auto& e : collected.events(nwdaf::kOamPmSource, p.window_start, p.now)) {
+            records.push_back(e.event);
+        }
+        if (auto infos = nwdaf::transfer_time(
+                locations, records, cfg.oam_cells, asked, target, p.from, p.to);
+            !infos.empty()) {
+            data.dataVlTrnsTmInfos = std::move(infos);
         }
         return data;
     }
@@ -1314,6 +1339,7 @@ int main() {
 
     Analytics analytics;
     analytics.oam_cells = oam_cells;
+    analytics.transfer_time = oam_cfg->has_value() && !oam_cells.empty();
     analytics.ue_communication = smf_base.has_value(); // ADR-0756: collected through that SMF
     analytics.ue_comm = *ue_comm_cfg;
     analytics.sm_congestion = *smcc_cfg;
@@ -1852,6 +1878,26 @@ int main() {
                         {sbi_core::invalid_query_param(parameter, bad->second)});
                 }
             }
+            if (ev->second == sbi_gen::NwdafEvent::E2E_DATA_VOL_TRANS_TIME &&
+                analytics.transfer_time) { // ADR-1086
+                if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of E2E_DATA_VOL_TRANS_TIME are not built",
+                        "OPTIONAL_QUERY_PARAM_INCORRECT");
+                }
+                if (const auto bad = nwdaf::transfer_time_request_error(
+                        filter ? json(*filter) : json::object(), target)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_QUERY_PARAM_INCORRECT",
+                        {sbi_core::invalid_query_param(
+                            bad->first == "tgtUe" ? "tgt-ue" : "event-filter", bad->second)});
+                }
+            }
             if (ev->second == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR) { // ADR-0944
                 if (nwdaf::wants_prediction(ana_req, std::chrono::system_clock::now())) {
                     return sbi_core::http2::problem_response(
@@ -1964,7 +2010,8 @@ int main() {
                               "' is not computed by this NWDAF (NF_LOAD, "
                               "ABNORMAL_BEHAVIOUR, SERVICE_EXPERIENCE, SLICE_LOAD_LEVEL, "
                               "NSI_LOAD_LEVEL, MOVEMENT_BEHAVIOUR, SIGNALLING_STORM, "
-                              "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION when "
+                              "UE_MOBILITY, NETWORK_PERFORMANCE, USER_DATA_CONGESTION and "
+                              "E2E_DATA_VOL_TRANS_TIME when "
                               "OAM collection is configured, UE_COMMUNICATION, "
                               "DN_PERFORMANCE, SM_CONGESTION, DISPERSION and PDU_SESSION_TRAFFIC "
                               "when an SMF is "
@@ -2101,6 +2148,28 @@ int main() {
                 }
                 if (const auto bad = nwdaf::signalling_storm_request_error(
                         json(es), es.tgtUe, analytics.signalling_storm)) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        bad->second,
+                        "OPTIONAL_IE_INCORRECT",
+                        {sbi_core::invalid_body_ie(json::json_pointer("/eventSubscriptions/" +
+                                                                      std::to_string(i) + "/" +
+                                                                      bad->first),
+                                                   bad->second)});
+                }
+                continue;
+            }
+            if (es.event.value == sbi_gen::NwdafEvent::E2E_DATA_VOL_TRANS_TIME &&
+                analytics.transfer_time) { // ADR-1086
+                if (nwdaf::wants_prediction(es.extraReportReq, std::chrono::system_clock::now())) {
+                    return sbi_core::http2::problem_response(
+                        400,
+                        "Bad Request",
+                        "predictions of E2E_DATA_VOL_TRANS_TIME are not built",
+                        "OPTIONAL_IE_INCORRECT");
+                }
+                if (const auto bad = nwdaf::transfer_time_request_error(json(es), es.tgtUe)) {
                     return sbi_core::http2::problem_response(
                         400,
                         "Bad Request",
@@ -3437,7 +3506,7 @@ int main() {
                     if (es.nfTypes || es.nfInstanceIds || es.snssaia || es.networkArea ||
                         es.nwPerfRequs || es.dnns || es.dnPerfReqs || es.listOfAnaSubsets ||
                         es.disperReqs || es.pduSesTrafReqs || es.nsiIdInfos || es.anySlice ||
-                        es.sigStormReqs) {
+                        es.sigStormReqs || es.dataVlTrnsTmRqs) {
                         filter = sbi_gen::EventFilter_Nnwdaf_AnalyticsInfo{};
                         filter->nfTypes = es.nfTypes;
                         filter->nfInstanceIds = es.nfInstanceIds;
@@ -3450,6 +3519,8 @@ int main() {
                         filter->nsiIdInfos = es.nsiIdInfos;
                         filter->anySlice = es.anySlice;
                         filter->sigStormReqs = es.sigStormReqs;
+                        filter->dataVlTrnsTmRqs = es.dataVlTrnsTmRqs;
+                        filter->qosRequ = es.qosRequ;
                         filter->listOfAnaSubsets = es.listOfAnaSubsets;
                         if (es.nwPerfRequs) {
                             // ADR-0653: the requested types; the thresholds are not applied.
@@ -3530,6 +3601,8 @@ int main() {
                                  !data->dnPerfInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::MOVEMENT_BEHAVIOUR &&
                                  !data->movBehavInfos) ||
+                                (es.event.value == sbi_gen::NwdafEvent::E2E_DATA_VOL_TRANS_TIME &&
+                                 !data->dataVlTrnsTmInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::NSI_LOAD_LEVEL &&
                                  !data->nsiLoadLevelInfos) ||
                                 (es.event.value == sbi_gen::NwdafEvent::SM_CONGESTION &&
@@ -3551,6 +3624,7 @@ int main() {
                         en.smccExps = data->smccExps;
                         en.nsiLoadLevelInfos = data->nsiLoadLevelInfos;
                         en.movBehavInfos = data->movBehavInfos;
+                        en.dataVlTrnsTmInfos = data->dataVlTrnsTmInfos;
                         en.signalStormInfos = data->signalStormInfos;
                         en.pduSesTrafInfos = data->pduSesTrafInfos;
                         en.disperInfos = data->disperInfos;
@@ -3713,6 +3787,8 @@ int main() {
                                               sbi_gen::NwdafEvent::NETWORK_PERFORMANCE});
         if (oam_collector) { // ADR-0742: served from the OAM data, so only when it is collected
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::QOS_SUSTAINABILITY);
+            nwdaf_info["eventIds"].push_back(
+                sbi_gen::NwdafEvent::E2E_DATA_VOL_TRANS_TIME); // ADR-1086
         }
         if (analytics.user_data_congestion) { // ADR-0743
             nwdaf_info["eventIds"].push_back(sbi_gen::NwdafEvent::USER_DATA_CONGESTION);

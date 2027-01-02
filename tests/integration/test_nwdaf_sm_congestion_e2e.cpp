@@ -257,3 +257,94 @@ TEST(NwdafSignallingStormE2e, TheUesThatCauseAStormAreNamed) {
     requirement.erase("thrPeriod");
     EXPECT_EQ(ask(requirement).status, 400) << "nothing is counted per second";
 }
+
+// ADR-1086: E2E_DATA_VOL_TRANS_TIME. The simulator of the radio's operations data measures, the
+// NWDAF collects its files, and the test brings the AMF's location report as the MFAF does.
+TEST(NwdafTransferTimeE2e, TheTimeOfAVolumeComesFromTheMeasuredCell) {
+    const char* set = std::getenv("NWDAF_REDIS_URL");
+    try {
+        sw::redis::Redis(set != nullptr ? set : "tcp://127.0.0.1:6379")
+            .del("nwdaf:coll:oam_pm"); // as above
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "no Valkey: " << e.what();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
+    const auto oam = spawn(OAM_PM_PATH,
+                           "oam-pm",
+                           "OAM-PM_CONFIG_FILE",
+                           {{"min_granularity_seconds", 1}, {"tick_interval_ms", 100}});
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7840));
+    std::ifstream in(CONFIG_DIR "/nwdaf.json");
+    const auto config = json::parse(in);
+    auto oam_pm = config.at("oam_pm");
+    for (auto& job : oam_pm["jobs"]) {
+        job["granularityPeriod"] = 1;
+        job["reportingPeriod"] = 1;
+    }
+    const auto nwdaf = spawn(NWDAF_PATH, "nwdaf", "NWDAF_CONFIG_FILE", {{"oam_pm", oam_pm}});
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7798));
+
+    http2::Client client({.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+                          .key_path = CERTS_DIR "/hello-nf/key.pem",
+                          .ca_path = CERTS_DIR "/ca/ca.crt",
+                          .verify = {}});
+    nf_test::attach_test_tokens(client);
+    const auto now = std::chrono::system_clock::now();
+    const auto run = std::to_string(1'000'000'000 + now.time_since_epoch() / 1ms % 1'000'000'000);
+    const auto supi = "imsi-999703" + run.substr(1);
+    const auto& cell = config.at("oam_cells").at(0);
+    json report{{"type", "LOCATION_REPORT"},
+                {"state", {{"active", true}}},
+                {"supi", supi},
+                {"timeStamp", sbi_core::format_rfc3339(now - 1s)}};
+    report["location"]["nrLocation"] = {{"tai", cell.at("tai")}, {"ncgi", cell.at("ncgi")}};
+    http2::ClientRequest told;
+    told.method = "POST";
+    told.url = "https://127.0.0.1:7798/nwdaf-inbound/v1/notifications/amf";
+    told.headers.emplace("content-type", "application/json");
+    told.body =
+        json{{"dataAnaNotif",
+              {{"dataNotif",
+                {{"amfEventNotifs", json::array({json{{"reportList", json::array({report})}}})}}}}}}
+            .dump();
+    const auto taken = client.send(told);
+    ASSERT_TRUE(taken.has_value());
+    ASSERT_EQ(taken->status, 204) << taken->body;
+
+    const auto ask = [&](const json& filter) {
+        http2::ClientRequest req;
+        req.method = "GET";
+        req.url = "https://127.0.0.1:7798/nnwdaf-analyticsinfo/v1/analytics?event-id="
+                  "E2E_DATA_VOL_TRANS_TIME&event-filter=" +
+                  sbi_core::uri::encode_query_value(filter.dump()) + "&tgt-ue=" +
+                  sbi_core::uri::encode_query_value(json{{"supis", json::array({supi})}}.dump());
+        const auto resp = client.send(req);
+        return resp ? *resp : http2::ClientResponse{};
+    };
+    const json filter{{"networkArea", {{"tais", json::array({cell.at("tai")})}}},
+                      {"qosRequ", {{"5qi", 9}}},
+                      {"dataVlTrnsTmRqs",
+                       json::array({{{"repeatDataTrans", 10},
+                                     {"dataVolume", {{"downlinkVolume", 10'000'000}}}}})}};
+    json info;
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto got = ask(filter);
+            info = json::parse(got.body, nullptr, false);
+            return got.status == 200 && info.contains("dataVlTrnsTmInfos");
+        },
+        30s))
+        << info;
+    ASSERT_TRUE(info.contains("dataVlTrnsTmInfos")) << info;
+    const auto& phone = info.at("dataVlTrnsTmInfos")[0].at("e2eDataVolTransTimes")[0].at(
+        "e2eDataVolTransTimePerUe")[0];
+    EXPECT_EQ(phone.at("supi"), supi);
+    // 80 Mbit through a cell that is made to give 85 Mbit/s, with its noise and its busy hours.
+    const auto ms = phone.at("dataVolTransTime").at("avgTransTimeDl").get<int>();
+    EXPECT_GT(ms, 500);
+    EXPECT_LT(ms, 10'000);
+    auto without = filter;
+    without.erase("networkArea");
+    EXPECT_EQ(ask(without).status, 400);
+}
