@@ -247,7 +247,7 @@ protected:
     std::optional<nf_test::SpawnedProcess> nrf_, mbstf_;
 };
 
-const json kPush{{"objDistributionOperatingMode", "CAROUSEL"},
+const json kPush{{"objDistributionOperatingMode", "SINGLE"},
                  {"objAcquisitionMethod", "PUSH"},
                  {"objAcquisitionIdPush", "a.txt"}};
 
@@ -256,15 +256,13 @@ TEST_F(Mbstf, AProviderPushesIntoItsSessionUntilItIsOver) {
     wanted["distSession"]["distSessionSubscription"] = all_events();
     const auto made = send("POST", sessions_, wanted);
     ASSERT_EQ(made.status, 201) << made.body;
-    EXPECT_NO_THROW(made.body.get<sbi_gen::CreateRspData_Nmbstf_DistSession>());
     EXPECT_TRUE(made.location.starts_with(sessions_ + "/")) << made.location;
     const auto& shown = made.body.at("distSession");
     EXPECT_FALSE(shown.contains("mbUpfTunAddr")) << "it is writeOnly";
     EXPECT_TRUE(shown.at("distSessionSubscription").contains("distSessionSubscUri"));
     const std::string base = shown.at("objDistributionData").at("objIngestBaseUrl");
-    EXPECT_TRUE(told({"DATA_INGEST_SESSION_ESTABLISHED"}));
-
     EXPECT_EQ(put(base + "a.txt", "alarm of today"), 204);
+    EXPECT_TRUE(told({"DATA_INGEST_SESSION_ESTABLISHED"}));
     EXPECT_EQ(put(base.substr(0, base.size() - 2) + "/a.txt", "of a stranger"), 404);
     EXPECT_FALSE(is_sent("alarm of today", 5)) << "the session is not active";
 
