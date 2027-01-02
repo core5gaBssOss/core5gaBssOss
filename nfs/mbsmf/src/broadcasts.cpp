@@ -184,6 +184,7 @@ std::map<std::string, Broadcasts::Wanted> Broadcasts::wanted(Time now) const {
             area["taiList"] = settings.areas;
         }
         if (area.empty()) { // TS 38.413 9.2.16.1: a base station must be told where
+            const std::lock_guard lock(mutex_);
             if (without_area_.insert(ref).second) { // once, not in each round
                 spdlog::warn("mbsmf: session {} has no area and there are no service_areas: it is "
                              "not broadcast",

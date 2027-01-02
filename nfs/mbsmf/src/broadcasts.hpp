@@ -103,6 +103,7 @@ private:
     const Send send_;
     const Post post_;
     mutable std::mutex mutex_;
+    mutable std::set<std::string> without_area_; // sessions that were warned of
     Settings settings_;
     // By TMGI: {"amfs": {id: {"at", "has", "done", "lost"}}, "nodes": as nodes()}.
     std::map<std::string, nlohmann::json> units_;

@@ -446,7 +446,7 @@ TEST_F(MbsmfSessions, EndWithTheirIdentityAndTellWhoAskedForIt) {
     std::this_thread::sleep_for(100ms);
     ASSERT_EQ(told().size(), 1U) << "the other one asked for something else";
     EXPECT_EQ(told()[0].at("uri"), "https://nef/MBS_REL_TMGI_EXPIRY");
-    EXPECT_NO_THROW(told()[0].at("body").get<sbi_gen::StatusNotifyReqData>());
+    EXPECT_NO_THROW(told()[0].at("body").get<sbi_gen::StatusNotifyReqData_Nmbsmf_MBSSession>());
     EXPECT_EQ(told()[0].at("body").at("eventList").at("notifyCorrelationId"), "c");
     EXPECT_FALSE(sessions_->release(hidden->ref, start_ + 120s).has_value());
     EXPECT_EQ(tmgis_.in_use(start_ + 120s), 0U);

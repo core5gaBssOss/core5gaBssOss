@@ -1,7 +1,7 @@
 #pragma once
 
-// The MBS distribution sessions of this MBSTF and who wants to hear of them, Nmbstf_MBSDistribution-
-// Session of TS 29.581 V19 5.2.2 (ADR-1098). Kept over a restart.
+// The MBS distribution sessions of this MBSTF and who wants to hear of them,
+// Nmbstf_MBSDistribution- Session of TS 29.581 V19 5.2.2 (ADR-1098). Kept over a restart.
 
 #include <nlohmann/json.hpp>
 
@@ -54,16 +54,14 @@ public:
     update(const std::string& consumer, const std::string& ref, const nlohmann::json& changes);
     std::optional<Refusal> destroy(const std::string& consumer, const std::string& ref);
 
-    tl::expected<Made, Refusal> subscribe(const std::string& consumer,
-                                          const std::string& ref,
-                                          const nlohmann::json& wanted);
+    tl::expected<Made, Refusal>
+    subscribe(const std::string& consumer, const std::string& ref, const nlohmann::json& wanted);
     tl::expected<nlohmann::json, Refusal> change_subscription(const std::string& consumer,
                                                               const std::string& ref,
                                                               const std::string& id,
                                                               const nlohmann::json& changes);
-    std::optional<Refusal> unsubscribe(const std::string& consumer,
-                                       const std::string& ref,
-                                       const std::string& id);
+    std::optional<Refusal>
+    unsubscribe(const std::string& consumer, const std::string& ref, const std::string& id);
 
     // An object from a provider for the secret `key` of its objIngestBaseUrl.
     bool push(const std::string& key, const std::string& name, Fetched object);

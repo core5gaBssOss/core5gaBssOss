@@ -130,7 +130,8 @@ add_subdirectory(nfs/ucmf)
 add_subdirectory(nfs/ees)
 add_subdirectory(nfs/uae) # ADR-0972: the application enabler for drones
 add_subdirectory(nfs/adaes) # ADR-1078: analytics of edge sites and applications
-add_subdirectory(nfs/mbsmf) # ADR-1094: multicast and broadcast sessions, TS 23.247
+add_subdirectory(nfs/mbsmf)
+add_subdirectory(nfs/mbstf) # ADR-1098: files and streams of broadcasts, TS 26.502
 add_subdirectory(nfs/seal) # ADR-1088: groups, profiles and service data of vertical applications
 add_subdirectory(nfs/ecs) # ADR-1032: tells phones which edge enabler server to use
 add_subdirectory(nfs/vae) # ADR-0978

@@ -580,24 +580,26 @@ int main() {
 
     // Nmbsmf_MBSSession_StatusSubscribe and StatusUnsubscribe, TS 29.532 5.3.2.6 and 5.3.2.7.
     // Before the routes of one session: the first that fits is taken.
-    route("POST",
-          std::string(kSessions) + "/subscriptions",
-          "session_subscribe",
-          [&](const Request& req) {
-              Response no;
-              const auto body =
-                  sbi_core::http2::parse_json_body<sbi_gen::StatusSubscribeReqData>(req, no);
-              if (!body.has_value()) {
-                  return no;
-              }
-              auto made = sessions->subscribe(req.token_sub, json(body->subscription), now());
-              if (!made.has_value()) {
-                  return refuse(made.error());
-              }
-              const auto full = subscribed(*std::move(made));
-              return created(std::string(kSessions) + "/subscriptions/" + full.id,
-                             {{"subscription", full.subscription}});
-          });
+    route(
+        "POST",
+        std::string(kSessions) + "/subscriptions",
+        "session_subscribe",
+        [&](const Request& req) {
+            Response no;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::StatusSubscribeReqData_Nmbsmf_MBSSession>(
+                    req, no);
+            if (!body.has_value()) {
+                return no;
+            }
+            auto made = sessions->subscribe(req.token_sub, json(body->subscription), now());
+            if (!made.has_value()) {
+                return refuse(made.error());
+            }
+            const auto full = subscribed(*std::move(made));
+            return created(std::string(kSessions) + "/subscriptions/" + full.id,
+                           {{"subscription", full.subscription}});
+        });
     route("PATCH",
           std::string(kSessions) + "/subscriptions/{subscriptionId}",
           "session_subscription_change",
@@ -628,7 +630,8 @@ int main() {
     // Nmbsmf_MBSSession_Create, 5.3.2.2.
     route("POST", kSessions, "session_create", [&](const Request& req) {
         Response no;
-        const auto body = sbi_core::http2::parse_json_body<sbi_gen::CreateReqData>(req, no);
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::CreateReqData_Nmbsmf_MBSSession>(req, no);
         if (!body.has_value()) {
             return no;
         }

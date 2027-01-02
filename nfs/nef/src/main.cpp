@@ -4440,7 +4440,8 @@ int main() {
         [&mbs_sessions](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             const auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::StatusNotifyReqData>(req, err);
+                sbi_core::http2::parse_json_body<sbi_gen::StatusNotifyReqData_Nmbsmf_MBSSession>(
+                    req, err);
             return body ? mbs_sessions.notified(req.path_params.at("id"), json(*body)) : err;
         },
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
