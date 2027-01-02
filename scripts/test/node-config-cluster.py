@@ -37,6 +37,8 @@ NSACF_PORT = 23886
 ADAES_PORT = 23888
 SEAL_PORT = 23890
 DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924, 23926, 23928
+# With the libraries of a gateway; scripts/test/phone-in-containers.sh builds it.
+GATEWAY_IMAGE = '5gc-idle-phone-test:26.04'
 passed = failed = 0
 
 
@@ -433,9 +435,32 @@ def main():
         check('larger messages than MM1 was opened for are stored', slices('mmsc', 3, 'max_content_octets', 400000) == 200)
         until('and wait for a restart', lambda: [i[1] for i in running('mmsc')] == [['max_content_octets']], 15)
 
+        # The Wi-Fi gateways make a network interface, so one runs in a network of its own.
+        gateway = subprocess.run(['docker', 'image', 'inspect', GATEWAY_IMAGE], capture_output=True).returncode == 0 \
+            and (CERTS / 'tngf/cert.pem').exists()
+        if gateway:
+            config = json.loads((SOURCE / 'config/tngf.json').read_text()) | {
+                'metrics_bind_address': '127.0.0.1:9551', 'ike_address': '127.0.0.1', 'n3_address': '127.0.0.1',
+                'node_config_base_url': f'https://node-config:{b}', 'node_config_certs_dir': str(CERTS)}
+            (work / 'tngf.json').write_text(json.dumps(config))
+            subprocess.run(['docker', 'run', '-d', '--name', f'{NAME}-tngf', '--cap-add', 'NET_ADMIN',
+                            '--cap-add', 'NET_RAW', '--device', '/dev/net/tun', '--add-host',
+                            'node-config:host-gateway', '-v', f'{CERTS}:{CERTS}:ro', '-v', f'{BUILD}/nfs/tngf:/tngf:ro',
+                            '-v', f'{work}:/work:ro', '-w', str(SOURCE), '-e', 'TNGF_CONFIG_FILE=/work/tngf.json',
+                            GATEWAY_IMAGE, '/tngf/tngf'], check=True, stdout=subprocess.DEVNULL)
+            until('the TNGF runs', lambda: running('tngf'), 30)
+            check('it is for fewer phones', slices('tngf', 0, 'max_phones', 7) == 200)
+            until('and follows without a restart', lambda: running('tngf') == [(1, [], [])], 15)
+            until('in the thread of the gateway', lambda: 'the limits are new' in subprocess.run(
+                ['docker', 'logs', f'{NAME}-tngf'], capture_output=True, text=True).stdout, 5)
+            check('more phones than addresses are stored', slices('tngf', 1, 'max_phones', 10 ** 6) == 200)
+            until('and refused by the TNGF', lambda: [i[2] for i in running('tngf')] == [['max_phones']], 15)
+        else:
+            print(f'     no {GATEWAY_IMAGE} or no certificate of the tngf: it is not tried')
+
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf', 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')
@@ -465,6 +490,8 @@ def main():
         time.sleep(1)
         check('the NRF goes on running', programs['nrf'].poll() is None)
     finally:
+        (work / 'tngf.log').write_text(subprocess.run(['docker', 'logs', f'{NAME}-tngf'], stdout=subprocess.PIPE,
+                                                      stderr=subprocess.STDOUT, text=True).stdout)
         for p in programs.values():
             if p.poll() is None:
                 p.terminate()
@@ -473,7 +500,7 @@ def main():
                 p.wait(10)
             except subprocess.TimeoutExpired:
                 p.kill()
-        for i in (0, 1, 2, 'pg'):
+        for i in (0, 1, 2, 'pg', 'tngf'):
             subprocess.run(['docker', 'rm', '-f', '-v', f'{NAME}-{i}'], capture_output=True)
         print(f'{passed} passed, {failed} failed; logs in {work}')
     return failed != 0

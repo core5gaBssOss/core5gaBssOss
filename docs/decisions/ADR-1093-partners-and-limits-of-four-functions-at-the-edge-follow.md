@@ -30,6 +30,6 @@ A value that cannot be used is refused, the program says so on the console, and 
 - Algorithms, areas and addresses of the N3IWF and the TNGF need a restart.
 - What a phone got stays valid for its time: a ProSe code of an application that was taken out, a Wi-Fi session.
 - The charging settings of the MMSC and the DDNMF still need a restart.
-- Still without any live setting: the LI MDF and MDF3, the MCP server, the console's own server, and the measurement simulator.
+- The LI MDF and MDF3, the MCP server, the console's own server and the measurement simulator still take nothing live. They have identities, addresses and sign-in data that are set at the installation, and a restart of them ends no call, session or login of a customer.
 
-**Verified.** 2027-01-02: @@TESTS@@
+**Verified.** 2027-01-02: `scripts/test/node-config-cluster.py`, 124 of 124: the NSWOF, I-CSCF, DDNMF, MMSC, IMS gateway and TNGF each take a good change while they run, and refuse a wrong one. `nswof_tests` (12), `icscf_proxy_tests` (21), `ddnmf_tests` (15), `mmsc_tests` (13), `imsgwf_tests` (16) and `non3gpp_gateway_tests` (26) pass. Not tried: a running N3IWF, which has the same code as the TNGF; and a change while calls, logins or messages are under way on the test machine.
