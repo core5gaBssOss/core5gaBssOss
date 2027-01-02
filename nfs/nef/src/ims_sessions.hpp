@@ -38,11 +38,17 @@ public:
         std::size_t most = 0;
         std::size_t most_of_one = 0;
     };
+    // One ImsSessionEventNotification. `is_result`: the application came into the call, which is
+    // what a company may be charged for.
+    using Notify = std::function<void(const std::string& af_id,
+                                      const std::string& url,
+                                      const nlohmann::json& news,
+                                      bool is_result)>;
     // Throws when `kept` cannot be read.
     ImsSessions(nf_config::StateMap& kept,
                 Settings settings,
                 MbsTmgis::Send send,
-                MbsTmgis::Notify notify,
+                Notify notify,
                 MbsBroadcasts::Payer payer);
 
     // `caller`: who has the token. What one made, others do not see. Bodies are ImsSession.
@@ -60,7 +66,7 @@ public:
 private:
     struct Mine {
         std::string key;
-        nlohmann::json record; // {"caller", "session", "root", "data": ImsSession}
+        nlohmann::json record; // {"caller", "session", "root", "data": ImsSession, "adds"}
     };
     std::optional<Mine> mine(const std::string& caller, const std::string& session) const;
     // The API roots of the IMS ASs of the users of this session, those that get a channel first.
@@ -70,7 +76,7 @@ private:
 
     const Settings settings_;
     const MbsTmgis::Send send_;
-    const MbsTmgis::Notify notify_;
+    const Notify notify_;
     const MbsBroadcasts::Payer payer_;
     ue_tracking::Resources kept_;
     std::mutex& lock_of(const std::string& key);

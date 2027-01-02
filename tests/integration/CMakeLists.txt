@@ -1630,8 +1630,8 @@ target_link_libraries(pcscf_register_tests PRIVATE pcscf_core GTest::gtest GTest
 gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
-target_link_libraries(pcscf_integration_tests PRIVATE pcscf_core sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf)
+target_link_libraries(pcscf_integration_tests PRIVATE data_channel pcscf_core sbi_core GTest::gtest GTest::gtest_main)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf mf)
 target_compile_definitions(pcscf_integration_tests PRIVATE
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
@@ -1642,6 +1642,7 @@ target_compile_definitions(pcscf_integration_tests PRIVATE
     PCF_PATH="$<TARGET_FILE:pcf>"
     IMSAS_PATH="$<TARGET_FILE:imsas>"
     DCSF_PATH="$<TARGET_FILE:dcsf>"
+    MF_PATH="$<TARGET_FILE:mf>"
     NEF_PATH="$<TARGET_FILE:nef>"
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")

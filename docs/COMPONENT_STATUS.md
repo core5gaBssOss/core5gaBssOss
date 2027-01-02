@@ -66,8 +66,8 @@ Last updated: 2026-12-30 (products that include amounts, 55 packages, ADR-1006; 
 | 35 | PKMF (ProSe) | 🕒 Already in Pipeline |
 | 36 | PAnF (ProSe) | 🕒 Already in Pipeline |
 | 37 | SLPKMF (sidelink positioning) | 🕒 Already in Pipeline |
-| 38 | IMS AS and DCSF (Data Channel) | ⚠️ Partial: `nfs/imsas` (N71, N92, ADR-0920) watches the data channels of calls and tells who asked; `nfs/dcsf` (N72, ADR-0925) decides which of them a call may have; the IMS AS also shows the card of a company on the calls of its numbers (ADR-1102). Starting data channels from the network, and the media function (row 39), are Already in Pipeline |
-| 39 | MF (Data Channel) | 🕒 Already in Pipeline |
+| 38 | IMS AS and DCSF (Data Channel) | ⚠️ Partial: `nfs/imsas` (N71, N92, ADR-0920) watches the data channels of calls and tells who asked; `nfs/dcsf` (N72, ADR-0925) decides which of them a call may have; the IMS AS also shows the card of a company on the calls of its numbers (ADR-1102). Companies put applications into calls, take them away and start calls with them (`Nimsas_ImsSessionManagement`, ADR-1105), and the DCSF shows each phone the applications of its user (MDC1). AR, avatars, translation and ICE are Already in Pipeline |
+| 39 | MF (Data Channel) | ⚠️ Partial: `nfs/mf` (ADR-1104) ends data channels of phones and applications, or passes them on, as data channel, HTTP and UDP proxy (`Nmf_MRM`, TS 29.176). Sound, pictures, AR and avatars, and ICE are Already in Pipeline |
 | 40 | MSGin5G | 🕒 Already in Pipeline |
 | 41 | MNPF | 🕒 Already in Pipeline |
 | 42 | PIN server | 🕒 Already in Pipeline |

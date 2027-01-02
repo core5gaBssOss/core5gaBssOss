@@ -1369,7 +1369,15 @@ int main() {
                 auto resp = hss_client.send(out);
                 return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
             },
-            tell_mbs(kAfImsSmApiRoot, "IMS session notification"),
+            [&](const std::string& af_id, const std::string& url, const json& news, bool result) {
+                if (!ims_notifier.try_post([&notify_af, af_id, url, body = news.dump(), result] {
+                        notify_af(
+                            af_id, kAfImsSmApiRoot, url, body, "IMS session notification", result);
+                    })) {
+                    spdlog::warn("nef: news of an IMS session for AF {} dropped: queue full",
+                                 af_id);
+                }
+            },
             payer);
     } catch (const std::exception& e) {
         nf_config::fatal(std::string("nef: what it kept cannot be read: ") + e.what());

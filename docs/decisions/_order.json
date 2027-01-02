@@ -994,7 +994,8 @@
   "ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md",
   "ADR-1102-the-card-of-a-company-goes-on-the-calls-of-its-numbers.md",
   "ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md",
-  "ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md"
+  "ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md",
+  "ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md"
  ],
  "split_commit": "0530e4f"
 }

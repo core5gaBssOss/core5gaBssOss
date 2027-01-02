@@ -58,7 +58,7 @@ bool worked(const std::optional<sbi_core::http2::ClientResponse>& answer) {
 ImsSessions::ImsSessions(nf_config::StateMap& kept,
                          Settings settings,
                          MbsTmgis::Send send,
-                         MbsTmgis::Notify notify,
+                         Notify notify,
                          MbsBroadcasts::Payer payer)
     : settings_(std::move(settings)), send_(std::move(send)), notify_(std::move(notify)),
       payer_(std::move(payer)), kept_(kept, settings_.most) {}
@@ -189,9 +189,12 @@ ImsSessions::Response ImsSessions::create(const std::string& caller, const json&
     auto& info = wanted["imsSessionInfo"];
     info["sessionId"] = session;
     info["mediaInfoSet"] = made.at("mediaInfoSet"); // with the IDs of the IMS AS
-    kept_.replace(
-        *key,
-        {{"caller", caller}, {"session", session}, {"root", servers.front()}, {"data", wanted}});
+    kept_.replace(*key,
+                  {{"caller", caller},
+                   {"session", session},
+                   {"root", servers.front()},
+                   {"data", wanted},
+                   {"adds", true}});
     auto out = Response::json(201, wanted.dump());
     out.headers.emplace("location",
                         settings_.self_base + "/3gpp-ims-sm/v1/ims-sessions/" +
@@ -244,6 +247,9 @@ ImsSessions::replace(const std::string& caller, const std::string& session, cons
     if (before && !kept_.get(*key)) {
         return not_there(); // it ended meanwhile
     }
+    const auto already =
+        before ? before->record.at("data").at("imsSessionInfo").at("mediaInfoSet").size()
+               : std::size_t{0};
     std::optional<sbi_core::http2::ClientResponse> answer;
     for (const auto& root : servers) {
         const auto at = root + kSessions + "/" + sbi_core::uri::encode_path_segment(session);
@@ -267,8 +273,12 @@ ImsSessions::replace(const std::string& caller, const std::string& session, cons
             answer = send_("PUT", at, for_ims_as(info, *key).dump());
         }
         if (worked(answer)) {
-            kept_.replace(
-                *key, {{"caller", caller}, {"session", session}, {"root", root}, {"data", wanted}});
+            kept_.replace(*key,
+                          {{"caller", caller},
+                           {"session", session},
+                           {"root", root},
+                           {"data", wanted},
+                           {"adds", info.at("mediaInfoSet").size() > already}});
             return Response::json(200, wanted.dump());
         }
         if (!answer || answer->status != 404) {
@@ -346,12 +356,14 @@ ImsSessions::Response ImsSessions::notified(const std::string& key, const json& 
             kept_.replace(key, *record);
         }
     }
+    const bool result = event.ends_with("_SUCCESS") && record->value("adds", false);
     if (info.contains("notifUri")) {
         auto out = news;
         out["notifCorrelationId"] = info.at("notifCorrelationId");
         notify_(record->at("data").at("afId").get<std::string>(),
                 info.at("notifUri").get<std::string>(),
-                out);
+                out,
+                result);
     }
     return no_content();
 }

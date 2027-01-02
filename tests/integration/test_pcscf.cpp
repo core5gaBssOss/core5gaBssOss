@@ -15,6 +15,7 @@
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,6 +24,7 @@
 #include <set>
 #include <thread>
 
+#include "data_channel/engine.hpp"
 #include "enabler_peers.hpp"
 #include "pcscf_test_ue.hpp"
 #include "spawn_guard.hpp"
@@ -86,8 +88,8 @@ public:
             ports.insert(ports.end(), {7789, 7783});
         }
         if (data_channels) {
-            programs.insert(programs.end(), {IMSAS_PATH, NEF_PATH, DCSF_PATH});
-            ports.insert(ports.end(), {7842, 7790, 7843});
+            programs.insert(programs.end(), {IMSAS_PATH, NEF_PATH, DCSF_PATH, MF_PATH});
+            ports.insert(ports.end(), {7842, 7790, 7843, 7865});
         }
         for (const auto* program : programs) {
             processes_.push_back(std::make_unique<nf_test::SpawnedProcess>(program));
@@ -707,6 +709,13 @@ public:
             resp.status = 204;
             return resp;
         });
+        server_.add_route("POST", "/ims-sessions", [this](const sbi_core::http2::Request& req) {
+            const std::scoped_lock lock(mutex_);
+            of_sessions_.push_back(json::parse(req.body));
+            sbi_core::http2::Response resp;
+            resp.status = 204;
+            return resp;
+        });
         server_.start();
         thread_ = std::jthread([this] { ioc_.run(); });
     }
@@ -725,6 +734,30 @@ public:
         }
         return out;
     }
+    // The session of this user, from an IMS event.
+    std::string session_of(const std::string& user) {
+        const std::scoped_lock lock(mutex_);
+        for (const auto& body : got_) {
+            if (body.at("tgtUeId") == user) {
+                return body.value("sessionId", "");
+            }
+        }
+        return {};
+    }
+    // The news of this kind about a session, ImsSessionEventNotification; waits for it.
+    json news(const std::string& event) {
+        json out;
+        nf_test::wait_until_ready(
+            [&] {
+                const std::scoped_lock lock(mutex_);
+                const auto it = std::ranges::find_if(
+                    of_sessions_, [&](const json& one) { return one.at("eventType") == event; });
+                out = it == of_sessions_.end() ? json() : *it;
+                return !out.is_null();
+            },
+            10s);
+        return out;
+    }
     json first() {
         const std::scoped_lock lock(mutex_);
         return got_.empty() ? json() : got_.front();
@@ -735,6 +768,7 @@ private:
     sbi_core::http2::Server server_;
     std::mutex mutex_;
     std::vector<json> got_;
+    std::vector<json> of_sessions_;
     std::jthread thread_;
 };
 
@@ -915,6 +949,277 @@ TEST(PcscfCall, TheDcsfDecidesByTheUsersDataWhichDataChannelsACallMayHave) {
     // The called user counts as well.
     ASSERT_EQ(data_of(bob, "DELETE", nullptr), 204);
     EXPECT_EQ(offered(sdp("5004", "5006")), sdp("0", "0")) << "the call itself goes on";
+}
+
+// What an offer of the network says about its data channel.
+struct Offered {
+    std::uint16_t port = 0;
+    std::uint16_t sctp_port = 0;
+    std::string fingerprint; // "SHA-256 AA:.."
+    std::string text;
+};
+Offered offered_channel(const resip::SipMessage& offer) {
+    Offered out;
+    const auto body = offer.getContents()->getBodyData();
+    const std::string all(body.data(), body.size());
+    const auto from = all.rfind("m=application ");
+    if (from == std::string::npos) {
+        ADD_FAILURE() << "no data channel: " << all;
+        return out;
+    }
+    out.text = all.substr(from);
+    const auto after = [&](const std::string& what) {
+        const auto at = out.text.find(what);
+        return at == std::string::npos
+                   ? std::string("0")
+                   : out.text.substr(at + what.size(),
+                                     out.text.find("\r\n", at) - at - what.size());
+    };
+    out.port = static_cast<std::uint16_t>(std::stoi(after("m=application ")));
+    out.sctp_port = static_cast<std::uint16_t>(std::stoi(after("a=sctp-port:")));
+    out.fingerprint = after("a=fingerprint:");
+    return out;
+}
+
+// The end of a data channel in a phone or at a company.
+class ChannelEnd {
+public:
+    explicit ChannelEnd(std::uint16_t port) : port_(port), engine_(certificate_) {
+        id_ = engine_
+                  .open({"127.0.0.1", port},
+                        5000,
+                        {.message =
+                             [this](const data_channel::Message& message) {
+                                 const std::scoped_lock lock(mutex_);
+                                 heard_ += message.data;
+                             },
+                         .state = [](data_channel::State) {}})
+                  .value();
+    }
+    void meet(std::uint16_t port, std::uint16_t sctp, const std::string& fingerprint, bool active) {
+        engine_.connect(
+            id_,
+            {.at = {"127.0.0.1", port}, .sctp_port = sctp, .fingerprints = {fingerprint}},
+            active);
+    }
+    void say(std::uint16_t stream, const std::string& text) {
+        engine_.send(id_,
+                     {.stream = stream,
+                      .kind = static_cast<std::uint32_t>(data_channel::Kind::Text),
+                      .data = text});
+    }
+    bool hears(const std::string& text) {
+        return nf_test::wait_until_ready(
+            [&] {
+                const std::scoped_lock lock(mutex_);
+                return heard_.contains(text);
+            },
+            10s);
+    }
+    std::string heard() {
+        const std::scoped_lock lock(mutex_);
+        return heard_;
+    }
+    const std::string& fingerprint() const { return certificate_.fingerprint(); }
+    // The answer of a phone to an offer that ends with this channel.
+    std::string media(const Offered& offer) const {
+        auto out = offer.text;
+        const auto put = [&](const std::string& what, const std::string& value) {
+            const auto at = out.find(what) + what.size();
+            out.replace(at, out.find_first_of(" \r", at) - at, value);
+        };
+        put("m=application ", std::to_string(port_));
+        put("a=setup:", "active");
+        const auto at = out.find("a=fingerprint:") + 14;
+        out.replace(at, out.find("\r\n", at) - at, fingerprint());
+        return out;
+    }
+
+private:
+    std::uint16_t port_;
+    data_channel::Certificate certificate_;
+    std::mutex mutex_;
+    std::string heard_;
+    data_channel::Engine engine_;
+    data_channel::Engine::Id id_ = 0;
+};
+
+// ADR-1105, TS 23.228 AG.2.1.1 over real processes: a company puts its application into a running
+// call for one of the two phones, both talk, and it takes it away again. The other phone hears
+// nothing of it.
+TEST(PcscfCall, ACompanyBringsItsApplicationIntoACall) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    Af af;
+    const Network network(false, true);
+    ASSERT_TRUE(nf_test::wait_registered("IMS_AS", "nimsas-ism"));
+    ASSERT_TRUE(nf_test::wait_registered("MF", "nmf-mrm"));
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    const auto send = [&](const std::string& method,
+                          const std::string& url,
+                          const json& body = nullptr,
+                          const char* type = "application/json") {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", type);
+            req.body = body.dump();
+        }
+        const auto r = client.send(req);
+        return r ? *r : sbi_core::http2::ClientResponse{};
+    };
+    const std::string news_at = "https://127.0.0.1:" + std::to_string(Af::kPort);
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            return send("POST",
+                        "https://127.0.0.1:7790/3gpp-ims-ee/v1/shop/subscriptions",
+                        {{"anyUeInd", true},
+                         {"eventReqs",
+                          json::array({{{"imsEventType", "NON_SUBSCRIBER_SPECIFIC"},
+                                        {"imsEventConfig", {{"imsEvent", "BDC_ESTABLISHMENT"}}}}})},
+                         {"imsReptReq", {{"reportMode", "ON_EVENT_DETECTION"}}},
+                         {"notifUri", news_at + "/ims-events"},
+                         {"notifCorrelationId", "calls"}})
+                       .status == 201;
+        },
+        15s));
+    const Algorithms gcm{.integrity = "null", .encryption = "aes-gcm-us"};
+    Phone alice(false, gcm);
+    Phone bob(false, gcm, 7300, "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(alice.enroll());
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+
+    const auto voice = audio(kUe, 50000);
+    const std::string bootstrap = "m=application 5004 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                                  "a=sctp-port:5001\r\na=dcmap:0 subprotocol=\"http\"\r\n";
+    const auto invite = alice.request(resip::INVITE, bob.user());
+    invite->setContents(std::make_unique<resip::GenericContents>(
+        resip::Data(voice + bootstrap), resip::Mime("application", "sdp")));
+    alice.send(*invite);
+    const auto ringing = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(ringing);
+    bob.reply(*ringing, 200, voice + bootstrap);
+    const auto ok = alice.wait_for(resip::INVITE, 200);
+    ASSERT_TRUE(ok);
+    alice.send(*alice.later(resip::ACK, *invite, *ok, true));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    std::string session;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] { return !(session = af.session_of(bob.user())).empty(); }, 10s));
+
+    ChannelEnd shop(42311);
+    ChannelEnd screen(42312);
+    json media{{"mediaType", "DC"},
+               {"mediaCorrectionId", "counter"},
+               {"dcMediaParas",
+                json::array({{{"dcType", "ADC"},
+                              {"adcType", "P2A"},
+                              {"appBindingInfo", {{"applicationId", "shop-counter"}}},
+                              {"targetIds", json::array({{{"calledIdentity", bob.user()}}})},
+                              {"mdc2EndpointInfo",
+                               {{"mdc2Protocol", "UDP/DTLS/SCTP"},
+                                {"mdc2EndpointDcAs",
+                                 {{"ip", {{"ipv4Addr", "127.0.0.1"}}},
+                                  {"portNumber", 42311},
+                                  {"sctpPort", 5000},
+                                  {"fingerprints", json::array({shop.fingerprint()})},
+                                  {"securitySetup", "PASSIVE"}}}}}}})}};
+    const json wanted{{"afId", "shop"},
+                      {"imsSessionInfo",
+                       {{"sessionInfo", {{"callingId", alice.user()}, {"calledId", bob.user()}}},
+                        {"mediaInfoSet", json::array({media})},
+                        {"notifUri", news_at + "/ims-sessions"},
+                        {"notifCorrelationId", "c-1"}}}};
+    const auto at = "https://127.0.0.1:7790/3gpp-ims-sm/v1/ims-sessions/" + session;
+    const auto done = send("PUT", at, wanted);
+    ASSERT_EQ(done.status, 200) << done.body;
+    const auto offer = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(offer);
+    const auto channel = offered_channel(*offer);
+    EXPECT_TRUE(channel.text.contains("a=3gpp-req-app:\"shop-counter\"")) << channel.text;
+    bob.reply(*offer, 200, voice + bootstrap + screen.media(channel));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    screen.meet(channel.port, channel.sctp_port, channel.fingerprint, true);
+
+    const auto success = af.news("MEDIA_CHANGE_SUCCESS");
+    ASSERT_TRUE(success.is_object()) << af.news("MEDIA_CHANGE_FAILURE");
+    EXPECT_EQ(success.at("notifCorrelationId"), "c-1");
+    const auto& mf = success.at("mediaInfoSet")
+                         .at(0)
+                         .at("dcMediaParas")
+                         .at(0)
+                         .at("mdc2EndpointInfo")
+                         .at("mdc2EndpointMf");
+    shop.meet(mf.at("portNumber"),
+              mf.value("sctpPort", std::uint16_t{5000}),
+              mf.at("fingerprints").at(0),
+              false);
+    screen.say(1000, "two coffees");
+    EXPECT_TRUE(shop.hears("two coffees"));
+    shop.say(1000, "ready in 5 minutes");
+    EXPECT_TRUE(screen.hears("ready in 5 minutes"));
+
+    // It takes it away.
+    const auto less =
+        send("PATCH",
+             at,
+             json::array({{{"op", "remove"}, {"path", "/imsSessionInfo/mediaInfoSet/0"}}}),
+             "application/json-patch+json");
+    EXPECT_EQ(less.status, 200) << less.body;
+    const auto end = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(end);
+    EXPECT_EQ(offered_channel(*end).port, 0);
+    bob.reply(
+        *end, 200, voice + bootstrap + "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n");
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    EXPECT_EQ(send("DELETE", at).status, 403) << "a call of two people";
+
+    alice.send(*alice.later(resip::BYE, *invite, *ok, true));
+    const auto bye = bob.wait_for(resip::BYE);
+    ASSERT_TRUE(bye);
+    bob.reply(*bye, 200);
+    EXPECT_TRUE(alice.wait_for(resip::BYE, 200)) << "she heard of nothing else";
+    EXPECT_TRUE(af.news("SESSION_TERMINATION").is_object());
+    EXPECT_EQ(send("GET", at).status, 404);
+
+    // AG.2.2.1: a call that is only the way to the applications of its user (MDC1 of the DCSF).
+    ChannelEnd menu(42313);
+    auto alone = wanted;
+    alone["imsSessionInfo"]["sessionInfo"] = {{"callingId", bob.user()},
+                                              {"calledId", alice.user()}};
+    alone["imsSessionInfo"]["mediaInfoSet"] = json::array(
+        {{{"mediaType", "DC"},
+          {"mediaCorrectionId", "x"},
+          {"dcMediaParas",
+           json::array({{{"dcType", "BDC"},
+                         {"targetIds", json::array({{{"calledIdentity", alice.user()}}})}}})}}});
+    const auto made = send("POST", "https://127.0.0.1:7790/3gpp-ims-sm/v1/ims-sessions", alone);
+    ASSERT_EQ(made.status, 201) << made.body;
+    const auto call = alice.wait_for(resip::INVITE);
+    ASSERT_TRUE(call);
+    const auto way = offered_channel(*call);
+    EXPECT_TRUE(way.text.contains("a=dcmap:0 subprotocol=\"http\"")) << way.text;
+    alice.reply(*call,
+                200,
+                "v=0\r\no=- 9 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n" +
+                    menu.media(way));
+    ASSERT_TRUE(alice.wait_for(resip::ACK));
+    EXPECT_TRUE(af.news("SESSION_ESTABLISHMENT_SUCCESS").is_object());
+    menu.meet(way.port, way.sctp_port, way.fingerprint, true);
+    menu.say(0, "GET / HTTP/1.1\r\nHost: dc\r\n\r\n");
+    EXPECT_TRUE(menu.hears("applications/game-1")) << menu.heard();
+    EXPECT_TRUE(menu.heard().starts_with("HTTP/1.1 200")) << menu.heard();
+    const auto made_at = made.headers.find("location");
+    ASSERT_NE(made_at, made.headers.end());
+    EXPECT_EQ(send("DELETE", made_at->second).status, 204);
+    const auto over = alice.wait_for(resip::BYE);
+    ASSERT_TRUE(over);
+    alice.reply(*over, 200);
 }
 
 // ADR-1102: TS 23.228 AF.4 and AF.3 over real processes: a company gives its card to the NEF, which

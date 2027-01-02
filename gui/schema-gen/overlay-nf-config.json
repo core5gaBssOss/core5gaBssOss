@@ -6290,6 +6290,22 @@
     "minimum": 1,
     "title": "After how long a card is read again at the HSS (s)"
    }
+  },
+  "mf_base_url": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https://.+)?$",
+    "title": "Media function for data channels that end in the network; empty: the NRF names it"
+   }
+  },
+  "max_network_sessions": {
+   "source": "nfs/imsas/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most calls at the same time in which a company has an application"
+   }
   }
  },
  "dcsf": {
@@ -6327,6 +6343,39 @@
     "minimum": 100,
     "maximum": 30000,
     "title": "Longest wait for the HSS and the IMS AS (ms)"
+   }
+  },
+  "application_list_address": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(auto|[0-9]{1,3}([.][0-9]{1,3}){3})$",
+    "title": "IPv4 address where phones get the list of their applications, through the media function (MDC1); auto: the address of this function"
+   }
+  },
+  "application_list_port": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "TCP port of that list"
+   }
+  },
+  "application_repository_url": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(https?://.+)?$",
+    "title": "Where the applications are kept; the name of one follows after a slash. Empty: phones see the list, but cannot load an application"
+   }
+  },
+  "max_application_lists": {
+   "source": "nfs/dcsf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most calls at the same time that can show the list"
    }
   }
  },

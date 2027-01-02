@@ -30,6 +30,7 @@ protected:
     Kept kept;
     std::vector<std::tuple<std::string, std::string, json>> sent; // to an IMS AS
     std::vector<std::tuple<std::string, std::string, json>> told; // afId, notifUri, news
+    int results = 0;                                              // what is charged
     int status = 200;                                             // of an IMS AS
     std::string knows = "as-alice";                               // the IMS AS that has the calls
 
@@ -40,55 +41,57 @@ protected:
                 .tls_exports = {}};
     }
     nef::ImsSessions make() {
-        return {kept,
-                {.self_base = "https://nef.test",
-                 .nrf_base = "https://nrf.test",
-                 .hss_base = "https://hss.test",
-                 .most = 10,
-                 .most_of_one = 2},
-                [this](const std::string& method,
-                       const std::string& url,
-                       const std::string& body) -> std::optional<ClientResponse> {
-                    if (url.starts_with("https://hss.test/nhss-ims-uecm/v1/impu-sip")) {
-                        const bool alice = url.contains("alice");
-                        if (!alice && !url.contains("bob")) {
-                            return answer(404);
-                        }
-                        return answer(200,
-                                      {{"imsAsRegistrationList",
-                                        {{{"imsasInstanceId", alice ? "as-alice" : "as-bob"}}}}});
+        return {
+            kept,
+            {.self_base = "https://nef.test",
+             .nrf_base = "https://nrf.test",
+             .hss_base = "https://hss.test",
+             .most = 10,
+             .most_of_one = 2},
+            [this](const std::string& method,
+                   const std::string& url,
+                   const std::string& body) -> std::optional<ClientResponse> {
+                if (url.starts_with("https://hss.test/nhss-ims-uecm/v1/impu-sip")) {
+                    const bool alice = url.contains("alice");
+                    if (!alice && !url.contains("bob")) {
+                        return answer(404);
                     }
-                    if (url.starts_with("https://nrf.test/")) {
-                        const auto name =
-                            url.substr(url.find("target-nf-instance-id=") + 22); // the last one
-                        return answer(200,
-                                      {{"nfInstances",
-                                        {{{"nfInstanceId", name},
-                                          {"nfServices",
-                                           {{{"serviceName", "nimsas-ism"},
-                                             {"scheme", "https"},
-                                             {"fqdn", name + ".test"}}}}}}}});
-                    }
-                    const auto what = body.empty() ? json() : json::parse(body);
-                    sent.emplace_back(method, url, what);
-                    if (method == "POST") {
-                        auto made = what;
-                        made["sessionId"] = "s-9";
-                        made["mediaInfoSet"][0]["mediaCorrectionId"] = "given";
-                        return answer(201, made);
-                    }
-                    if (!url.contains(knows)) {
-                        return answer(404, {{"cause", "SESSION_NOT_FOUND"}});
-                    }
-                    return status < 300 ? answer(method == "DELETE" ? 204 : status, what)
-                                        : answer(status, {{"cause", "MODIFICATION_NOT_ALLOWED"}});
-                },
-                [this](const std::string& af, const std::string& url, const json& news) {
-                    told.emplace_back(af, url, news);
-                },
-                [](const std::string& caller, const std::string& af) {
-                    return caller == "thief" ? std::nullopt : std::optional(af);
-                }};
+                    return answer(200,
+                                  {{"imsAsRegistrationList",
+                                    {{{"imsasInstanceId", alice ? "as-alice" : "as-bob"}}}}});
+                }
+                if (url.starts_with("https://nrf.test/")) {
+                    const auto name =
+                        url.substr(url.find("target-nf-instance-id=") + 22); // the last one
+                    return answer(200,
+                                  {{"nfInstances",
+                                    {{{"nfInstanceId", name},
+                                      {"nfServices",
+                                       {{{"serviceName", "nimsas-ism"},
+                                         {"scheme", "https"},
+                                         {"fqdn", name + ".test"}}}}}}}});
+                }
+                const auto what = body.empty() ? json() : json::parse(body);
+                sent.emplace_back(method, url, what);
+                if (method == "POST") {
+                    auto made = what;
+                    made["sessionId"] = "s-9";
+                    made["mediaInfoSet"][0]["mediaCorrectionId"] = "given";
+                    return answer(201, made);
+                }
+                if (!url.contains(knows)) {
+                    return answer(404, {{"cause", "SESSION_NOT_FOUND"}});
+                }
+                return status < 300 ? answer(method == "DELETE" ? 204 : status, what)
+                                    : answer(status, {{"cause", "MODIFICATION_NOT_ALLOWED"}});
+            },
+            [this](const std::string& af, const std::string& url, const json& news, bool result) {
+                told.emplace_back(af, url, news);
+                results += result ? 1 : 0;
+            },
+            [](const std::string& caller, const std::string& af) {
+                return caller == "thief" ? std::nullopt : std::optional(af);
+            }};
     }
     static json wanted(const json& media) {
         return {{"afId", "shop"},
@@ -140,6 +143,7 @@ TEST_F(NefImsSessions, AChangeGoesToTheServerThatHasTheCall) {
     EXPECT_EQ(std::get<1>(told[0]), "https://shop.test/n");
     EXPECT_EQ(std::get<2>(told[0]).at("notifCorrelationId"), "mine");
     EXPECT_EQ(std::get<2>(told[0]).at("mediaInfoSet"), there);
+    EXPECT_EQ(results, 1);
 
     // It takes the last one away. ImsSessionInfo cannot say that, so it is a PATCH.
     sent.clear();
@@ -153,7 +157,9 @@ TEST_F(NefImsSessions, AChangeGoesToTheServerThatHasTheCall) {
               json::array(
                   {{{"op", "test"}, {"path", "/mediaInfoSet/0/mediaCorrectionId"}, {"value", "m1"}},
                    {{"op", "remove"}, {"path", "/mediaInfoSet/0"}}}));
+    EXPECT_EQ(after_restart.notified(key, news("MEDIA_CHANGE_SUCCESS")).status, 204);
     EXPECT_EQ(after_restart.notified(key, news("SESSION_TERMINATION")).status, 204);
+    EXPECT_EQ(results, 1) << "an application that goes is no result";
     EXPECT_EQ(after_restart.get("shop-1", "s-1").status, 404);
     EXPECT_EQ(after_restart.notified(key, news("SESSION_TERMINATION")).status, 404);
     EXPECT_TRUE(kept.all.empty());

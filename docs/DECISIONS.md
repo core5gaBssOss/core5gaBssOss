@@ -997,6 +997,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1102](decisions/ADR-1102-the-card-of-a-company-goes-on-the-calls-of-its-numbers.md) The card of a company goes on the calls of its numbers
 - [1103](decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md) A message of a company goes to a group of devices by broadcast
 - [1104](decisions/ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md) Data channels of calls end in a media function of its own
+- [1105](decisions/ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md) A company brings its application into a call or starts a call with it
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

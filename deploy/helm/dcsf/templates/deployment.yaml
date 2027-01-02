@@ -47,6 +47,8 @@ spec:
           ports:
             - name: sbi
               containerPort: 7843
+            - name: mdc1 # ADR-1105: the MF comes here by the address of this pod
+              containerPort: 7866
             - name: metrics
               containerPort: 9553
               protocol: TCP
