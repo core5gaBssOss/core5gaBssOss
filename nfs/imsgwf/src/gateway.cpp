@@ -45,8 +45,8 @@ std::string uri_text(const resip::Uri& uri) {
 Gateway::Gateway(
     GatewayConfig config, Ro& ro, Identities& identities, GatewaySip& sip, ims_sip::Relay::Now now)
     : config_(std::move(config)), ro_(ro), identities_(identities), sip_(sip), now_(now),
-      own_(resip::Data(config_.route_uri)),
-      relay_({.max_transactions = config_.max_transactions}, std::move(now)) {}
+      own_(resip::Data(config_.now()->route_uri)),
+      relay_({.max_transactions = config_.now()->max_transactions}, std::move(now)) {}
 
 std::size_t Gateway::calls() const {
     const std::scoped_lock lock(mutex_);
@@ -64,6 +64,14 @@ std::uint32_t Gateway::seconds_since(Clock::time_point from) const {
         std::chrono::ceil<std::chrono::seconds>(
             elapsed < Clock::duration::zero() ? Clock::duration::zero() : elapsed)
             .count());
+}
+
+void Gateway::set(GatewayConfig config) {
+    const auto before = config_.now();
+    config.route_uri = before->route_uri;
+    config.diameter_identity = before->diameter_identity;
+    config.max_transactions = before->max_transactions;
+    config_.set(std::move(config));
 }
 
 void Gateway::finish(std::unique_lock<std::mutex>& lock) {
@@ -124,7 +132,7 @@ void Gateway::request(Message message) {
         const auto token = take_own_route(m);
         if (has_tag(m)) {
             in_dialog(std::move(message), token.value_or(""));
-        } else if (m.method() == resip::INVITE && calls_.size() < config_.max_calls) {
+        } else if (m.method() == resip::INVITE && calls_.size() < config_.now()->max_calls) {
             initial_invite(std::move(message), lock);
         } else {
             forward(std::move(message), plain_way()); // not charged here: passes as it came
@@ -154,7 +162,7 @@ bool Gateway::response(const resip::SipMessage& response) {
 void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock) {
     auto& m = *message;
     const auto served = ims_sip::served_user(m);
-    if (!served || (!served->originating && !config_.charge_terminating)) {
+    if (!served || (!served->originating && !config_.now()->charge_terminating)) {
         return forward(std::move(message), plain_way());
     }
     const auto id = m.getTransactionId();
@@ -167,7 +175,7 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
     ChargingRequest charging;
     charging.served_user = served->user;
     charging.originating = served->originating;
-    charging.rating_group = config_.rating_group;
+    charging.rating_group = config_.now()->rating_group;
     if (m.exists(resip::h_PAssertedIdentities) && !m.header(resip::h_PAssertedIdentities).empty()) {
         charging.calling_party = uri_text(m.header(resip::h_PAssertedIdentities).front().uri());
     }
@@ -176,11 +184,11 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
         charging.icid = ims_sip::icid_value(m.header(resip::h_PChargingVector)).value_or("");
     }
     // RFC 6733 8.8: <DiameterIdentity>;<high 32 bits>;<low 32 bits>[;<optional value>]
-    charging.session_id = config_.diameter_identity + ";" + sbi_core::generate_uuid_v4();
+    charging.session_id = config_.now()->diameter_identity + ";" + sbi_core::generate_uuid_v4();
     charging.call_id = text(m.header(resip::h_CallID).value());
     charging.type = dict::Dcc::CcRequestType::kInitial;
     charging.number = 0;
-    charging.requested_s = config_.requested_seconds;
+    charging.requested_s = config_.now()->requested_seconds;
 
     lock.unlock();
     std::optional<ChargingAnswer> answer;
@@ -194,7 +202,7 @@ void Gateway::initial_invite(Message message, std::unique_lock<std::mutex>& lock
     waiting_.erase(id);
     enum class Outcome { kCharge, kUncharged, kRefuse } outcome = Outcome::kRefuse;
     if (!answer) {
-        outcome = config_.continue_uncharged ? Outcome::kUncharged : Outcome::kRefuse;
+        outcome = config_.now()->continue_uncharged ? Outcome::kUncharged : Outcome::kRefuse;
         spdlog::warn("imsgwf: no charging for a call (no IMSI or no answer from the CHF)");
     } else if (answer->result == kNotApplicable || answer->unit_result == kNotApplicable) {
         outcome = Outcome::kUncharged;
@@ -332,7 +340,7 @@ void Gateway::update(const std::string& token) {
         request = call.charging;
         request.type = dict::Dcc::CcRequestType::kUpdate;
         request.number = ++call.charging.number;
-        request.requested_s = config_.requested_seconds;
+        request.requested_s = config_.now()->requested_seconds;
         request.used_s = used;
     }
     const auto answer = ro_.charge(request);
@@ -352,7 +360,7 @@ void Gateway::update(const std::string& token) {
         call.last_units = answer->final_units;
         return;
     }
-    if (!answer && config_.continue_uncharged) {
+    if (!answer && config_.now()->continue_uncharged) {
         ++counts_.uncharged;
         call.over = true; // goes on, uncharged from here
         return;
@@ -382,9 +390,10 @@ void Gateway::tick() {
             if (elapsed >= grant) {
                 release.push_back(token);
             }
-        } else if (elapsed + config_.reauthorise_before >= grant ||
+        } else if (elapsed + config_.now()->reauthorise_before >= grant ||
                    (call.validity_s > 0 && // RFC 8506 8.33: a CCR-U when the time is over
-                    elapsed + std::min<Clock::duration>(config_.reauthorise_before, validity / 2) >=
+                    elapsed + std::min<Clock::duration>(config_.now()->reauthorise_before,
+                                                        validity / 2) >=
                         validity)) {
             call.updating = true;
             deferred_.push_back([this, token] { update(token); });

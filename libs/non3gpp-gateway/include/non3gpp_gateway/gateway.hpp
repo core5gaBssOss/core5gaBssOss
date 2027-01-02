@@ -86,6 +86,9 @@ public:
     void nas_data(int connection, ike::View data);
     void nas_closed(int connection);
     void tick();
+    // Takes the limits, times, selectors and access points of `next`; the rest needs a restart. A
+    // login through an access point that is gone gets no answer any more.
+    void follow(const Settings& next);
 
     void set_clock(std::function<Clock::time_point()> clock) { clock_ = std::move(clock); }
     bool ready() const { return ready_; }

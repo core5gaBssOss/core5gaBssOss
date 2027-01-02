@@ -895,6 +895,27 @@ TEST_F(Non3gppGateway, TheAmfIsLost) {
     EXPECT_EQ(ike::error_in(next.read()->payloads), ike::kCongestion);
 }
 
+TEST_F(Non3gppGateway, LimitsFollowTheSettings) {
+    auto next = settings(false);
+    next.max_phones = 1;
+    next.establishment = std::chrono::seconds(5);
+    next.identity = "other.test"; // needs a restart
+    gateway->follow(next);
+    const auto refused = [&](std::uint64_t spi) {
+        Phone phone{*gateway, network};
+        phone.spi_i = spi;
+        EXPECT_TRUE(phone.start());
+        phone.send(ike::kIkeAuth, phone.first());
+        const auto in = phone.read();
+        return !in || ike::error_in(in->payloads).has_value();
+    };
+    EXPECT_FALSE(refused(1));
+    EXPECT_TRUE(refused(2));
+    now += std::chrono::seconds(6);
+    gateway->tick();
+    EXPECT_EQ(gateway->phones(), 0U) << "after 5 seconds, not 30";
+}
+
 TEST_F(Non3gppGateway, FullIsFull) {
     for (std::uint64_t i = 1; i <= 4; ++i) {
         Phone phone{*gateway, network};
@@ -1064,6 +1085,19 @@ TEST_F(TrustedGateway, OnlyKnownAccessPointsWithTheSecret) {
     ASSERT_EQ(network.radius.size(), 2U);
     EXPECT_EQ(network.radius[0], network.radius[1]);
     EXPECT_EQ(gateway->phones(), 1U);
+}
+
+TEST_F(TrustedGateway, TheOperatorAddsAndRemovesAccessPoints) {
+    const Bytes who{eap::kResponse, 1, 0, 7, eap::kTypeIdentity, 'a', '@'};
+    std::array<std::uint8_t, 16> a{};
+    const auto request = radius::access_request(0, who, {}, "", "", secret(), a);
+    auto next = settings(true);
+    next.access_points = {{0xC0000264, kSecret}};
+    gateway->follow(next);
+    gateway->radius_message(0xC0000263, 1, request);
+    EXPECT_TRUE(network.radius.empty()) << "this one is gone";
+    gateway->radius_message(0xC0000264, 1, request);
+    EXPECT_EQ(network.radius.size(), 1U);
 }
 
 // ---- The small parts ----

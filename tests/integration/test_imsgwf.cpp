@@ -253,6 +253,16 @@ TEST_F(ImsGwf, TheTerminatingSideIsNotChargedUnlessConfigured) {
     EXPECT_TRUE(ro.requests.empty());
 }
 
+TEST_F(ImsGwf, TheRulesForCallsFollowTheSettings) {
+    gateway.set({.rating_group = 3, .requested_seconds = 60, .charge_terminating = true});
+    gateway.request(parse(*invite("term")));
+    EXPECT_EQ(code(*next()), 100) << "it is charged now";
+    ASSERT_EQ(ro.requests.size(), 1U);
+    EXPECT_EQ(ro.requests[0].rating_group, 3U);
+    EXPECT_EQ(ro.requests[0].requested_s, 60U);
+    EXPECT_TRUE(ro.requests[0].session_id.starts_with("gwf.ims.test;")) << "this one stays";
+}
+
 TEST_F(ImsGwf, QuotaIsRenewedBeforeItRunsOut) {
     ro.answers = {FakeRo::granted(60), FakeRo::granted(60), FakeRo::granted(60)};
     answered_call();

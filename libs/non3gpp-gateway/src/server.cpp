@@ -19,6 +19,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <optional>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
@@ -26,6 +27,7 @@
 #include <unistd.h>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include "nf_config/nf_config.hpp"
 #include "ngap_core/sctp_socket.hpp"
@@ -600,6 +602,26 @@ int run_gateway(const std::string& name, bool trusted, const std::string& config
                      ipv4_text(settings.n3_address),
                      nf_config::require<std::string>(config, "inner_network"));
 
+        // The gateway belongs to this thread, so it takes new settings between two turns.
+        std::mutex waiting_mutex;
+        std::optional<Settings> waiting;
+        std::vector<std::string> followed{"narrow_traffic_selectors",
+                                          "max_phones",
+                                          "cookie_threshold",
+                                          "retransmit_ms",
+                                          "retransmissions",
+                                          "establishment_seconds",
+                                          "liveness_seconds"};
+        if (trusted) {
+            followed.emplace_back("access_points");
+        }
+        const auto live_settings =
+            nf_config::on_change(std::move(followed), [&](const nlohmann::json& wanted) {
+                auto next = read_settings(wanted, prefix, trusted);
+                const std::lock_guard lock(waiting_mutex);
+                waiting = std::move(next);
+            });
+
         std::signal(SIGTERM, [](int) { stopping = true; });
         std::signal(SIGINT, [](int) { stopping = true; });
         Metrics metrics(name);
@@ -607,6 +629,14 @@ int run_gateway(const std::string& name, bool trusted, const std::string& config
         auto next_tick = Clock::now();
         while (!stopping) {
             server.turn(gateway, n2, kTurn);
+            {
+                const std::lock_guard lock(waiting_mutex);
+                if (waiting) {
+                    gateway.follow(*waiting);
+                    waiting.reset();
+                    spdlog::info("{}: the limits are new", name);
+                }
+            }
             if (const auto now = Clock::now(); now >= next_tick) {
                 gateway.tick();
                 show(metrics, gateway, traffic);

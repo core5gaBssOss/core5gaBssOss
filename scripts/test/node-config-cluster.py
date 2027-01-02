@@ -36,7 +36,7 @@ AMF_PORT = 23884
 NSACF_PORT = 23886
 ADAES_PORT = 23888
 SEAL_PORT = 23890
-DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT = 23920, 23922, 23924, 23926
+DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924, 23926, 23928
 passed = failed = 0
 
 
@@ -410,6 +410,8 @@ def main():
                 ('icscf', ICSCF_PORT, {'sip_bind_address': '127.0.0.1', 'sip_port': ICSCF_PORT},
                  (('scscfs', [{'server_name': 'sip:b.test', 'sip_uri': 'sip:127.0.0.2:6060', 'capabilities': [1]}]),
                   ('sip_trusted_networks', ['no network']))),
+                ('imsgwf', IMSGWF_PORT, {'sip_bind_address': '127.0.0.1', 'sip_port': IMSGWF_PORT, 'charging_interface': 'nchf'},
+                 (('rating_group', 13), ('sip_trusted_networks', ['no network']))),
                 ('mmsc', MMSC_PORT, {'mm1_bind_address': '127.0.0.1', 'mm1_port': MMSC_PORT, 'database_url':
                                      f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/postgres'},
                  (('max_recipients', 5), ('acknowledge_seconds', 0))),
@@ -433,7 +435,7 @@ def main():
 
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf', 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf', 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

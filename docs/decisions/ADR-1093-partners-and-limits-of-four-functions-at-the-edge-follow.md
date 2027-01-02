@@ -1,8 +1,8 @@
-## ADR-1093: Partners and limits of four functions at the edge follow the settings
+## ADR-1093: Partners and limits of functions at the edge follow the settings
 
 **Date:** 2027-01-02. **Status:** Accepted (point 9 of ADR-1024).
 
-**Context.** ADR-1022 lets a program take a new setting while it runs. 13 programs could not do that for any setting. In four of them an operator changes lists and limits often: a new Wi-Fi partner, a new S-CSCF, a new application, a larger number of recipients. A restart there ends logins, calls or discoveries that are under way.
+**Context.** ADR-1022 lets a program take a new setting while it runs. 13 programs could not do that for any setting. In seven of them an operator changes lists and limits often: a new Wi-Fi partner, a new S-CSCF, a new application, a larger number of recipients. A restart there ends logins, calls or discoveries that are under way.
 
 **Decision.** From the next request on, these follow the settings:
 
@@ -12,6 +12,9 @@
 | I-CSCF | `scscfs`, `sip_trusted_networks` |
 | 5G DDNMF (ProSe) | `applications`, the minutes of announcing, monitoring and matching, `max_offset_seconds`, `match_report_max_age_seconds` |
 | MMSC | `max_recipients`, `max_content_octets`, the validities, `acknowledge_seconds`, `message_id_domain` |
+
+| IMS gateway (call charging) | `rating_group`, `requested_seconds`, `reauthorise_before_seconds`, `charge_terminating`, `continue_uncharged`, `max_calls`, `sip_trusted_networks` |
+| N3IWF and TNGF (Wi-Fi gateways) | `max_phones`, `cookie_threshold`, the times and repetitions of IKE, `narrow_traffic_selectors`; the TNGF also `access_points` |
 
 A value that cannot be used is refused, the program says so on the console, and goes on with the one before.
 
@@ -23,8 +26,10 @@ A value that cannot be used is refused, the program says so on the console, and 
 **Limits.**
 
 - `max_content_octets` above the value at the start needs a restart, because the listener for phones was opened with that size. The console says so. Until then the other limits of the MMSC wait with it, because they are taken together.
+- A call that is under way keeps its rating group. A login through an access point that is taken out gets no answer any more.
+- Algorithms, areas and addresses of the N3IWF and the TNGF need a restart.
 - What a phone got stays valid for its time: a ProSe code of an application that was taken out, a Wi-Fi session.
 - The charging settings of the MMSC and the DDNMF still need a restart.
-- Still without any live setting: the IMS gateway, N3IWF, TNGF, LI MDF and MDF3, the MCP server, the console's own server, and the measurement simulator.
+- Still without any live setting: the LI MDF and MDF3, the MCP server, the console's own server, and the measurement simulator.
 
-**Verified.** 2027-01-02: `scripts/test/node-config-cluster.py`, 113 of 113: each of the four programs takes a good change while it runs, and refuses a wrong one. `nswof_tests` (12), `icscf_proxy_tests` (21), `ddnmf_tests` (15) and `mmsc_tests` (13) pass. Not tried: a change while logins, calls or messages are under way on the test machine.
+**Verified.** 2027-01-02: @@TESTS@@

@@ -50,6 +50,7 @@
 #include "ims_sip/endpoint.hpp"
 #include "ims_sip/identity.hpp"
 #include "ims_sip/trusted_networks.hpp"
+#include "mns_core/live.hpp"
 #include "nchf_client.hpp"
 #include "nf_config/nf_config.hpp"
 #include "ro_client.hpp"
@@ -125,13 +126,33 @@ private:
     std::function<ims_sip::Endpoint&()> endpoint_;
 };
 
+// These throw for a value that cannot be used.
 ims_sip::TrustedNetworks sip_trusted_networks(const json& config) {
     try {
         return ims_sip::TrustedNetworks(
             nf_config::require<std::vector<std::string>>(config, "sip_trusted_networks"));
     } catch (const std::invalid_argument& error) {
-        nf_config::fatal(std::string("imsgwf: sip_trusted_networks: ") + error.what());
+        throw std::invalid_argument(std::string("sip_trusted_networks: ") + error.what());
     }
+}
+
+imsgwf::GatewayConfig read_gateway(const json& config) {
+    imsgwf::GatewayConfig out{
+        .route_uri =
+            nf_config::require<std::string>(config, "sip_route_uri", "IMSGWF_SIP_ROUTE_URI"),
+        .diameter_identity = nf_config::require<std::string>(config, "diameter_origin_host"),
+        .rating_group = nf_config::require<std::uint32_t>(config, "rating_group"),
+        .requested_seconds = nf_config::require<std::uint32_t>(config, "requested_seconds"),
+        .reauthorise_before = std::chrono::seconds(
+            nf_config::require<std::uint32_t>(config, "reauthorise_before_seconds")),
+        .charge_terminating = nf_config::require<bool>(config, "charge_terminating"),
+        .continue_uncharged = nf_config::require<bool>(config, "continue_uncharged"),
+        .max_calls = nf_config::require<std::size_t>(config, "max_calls"),
+        .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions")};
+    if (!ims_sip::valid_sip_uri(out.route_uri)) {
+        throw std::invalid_argument("sip_route_uri is not a SIP URI");
+    }
+    return out;
 }
 
 std::uint32_t ipv4_host_order(const std::string& address) {
@@ -142,9 +163,21 @@ std::uint32_t ipv4_host_order(const std::string& address) {
     return ntohl(out.s_addr);
 }
 
+int run();
+
 } // namespace
 
 int main() {
+    try {
+        return run();
+    } catch (const std::exception& error) {
+        nf_config::fatal(std::string("imsgwf: ") + error.what());
+    }
+}
+
+namespace {
+
+int run() {
     std::signal(SIGPIPE, SIG_IGN); // a CHF that goes away is a lost connection, not an exit
     sbi_core::init_logging("imsgwf");
     sbi_core::init_tracing("imsgwf");
@@ -163,23 +196,9 @@ int main() {
     if (workers == 0 || max_pending == 0) {
         nf_config::fatal("imsgwf: sip_worker_threads and sip_max_pending_requests must not be 0");
     }
-    const auto trusted = sip_trusted_networks(config);
+    mns::Live trusted(sip_trusted_networks(config));
     const auto origin_host = nf_config::require<std::string>(config, "diameter_origin_host");
-    const imsgwf::GatewayConfig gateway_config{
-        .route_uri =
-            nf_config::require<std::string>(config, "sip_route_uri", "IMSGWF_SIP_ROUTE_URI"),
-        .diameter_identity = origin_host,
-        .rating_group = nf_config::require<std::uint32_t>(config, "rating_group"),
-        .requested_seconds = nf_config::require<std::uint32_t>(config, "requested_seconds"),
-        .reauthorise_before = std::chrono::seconds(
-            nf_config::require<std::uint32_t>(config, "reauthorise_before_seconds")),
-        .charge_terminating = nf_config::require<bool>(config, "charge_terminating"),
-        .continue_uncharged = nf_config::require<bool>(config, "continue_uncharged"),
-        .max_calls = nf_config::require<std::size_t>(config, "max_calls"),
-        .max_transactions = nf_config::require<std::size_t>(config, "sip_max_transactions")};
-    if (!ims_sip::valid_sip_uri(gateway_config.route_uri)) {
-        nf_config::fatal("imsgwf: sip_route_uri is not a SIP URI");
-    }
+    const auto gateway_config = read_gateway(config);
 
     sbi_core::init_metrics(metrics_bind_address);
     auto meter = sbi_core::get_meter("imsgwf");
@@ -253,7 +272,7 @@ int main() {
             gateway.response(*message); // also the answers to BYEs of our own
             return;
         }
-        if (!trusted.sent(*message)) {
+        if (!trusted.now()->sent(*message)) {
             if (message->method() != resip::ACK) {
                 spdlog::warn("imsgwf: SIP request from outside sip_trusted_networks refused");
                 sip->send(ims_sip::make_answer(*message, 403));
@@ -289,6 +308,20 @@ int main() {
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", 30}};
     std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    const auto live_settings = nf_config::on_change({"sip_trusted_networks",
+                                                     "rating_group",
+                                                     "requested_seconds",
+                                                     "reauthorise_before_seconds",
+                                                     "charge_terminating",
+                                                     "continue_uncharged",
+                                                     "max_calls"},
+                                                    [&](const json& settings) {
+                                                        auto next = read_gateway(settings);
+                                                        trusted.set(sip_trusted_networks(settings));
+                                                        gateway.set(std::move(next));
+                                                        spdlog::info("imsgwf: the rules for calls "
+                                                                     "are new");
+                                                    });
     spdlog::info("imsgwf: SIP ready on {}", gateway_config.route_uri);
 
     imsgwf::Counts shown{};
@@ -316,3 +349,5 @@ int main() {
     endpoint.reset();
     return 0;
 }
+
+} // namespace

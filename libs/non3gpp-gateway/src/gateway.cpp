@@ -910,12 +910,27 @@ void Gateway::send_eap(Phone& phone, const Bytes& packet) {
         answer.recv_key = key;
         answer.send_key = zeros;
     }
-    const auto& secret = settings_.access_points.at(phone.radius_ip);
+    const auto client = settings_.access_points.find(phone.radius_ip);
+    if (client == settings_.access_points.end()) { // taken out during the login
+        return;
+    }
+    const auto& secret = client->second;
     phone.radius_answer =
         radius::answer(*phone.radius,
                        answer,
                        View(reinterpret_cast<const std::uint8_t*>(secret.data()), secret.size()));
     network_.send_radius(phone.radius_ip, phone.radius_port, phone.radius_answer);
+}
+
+void Gateway::follow(const Settings& next) {
+    settings_.narrow_selectors = next.narrow_selectors;
+    settings_.max_phones = next.max_phones;
+    settings_.cookie_threshold = next.cookie_threshold;
+    settings_.retransmit = next.retransmit;
+    settings_.retransmissions = next.retransmissions;
+    settings_.establishment = next.establishment;
+    settings_.liveness = next.liveness;
+    settings_.access_points = next.access_points;
 }
 
 void Gateway::radius_message(std::uint32_t ip, std::uint16_t port, View datagram) {

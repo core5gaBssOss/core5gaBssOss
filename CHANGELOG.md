@@ -48,7 +48,7 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   the customer's consent ([ADR-1090](docs/decisions/ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md)).
 - **Quality and night data for a whole group:** an application orders both once, and who joins or leaves the group is followed
   ([ADR-1091](docs/decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md)).
-- **No restart for a new Wi-Fi partner, S-CSCF, ProSe application or message limit** ([ADR-1093](docs/decisions/ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md)).
+- **No restart for a new Wi-Fi partner or access point, S-CSCF, ProSe application, rule for IMS calls or message limit** ([ADR-1093](docs/decisions/ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md)).
 - Fixed: a notification of the NWDAF (`Nnwdaf_EventsSubscription`) is now the array that TS 29.520 has. The NEF, the MFAF and the ADRF
   take both forms, so update them before the NWDAF.
 - **An application watches the data rates and volumes of its users** and hears when one goes over or under a limit (ADR-1091).

@@ -3,7 +3,7 @@
 add_library(imsgwf_core STATIC src/gateway.cpp src/ro.cpp src/ro_client.cpp src/nchf_client.cpp
     src/identities.cpp)
 target_include_directories(imsgwf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(imsgwf_core PUBLIC ims_sip sbi_core sbi_generated diameter_core)
+target_link_libraries(imsgwf_core PUBLIC ims_sip sbi_core sbi_generated diameter_core mns_core)
 
 add_executable(imsgwf src/main.cpp)
 target_link_libraries(imsgwf PRIVATE imsgwf_core nf_config)

@@ -44,6 +44,7 @@
 #include "identities.hpp"
 #include "ims_sip/dialog.hpp"
 #include "ims_sip/relay.hpp"
+#include "mns_core/live.hpp"
 #include "ro_client.hpp"
 
 namespace imsgwf {
@@ -89,6 +90,9 @@ public:
     void request(Message message);
     bool response(const resip::SipMessage& response); // false: not to a request sent here
     void tick();                                      // about once a second: updates and releases
+    // For calls from now on, and for the next units of those under way. The SIP URI, the Diameter
+    // identity and max_transactions stay.
+    void set(GatewayConfig config);
     std::size_t calls() const;
     Counts counts() const;
 
@@ -118,7 +122,7 @@ private:
     std::uint32_t seconds_since(Clock::time_point from) const;
     void finish(std::unique_lock<std::mutex>& lock);
 
-    GatewayConfig config_;
+    mns::Live<GatewayConfig> config_;
     Ro& ro_;
     Identities& identities_;
     GatewaySip& sip_;
