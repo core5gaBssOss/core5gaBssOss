@@ -40,6 +40,7 @@ mbsmf = Multicast/Broadcast Session Management Function | TS 23.247, TS 29.532
 mbstf = Multicast/Broadcast Service Transport Function | TS 26.502, TS 29.581
 msgin5g = MSGin5G Server | TS 23.554, TS 29.538
 msggw = Message Gateway | TS 23.554, TS 29.538
+mmtel = MMTel Enabler Server | TS 23.392, TS 29.392
 mbsf = Multicast/Broadcast Service Function | TS 26.502, TS 29.580
 mfaf = Messaging Framework Adaptor Function | TS 23.288, TS 29.576
 mmsc = Multimedia Messaging Service Centre | TS 32.270

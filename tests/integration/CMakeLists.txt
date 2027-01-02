@@ -706,6 +706,11 @@ target_compile_definitions(msgin5g_tests PRIVATE
     MSGGW_PATH="$<TARGET_FILE:msggw>")
 gtest_discover_tests(msgin5g_tests PROPERTIES TIMEOUT 120)
 
+# ADR-1108: calls of applications, with a scripted NEF.
+add_executable(mmtel_tests test_mmtel.cpp)
+target_link_libraries(mmtel_tests PRIVATE mmtel_core sbi_generated GTest::gtest GTest::gtest_main)
+gtest_discover_tests(mmtel_tests PROPERTIES TIMEOUT 60)
+
 # ADR-1099: the MBSF with a clock and other functions of the test.
 add_executable(mbsf_tests test_mbsf.cpp test_nef_mbs_broadcasts.cpp
     ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_broadcasts.cpp
@@ -1647,8 +1652,9 @@ gtest_discover_tests(pcscf_register_tests PROPERTIES TIMEOUT 60)
 
 add_executable(pcscf_integration_tests test_pcscf.cpp)
 target_link_libraries(pcscf_integration_tests PRIVATE data_channel pcscf_core sms_routing sbi_core GTest::gtest GTest::gtest_main)
-add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf mf udm ipsmgw)
+add_dependencies(pcscf_integration_tests nrf hss scscf icscf pcscf bsf pcf imsas nef dcsf mf udm ipsmgw mmtel)
 target_compile_definitions(pcscf_integration_tests PRIVATE
+    MMTEL_PATH="$<TARGET_FILE:mmtel>"
     NRF_PATH="$<TARGET_FILE:nrf>"
     HSS_PATH="$<TARGET_FILE:hss>"
     SCSCF_PATH="$<TARGET_FILE:scscf>"

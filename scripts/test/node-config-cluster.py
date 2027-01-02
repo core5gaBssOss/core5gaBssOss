@@ -39,7 +39,7 @@ ADAES_PORT = 23888
 SEAL_PORT = 23890
 MBSMF_PORT = 23936
 MBSTF_PORT = 23938
-MSGIN5G_PORT, MSGGW_PORT = 23940, 23942
+MSGIN5G_PORT, MSGGW_PORT, MMTEL_PORT = 23940, 23942, 23944
 DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924, 23926, 23928
 # With the libraries of a gateway; scripts/test/phone-in-containers.sh builds it.
 GATEWAY_IMAGE = '5gc-idle-phone-test:26.04'
@@ -460,6 +460,8 @@ def main():
 
         # ADR-1093: functions that phones and other networks talk to. Each takes a good change, and refuses a bad one.
         plmn = {'mcc': '999', 'mnc': '70'}
+        shop = {'server_id': 'shop', 'caller': 'shop.test', 'calls': True, 'applications': False, 'identity': '', 'event_uri': '',
+                'data_channel_end': {'address': '', 'port': 0, 'sctp_port': 0, 'fingerprint': ''}}
         for name, own, ports, changes in (
                 ('ddnmf', DDNMF_PORT, {'pc3a_bind_address': '127.0.0.1', 'pc3a_port': DDNMF_PORT, 'state_name': 'ddnmf-config-test'},
                  (('announce_minutes', 30), ('match_minutes', 0))),
@@ -479,6 +481,9 @@ def main():
                 ('msggw', MSGGW_PORT, {'port': MSGGW_PORT, 'sbi_bind_address': '127.0.0.1', 'state_name': 'msggw-config-test'},
                  (('application_numbers', [{'as_svc_id': 'water', 'number': '800100'}]),
                   ('device_platforms', [{'domain': 'meters.test', 'url': 'http://meters.test/in', 'caller': 'meters.test', 'reports': False}]))),
+                ('mmtel', MMTEL_PORT, {'port': MMTEL_PORT, 'sbi_bind_address': '127.0.0.1', 'state_name': 'mmtel-config-test'},
+                 (('application_servers', [shop]),
+                  ('application_servers', [shop, shop]))),
                 ('nswof', NSWOF_PORT, {'swa_bind_address': '127.0.0.1', 'swa_port': NSWOF_PORT},
                  (('wlan_peers', ['wlan.test']), ('home_plmns', [plmn, {'mcc': '9', 'mnc': '70'}])))):
             config = json.loads((SOURCE / f'config/{name}.json').read_text()) | ports | {
@@ -522,7 +527,7 @@ def main():
 
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mbsmf,mbstf,mmsc,msggw,msgin5g,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mbsmf,mbstf,mmsc,mmtel,msggw,msgin5g,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

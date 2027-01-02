@@ -1935,7 +1935,7 @@
    ],
    "glyph": "handset",
    "color": "#be185d",
-   "planned": true
+   "source": "nfs/mmtel"
   },
   {
    "id": "smsrtr",

@@ -140,6 +140,7 @@ add_subdirectory(nfs/ipsmgw) # ADR-1106: TS 23.540 5.1.4
 add_subdirectory(nfs/mbstf) # ADR-1098: files and streams of broadcasts, TS 26.502
 add_subdirectory(nfs/msgin5g) # ADR-1107: messages between applications and devices, TS 29.538
 add_subdirectory(nfs/msggw) # ADR-1107
+add_subdirectory(nfs/mmtel) # ADR-1108: calls of applications, TS 29.392
 add_subdirectory(nfs/seal) # ADR-1088: groups, profiles and service data of vertical applications
 add_subdirectory(nfs/ecs) # ADR-1032: tells phones which edge enabler server to use
 add_subdirectory(nfs/vae) # ADR-0978

@@ -88,7 +88,7 @@ extra_sans() {
         printf ',DNS:af,DNS:%s' "${LAB_AKMA_AF_FQDN:-self-care.operator.test}"
     fi
     if [ "$1" = "mmsc" ] || [ "$1" = "ees" ] || [ "$1" = "ecs" ] || [ "$1" = "adaes" ] || [ "$1" = "seal" ] || [ "$1" = "uae" ] ||
-        [ "$1" = "msgin5g" ] || [ "$1" = "msggw" ] ||
+        [ "$1" = "msgin5g" ] || [ "$1" = "msggw" ] || [ "$1" = "mmtel" ] ||
         [ "$1" = "vae" ]; then
         # ADR-0926, ADR-0927: TS 29.510 has no NFType for an MMS node, an EES, an ECS
         # (ADR-1032), an ADAES (ADR-1078) or a UAE or VAE server (ADR-0972, ADR-0978): NFType AF.
@@ -145,7 +145,7 @@ nf_type_of() {
     smsc) echo SMS_IWMSC ;;
     smsrouter) echo SMS_ROUTER ;;
     ipsmgw) echo IP_SM_GW ;;
-    mmsc | ees | ecs | adaes | seal | uae | vae | msgin5g | msggw | akma-af) echo AF ;;
+    mmsc | ees | ecs | adaes | seal | uae | vae | msgin5g | msggw | mmtel | akma-af) echo AF ;;
     esac
 }
 
@@ -517,7 +517,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf mbstf mbsf msgin5g msggw nef uae vae ddnmf nssms nsms aiotf)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf mbstf mbsf msgin5g msggw mmtel nef uae vae ddnmf nssms nsms aiotf)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()

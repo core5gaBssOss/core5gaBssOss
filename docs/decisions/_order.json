@@ -997,7 +997,8 @@
   "ADR-1104-data-channels-of-calls-end-in-a-media-function-of-its-own.md",
   "ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md",
   "ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md",
-  "ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md"
+  "ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md",
+  "ADR-1108-an-application-calls-a-phone-and-brings-itself-into-the.md"
  ],
  "split_commit": "0530e4f"
 }

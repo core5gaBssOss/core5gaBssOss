@@ -1,7 +1,7 @@
 {
   "port": 7869,
   "sbi_bind_address": "0.0.0.0",
-  "advertised_ipv4": "172.30.0.62",
+  "advertised_ipv4": "172.30.0.63",
   "metrics_bind_address": "0.0.0.0:9574",
   "nrf_base_url": "https://nrf:7777",
   "advertised_fqdn": "msgin5g.5gc.mnc070.mcc999.3gppnetwork.org",

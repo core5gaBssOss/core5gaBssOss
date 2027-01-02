@@ -1000,6 +1000,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1105](decisions/ADR-1105-a-company-brings-its-application-into-a-call-or-starts-a.md) A company brings its application into a call or starts a call with it
 - [1106](decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md) Nobody who sends an SMS learns where a private customer is, and an SMS reaches a phone in the IMS
 - [1107](decisions/ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md) Applications and machines send each other messages, by SMS, over device platforms and by cell broadcast
+- [1108](decisions/ADR-1108-an-application-calls-a-phone-and-brings-itself-into-the.md) An application calls a phone and brings itself into the call through the MMTel enabler server
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

@@ -424,6 +424,38 @@ Files and streams of broadcasts. 31 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## MMTEL
+
+Calls of applications. 25 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `nef_af_id` | Name of this server at the NEF (afId); in application_functions there, if that is set | Behaviour | text | `"mmtel"` |
+| `repository_readers` | Who reads the packages for the phones: names in the certificate of the DCSF | Behaviour | list | `["dcsf"]` |
+| `max_applications` | Most data channel applications | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_calls` | Most calls at the same time | Capacity and timers | whole number, 1 to any | `100000` |
+| `max_calls_of_one` | Most calls of one application server at the same time | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_package_octets` | Largest package of an application, in octets | Capacity and timers | whole number, 1 to 10000000 | `1000000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
+| `nef_base_url` | NEF, which makes and changes the calls | Connections to other functions | text | `"https://127.0.0.1:7790"` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `self_base_url` | Address that application servers and the NEF reach this server at | Connections to other functions | text | `"https://127.0.0.1:7871"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps calls and applications | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "mmtel" | Databases and state | text | `"mmtel"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9576"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7871` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `application_servers` | Application servers that may use this server | its own entry in the menu | list | `[]` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## MSGGW
 
 Messages to phones and devices. 28 settings.

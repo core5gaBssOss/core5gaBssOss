@@ -722,6 +722,13 @@ public:
             resp.status = 204;
             return resp;
         });
+        server_.add_route("POST", "/dc-media", [this](const sbi_core::http2::Request& req) {
+            const std::scoped_lock lock(mutex_); // DcMediaNotifyReq, ADR-1108
+            const auto body = json::parse(req.body);
+            of_sessions_.push_back(body.at("mediaResourceInfo"));
+            return sbi_core::http2::Response::json(
+                200, json{{"sessionId", body.at("sessionId")}, {"result", "SUCCESS"}}.dump());
+        });
         server_.start();
         thread_ = std::jthread([this] { ioc_.run(); });
     }
@@ -1234,6 +1241,173 @@ TEST(PcscfCall, ACompanyBringsItsApplicationIntoACall) {
     const auto over = alice.wait_for(resip::BYE);
     ASSERT_TRUE(over);
     alice.reply(*over, 200);
+}
+
+// ADR-1108, TS 29.392 5.2 and 5.3, TS 23.228 AG.2: a company gives its application to the MMTel
+// enabler server and calls a phone. The phone loads it in the call, and then talks to it.
+TEST(PcscfCall, AnApplicationCallsAPhoneThroughTheEnablerServer) {
+    if (kRemote) {
+        GTEST_SKIP() << "the IMS core runs elsewhere";
+    }
+    ChannelEnd shop(42321);
+    const auto settings = [](const std::string& name, const json& more) {
+        std::ifstream in(std::string(CONFIG_DIR) + "/" + name + ".json");
+        auto config = json::parse(in);
+        config.merge_patch(more);
+        const auto path = std::filesystem::path(::testing::TempDir()) / (name + "-calls.json");
+        std::ofstream(path) << config.dump();
+        return path.string();
+    };
+    const auto state = "mmtel-test-" + std::to_string(::getpid());
+    setenv("DCSF_CONFIG_FILE",
+           settings("dcsf",
+                    {{"application_repository_url", "https://127.0.0.1:7871/mmtel-packages/v1"}})
+               .c_str(),
+           1);
+    setenv("MMTEL_CONFIG_FILE",
+           settings("mmtel",
+                    {{"state_name", state},
+                     {"application_servers",
+                      json::array({{{"server_id", "shop"},
+                                    {"caller", nf_test::kTestAfInstanceId},
+                                    {"calls", true},
+                                    {"applications", true},
+                                    {"identity", ""},
+                                    {"event_uri", ""},
+                                    {"data_channel_end",
+                                     {{"address", "127.0.0.1"},
+                                      {"port", 42321},
+                                      {"sctp_port", 5000},
+                                      {"fingerprint", shop.fingerprint()}}}}})}})
+               .c_str(),
+           1);
+    Af af;
+    const Network network(false, true);
+    unsetenv("DCSF_CONFIG_FILE");
+    const nf_test::SpawnedProcess enabler(MMTEL_PATH);
+    unsetenv("MMTEL_CONFIG_FILE");
+    ASSERT_TRUE(nf_test::wait_registered("IMS_AS", "nimsas-ism"));
+    ASSERT_TRUE(nf_test::wait_registered("MF", "nmf-mrm"));
+    ASSERT_TRUE(nf_test::wait_registered("AF", "mmtel-dcappcall"));
+    sbi_core::http2::Client client(sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/af/cert.pem",
+                                                              .key_path = CERTS_DIR "/af/key.pem",
+                                                              .ca_path = CERTS_DIR "/ca/ca.crt"});
+    nf_test::attach_test_tokens(client);
+    std::string token; // for the enabler server, NF type AF
+    {
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
+        req.headers.emplace("content-type", "application/x-www-form-urlencoded");
+        req.body = "grant_type=client_credentials&nfInstanceId=" +
+                   std::string(nf_test::kTestAfInstanceId) +
+                   "&scope=mmtel-callcontrol%20mmtel-dcappcall%20mmtel-dcappmgmt&targetNfType=AF";
+        const auto resp = client.send(req);
+        ASSERT_TRUE(resp && resp->status == 200);
+        token = json::parse(resp->body).at("access_token");
+    }
+    const auto send = [&](const std::string& method, const std::string& path, const json& body) {
+        sbi_core::http2::ClientRequest req;
+        req.method = method;
+        req.url = "https://127.0.0.1:7871" + path;
+        req.headers.emplace("authorization", "Bearer " + token);
+        if (!body.is_null()) {
+            req.headers.emplace("content-type", "application/json");
+            req.body = body.dump();
+        }
+        const auto r = client.send(req);
+        return r ? *r : sbi_core::http2::ClientResponse{};
+    };
+    const auto given = send("POST",
+                            "/mmtel-dcappmgmt/v1/dcapps/configure",
+                            {{"reqId", "shop"},
+                             {"dcAppNum", 1},
+                             {"dcAppConfigParamList",
+                              json::array({{{"appIndex", "1"},
+                                            {"appName", "Counter"},
+                                            // <h1>Counter</h1>
+                                            {"appPkg", "PGgxPkNvdW50ZXI8L2gxPg=="}}})}});
+    ASSERT_EQ(given.status, 200) << given.body;
+    const auto application =
+        json::parse(given.body).at("dcAppConfigRespList").at(0).at("appId").get<std::string>();
+
+    Phone bob(false, // he may have every application
+              {.integrity = "null", .encryption = "aes-gcm-us"},
+              7300,
+              "999700000000102");
+    ASSERT_NO_FATAL_FAILURE(bob.enroll());
+    const std::string news = "https://127.0.0.1:" + std::to_string(Af::kPort) + "/dc-media";
+    const auto wrong = send("POST",
+                            "/mmtel-dcappcall/v1/dccall",
+                            {{"terminatingId", bob.user()},
+                             {"originatingId", "sip:shop@" + std::string(scscf_test::kDomain)},
+                             {"notificationInfo", news},
+                             {"callType", "A2P"}});
+    ASSERT_EQ(wrong.status, 200) << wrong.body;
+    EXPECT_EQ(json::parse(wrong.body).at("callResult"), "FAILED") << "voice alone";
+
+    const auto made = send("POST",
+                           "/mmtel-dcappcall/v1/dccall",
+                           {{"terminatingId", bob.user()},
+                            {"originatingId", "sip:shop@" + std::string(scscf_test::kDomain)},
+                            {"dcMediaInfo", true},
+                            {"notificationInfo", news},
+                            {"callType", "A2P"}});
+    ASSERT_EQ(made.status, 200) << made.body;
+    const auto call = json::parse(made.body);
+    ASSERT_EQ(call.at("callResult"), "SUCCESS") << call;
+    const auto session = call.at("sessionId").get<std::string>();
+    const auto invite = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(invite);
+    const auto way = offered_channel(*invite);
+    ChannelEnd menu(42322);
+    const std::string start =
+        "v=0\r\no=- 9 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n";
+    bob.reply(*invite, 200, start + menu.media(way));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    EXPECT_TRUE(af.news("SESSION_ESTABLISHMENT_SUCCESS").is_object());
+    menu.meet(way.port, way.sctp_port, way.fingerprint, true);
+    menu.say(0, "GET /applications/" + application + " HTTP/1.1\r\nHost: dc\r\n\r\n");
+    EXPECT_TRUE(menu.hears("<h1>Counter</h1>")) << menu.heard();
+
+    // The application itself comes into the call.
+    const auto added =
+        send("POST",
+             "/mmtel-dcappcall/v1/update-dc-media",
+             {{"dcAppId", application}, {"sessionId", session}, {"notificationInfo", news}});
+    ASSERT_EQ(added.status, 200) << added.body;
+    ASSERT_EQ(json::parse(added.body).at("result"), "SUCCESS") << added.body;
+    const auto offer = bob.wait_for(resip::INVITE);
+    ASSERT_TRUE(offer);
+    const auto channel = offered_channel(*offer);
+    EXPECT_TRUE(channel.text.contains("a=3gpp-req-app:\"" + application + "\"")) << channel.text;
+    ChannelEnd screen(42323);
+    bob.reply(*offer, 200, start + menu.media(way) + screen.media(channel));
+    ASSERT_TRUE(bob.wait_for(resip::ACK));
+    screen.meet(channel.port, channel.sctp_port, channel.fingerprint, true);
+    const auto success = af.news("MEDIA_CHANGE_SUCCESS");
+    ASSERT_TRUE(success.is_object()) << af.news("MEDIA_CHANGE_FAILURE");
+    json mf;
+    for (const auto& media : success.at("mediaInfoSet")) {
+        const auto& para = media.at("dcMediaParas").at(0);
+        if (para.at("dcType") == "ADC") {
+            mf = para.at("mdc2EndpointInfo").at("mdc2EndpointMf");
+        }
+    }
+    ASSERT_TRUE(mf.is_object()) << success;
+    shop.meet(mf.at("portNumber"),
+              mf.value("sctpPort", std::uint16_t{5000}),
+              mf.at("fingerprints").at(0),
+              false);
+    shop.say(1000, "your table is ready");
+    EXPECT_TRUE(screen.hears("your table is ready"));
+
+    EXPECT_EQ(send("DELETE", "/mmtel-callcontrol/v1/ims-sessions/" + session, nullptr).status, 204);
+    const auto over = bob.wait_for(resip::BYE);
+    ASSERT_TRUE(over);
+    bob.reply(*over, 200);
+    EXPECT_TRUE(af.news("SESSION_TERMINATION").is_object());
+    EXPECT_EQ(send("DELETE", "/mmtel-callcontrol/v1/ims-sessions/" + session, nullptr).status, 404);
 }
 
 // ADR-1106, TS 23.540 5.1.4 with TS 24.341 5.3.3: an SMS reaches a phone in the IMS as a MESSAGE,

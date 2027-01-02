@@ -54,7 +54,7 @@ for nf in "${NFS[@]}"; do case "${nf}" in nef | uae | vae | ees | ecs | adaes | 
 b64() { base64 -w0 <"$1"; }
 need() { [ -f "$1" ] || { echo "lab-pki-secrets.sh: missing $1" >&2; exit 1; }; }
 # The NFs on the lab Valkey; must match VALKEY_NFS in scripts/gen-lab-pki.sh.
-is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf | ucmf | cbcf | ees | ecs | adaes | seal | mbsmf | mbstf | mbsf | msgin5g | msggw | nef | uae | vae | ddnmf | nssms | nsms) return 0 ;; esac; return 1; }
+is_valkey_nf() { case "$1" in amf | ausf | chf | nwdaf | dccf | adrf | li-mdf | li-mdf3 | mfaf | aanf | capif | smf | nrf | ucmf | cbcf | ees | ecs | adaes | seal | mbsmf | mbstf | mbsf | msgin5g | msggw | mmtel | nef | uae | vae | ddnmf | nssms | nsms) return 0 ;; esac; return 1; }
 
 for nf in "${NFS[@]}"; do
     cat <<EOF

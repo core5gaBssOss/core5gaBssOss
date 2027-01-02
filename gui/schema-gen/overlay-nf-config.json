@@ -11145,6 +11145,197 @@
    }
   }
  },
+ "mmtel": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps calls and applications"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"mmtel\""
+   }
+  },
+  "self_base_url": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that application servers and the NEF reach this server at"
+   }
+  },
+  "nef_base_url": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "NEF, which makes and changes the calls"
+   }
+  },
+  "nef_af_id": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of this server at the NEF (afId); in application_functions there, if that is set"
+   }
+  },
+  "application_servers": {
+   "source": "nfs/mmtel/src/servers.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Application servers that may use this server",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "server_id",
+      "caller",
+      "calls",
+      "applications",
+      "identity",
+      "event_uri",
+      "data_channel_end"
+     ],
+     "properties": {
+      "server_id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Its name here: afId and reqId in its requests, and who pays"
+      },
+      "caller": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Who it is: the NF instance ID in its token, or a name in its certificate"
+      },
+      "calls": {
+       "type": "boolean",
+       "title": "It may start, change and end calls"
+      },
+      "applications": {
+       "type": "boolean",
+       "title": "It may manage its data channel applications"
+      },
+      "identity": {
+       "type": "string",
+       "pattern": "^((sip|tel):.+)?$",
+       "title": "Who calls, when its request does not say it, e.g. sip:shop@ims.example; empty: it has to say it"
+      },
+      "event_uri": {
+       "type": "string",
+       "pattern": "^(https://.+)?$",
+       "title": "Where it hears of all its calls; empty: only where its requests say"
+      },
+      "data_channel_end": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "address",
+        "port",
+        "sctp_port",
+        "fingerprint"
+       ],
+       "title": "Where the data channels of its applications end",
+       "properties": {
+        "address": {
+         "type": "string",
+         "title": "IP address; empty: it has none"
+        },
+        "port": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 65535,
+         "title": "UDP port"
+        },
+        "sctp_port": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 65535,
+         "title": "SCTP port, usually 5000"
+        },
+        "fingerprint": {
+         "type": "string",
+         "pattern": "^(SHA-[0-9]+ [0-9A-Fa-f:]+)?$",
+         "title": "Fingerprint of its certificate, e.g. SHA-256 AB:CD:.."
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "repository_readers": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Who reads the packages for the phones: names in the certificate of the DCSF",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Name"
+    }
+   }
+  },
+  "max_applications": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most data channel applications"
+   }
+  },
+  "max_package_octets": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10000000,
+    "title": "Largest package of an application, in octets"
+   }
+  },
+  "max_calls": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most calls at the same time"
+   }
+  },
+  "max_calls_of_one": {
+   "source": "nfs/mmtel/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most calls of one application server at the same time"
+   }
+  }
+ },
  "mbsf": {
   "redis_url": {
    "source": "libs/nf-config/include/nf_config/valkey_state.hpp",

@@ -31,6 +31,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   is in the IMS, as with calls over Wi-Fi, gets SMS there ([ADR-1106](docs/decisions/ADR-1106-nobody-who-sends-an-sms-learns-where-a-private-customer-is.md)).
 - **Messages for machines:** an application sends in one way to phones, other devices, groups, topics and areas, gets their answers, and
   learns what has arrived ([ADR-1107](docs/decisions/ADR-1107-applications-and-machines-send-each-other-messages-by-sms.md)).
+- **Calls from your app:** a company gives its application to the network, calls a phone with one request, and the phone opens the
+  application in the call ([ADR-1108](docs/decisions/ADR-1108-an-application-calls-a-phone-and-brings-itself-into-the.md)).
 - **One message to all devices of a town:** a company gives a text, an area and a time to the NEF, and the network broadcasts it and
   tells whether it went out ([ADR-1103](docs/decisions/ADR-1103-a-message-of-a-company-goes-to-a-group-of-devices-by.md)).
 - **A company shows its name and logo when it calls:** it gives its card once, through the NEF, and the called phone gets it with

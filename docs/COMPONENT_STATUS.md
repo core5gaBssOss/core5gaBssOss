@@ -136,7 +136,7 @@ MSGin5G, MNPF, PIN, SEAL, SEALDD, ADAES, CAPIF and EIF are rows 20–47).
 | 78a | NSWOF (TS 23.501 §6.2.33, TS 33.501 annex S) | ⚠️ Partial: `nfs/nswof` (N60, ADR-0912): a phone joins a WLAN with its SIM; Diameter over TLS to the WLAN (SWa'), roaming identities; private networks (SNPN), AUSF discovery, SCTP and more than one replica in pipeline |
 | 79 | SMS router (TS 29.577) | ✅ `nfs/smsrouter` (ADR-1106): hides where a customer is from whoever sends an SMS, and passes the SMS on (`Nrouter_SMService`). SBI only; MAP and Diameter are Already in Pipeline |
 | 80 | IWK-MSC `Niwmsc` (TS 29.579) | 🕒 Already in Pipeline, ADR-0545 |
-| 81 | MMTel call control (TS 29.392) | 🕒 Already in Pipeline, ADR-0545 |
+| 81 | MMTel call control (TS 29.392) | ⚠️ Partial (ADR-1108): `nfs/mmtel`, the MMTel enabler server, all four APIs: an application calls a phone with data channels, comes into the call, and manages its packages. Voice and video calls started by an application are Already in Pipeline (ADR-0545) |
 | 82 | 5G DDNMF (ProSe, TS 29.555) | ⚠️ Partial (2026-12-27, ADR-0928): `nfs/ddnmf` gives phones the codes of open discovery (model A) in this network, checks matches and charges both at the CHF (N48). Restricted discovery, model B and TS 29.555 are Already in Pipeline, ADR-0546 |
 | 83 | ProSe AF `Naf_ProSe` (TS 29.557) | 🕒 Already in Pipeline, ADR-0546 |
 | 84 | SoR AF (TS 29.550) | 🕒 Already in Pipeline, ADR-0546 |

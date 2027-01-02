@@ -1,0 +1,9 @@
+apiVersion: v2
+name: mmtel
+description: >
+  MMTel enabler server -- calls of applications, MMTel_CallControl, MMTel_DCAppCall,
+  MMTel_CallEvent and MMTel_DCAppManagement (TS 23.392, TS 29.392, ADR-1108). Lab-grade Helm chart,
+  config and certificates as in the other charts.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
