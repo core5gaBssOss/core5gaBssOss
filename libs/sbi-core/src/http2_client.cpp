@@ -474,6 +474,9 @@ Client::transfer_direct(const ClientRequest& request, const std::optional<std::s
     ClientResponse response;
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_body_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response.body);
+    // Since libcurl 8.4 also while it comes, when its length was not told. 0: no limit.
+    curl_easy_setopt(
+        curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(request.most_octets.value_or(0)));
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, write_header_callback);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &response.headers);
 

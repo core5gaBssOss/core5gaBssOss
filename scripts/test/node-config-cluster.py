@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,27 @@ DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924
 # With the libraries of a gateway; scripts/test/phone-in-containers.sh builds it.
 GATEWAY_IMAGE = '5gc-idle-phone-test:26.04'
 passed = failed = 0
+
+
+def forget(state_name):
+    """Removes what this test itself left in the Valkey of the test machine, by the name that only this test uses."""
+    def command(*words):
+        link.sendall(b'*%d\r\n' % len(words) + b''.join(b'$%d\r\n%s\r\n' % (len(w.encode()), w.encode()) for w in words))
+        return read()
+
+    def read():
+        line = lines.readline().strip()
+        if line[:1] == b'$':
+            return lines.read(int(line[1:]) + 2)[:-2].decode()
+        return [read() for _ in range(int(line[1:]))] if line[:1] == b'*' else line.decode()
+    with socket.create_connection(('127.0.0.1', 6379), 5) as link, link.makefile('rb') as lines:
+        cursor = '0'
+        while True:
+            cursor, keys = command('SCAN', cursor, 'MATCH', state_name + ':*', 'COUNT', '1000')
+            if keys:
+                command('DEL', *keys)
+            if cursor == '0':
+                return
 
 
 def check(what, ok):
@@ -333,7 +355,7 @@ def main():
         def running(name):
             code, body = ask(b, 'GET', f'/{name}')
             return [(i['version'], i['waiting'], sorted(i['refused'])) for i in body['instances']
-                    if i['running']] if code == 200 else []
+                    if i['running'] and 'waiting' in i] if code == 200 else []
 
         def slices(name, version, key, value):
             settings = ask(b, 'GET', f'/{name}')[1]['settings'] | {key: value}
@@ -369,6 +391,7 @@ def main():
             if name == 'seal':
                 config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'seal-config-test', 'nef_base_url': ''}
             if name == 'mbsmf':
+                forget('mbsmf-config-test')  # sessions of an earlier run are in the way
                 config |= {'state_name': 'mbsmf-config-test', 'policy_control': 'own'}
             (work / f'{name}.json').write_text(json.dumps(config))
             program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})

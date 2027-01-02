@@ -63,6 +63,8 @@ struct ClientRequest {
     std::vector<std::pair<std::string, std::size_t>> tls_exports;
     // Shorter than the Client's own limit for the whole request (ADR-0888). Unset: that one.
     std::optional<std::chrono::milliseconds> timeout;
+    // A longer answer is a failed request (ADR-1098). Unset: no limit.
+    std::optional<std::size_t> most_octets;
 };
 
 struct ClientResponse {
