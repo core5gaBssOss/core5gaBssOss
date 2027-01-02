@@ -369,6 +369,7 @@ Sessions::Answer Sessions::remove(std::uint64_t seid) {
                 IeType::UsageReportSessionDeletion,
                 usage(id, urr, pfcp_core::encode_usage_report_trigger_termr()));
         }
+        it->second->removed = true;
         sessions_.erase(it);
     }
     wake();
@@ -518,6 +519,9 @@ void Sessions::run() {
                         continue;
                     }
                     const std::lock_guard lock(mutex_);
+                    if (session.removed) { // nobody would count it
+                        break;
+                    }
                     forward(session, packet);
                 }
             }

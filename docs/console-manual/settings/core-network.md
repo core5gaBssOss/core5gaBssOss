@@ -309,7 +309,7 @@ Location management. 14 settings.
 
 ## MBSMF
 
-Broadcast and multicast sessions. 36 settings.
+Broadcast and multicast sessions. 37 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -346,6 +346,7 @@ Broadcast and multicast sessions. 36 settings.
 | `default_snssai` | Network slice of a broadcast that names none | its own entry in the menu | group | `{"sst": 1, "sd": "000001"}` |
 | `frequency_selection_areas` | Frequency selection areas (FSA) of broadcast sessions, one row for each tracking area | its own entry in the menu | list | `[]` |
 | `mbs_qualities` | Qualities of broadcast and multicast services | its own entry in the menu | list | see the screen |
+| `mbs_user_plane` | Data of broadcasts: the UPF (N4mb) | its own entry in the menu | group | see the screen |
 | `service_areas` | Tracking areas that it serves; empty: all of the network | its own entry in the menu | list | `[]` |
 | `tmgi_ranges` | Group identities (TMGI) that it can give out | its own entry in the menu | list | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
@@ -793,7 +794,7 @@ Unstructured data store. 23 settings.
 
 ## UPF
 
-User plane: carries the data. 26 settings.
+User plane: carries the data. 27 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -819,6 +820,7 @@ User plane: carries the data. 26 settings.
 | `li_poi` | Interception point: switched on or off, and how the administration function reaches it | Security and access | group | see the screen |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `dl_buffering` | Downlink packets kept for idle phones, and when the SMF is told again (0: once) | its own entry in the menu | group | see the screen |
+| `mbs` | Broadcast and multicast data (N4mb, N3mb, N6mb) | its own entry in the menu | group | see the screen |
 | `n6` | N6: towards the data network (MTU, UE address pools routed to it) | its own entry in the menu | group | `{"mtu": 1500, "ue_pools": ["10.45.0.0/16", "10.46.0.0/16"]}` |
 | `served_slices` | Slices and data networks this UPF serves (none: any) | its own entry in the menu | list | `[]` |
 | `served_tais` | Tracking areas this UPF serves (none: all; needs served_slices) | its own entry in the menu | list | `[]` |

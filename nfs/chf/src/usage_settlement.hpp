@@ -35,6 +35,10 @@ enum class UsageSettlementMode {
 // "release_figure" | "sum_of_intervals"; std::nullopt for anything else (the caller fails start).
 std::optional<UsageSettlementMode> parse_usage_settlement_mode(std::string_view value);
 
+// ADR-1097: the payer of a request that names only a tenant (TS 32.279 table 6.1.1.2-1), and the
+// total of a container that has only a direction. Everything after it uses these two.
+void complete(sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request);
+
 // The mode for one session. `configured` says how the SMF reports; an IMS node always reports the
 // time since its last report, so an IMS call is the sum of its reports (ADR-0904).
 UsageSettlementMode

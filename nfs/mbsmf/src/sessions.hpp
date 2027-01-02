@@ -88,6 +88,8 @@ public:
 
     // Ends the sessions whose time is over or whose group identity is.
     void sweep(Time now);
+    // Ends it by the operator's own wish (ADR-1097); its subscribers hear that it is off the air.
+    void stop(const std::string& ref, Time now);
     std::size_t count() const;
 
 private:

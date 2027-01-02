@@ -43,6 +43,11 @@
     "report_again_seconds": 10
   },
   "vn_max_remote_members": 10000,
+  "mbs": {
+    "max_sessions": 100,
+    "first_ingress_port": 30000,
+    "max_base_stations": 1024
+  },
   "li_poi": {
     "enabled": false,
     "x1_bind_address": "0.0.0.0",

@@ -38,6 +38,7 @@ CREATE TABLE mbsmf.setting (
     default_priority bigint,
     broadcast_response_seconds bigint,
     broadcast_retry_seconds bigint,
+    mbs_user_plane_set boolean NOT NULL DEFAULT false,
     max_sessions bigint,
     max_subscriptions bigint,
     max_subscription_seconds bigint,
@@ -172,4 +173,15 @@ CREATE TABLE mbsmf.frequency_selection_areas (
     mnc text NOT NULL,
     tac text NOT NULL,
     UNIQUE (parent_id, position)
+);
+CREATE TABLE mbsmf.mbs_user_plane (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mbsmf.setting(id) ON DELETE CASCADE,
+    upf_address text,
+    upf_pfcp_port bigint,
+    pfcp_bind_address text,
+    pfcp_bind_port bigint,
+    check_seconds bigint,
+    count_seconds bigint,
+    UNIQUE (parent_id)
 );

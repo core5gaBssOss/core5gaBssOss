@@ -1608,6 +1608,7 @@ int main() {
             if (!body.has_value()) {
                 return err;
             }
+            chf::complete(*body);
 
             const auto event = chf::event_kind(*body);
             if (!event.has_value()) {
@@ -1829,6 +1830,7 @@ int main() {
             if (!body.has_value()) {
                 return err;
             }
+            chf::complete(*body);
 
             const auto ref = req.path_params.at("ChargingDataRef");
             if (!charging_data_store.is_active(ref)) {
@@ -1990,6 +1992,7 @@ int main() {
             if (!body.has_value()) {
                 return err;
             }
+            chf::complete(*body);
 
             const bool single_sms = chf::add_single_sms_usage(
                 *body, sms_rating_group, chf::SmsPhase::Termination); // ADR-0848

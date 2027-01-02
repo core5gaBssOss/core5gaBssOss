@@ -28,6 +28,7 @@
 #include "sbi_core/oauth2_client.hpp"
 #include "sbi_core/otel.hpp"
 #include "sbi_core/rate_limit.hpp"
+#include "sbi_core/sbi_headers.hpp"
 #include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
@@ -53,6 +54,7 @@
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "policy_control.hpp"
+#include "session_charging.hpp"
 #include "sessions.hpp"
 #include "tmgis.hpp"
 #include "user_plane.hpp"
@@ -172,6 +174,26 @@ mbsmf::UserPlane::Settings user_plane_of(const json& settings) {
         .count = std::chrono::seconds(own.at("count_seconds").get<int>())};
     if (out.check.count() < 1 || out.count.count() < 1) {
         throw std::runtime_error("check_seconds and count_seconds must be at least 1");
+    }
+    return out;
+}
+
+// Throws std::runtime_error for settings that cannot be used.
+mbsmf::SessionCharging::Settings charging_of(const json& settings) {
+    const auto& own = settings.at("mbs_charging");
+    const auto no_answer = own.at("no_answer").get<std::string>();
+    mbsmf::SessionCharging::Settings out{.enabled = own.at("enabled").get<bool>(),
+                                         .chf_base_url = own.at("chf_base_url").get<std::string>(),
+                                         .rating_group = own.at("rating_group").get<std::int64_t>(),
+                                         .default_payer =
+                                             own.at("default_payer").get<std::string>(),
+                                         .serve_without_answer = no_answer == "allow",
+                                         .ask_at_percent = own.at("ask_at_percent").get<int>()};
+    if (no_answer != "allow" && no_answer != "reject") {
+        throw std::runtime_error("no_answer is allow or reject");
+    }
+    if (out.ask_at_percent < 1 || out.ask_at_percent > 100) {
+        throw std::runtime_error("ask_at_percent is 1 to 100");
     }
     return out;
 }
@@ -356,6 +378,31 @@ int main() {
     // The data of the sessions (ADR-1097).
     std::optional<mbsmf::N4mb> n4mb;
     std::optional<mbsmf::UserPlane> user_plane;
+    std::optional<mbsmf::SessionCharging> charging;
+    const auto charging_state = state.map("charging");
+    try {
+        charging.emplace(
+            *charging_state,
+            charging_of(config),
+            instance_id,
+            [&peers](const std::string& url, const std::string& body, const std::string& key) {
+                sbi_core::http2::ClientRequest out;
+                out.method = "POST";
+                out.url = url;
+                out.headers.emplace("content-type", "application/json");
+                out.headers.emplace(std::string(sbi_core::headers::kRequestInfo),
+                                    "idempotency-key=" + key);
+                out.body = body;
+                auto resp = peers.send(out);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            },
+            [&user_plane](const std::string& ref) {
+                return user_plane.has_value() ? user_plane->sent(ref) : std::nullopt;
+            },
+            [&sessions](const std::string& ref) { sessions->stop(ref, now()); });
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("mbsmf: mbs_charging: ") + e.what());
+    }
     try {
         const auto& own = config.at("mbs_user_plane");
         const auto upf = own.at("upf_address").get<std::string>();
@@ -403,8 +450,9 @@ int main() {
                 *n4mb,
                 *sessions,
                 [&broadcasts](const json& tmgi) { return broadcasts->nodes(tmgi); },
-                [](const std::string& ref, std::uint64_t octets) {
+                [&charging](const std::string& ref, std::uint64_t octets) {
                     spdlog::info("mbsmf: {} octets of session {} were sent", octets, ref);
+                    charging->ended(ref, octets);
                 });
         }
     } catch (const std::exception& e) {
@@ -589,6 +637,14 @@ int main() {
         if (!made.has_value()) {
             return refuse(made.error());
         }
+        const auto all = sessions->all();
+        if (const auto kept = all.find(made->ref); kept != all.end()) { // TS 32.279 5.2.2.2
+            if (const auto refusal = charging->open(made->ref, kept->second, now())) {
+                static_cast<void>(sessions->release(made->ref, now()));
+                wake();
+                return refuse(*refusal);
+            }
+        }
         if (wanted.value("ingressTunAddrReq", false)) { // 7.1.1.2 steps 14 and 15
             auto tunnel = user_plane.has_value()
                               ? user_plane->open(made->ref, now())
@@ -720,6 +776,10 @@ int main() {
                                      user_plane->set(now_wanted);
                                  }
                              });
+    const auto live_charging =
+        nf_config::on_change({"mbs_charging"}, [&charging](const json& settings) {
+            charging->set(charging_of(settings));
+        });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);
@@ -738,6 +798,24 @@ int main() {
     const std::jthread broadcaster([&broadcasts, sweep_interval](const std::stop_token& stop) {
         broadcasts->run(stop, sweep_interval);
     });
+    const std::jthread charger(
+        [&charging, &sessions, &wake, sweep_interval](const std::stop_token& stop) {
+            std::mutex mutex;
+            std::condition_variable_any waiting;
+            std::unique_lock lock(mutex);
+            while (!waiting.wait_for(lock, stop, sweep_interval, [] { return false; }) &&
+                   !stop.stop_requested()) {
+                try {
+                    const auto before = sessions->count();
+                    charging->step(sessions->all(), now());
+                    if (sessions->count() < before) {
+                        wake();
+                    }
+                } catch (const std::exception& e) {
+                    spdlog::error("mbsmf: the charging of sessions: {}", e.what());
+                }
+            }
+        });
     std::jthread data;
     if (user_plane.has_value()) {
         data = std::jthread([&user_plane, sweep_interval](const std::stop_token& stop) {

@@ -608,6 +608,19 @@ void Sessions::ingress(const std::string& ref, const json& tunnel, Time now) {
     });
 }
 
+void Sessions::stop(const std::string& ref, Time now) {
+    {
+        const std::lock_guard lock(changing_);
+        auto kept = sessions_.get(ref);
+        if (!kept.has_value()) {
+            return;
+        }
+        (*kept)["stopped"] = true;
+        static_cast<void>(sessions_.replace(ref, *kept));
+    }
+    sweep(now);
+}
+
 void Sessions::sweep(Time now) {
     std::set<std::string> without_identity;
     std::set<std::string> silent; // broadcasts that end now
@@ -619,12 +632,15 @@ void Sessions::sweep(Time now) {
             }
             const auto ends = time_of(kept.at("session"), "terminationTime");
             const bool expired = !tmgis_.until(kept.at("tmgi"), now).has_value();
-            if (!expired && (!ends.has_value() || *ends > now)) {
+            const bool stopped = kept.value("stopped", false);
+            if (!expired && !stopped && (!ends.has_value() || *ends > now)) {
                 continue;
             }
             spdlog::info("mbsmf: session {} is over: {}",
                          ref,
-                         expired ? "its group identity ended" : "its time has come");
+                         expired   ? "its group identity ended"
+                         : stopped ? "nobody pays for it"
+                                   : "its time has come");
             end(ref, kept, now);
             if (expired) {
                 without_identity.insert(ref);

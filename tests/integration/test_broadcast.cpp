@@ -221,6 +221,42 @@ protected:
             done.status = 204;
             return done;
         });
+        // A CHF that grants 300 octets at a time, as long as there is credit.
+        const std::string charging = "/nchf-convergedcharging/v3/chargingdata";
+        for (const std::string what : {"", "/update", "/release"}) {
+            listener_.add_route(
+                "POST",
+                charging + (what.empty() ? "" : "/{ref}" + what),
+                [this, what](const http2::Request& req) {
+                    const std::lock_guard lock(mutex_);
+                    const auto body = json::parse(req.body);
+                    charged_.push_back({{"what", what}, {"body", body}});
+                    http2::Response done;
+                    if (what == "/release") {
+                        done.status = 204;
+                        return done;
+                    }
+                    json info{{"ratingGroup", 31}};
+                    if (credit_ > 0) {
+                        --credit_;
+                        info["grantedUnit"] = {{"totalVolume", 300}};
+                    } else {
+                        info["resultCode"] = "QUOTA_LIMIT_REACHED";
+                    }
+                    done.status = what.empty() ? 201 : 200;
+                    done.headers.emplace("content-type", "application/json");
+                    if (what.empty()) {
+                        done.headers.emplace("location",
+                                             "/nchf-convergedcharging/v3/chargingdata/one");
+                    }
+                    done.body =
+                        json{{"invocationTimeStamp", body.at("invocationTimeStamp")},
+                             {"invocationSequenceNumber", body.at("invocationSequenceNumber")},
+                             {"multipleUnitInformation", json::array({info})}}
+                            .dump();
+                    return done;
+                });
+        }
         listener_.start();
         thread_ = std::thread([this] { ioc_.run(); });
     }
@@ -252,15 +288,19 @@ protected:
             GTEST_SKIP() << "no Valkey: " << e.what();
         }
         settings("amf", "AMF_CONFIG_FILE", {{"state_name", "amf-air"}, {"redis_url", valkey_}});
-        settings("mbsmf",
-                 "MBSMF_CONFIG_FILE",
-                 {{"state_name", "mbsmf-air"},
-                  {"redis_url", valkey_},
-                  {"policy_control", "own"},
-                  {"broadcast_response_seconds", 2},
-                  {"broadcast_retry_seconds", 2},
-                  {"mbs_user_plane", {{"check_seconds", 1}, {"count_seconds", 1}}},
-                  {"sweep_interval_ms", 200}});
+        settings(
+            "mbsmf",
+            "MBSMF_CONFIG_FILE",
+            {{"state_name", "mbsmf-air"},
+             {"redis_url", valkey_},
+             {"policy_control", "own"},
+             {"broadcast_response_seconds", 2},
+             {"broadcast_retry_seconds", 2},
+             {"mbs_user_plane", {{"check_seconds", 1}, {"count_seconds", 1}}},
+             {"mbs_charging",
+              {{"enabled", true},
+               {"chf_base_url", "https://127.0.0.1:" + std::to_string(listener_.local_port())}}},
+             {"sweep_interval_ms", 200}});
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
         start_amf();
@@ -340,6 +380,28 @@ protected:
         const std::lock_guard lock(mutex_);
         return news_;
     }
+    void start_upf() {
+        upf_.emplace(UPF_PATH);
+        nf_test::wait_tcp_listening(7796);
+        ASSERT_TRUE(nf_test::wait_registered("UPF", "nupf-ee"));
+    }
+    void give_credit(int grants) {
+        const std::lock_guard lock(mutex_);
+        credit_ = grants;
+        charged_.clear();
+    }
+    std::vector<json> charged() {
+        const std::lock_guard lock(mutex_);
+        return charged_;
+    }
+    bool is_released() {
+        return nf_test::wait_until_ready(
+            [&] {
+                const auto all = charged();
+                return !all.empty() && all.back().at("what") == "/release";
+            },
+            15s);
+    }
     bool told(const std::vector<std::string>& all, std::chrono::seconds longest = 10s) {
         return nf_test::wait_until_ready([&] { return news() == all; }, longest);
     }
@@ -350,7 +412,9 @@ protected:
     std::string valkey_;
     std::mutex mutex_;
     std::vector<std::string> news_;
-    json made_; // the last session
+    std::vector<json> charged_; // what the CHF got
+    int credit_ = 0;            // grants it still gives
+    json made_;                 // the last session
     boost::asio::io_context ioc_;
     boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
         boost::asio::make_work_guard(ioc_)};
@@ -423,11 +487,6 @@ TEST_F(Broadcast, TheDataGoesToEachStation) {
     const auto none = send("POST", kSessions, {{"mbsSession", wanted}});
     EXPECT_EQ(none.status, 500) << "there is no UPF: " << none.body;
 
-    const auto start_upf = [&] {
-        upf_.emplace(UPF_PATH);
-        nf_test::wait_tcp_listening(7796);
-        ASSERT_TRUE(nf_test::wait_registered("UPF", "nupf-ee"));
-    };
     start_upf();
     const auto made = send("POST", kSessions, {{"mbsSession", wanted}});
     ASSERT_EQ(made.status, 201) << made.body;
@@ -466,6 +525,91 @@ TEST_F(Broadcast, TheDataGoesToEachStation) {
     }
     air.send(tunnel);
     EXPECT_TRUE(air.hear(1).empty());
+}
+
+// ADR-1097: TS 32.279 5.2.2.2.
+TEST_F(Broadcast, TheProviderPaysForWhatWasSent) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    start_upf();
+    auto of_company = service("radio");
+    of_company["afAppId"] = "tv-company";
+    const json more{{"ingressTunAddrReq", true},
+                    {"mbsServiceArea", area({"000001", "000002"})},
+                    {"mbsServInfo", of_company}};
+
+    json wanted{{"serviceType", "BROADCAST"}, {"tmgiAllocReq", true}};
+    wanted.update(more);
+    const auto poor = send("POST", kSessions, {{"mbsSession", wanted}});
+    EXPECT_EQ(poor.status, 403) << poor.body;
+    EXPECT_EQ(poor.body.value("cause", ""), "MBS_POLICY_CONTEXT_DENIED");
+    EXPECT_TRUE(is_released());
+
+    give_credit(100);
+    const auto at = start(more);
+    const auto tunnel = made_.at("ingressTunAddr").at(0);
+    ASSERT_TRUE(told({"STARTED"}));
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            air.send(tunnel);
+            return air.hear(2).size() == 2;
+        },
+        15s));
+    std::this_thread::sleep_for(1500ms);
+    const auto before = charged().size();
+    for (int i = 0; i < 20; ++i) {
+        air.send(tunnel);
+    }
+    EXPECT_EQ(air.hear(40).size(), 40U);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return charged().size() > before; }, 10s))
+        << "it asks for more while the session runs";
+    air.send(tunnel);
+    EXPECT_EQ(air.hear(2).size(), 2U);
+    EXPECT_EQ(send("DELETE", at).status, 204);
+    ASSERT_TRUE(is_released());
+
+    std::uint64_t used = 0;
+    std::uint64_t granted = 0;
+    int number = 0;
+    for (const auto& one : charged()) {
+        const auto& body = one.at("body");
+        EXPECT_EQ(body.at("tenantIdentifier"), "tv-company");
+        EXPECT_EQ(body.at("nfConsumerIdentification").at("nodeFunctionality"), "MB_SMF");
+        EXPECT_EQ(body.at("invocationSequenceNumber"), ++number);
+        EXPECT_EQ(body.at("mBSSessionChargingInformation").at("mBSServiceType"), "BROADCAST");
+        EXPECT_EQ(body.at("mBSSessionChargingInformation").at("mBSSessionID").at("tmgi"),
+                  made_.at("tmgi"));
+        const auto& usage = body.at("multipleUnitUsage").at(0);
+        EXPECT_EQ(usage.at("ratingGroup"), 31);
+        if (usage.contains("usedUnitContainer")) {
+            used += usage.at("usedUnitContainer").at(0).at("downlinkVolume").get<std::uint64_t>();
+        }
+        if (one.at("what") != "/release") {
+            granted += 300;
+        }
+        EXPECT_LE(used, granted) << "nothing is used that was not granted before";
+    }
+    EXPECT_EQ(used % 128, 0U);
+    EXPECT_GE(used, 22U * 128) << "once, not for each of the two base stations";
+    EXPECT_LE(used, 30U * 128);
+
+    // The credit ends while it is on the air.
+    give_credit(1);
+    const auto short_one = start(more);
+    const auto other = made_.at("ingressTunAddr").at(0);
+    ASSERT_TRUE(told({"STARTED", "TERMINATED", "STARTED"}) || told({"STARTED", "STARTED"}));
+    for (int i = 0; i < 5; ++i) {
+        air.send(other);
+    }
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            const auto all = news();
+            return all.back() == "TERMINATED";
+        },
+        15s));
+    EXPECT_TRUE(is_released());
+    EXPECT_EQ(send("DELETE", short_one).status, 404);
 }
 
 TEST_F(Broadcast, TheAreasOfOneServiceAreTogether) {

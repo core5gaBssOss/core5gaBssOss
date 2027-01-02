@@ -48,10 +48,33 @@ std::optional<UsageSettlementMode> parse_usage_settlement_mode(std::string_view 
     return std::nullopt;
 }
 
+void complete(sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
+    if (!request.subscriberIdentifier.has_value()) {
+        request.subscriberIdentifier = request.tenantIdentifier;
+    }
+    if (!request.multipleUnitUsage.has_value()) {
+        return;
+    }
+    for (auto& usage : *request.multipleUnitUsage) {
+        if (!usage.usedUnitContainer.has_value()) {
+            continue;
+        }
+        for (auto& used : *usage.usedUnitContainer) {
+            if (!used.totalVolume.has_value() &&
+                (used.uplinkVolume.has_value() || used.downlinkVolume.has_value())) {
+                used.totalVolume = used.uplinkVolume.value_or(0) + used.downlinkVolume.value_or(0);
+            }
+        }
+    }
+}
+
 UsageSettlementMode
 settlement_mode_of(UsageSettlementMode configured,
                    const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {
-    return request.iMSChargingInformation ? UsageSettlementMode::kSumOfIntervals : configured;
+    // ADR-1097: nor does TS 32.279 name cumulative counts.
+    return request.iMSChargingInformation || request.mBSSessionChargingInformation
+               ? UsageSettlementMode::kSumOfIntervals
+               : configured;
 }
 
 UsedUnits sum_used_units(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request) {

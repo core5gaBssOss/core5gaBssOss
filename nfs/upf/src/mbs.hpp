@@ -89,6 +89,7 @@ private:
     struct Session {
         ~Session();
         int socket = -1;
+        bool removed = false;                     // run() can still hold it
         std::optional<pfcp_core::mbs::Ssm> group; // joined; its packets come without a tunnel
         std::uint16_t port = 0;
         std::map<std::uint16_t, Pdr> pdrs;
