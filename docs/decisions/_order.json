@@ -985,7 +985,8 @@
   "ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md",
   "ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md",
   "ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md",
-  "ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md"
+  "ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md",
+  "ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md"
  ],
  "split_commit": "0530e4f"
 }

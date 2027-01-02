@@ -336,7 +336,7 @@
      },
      "rating_groups": {
       "type": "object",
-      "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot)",
+      "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot; 3gpp-mbs-session:NOTIFICATION for its notifications alone)",
       "additionalProperties": {
        "type": "integer",
        "minimum": 1,
@@ -2556,6 +2556,23 @@
     "type": "integer",
     "minimum": 1,
     "title": "Most Ambient IoT sessions at a time"
+   }
+  },
+  "broadcast_first_answer_ms": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 100,
+    "maximum": 10000,
+    "title": "Longest wait for the first base station of a broadcast (ms)"
+   }
+  },
+  "broadcast_max_sessions": {
+   "source": "nfs/amf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most broadcast sessions at a time"
    }
   }
  },
@@ -9852,6 +9869,65 @@
     "type": "integer",
     "minimum": 1,
     "title": "How often it looks for sessions that are over, in milliseconds"
+   }
+  },
+  "default_snssai": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Network slice of a broadcast that names none",
+    "properties": {
+     "sst": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "title": "Slice type (SST)"
+     },
+     "sd": {
+      "type": "string",
+      "pattern": "^[A-Fa-f0-9]{6}$",
+      "title": "Slice differentiator (SD)"
+     }
+    },
+    "required": [
+     "sst"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "default_five_qi": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 254,
+    "title": "5QI of a broadcast without a quality",
+    "description": "One without a guaranteed bit rate."
+   }
+  },
+  "default_priority": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 15,
+    "title": "Priority of a broadcast without a quality (1 is the highest)"
+   }
+  },
+  "broadcast_response_seconds": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time after which the AMF reports silent base stations (s)"
+   }
+  },
+  "broadcast_retry_seconds": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time until an AMF or a base station is tried again (s)"
    }
   }
  }

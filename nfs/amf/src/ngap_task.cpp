@@ -35,6 +35,7 @@
 #include "am_policy.hpp"
 #include "amf_reallocation.hpp"
 #include "amf_ue_id_index_store.hpp"
+#include "broadcast_relay.hpp"
 #include "event_exposure.hpp"
 #include "gnb_association_registry.hpp"
 #include "handover_messages.hpp"
@@ -887,6 +888,19 @@ bool is_aiot(const NGAP_PDU_t& pdu) {
             ? pdu.choice.unsuccessfulOutcome->procedureCode
             : 0;
     return procedure >= 82 && procedure <= 86;
+}
+
+// ADR-1096: a message of the broadcast session procedures.
+bool is_broadcast_session(const NGAP_PDU_t& pdu) {
+    namespace broadcast = ::ngap::broadcast;
+    const auto procedure =
+        pdu.present == NGAP_PDU_PR_initiatingMessage   ? pdu.choice.initiatingMessage->procedureCode
+        : pdu.present == NGAP_PDU_PR_successfulOutcome ? pdu.choice.successfulOutcome->procedureCode
+        : pdu.present == NGAP_PDU_PR_unsuccessfulOutcome
+            ? pdu.choice.unsuccessfulOutcome->procedureCode
+            : 0;
+    return procedure == broadcast::kSetup || procedure == broadcast::kModification ||
+           procedure == broadcast::kRelease || procedure == broadcast::kReleaseRequired;
 }
 
 // TS 29.571 Snssai of an S-NSSAI IE; null when it is none.
@@ -6951,6 +6965,9 @@ void handle_association(const PeerEndpoints& peers,
                     }
                     gnb_associations.register_gnb(
                         *this_gnb_id, &assoc, {node->global_id, node->tais, node->areas});
+                    if (peers.broadcasts != nullptr && !this_global_id.is_null()) {
+                        peers.broadcasts->gnb_up(this_global_id); // ADR-1096
+                    }
                     if (const auto now = peers.supported_slices->now(); now != told) {
                         // They changed before this gNB was among those that are told (ADR-0935).
                         gnb_associations.send(*this_gnb_id, build_amf_configuration_update(*now));
@@ -6986,6 +7003,13 @@ void handle_association(const PeerEndpoints& peers,
             if (is_aiot(*pdu)) { // ADR-0980
                 if (peers.aiot == nullptr || !peers.aiot->from_gnb(this_global_id, bytes)) {
                     spdlog::warn("amf-ngap: an Ambient IoT message that cannot be read, ignoring");
+                }
+                continue;
+            }
+            if (is_broadcast_session(*pdu)) { // ADR-1096
+                if (peers.broadcasts == nullptr ||
+                    !peers.broadcasts->from_gnb(this_global_id, bytes)) {
+                    spdlog::warn("amf-ngap: a broadcast message that cannot be read, ignoring");
                 }
                 continue;
             }

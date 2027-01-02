@@ -22,6 +22,7 @@
 #include "sbi_core/jwt.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/multipart.hpp"
 #include "sbi_core/nf_service.hpp"
 #include "sbi_core/nrf_heartbeat.hpp"
 #include "sbi_core/oauth2_client.hpp"
@@ -45,8 +46,10 @@
 #include <utility>
 #include <vector>
 
+#include "TS29518_Namf_MBSBroadcast.hpp"
 #include "TS29532_Nmbsmf_MBSSession.hpp"
 #include "TS29532_Nmbsmf_TMGI.hpp"
+#include "broadcasts.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
 #include "policy_control.hpp"
@@ -130,6 +133,29 @@ json areas_of(const json& setting) {
     for (const auto& one : setting) {
         out.push_back(tai_of(one));
     }
+    return out;
+}
+
+// Throws std::runtime_error for settings that cannot be used.
+mbsmf::Broadcasts::Settings broadcasting_of(const json& settings) {
+    mbsmf::Broadcasts::Settings out{
+        .response = std::chrono::seconds(settings.at("broadcast_response_seconds").get<int>()),
+        .retry = std::chrono::seconds(settings.at("broadcast_retry_seconds").get<int>()),
+        .snssai = settings.at("default_snssai"),
+        .five_qi = settings.at("default_five_qi").get<int>(),
+        .priority = settings.at("default_priority").get<int>(),
+        .areas = areas_of(settings.at("service_areas"))};
+    if (out.response.count() < 1 || out.retry.count() < 1) {
+        throw std::runtime_error("broadcast_response_seconds and broadcast_retry_seconds must be "
+                                 "at least 1");
+    }
+    if (out.five_qi < 1 || out.five_qi > 254 || mbs_policy::is_guaranteed(out.five_qi)) {
+        throw std::runtime_error("default_five_qi is a 5QI without a guaranteed bit rate");
+    }
+    if (out.priority < 1 || out.priority > 15) {
+        throw std::runtime_error("default_priority is 1 to 15");
+    }
+    static_cast<void>(out.snssai.get<sbi_gen::Snssai>());
     return out;
 }
 
@@ -278,6 +304,49 @@ int main() {
     } catch (const std::exception& e) {
         nf_config::fatal(std::string("mbsmf: its sessions cannot be read: ") + e.what());
     }
+    // Broadcasting (ADR-1096).
+    const auto self_base = "https://" + profile_ipv4 + ":" + std::to_string(port);
+    std::optional<mbsmf::Broadcasts> broadcasts;
+    try {
+        broadcasts.emplace(
+            *state.map("broadcasts"),
+            broadcasting_of(config),
+            *sessions,
+            nrf_base,
+            self_base,
+            send,
+            [&peers](
+                const std::string& url, const json& data, const std::vector<std::uint8_t>& n2) {
+                sbi_core::http2::ClientRequest out;
+                out.method = "POST";
+                out.url = url;
+                if (n2.empty()) {
+                    out.headers.emplace("content-type", "application/json");
+                    out.body = data.dump();
+                } else {
+                    auto body = sbi_core::multipart::encode(
+                        {{"application/json", std::nullopt, data.dump()},
+                         {"application/vnd.3gpp.ngap", "n2", std::string(n2.begin(), n2.end())}});
+                    out.headers.emplace("content-type", body.content_type_header);
+                    out.body = std::move(body.body);
+                }
+                auto resp = peers.send(out);
+                return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+            });
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("mbsmf: its broadcasts cannot be used: ") + e.what());
+    }
+    const auto stations_now = meter->CreateInt64ObservableGauge(
+        "mbsmf_broadcast_base_stations", "Base stations that take a broadcast of this MB-SMF now");
+    stations_now->AddCallback(
+        [](opentelemetry::metrics::ObserverResult result, void* of) {
+            if (auto out = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
+                    opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&result)) {
+                (*out)->Observe(static_cast<std::int64_t>(
+                    static_cast<mbsmf::Broadcasts*>(of)->base_stations()));
+            }
+        },
+        &*broadcasts);
     const auto sessions_now = meter->CreateInt64ObservableGauge(
         "mbsmf_sessions", "Multicast and broadcast sessions that there are now");
     sessions_now->AddCallback(
@@ -369,7 +438,7 @@ int main() {
         return refused.has_value() ? refuse(*refused) : done;
     });
 
-    const auto api_root = "https://" + profile_ipv4 + ":" + std::to_string(port);
+    const auto& api_root = self_base;
     const auto created = [&api_root](const std::string& path, const json& body) {
         auto resp = Response::json(201, body.dump());
         resp.headers.emplace("location", api_root + path);
@@ -451,6 +520,7 @@ int main() {
                 made->session["mbsSessionSubsc"] = subscribed(*std::move(one)).subscription;
             }
         }
+        broadcasts->wake();
         return created(std::string(kSessions) + "/" + made->ref, {{"mbsSession", made->session}});
     });
     // Nmbsmf_MBSSession_Update, 5.3.2.3.
@@ -467,6 +537,7 @@ int main() {
               if (!smaller.has_value()) {
                   return refuse(smaller.error());
               }
+              broadcasts->wake();
               if (smaller->has_value()) {
                   return Response::json(200, json{{"mbsSession", **smaller}}.dump());
               }
@@ -480,10 +551,39 @@ int main() {
           "session_release",
           [&](const Request& req) {
               const auto no = sessions->release(req.path_params.at("mbsSessionRef"), now());
+              broadcasts->wake();
               Response done;
               done.status = 204;
               return no.has_value() ? refuse(*no) : done;
           });
+
+    // Namf_MBSBroadcast_ContextStatusNotify, TS 29.518 5.6.2.5.
+    server.add_route(
+        "POST",
+        "/nmbsmf-callback/v1/broadcast-status/{unit}/{amf}",
+        [&](const Request& req) {
+            const auto type = req.headers.find("content-type");
+            const auto news =
+                mbsmf::read_parts(type == req.headers.end() ? "" : type->second, req.body);
+            try {
+                static_cast<void>(
+                    news.value().data.get<sbi_gen::ContextStatusNotification>()); // may throw
+            } catch (const std::exception& e) {
+                return problem_response(400, "Bad Request", e.what(), "MANDATORY_IE_INCORRECT");
+            }
+            if (!broadcasts->notified(
+                    req.path_params.at("unit"), req.path_params.at("amf"), *news)) {
+                return problem_response(404,
+                                        "Not Found",
+                                        "there is no such broadcast",
+                                        "RESOURCE_URI_STRUCTURE_NOT_FOUND");
+            }
+            Response done;
+            done.status = 204;
+            return done;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
 
     json info{{"tmgiRangeList", mbsmf::ranges_for_nrf(*ranges, nid)}};
     if (!areas.empty()) {
@@ -510,6 +610,13 @@ int main() {
     const auto live_rules = nf_config::on_change(
         {"mbs_qualities", "mbs_session_max_mbit_per_s"},
         [&own_rules](const json& settings) { own_rules->set(mbs_policy::rules_of(settings)); });
+    const auto live_broadcasting = nf_config::on_change(
+        {"broadcast_response_seconds",
+         "broadcast_retry_seconds",
+         "default_snssai",
+         "default_five_qi",
+         "default_priority"},
+        [&broadcasts](const json& settings) { broadcasts->set(broadcasting_of(settings)); });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);
@@ -524,6 +631,9 @@ int main() {
                !stop.stop_requested()) {
             sessions->sweep(now());
         }
+    });
+    const std::jthread broadcaster([&broadcasts, sweep_interval](const std::stop_token& stop) {
+        broadcasts->run(stop, sweep_interval);
     });
     spdlog::info("mbsmf: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);

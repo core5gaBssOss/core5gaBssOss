@@ -14,6 +14,7 @@ add_executable(amf src/main.cpp src/ue_context_store.cpp src/ue_security_context
                    src/equipment_check.cpp src/registration_charging.cpp
                    src/radio_capability.cpp src/radio_capability_ngap.cpp src/reduced_capability.cpp
                    src/warning_relay.cpp
+                   src/broadcast_relay.cpp
                    src/n2_notification.cpp
                    src/aiot_relay.cpp
                    src/udm_registration.cpp src/ue_context_transfer.cpp

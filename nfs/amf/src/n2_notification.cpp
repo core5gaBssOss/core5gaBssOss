@@ -17,9 +17,12 @@ void post_n2(sbi_core::http2::Client& client,
              const std::string& uri,
              const json& data,
              const std::vector<std::uint8_t>& ngap) {
-    const auto body = sbi_core::multipart::encode(
-        {{"application/json", std::nullopt, data.dump()},
-         {"application/vnd.3gpp.ngap", "n2", std::string(ngap.begin(), ngap.end())}});
+    const auto body =
+        ngap.empty()
+            ? sbi_core::multipart::Encoded{"application/json", data.dump()}
+            : sbi_core::multipart::encode(
+                  {{"application/json", std::nullopt, data.dump()},
+                   {"application/vnd.3gpp.ngap", "n2", std::string(ngap.begin(), ngap.end())}});
     constexpr int kAttempts = 3;
     for (int attempt = 1; attempt <= kAttempts; ++attempt) {
         sbi_core::http2::ClientRequest req;

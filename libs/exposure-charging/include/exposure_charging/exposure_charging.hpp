@@ -34,13 +34,17 @@ struct ExposureChargingSettings {
     bool ask_first = false;            // `mode`: "PEC", or "IEC" for true
     bool serve_without_answer = false; // `no_answer`, for IEC: "allow" for true, or "reject"
     std::int64_t rating_group = 0;     // 0: recorded without a price
-    std::map<std::string, std::int64_t> rating_groups; // of an API that has its own, by API name
+    // Of an API that has its own, by API name; of its notifications alone with ":NOTIFICATION"
+    // after it (ADR-1096).
+    std::map<std::string, std::int64_t> rating_groups;
     std::set<std::string> apis; // API names, e.g. "3gpp-monitoring-event"; empty: all
     std::set<std::string> charge{"INVOCATION", "NOTIFICATION"}; // APIDirection of TS 32.291
     // ADR-1010: APIs of which only a notification with a result is charged, not the request and not
     // a notification that nothing was found. It is over `charge`.
     std::set<std::string> only_results;
     sbi_core::ChargingEventSettings sending;
+
+    std::int64_t rating_group_of(const std::string& api, const std::string& direction) const;
 };
 
 tl::expected<ExposureChargingSettings, std::string>
@@ -105,7 +109,6 @@ public:
 
 private:
     bool is_charged(const ApiEvent& event) const;
-    std::int64_t rating_group_of(const ApiEvent& event) const;
     // The answer to an AF whose call is not granted; nothing when it goes on.
     std::optional<sbi_core::http2::Response> refused(const ApiEvent& event, const std::string& key);
     void report(const ApiEvent& event, const std::string& key, int result);

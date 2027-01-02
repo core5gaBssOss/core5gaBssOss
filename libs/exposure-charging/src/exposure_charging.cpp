@@ -260,27 +260,38 @@ bool ExposureCharging::is_charged(const ApiEvent& event) const {
            (settings_.apis.empty() || settings_.apis.contains(event.api));
 }
 
-std::int64_t ExposureCharging::rating_group_of(const ApiEvent& event) const {
-    const auto own = settings_.rating_groups.find(event.api);
-    return own != settings_.rating_groups.end() ? own->second : settings_.rating_group;
+std::int64_t ExposureChargingSettings::rating_group_of(const std::string& api,
+                                                       const std::string& direction) const {
+    for (const auto& key : {api + ":" + direction, api}) {
+        if (const auto own = rating_groups.find(key); own != rating_groups.end()) {
+            return own->second;
+        }
+    }
+    return rating_group;
 }
 
 void ExposureCharging::report(const ApiEvent& event, const std::string& key, int result) {
-    events_.report(
-        {.chf_base_url = settings_.chf_base_url,
-         .body = charging_request(event, nf_instance_id_, rating_group_of(event), result).dump(),
-         .idempotency_key = key,
-         .what = event.api + " of " + event.af_id});
+    events_.report({.chf_base_url = settings_.chf_base_url,
+                    .body = charging_request(event,
+                                             nf_instance_id_,
+                                             settings_.rating_group_of(event.api, event.direction),
+                                             result)
+                                .dump(),
+                    .idempotency_key = key,
+                    .what = event.api + " of " + event.af_id});
 }
 
 std::optional<sbi_core::http2::Response> ExposureCharging::refused(const ApiEvent& event,
                                                                    const std::string& key) {
-    const auto answer = events_.ask(
-        {.chf_base_url = settings_.chf_base_url,
-         .body =
-             charging_request(event, nf_instance_id_, rating_group_of(event), std::nullopt).dump(),
-         .idempotency_key = key,
-         .what = {}});
+    const auto answer =
+        events_.ask({.chf_base_url = settings_.chf_base_url,
+                     .body = charging_request(event,
+                                              nf_instance_id_,
+                                              settings_.rating_group_of(event.api, event.direction),
+                                              std::nullopt)
+                                 .dump(),
+                     .idempotency_key = key,
+                     .what = {}});
     if (answer.has_value() && answer->status == 201) {
         return std::nullopt;
     }

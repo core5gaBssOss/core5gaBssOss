@@ -18,6 +18,25 @@ namespace {
 using nlohmann::json;
 
 constexpr const char* kExpiry = "MBS_REL_TMGI_EXPIRY"; // MbsSessionEventType of TS 29.571
+constexpr const char* kDelivery = "BROADCAST_DELIVERY_STATUS";
+
+// What the mailbox sends about `event` to one subscriber; nothing: it did not ask for it.
+json news_for(const json& subscription, const std::string& event, Time now, json more = {}) {
+    auto out = json::array();
+    if (std::ranges::any_of(subscription.at("eventList"),
+                            [&](const json& one) { return one.at("eventType") == event; })) {
+        json report{{"eventType", event}, {"timeStamp", sbi_core::format_rfc3339(now)}};
+        if (!more.is_null()) {
+            report.update(more);
+        }
+        out.push_back({{"report", std::move(report)},
+                       {"correlation", subscription.value("notifyCorrelationId", "")}});
+    }
+    return out;
+}
+json delivery_status(bool started) {
+    return {{"broadcastDelStatus", started ? "STARTED" : "TERMINATED"}};
+}
 
 tl::unexpected<Refusal> refused(int status, const std::string& cause, const std::string& why) {
     return tl::unexpected(Refusal{.status = status, .cause = cause, .why = why});
@@ -469,7 +488,9 @@ Sessions::subscribe(const std::string& consumer, const json& wanted, Time now) {
         return refused(400, "MANDATORY_IE_MISSING", "mbsSessionId is needed");
     }
     const auto& id = wanted.at("mbsSessionId");
+    const std::lock_guard lock(changing_); // a broadcast may start now
     std::string found;
+    bool started = false;
     bool other_area = false;
     for (const auto& [ref, kept] : sessions_.all()) {
         const auto& own = kept.at("session").at("mbsSessionId");
@@ -479,6 +500,7 @@ Sessions::subscribe(const std::string& consumer, const json& wanted, Time now) {
         }
         if (kept.value("areaSessionId", json()) == wanted.value("areaSessionId", json())) {
             found = ref;
+            started = kept.value("started", false);
             break;
         }
         other_area = true;
@@ -501,6 +523,13 @@ Sessions::subscribe(const std::string& consumer, const json& wanted, Time now) {
                             .until = until});
     if (!added.has_value()) {
         return refused(added.error().status, "INSUFFICIENT_RESOURCES", added.error().why);
+    }
+    if (started) { // it has missed the start
+        news_.tell([&](const ue_tracking::Mailbox::Reader& reader) {
+            return reader.id == *added
+                       ? news_for(subscription, kDelivery, now, delivery_status(true))
+                       : json::array();
+        });
     }
     return Subscribed{.id = *std::move(added), .subscription = std::move(subscription)};
 }
@@ -545,8 +574,30 @@ tl::expected<json, Refusal> Sessions::change_subscription(const std::string& con
     return after;
 }
 
+void Sessions::delivery(const std::string& ref, bool started, Time now) {
+    {
+        const std::lock_guard lock(changing_);
+        auto kept = sessions_.get(ref);
+        if (!kept.has_value() || kept->value("started", false) == started) {
+            return;
+        }
+        (*kept)["started"] = started;
+        sessions_.replace(ref, *kept);
+    }
+    spdlog::info(
+        "mbsmf: session {} is {}", ref, started ? "broadcast" : "not broadcast any longer");
+    news_.tell([&](const ue_tracking::Mailbox::Reader& reader) {
+        return reader.content.at("session") == ref ? news_for(reader.content.at("subscription"),
+                                                              kDelivery,
+                                                              now,
+                                                              delivery_status(started))
+                                                   : json::array();
+    });
+}
+
 void Sessions::sweep(Time now) {
     std::set<std::string> without_identity;
+    std::set<std::string> silent; // broadcasts that end now
     {
         const std::lock_guard lock(changing_);
         for (const auto& [ref, kept] : sessions_.all()) {
@@ -565,21 +616,25 @@ void Sessions::sweep(Time now) {
             if (expired) {
                 without_identity.insert(ref);
             }
+            if (kept.value("started", false)) {
+                silent.insert(ref);
+            }
         }
     }
-    if (without_identity.empty()) {
+    if (without_identity.empty() && silent.empty()) {
         return;
     }
     news_.tell([&](const ue_tracking::Mailbox::Reader& reader) {
-        auto out = json::array();
+        const auto ref = reader.content.at("session").get<std::string>();
         const auto& subscription = reader.content.at("subscription");
-        const auto& events = subscription.at("eventList");
-        if (without_identity.contains(reader.content.at("session").get<std::string>()) &&
-            std::ranges::any_of(events,
-                                [](const json& one) { return one.at("eventType") == kExpiry; })) {
-            out.push_back(
-                {{"report", {{"eventType", kExpiry}, {"timeStamp", sbi_core::format_rfc3339(now)}}},
-                 {"correlation", subscription.value("notifyCorrelationId", "")}});
+        auto out = json::array();
+        if (without_identity.contains(ref)) {
+            out = news_for(subscription, kExpiry, now);
+        }
+        if (silent.contains(ref)) {
+            for (auto& one : news_for(subscription, kDelivery, now, delivery_status(false))) {
+                out.push_back(std::move(one));
+            }
         }
         return out;
     });

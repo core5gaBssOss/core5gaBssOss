@@ -84,6 +84,18 @@ TEST(ExposureCharging, OnlyNorthboundApisCount) {
               "consumer-1");
 }
 
+TEST(ExposureCharging, AnApiAndItsNotificationsHavePricesOfTheirOwn) {
+    const auto settings = exposure_charging::parse_exposure_charging(
+        {{"enabled", true},
+         {"chf_base_url", "https://chf:7784"},
+         {"rating_group", 9},
+         {"rating_groups", {{"3gpp-mbs-session", 29}, {"3gpp-mbs-session:NOTIFICATION", 30}}}});
+    ASSERT_TRUE(settings.has_value()) << settings.error();
+    EXPECT_EQ(settings->rating_group_of("3gpp-mbs-session", "INVOCATION"), 29);
+    EXPECT_EQ(settings->rating_group_of("3gpp-mbs-session", "NOTIFICATION"), 30);
+    EXPECT_EQ(settings->rating_group_of("3gpp-mbs-tmgi", "NOTIFICATION"), 9);
+}
+
 TEST(ExposureCharging, AWrongSettingIsRefused) {
     EXPECT_FALSE(exposure_charging::parse_exposure_charging(json::object())->enabled);
     const json good{{"enabled", true},

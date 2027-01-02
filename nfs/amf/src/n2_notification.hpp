@@ -11,6 +11,7 @@
 namespace amf {
 
 // Posts `data` and the binary part "n2" that it names, up to three times (ADR-0910, ADR-0980).
+// Without `ngap`: only `data`.
 void post_n2(sbi_core::http2::Client& client,
              const std::string& uri,
              const nlohmann::json& data,

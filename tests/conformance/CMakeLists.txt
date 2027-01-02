@@ -81,6 +81,7 @@ gtest_discover_tests(test_li_amf_location)
 # (pycrate), so our encoder is no longer only checked by our own decoder. Its own binary: the SMF's
 # N2 transfer builder + ngap_core + ngap_generated + gtest.
 add_executable(test_ngap_aper_reference test_ngap_aper_reference.cpp test_ngap_aiot.cpp
+    test_ngap_broadcast.cpp
     ${CMAKE_SOURCE_DIR}/nfs/smf/src/n2_sm_info.cpp)
 target_include_directories(test_ngap_aper_reference PRIVATE ${CMAKE_SOURCE_DIR}/nfs/smf/src)
 target_link_libraries(test_ngap_aper_reference PRIVATE ngap_core ngap_generated GTest::gtest GTest::gtest_main)

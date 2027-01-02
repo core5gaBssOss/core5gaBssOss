@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "TS26510_CommonData_grp.hpp"
-#include "TS29518_Namf_MBSBroadcast.hpp"
 #include "nf_config/state_map.hpp"
 
 // Private to nfs/amf. Five id-keyed subscription stores, plus one id-keyed non-subscription
@@ -159,9 +158,5 @@ using AmfStatusSubscriptionStore = IdKeyedStore<sbi_gen::SubscriptionData_Namf_C
 // main.cpp with distinct id prefixes, since the two are genuinely separate resource collections per
 // TS29518_Namf_EventExposure.yaml even though they share the same AmfEventSubscription schema.
 using AmfEventSubscriptionStore = IdKeyedStore<sbi_gen::AmfEventSubscription>;
-// Backs Namf_MBSBroadcast's ContextCreate/ContextDelete/ContextUpdate (ADR-0200) -- not a
-// subscription, just the same real assign-id/store/remove shape reused for a different resource
-// type (a broadcast MBS session context, keyed by server-assigned mbsContextRef).
-using MbsBroadcastContextStore = IdKeyedStore<sbi_gen::ContextCreateReqData>;
 
 } // namespace amf

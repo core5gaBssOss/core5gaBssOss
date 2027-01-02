@@ -24,6 +24,7 @@ add_library(ngap_core STATIC
     src/ngap_json.cpp
     src/ngap_names.cpp # tools/ngap/gen_message_names.py
     src/warning.cpp
+    src/broadcast.cpp
     src/aiot.cpp
 )
 

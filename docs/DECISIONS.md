@@ -988,6 +988,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1093](decisions/ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md) Partners and limits of four functions at the edge follow the settings
 - [1094](decisions/ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md) MB-SMF: group identities for broadcast and multicast services
 - [1095](decisions/ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md) MB-SMF: broadcast and multicast sessions with a quality
+- [1096](decisions/ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md) Broadcasts start, change and end at the base stations
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

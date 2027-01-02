@@ -190,76 +190,48 @@ TEST(AmfMbsCommunicationIntegration, N2MessageTransferReturnsInitiated) {
               sbi_gen::N2InformationTransferResult::N2_INFO_TRANSFER_INITIATED);
 }
 
-TEST(AmfMbsBroadcastIntegration, ContextCreateUpdateDeleteLifecycle) {
+// What cannot be broadcast is refused; the procedure itself is in test_broadcast.cpp (ADR-1096).
+TEST(AmfMbsBroadcastIntegration, WhatCannotBeBroadcastIsRefused) {
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_GT(nrf.pid(), 0) << "failed to fork nrf";
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-
     nf_test::SpawnedProcess amf(AMF_PATH);
     ASSERT_GT(amf.pid(), 0) << "failed to fork amf";
-
     auto client = make_client();
-    ASSERT_TRUE(wait_reachable(
-        client, "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts/nonexistent", 50))
+    const std::string contexts = "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts";
+    ASSERT_TRUE(wait_reachable(client, contexts + "/nonexistent", 50))
         << "amf never became reachable";
-
     const std::string token = fetch_token(client);
     ASSERT_FALSE(token.empty()) << "failed to obtain OAuth2 token from nrf";
 
-    const json n2_info =
-        json{{"ngapIeType", "MBS_SES_REQ"}, {"ngapData", json{{"contentId", "mbs-bc-1"}}}};
-    const json create_body = json{{"mbsSessionId",
-                                   json{{"ssm",
-                                         json{{"sourceIpAddr", json{{"ipv4Addr", "10.0.0.2"}}},
-                                              {"destIpAddr", json{{"ipv4Addr", "225.0.0.2"}}}}}}},
-                                  {"mbsServiceArea", json::object()},
-                                  {"n2MbsSmInfo", n2_info},
-                                  {"notifyUri", "https://example.com/mbs-bc-notify"},
-                                  {"snssai", json{{"sst", 1}}}};
-
-    auto create_req = make_multipart_request(
-        "POST", "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts", token, create_body);
-    auto create_resp = client.send(create_req);
-    ASSERT_TRUE(create_resp.has_value());
-    ASSERT_EQ(create_resp->status, 201);
-    auto loc = create_resp->headers.find("location");
-    ASSERT_NE(loc, create_resp->headers.end());
-    EXPECT_NE(loc->second.find("/namf-mbs-bc/v1/mbs-contexts/"), std::string::npos);
-    const auto ctx_ref = loc->second.substr(loc->second.rfind('/') + 1);
-    const auto created = json::parse(create_resp->body).get<sbi_gen::ContextCreateRspData>();
-    ASSERT_TRUE(created.mbsSessionId.ssm.has_value());
-    ASSERT_TRUE(created.mbsSessionId.ssm->sourceIpAddr.ipv4Addr.has_value());
-    EXPECT_EQ(created.mbsSessionId.ssm->sourceIpAddr.ipv4Addr.value(), "10.0.0.2");
-
-    const json update_body = json{{"n2MbsInfoChangeInd", true}};
-    auto update_req = make_multipart_request("POST",
-                                             "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts/" +
-                                                 ctx_ref + "/update",
-                                             token,
-                                             update_body);
-    auto update_resp = client.send(update_req);
-    ASSERT_TRUE(update_resp.has_value());
-    EXPECT_EQ(update_resp->status, 204);
-
-    // Update against a nonexistent context must 404.
-    sbi_core::http2::ClientRequest missing_update_req = update_req;
-    missing_update_req.url =
-        "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts/nonexistent-ref/update";
-    auto missing_update_resp = client.send(missing_update_req);
-    ASSERT_TRUE(missing_update_resp.has_value());
-    EXPECT_EQ(missing_update_resp->status, 404);
-
-    sbi_core::http2::ClientRequest delete_req;
-    delete_req.method = "DELETE";
-    delete_req.url = "https://127.0.0.1:7778/namf-mbs-bc/v1/mbs-contexts/" + ctx_ref;
-    delete_req.headers.emplace("authorization", "Bearer " + token);
-    auto delete_resp = client.send(delete_req);
-    ASSERT_TRUE(delete_resp.has_value());
-    EXPECT_EQ(delete_resp->status, 204);
-
-    auto delete_again_resp = client.send(delete_req);
-    ASSERT_TRUE(delete_again_resp.has_value());
-    EXPECT_EQ(delete_again_resp->status, 404);
+    const json tai{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", "000001"}};
+    const json session{
+        {"mbsSessionId", {{"tmgi", {{"mbsServiceId", "00002A"}, {"plmnId", tai.at("plmnId")}}}}},
+        {"mbsServiceArea", {{"taiList", json::array({tai})}}},
+        {"n2MbsSmInfo", {{"ngapIeType", "MBS_SES_REQ"}, {"ngapData", {{"contentId", "mbs-bc-1"}}}}},
+        {"notifyUri", "https://example.com/mbs-bc-notify"},
+        {"snssai", {{"sst", 1}}}};
+    const auto status = [&](const std::string& url, const json& body) {
+        const auto resp = client.send(make_multipart_request("POST", url, token, body));
+        return resp.has_value() ? static_cast<int>(resp->status) : 0;
+    };
+    auto by_address = session;
+    by_address["mbsSessionId"] = {{"ssm",
+                                   {{"sourceIpAddr", {{"ipv4Addr", "10.0.0.2"}}},
+                                    {"destIpAddr", {{"ipv4Addr", "225.0.0.2"}}}}}};
+    EXPECT_EQ(status(contexts, by_address), 400) << "a broadcast has a TMGI";
+    auto nowhere = session;
+    nowhere["mbsServiceArea"] = json::object();
+    EXPECT_EQ(status(contexts, nowhere), 400);
+    EXPECT_EQ(status(contexts, session), 500) << "no gNB is there";
+    EXPECT_EQ(status(contexts + "/nonexistent/update", {{"n2MbsInfoChangeInd", true}}), 404);
+    sbi_core::http2::ClientRequest remove;
+    remove.method = "DELETE";
+    remove.url = contexts + "/nonexistent";
+    remove.headers.emplace("authorization", "Bearer " + token);
+    const auto gone = client.send(remove);
+    ASSERT_TRUE(gone.has_value());
+    EXPECT_EQ(gone->status, 404);
 }
 
 TEST(AmfMtIntegration, ProvideDomainSelectionInfo404ThenHonestlyEmpty200) {

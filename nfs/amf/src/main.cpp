@@ -60,13 +60,8 @@
 //   multipart/related-only structural validation (MbsN2MessageTransferReqData), then a real 200
 //   with result=N2_INFO_TRANSFER_INITIATED -- same disclosed "no real N2 delivery pipeline"
 //   simplification as Namf_Communication's own NonUeN2MessageTransfer above.
-// - TS29518_Namf_MBSBroadcast.yaml (api root /namf-mbs-bc/v1): all 3 operations, backed by a new
-//   MbsBroadcastContextStore (subscriptions.hpp). ContextCreate: real structural validation
-//   (multipart-only ContextCreateReqData), assigns a real mbsContextRef, real 201. ContextDelete:
-//   real get/404-then-remove/204 (mirrors ReleaseUEContext's own pattern). ContextUpdate: real
-//   get/404 against the stored context, then a real 204 -- disclosed: the update body's fields are
-//   validated but not merged into stored state, since (same as Create) there is no real N2
-//   consumer downstream that would ever read the merged result.
+// - TS29518_Namf_MBSBroadcast.yaml (api root /namf-mbs-bc/v1): all 3 operations and the status
+//   notification, done at the gNBs (broadcast_relay.hpp, ADR-1096).
 // - TS29518_Namf_MT.yaml (api root /namf-mt/v1): all 3 operations. ProvideDomainSelectionInfo
 //   checks the real UeContextStore -- 404 if absent, else an honestly-empty UeContextInfo{} 200
 //   (same disclosed no-VoPS/RAT-data gap as Namf_Location's ProvideLocationInfo).
@@ -123,6 +118,7 @@
 #include "aiot_relay.hpp"
 #include "am_policy.hpp"
 #include "amf_reallocation.hpp"
+#include "broadcast_relay.hpp"
 #include "event_exposure.hpp"
 #include "li_poi.hpp"
 #include "mns_core/managed_function.hpp"
@@ -940,6 +936,24 @@ int main() {
                                 .ca_path = CERTS_DIR "/ca/ca.crt",
                                 .verify = {}});
     peers.warnings = &warnings;
+    std::optional<amf::BroadcastRelay> broadcasts; // ADR-1096
+    try {
+        broadcasts.emplace(
+            gnb_associations,
+            amf::BroadcastRelay::Settings{
+                .first_answer = std::chrono::milliseconds(
+                    nf_config::require<std::uint32_t>(config, "broadcast_first_answer_ms")),
+                .most = nf_config::require<std::size_t>(config, "broadcast_max_sessions")},
+            state.map("broadcast-contexts"),
+            sbi_core::http2::TlsConfig{.cert_path = CERTS_DIR "/amf/cert.pem",
+                                       .key_path = CERTS_DIR "/amf/key.pem",
+                                       .ca_path = CERTS_DIR "/ca/ca.crt",
+                                       .verify = {}});
+    } catch (const std::exception& e) {
+        spdlog::critical("amf: the broadcast sessions cannot be read: {}", e.what());
+        return 1;
+    }
+    peers.broadcasts = &*broadcasts;
     const auto most_aiot_sessions = nf_config::require<std::size_t>(config, "aiot_max_sessions");
     amf::AiotRelay aiot(gnb_associations, // ADR-0980
                         most_aiot_sessions,
@@ -1005,8 +1019,6 @@ int main() {
         "evtsub-", state.map("event-subscriptions"), state.first_id());
     amf::AmfEventSubscriptionStore amf_set_event_subs(
         "setsub-", state.map("event-set-subscriptions"), state.first_id());
-    // ADR-0200: Namf_MBSBroadcast's broadcast MBS session contexts.
-    amf::MbsBroadcastContextStore mbs_broadcast_contexts("mbsctx-");
 
     auto meter = sbi_core::get_meter("amf");
     auto release_counter =
@@ -2546,72 +2558,66 @@ int main() {
             return sbi_core::http2::Response::json(200, j.dump());
         });
 
-    // ---- TS29518_Namf_MBSBroadcast.yaml (ADR-0200) ----
+    // ---- TS29518_Namf_MBSBroadcast.yaml (ADR-0200, ADR-1096) ----
 
-    server.add_route("POST",
-                     std::string(kMbsBroadcastApiRoot) + "/mbs-contexts",
-                     [&mbs_broadcast_contexts,
-                      &mbs_context_create_counter](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body =
-                             parse_multipart_json_body<sbi_gen::ContextCreateReqData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         const auto id = mbs_broadcast_contexts.create(*body);
-                         mbs_context_create_counter->Add(1);
-                         sbi_gen::ContextCreateRspData resp_data;
-                         resp_data.mbsSessionId = body->mbsSessionId;
-                         json j = resp_data;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         resp.headers.emplace(
-                             "location", std::string(kMbsBroadcastApiRoot) + "/mbs-contexts/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
-
-    server.add_route("DELETE",
-                     std::string(kMbsBroadcastApiRoot) + "/mbs-contexts/{mbsContextRef}",
-                     [&mbs_broadcast_contexts,
-                      &mbs_context_delete_counter](const sbi_core::http2::Request& req) {
-                         const auto ctx_ref = req.path_params.at("mbsContextRef");
-                         if (!mbs_broadcast_contexts.get(ctx_ref).has_value()) {
-                             return problem_response(
-                                 404, "Not Found", "No such MBS broadcast context", std::nullopt);
-                         }
-                         mbs_broadcast_contexts.remove(ctx_ref);
-                         mbs_context_delete_counter->Add(1);
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
-
-    server.add_route("POST",
-                     std::string(kMbsBroadcastApiRoot) + "/mbs-contexts/{mbsContextRef}/update",
-                     [&mbs_broadcast_contexts,
-                      &mbs_context_update_counter](const sbi_core::http2::Request& req) {
-                         const auto ctx_ref = req.path_params.at("mbsContextRef");
-                         if (!mbs_broadcast_contexts.get(ctx_ref).has_value()) {
-                             return problem_response(
-                                 404, "Not Found", "No such MBS broadcast context", std::nullopt);
-                         }
-                         sbi_core::http2::Response err;
-                         auto body =
-                             parse_multipart_json_body<sbi_gen::ContextUpdateReqData>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         mbs_context_update_counter->Add(1);
-                         // Disclosed simplification: the update body's fields are validated but not
-                         // merged into stored state -- same as ContextCreate, there is no real N2
-                         // consumer downstream that would ever read the merged result in this lab
-                         // build.
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
-                     });
+    const auto mbs_contexts_path = std::string(kMbsBroadcastApiRoot) + "/mbs-contexts";
+    // The body, and the binary part that its n2MbsSmInfo names.
+    const auto n2_part = [](const sbi_core::http2::Request& req, const json& data) {
+        std::vector<std::uint8_t> out;
+        const auto wanted = data.value("/n2MbsSmInfo/ngapData/contentId"_json_pointer, "");
+        const auto type = req.headers.find("content-type");
+        if (wanted.empty() || type == req.headers.end() ||
+            !sbi_core::multipart::is_multipart_related(type->second)) {
+            return out;
+        }
+        if (const auto parts = sbi_core::multipart::parse(type->second, req.body)) {
+            for (const auto& part : *parts) {
+                if (part.content_id == wanted) {
+                    out.assign(part.body.begin(), part.body.end());
+                }
+            }
+        }
+        return out;
+    };
+    server.add_route(
+        "POST",
+        mbs_contexts_path,
+        [&broadcasts, &mbs_context_create_counter, n2_part, mbs_contexts_path](
+            const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body = parse_multipart_json_body<sbi_gen::ContextCreateReqData>(req, err);
+            if (!body.has_value()) {
+                return err;
+            }
+            mbs_context_create_counter->Add(1);
+            const json data = *body;
+            return broadcasts->create(data, n2_part(req, data), [&](const std::string& ref) {
+                return mbs_contexts_path + "/" + ref;
+            });
+        });
+    server.add_route(
+        "DELETE",
+        mbs_contexts_path + "/{mbsContextRef}",
+        [&broadcasts, &mbs_context_delete_counter](const sbi_core::http2::Request& req) {
+            mbs_context_delete_counter->Add(1);
+            return broadcasts->release(req.path_params.at("mbsContextRef"));
+        });
+    server.add_route(
+        "POST",
+        mbs_contexts_path + "/{mbsContextRef}/update",
+        [&broadcasts, &mbs_context_update_counter, n2_part](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                parse_multipart_json_body<sbi_gen::ContextUpdateReqData_Namf_MBSBroadcast>(req,
+                                                                                           err);
+            if (!body.has_value()) {
+                return err;
+            }
+            mbs_context_update_counter->Add(1);
+            const json data = *body;
+            return broadcasts->update(
+                req.path_params.at("mbsContextRef"), data, n2_part(req, data));
+        });
 
     // ---- TS29518_Namf_MT.yaml (ADR-0200) ----
 

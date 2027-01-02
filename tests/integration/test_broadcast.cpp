@@ -1,0 +1,438 @@
+// ADR-1096: a broadcast from its session to the base stations and back, TS 23.247 7.3.1 to 7.3.3,
+// 7.3.5 and 7.3.6. MB-SMF, AMF and NRF are the real programs, the gNBs are scripted.
+
+#include "sbi_core/http2_client.hpp"
+#include "sbi_core/http2_server.hpp"
+
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <sw/redis++/redis++.h>
+#include <thread>
+#include <vector>
+
+#include "ngap_core/broadcast.hpp"
+#include "ngap_test_gnb.hpp"
+#include "spawn_guard.hpp"
+#include "test_tokens.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+namespace bc = ngap::broadcast;
+namespace http2 = sbi_core::http2;
+
+http2::TlsConfig test_tls() {
+    return {.cert_path = CERTS_DIR "/hello-nf/cert.pem",
+            .key_path = CERTS_DIR "/hello-nf/key.pem",
+            .ca_path = CERTS_DIR "/ca/ca.crt",
+            .verify = {}};
+}
+json tai(const std::string& tac) {
+    return {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}};
+}
+json area(const std::vector<std::string>& tacs) {
+    json out{{"taiList", json::array()}};
+    for (const auto& tac : tacs) {
+        out["taiList"].push_back(tai(tac));
+    }
+    return out;
+}
+json service(const std::string& quality) {
+    return {{"mbsMediaComps", {{"1", {{"mbsMedCompNum", 1}, {"qosRef", quality}}}}}};
+}
+
+// A gNB on a thread of its own. It ends with its AMF.
+class Station {
+public:
+    enum class Does { Say_yes, Say_no, Nothing };
+
+    Station(std::uint32_t id, std::uint32_t tac, Does does = Does::Say_yes) : does_(does) {
+        ready_ = gnb_.connect("127.0.0.5", 38412) && gnb_.ng_setup(id, tac);
+        if (ready_) {
+            thread_ = std::thread([this, id] { run(id); });
+        }
+    }
+    ~Station() {
+        if (thread_.joinable()) {
+            thread_.join();
+        }
+    }
+    Station(const Station&) = delete;
+    Station& operator=(const Station&) = delete;
+
+    bool ready() const { return ready_; }
+    void now(Does does) {
+        const std::lock_guard lock(mutex_);
+        does_ = does;
+    }
+    // Everything it was asked, in order.
+    std::vector<bc::Message> heard() {
+        const std::lock_guard lock(mutex_);
+        return heard_;
+    }
+    // Waits for message number `index`.
+    bc::Message hear(std::size_t index, std::chrono::seconds longest = 10s) {
+        for (const auto until = std::chrono::steady_clock::now() + longest;
+             std::chrono::steady_clock::now() < until;
+             std::this_thread::sleep_for(20ms)) {
+            if (const auto all = heard(); all.size() > index) {
+                return all[index];
+            }
+        }
+        ADD_FAILURE() << "message " << index << " never came, there are " << heard().size();
+        return {};
+    }
+    void give_up(const bc::SessionId& session) {
+        gnb_.send_raw(bc::encode(
+            bc::Message{.procedure = bc::kReleaseRequired, .session = session, .radio_cause = 22}));
+    }
+
+private:
+    void run(std::uint32_t id) {
+        for (;;) {
+            const auto pdu = gnb_.receive_raw();
+            if (pdu.empty()) {
+                return;
+            }
+            const auto message = bc::read(pdu);
+            if (!message.has_value()) {
+                continue;
+            }
+            Does does = Does::Nothing;
+            {
+                const std::lock_guard lock(mutex_);
+                heard_.push_back(*message);
+                does = does_;
+            }
+            if (does == Does::Nothing) {
+                continue;
+            }
+            bc::Message answer{.procedure = message->procedure,
+                               .kind = bc::Kind::Done,
+                               .session = message->session};
+            if (message->procedure != bc::kRelease) {
+                if (does == Does::Say_no) {
+                    answer.kind = bc::Kind::Failed;
+                    answer.radio_cause = 22; // radio-resources-not-available
+                } else if (message->procedure == bc::kSetup) {
+                    std::vector<bc::Tunnel> tunnels;
+                    for (const auto& part : message->areas) {
+                        tunnels.push_back({.session = part.session,
+                                           .address = {127, 0, 0, 20},
+                                           .teid = id + part.session.value_or(0)});
+                    }
+                    answer.transfer = bc::encode_tunnels(tunnels);
+                }
+            }
+            gnb_.send_raw(bc::encode(answer));
+        }
+    }
+
+    nf_test::NgapTestGnb gnb_;
+    bool ready_ = false;
+    std::mutex mutex_;
+    Does does_;
+    std::vector<bc::Message> heard_;
+    std::thread thread_;
+};
+
+class Broadcast : public ::testing::Test {
+protected:
+    Broadcast() : client_(test_tls()), listener_(ioc_, "127.0.0.1", 0, test_tls()) {
+        listener_.add_route("POST", "/news", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            for (const auto& one : json::parse(req.body).at("eventList").at("eventReportList")) {
+                news_.push_back(one.value("broadcastDelStatus", one.at("eventType")));
+            }
+            http2::Response done;
+            done.status = 204;
+            return done;
+        });
+        listener_.start();
+        thread_ = std::thread([this] { ioc_.run(); });
+    }
+    ~Broadcast() override {
+        mbsmf_.reset();
+        amf_.reset(); // the stations end
+        stations_.clear();
+        guard_.reset();
+        ioc_.stop();
+        thread_.join();
+    }
+    void SetUp() override {
+        const char* url = std::getenv("TEST_REDIS_URL");
+        valkey_ = url != nullptr ? url : "tcp://127.0.0.1:6379";
+        try {
+            sw::redis::Redis redis(valkey_);
+            std::vector<std::string> old;
+            for (const char* pattern : {"*mbsmf-air*", "*amf-air*"}) {
+                long long cursor = 0;
+                do {
+                    cursor = redis.scan(cursor, pattern, 1000, std::back_inserter(old));
+                } while (cursor != 0);
+            }
+            if (!old.empty()) {
+                redis.del(old.begin(), old.end());
+            }
+        } catch (const sw::redis::Error& e) {
+            GTEST_SKIP() << "no Valkey: " << e.what();
+        }
+        settings("amf", "AMF_CONFIG_FILE", {{"state_name", "amf-air"}, {"redis_url", valkey_}});
+        settings("mbsmf",
+                 "MBSMF_CONFIG_FILE",
+                 {{"state_name", "mbsmf-air"},
+                  {"redis_url", valkey_},
+                  {"policy_control", "own"},
+                  {"broadcast_response_seconds", 2},
+                  {"broadcast_retry_seconds", 2},
+                  {"sweep_interval_ms", 200}});
+        nrf_.emplace(NRF_PATH);
+        nf_test::wait_tcp_listening(7777);
+        start_amf();
+        mbsmf_.emplace(MBSMF_PATH);
+        nf_test::wait_tcp_listening(7862);
+        nf_test::attach_test_tokens(client_);
+        ASSERT_TRUE(nf_test::wait_until_ready(
+            [&] { return send("POST", kTmgi, {{"tmgiNumber", 1}}).status == 200; }, 20s));
+    }
+    void TearDown() override {
+        ::unsetenv("AMF_CONFIG_FILE");
+        ::unsetenv("MBSMF_CONFIG_FILE");
+    }
+    void start_amf() {
+        amf_.emplace(AMF_PATH);
+        ASSERT_TRUE(nf_test::wait_registered("AMF", "namf-mbs-bc"));
+    }
+    static void settings(const std::string& nf, const char* variable, const json& more) {
+        std::ifstream in(std::string(CONFIG_TEMPLATES) + "/" + nf + ".json");
+        auto config = json::parse(in);
+        config.merge_patch(more);
+        const auto file = std::string(::testing::TempDir()) + nf + "-air-test.json";
+        std::ofstream(file) << config.dump();
+        ::setenv(variable, file.c_str(), 1);
+    }
+
+    struct Answer {
+        int status = 0;
+        json body;
+        std::string location;
+    };
+    Answer send(const std::string& method, const std::string& url, const json& body = json()) {
+        http2::ClientRequest req;
+        req.method = method;
+        req.url = url;
+        if (!body.is_null()) {
+            req.headers.emplace("content-type",
+                                method == "PATCH" ? "application/json-patch+json"
+                                                  : "application/json");
+            req.body = body.dump();
+        }
+        const auto resp = client_.send(req);
+        if (!resp.has_value()) {
+            return {};
+        }
+        const auto at = resp->headers.find("location");
+        return {static_cast<int>(resp->status),
+                json::parse(resp->body, nullptr, false),
+                at == resp->headers.end() ? "" : at->second};
+    }
+    // Where the session is. It tells the listener when it is on the air.
+    std::string start(const json& more) {
+        json session{{"serviceType", "BROADCAST"}, {"tmgiAllocReq", true}};
+        session.update(more);
+        if (!session.contains("mbsSessionSubsc")) {
+            session["mbsSessionSubsc"] = {
+                {"eventList", json::array({{{"eventType", "BROADCAST_DELIVERY_STATUS"}}})},
+                {"notifyUri",
+                 "https://127.0.0.1:" + std::to_string(listener_.local_port()) + "/news"}};
+        }
+        const auto made = send("POST", kSessions, {{"mbsSession", session}});
+        EXPECT_EQ(made.status, 201) << made.body;
+        made_ = made.status == 201 ? made.body.at("mbsSession") : json();
+        return made.location;
+    }
+    int change(const std::string& at, const std::string& path, const json& value) {
+        return send("PATCH", at, json::array({{{"op", "add"}, {"path", path}, {"value", value}}}))
+            .status;
+    }
+    Station&
+    station(std::uint32_t id, std::uint32_t tac, Station::Does does = Station::Does::Say_yes) {
+        stations_.push_back(std::make_unique<Station>(id, tac, does));
+        EXPECT_TRUE(stations_.back()->ready());
+        return *stations_.back();
+    }
+    std::vector<std::string> news() {
+        const std::lock_guard lock(mutex_);
+        return news_;
+    }
+    bool told(const std::vector<std::string>& all, std::chrono::seconds longest = 10s) {
+        return nf_test::wait_until_ready([&] { return news() == all; }, longest);
+    }
+
+    static constexpr const char* kTmgi = "https://127.0.0.1:7862/nmbsmf-tmgi/v1/tmgi";
+    static constexpr const char* kSessions =
+        "https://127.0.0.1:7862/nmbsmf-mbssession/v1/mbs-sessions";
+    std::string valkey_;
+    std::mutex mutex_;
+    std::vector<std::string> news_;
+    json made_; // the last session
+    boost::asio::io_context ioc_;
+    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard_{
+        boost::asio::make_work_guard(ioc_)};
+    http2::Client client_;
+    http2::Server listener_;
+    std::thread thread_;
+    std::vector<std::unique_ptr<Station>> stations_;
+    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_;
+};
+
+TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
+    auto& first = station(0x100, 1);
+    auto& second = station(0x200, 2);
+    auto& elsewhere = station(0x300, 3);
+    const auto at = start(
+        {{"mbsServiceArea", area({"000001", "000002"})}, {"mbsServInfo", service("television")}});
+    const auto setup = first.hear(0);
+    EXPECT_EQ(setup.procedure, bc::kSetup);
+    EXPECT_EQ(second.hear(0), setup);
+    const auto service_id = made_.at("tmgi").at("mbsServiceId").get<std::string>();
+    EXPECT_EQ(setup.session,
+              (bc::SessionId{.plmn = {"999", "70"},
+                             .service =
+                                 static_cast<std::uint32_t>(std::stoul(service_id, nullptr, 16))}));
+    EXPECT_EQ(setup.slice, (bc::Slice{.sst = 1, .sd = 1})) << "the default of the operator";
+    EXPECT_EQ(setup.areas,
+              (std::vector<bc::Area>{{.tais = {{{"999", "70"}, 1}, {{"999", "70"}, 2}}}}));
+    const auto wanted = bc::read_wanted(setup.transfer);
+    ASSERT_TRUE(wanted.has_value());
+    EXPECT_EQ(
+        wanted->flows,
+        (std::vector<bc::QosFlow>{
+            {.id = 1, .five_qi = 4, .priority = 9, .most = 12'000'000, .guaranteed = 5'000'000}}));
+    EXPECT_TRUE(told({"STARTED"}));
+
+    // Another quality, then a smaller area.
+    EXPECT_EQ(change(at, "/mbsServInfo", service("radio")), 204);
+    const auto other = first.hear(1);
+    EXPECT_EQ(other.procedure, bc::kModification);
+    EXPECT_TRUE(other.areas.empty());
+    EXPECT_EQ(bc::read_wanted(other.transfer).value().flows.at(0).five_qi, 2);
+    EXPECT_EQ(second.hear(1), other);
+    EXPECT_EQ(change(at, "/mbsServiceArea", area({"000001", "000003"})), 204);
+    const auto smaller = first.hear(2);
+    EXPECT_EQ(smaller.procedure, bc::kModification);
+    EXPECT_EQ(smaller.areas.at(0).tais.at(1).tac, 3U);
+    EXPECT_EQ(second.hear(2).procedure, bc::kRelease);
+    const auto late = elsewhere.hear(0);
+    EXPECT_EQ(late.procedure, bc::kSetup);
+    EXPECT_EQ(late.transfer, other.transfer) << "with the quality of now";
+
+    EXPECT_EQ(send("DELETE", at).status, 204);
+    EXPECT_EQ(first.hear(3).procedure, bc::kRelease);
+    EXPECT_EQ(elsewhere.hear(1).procedure, bc::kRelease);
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(second.heard().size(), 3U);
+    EXPECT_EQ(news(), std::vector<std::string>{"STARTED"}) << "its maker ended it";
+}
+
+TEST_F(Broadcast, TheAreasOfOneServiceAreTogether) {
+    auto& first = station(0x100, 1);
+    const auto at = start({{"mbsServiceArea", area({"000001"})}, {"locationDependent", true}});
+    const auto setup = first.hear(0);
+    ASSERT_EQ(setup.areas.size(), 1U);
+    EXPECT_EQ(setup.areas[0].session, 1);
+    EXPECT_EQ(bc::read_wanted(setup.transfer).value().flows,
+              (std::vector<bc::QosFlow>{{.id = 1, .five_qi = 9, .priority = 15}}))
+        << "no quality was asked for";
+
+    auto& second = station(0x200, 2);
+    const json same{{"mbsSessionId", {{"tmgi", made_.at("tmgi")}}},
+                    {"tmgiAllocReq", false},
+                    {"mbsServiceArea", area({"000002"})},
+                    {"locationDependent", true}};
+    const auto other = start(same);
+    EXPECT_EQ(made_.at("areaSessionId"), 2);
+    const auto both = second.hear(0);
+    EXPECT_EQ(both.procedure, bc::kSetup);
+    ASSERT_EQ(both.areas.size(), 2U);
+    EXPECT_EQ(both.areas[1].session, 2);
+    EXPECT_EQ(first.hear(1).procedure, bc::kModification);
+    EXPECT_TRUE(told({"STARTED", "STARTED"}));
+
+    EXPECT_EQ(send("DELETE", other).status, 204);
+    EXPECT_EQ(second.hear(1).procedure, bc::kRelease);
+    EXPECT_EQ(first.hear(2).areas.size(), 1U);
+    EXPECT_EQ(send("DELETE", at).status, 204);
+    EXPECT_EQ(first.hear(3).procedure, bc::kRelease);
+}
+
+TEST_F(Broadcast, IsTriedAgainUntilAStationTakesIt) {
+    auto& only = station(0x100, 1, Station::Does::Say_no);
+    start({{"mbsServiceArea", area({"000001"})}});
+    EXPECT_EQ(only.hear(0).procedure, bc::kSetup);
+    EXPECT_EQ(only.hear(1).procedure, bc::kSetup) << "after broadcast_retry_seconds";
+    EXPECT_TRUE(news().empty());
+    only.now(Station::Does::Say_yes);
+    EXPECT_TRUE(told({"STARTED"}));
+
+    // It cannot go on: the last one, so the broadcast is over, and begins again later.
+    const auto before = only.heard().size();
+    only.give_up(only.heard().back().session);
+    EXPECT_EQ(only.hear(before).procedure, bc::kRelease);
+    EXPECT_TRUE(told({"STARTED", "TERMINATED", "STARTED"}, 15s)) << json(news());
+    EXPECT_EQ(only.hear(before + 1).procedure, bc::kSetup);
+}
+
+TEST_F(Broadcast, ASilentStationDoesNotStopTheOthers) {
+    auto& first = station(0x100, 1);
+    auto& silent = station(0x200, 2, Station::Does::Nothing);
+    start({{"mbsServiceArea", area({"000001", "000002"})}});
+    EXPECT_EQ(silent.hear(0).procedure, bc::kSetup);
+    EXPECT_TRUE(news().empty()) << "not all have answered";
+    EXPECT_TRUE(told({"STARTED"})) << "after broadcast_response_seconds";
+    silent.now(Station::Does::Say_yes);
+    EXPECT_EQ(silent.hear(1).procedure, bc::kSetup) << "it is asked again";
+    std::this_thread::sleep_for(3s);
+    EXPECT_EQ(silent.heard().size(), 2U) << "and then no more";
+    EXPECT_EQ(first.heard().size(), 1U);
+}
+
+TEST_F(Broadcast, OutlivesRestarts) {
+    auto& first = station(0x100, 1);
+    start({{"mbsServiceArea", area({"000001", "000002"})}, {"mbsServInfo", service("radio")}});
+    const auto setup = first.hear(0);
+    EXPECT_TRUE(told({"STARTED"}));
+
+    // A station that comes later, and the first one again.
+    EXPECT_EQ(station(0x200, 2).hear(0), setup);
+    EXPECT_EQ(station(0x100, 1).hear(0), setup);
+
+    // The MB-SMF again: nothing is asked twice, and it still knows how to end it.
+    mbsmf_.reset();
+    mbsmf_.emplace(MBSMF_PATH);
+    nf_test::wait_tcp_listening(7862);
+    std::this_thread::sleep_for(3s);
+    EXPECT_EQ(stations_[1]->heard().size(), 1U);
+
+    // The AMF again: the stations come back and have the broadcast again.
+    amf_.reset();
+    stations_.clear();
+    start_amf();
+    auto& back = station(0x100, 1);
+    EXPECT_EQ(back.hear(0), setup);
+    EXPECT_EQ(news(), std::vector<std::string>{"STARTED"});
+}
+
+} // namespace

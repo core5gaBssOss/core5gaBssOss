@@ -676,6 +676,19 @@ target_compile_definitions(mbsmf_tests PRIVATE
     MBSMF_PATH="$<TARGET_FILE:mbsmf>")
 gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 
+# ADR-1096: broadcasts from the MB-SMF over the AMF to scripted gNBs. Uses port 38412.
+add_executable(broadcast_tests test_broadcast.cpp ngap_test_gnb.cpp)
+target_link_libraries(broadcast_tests PRIVATE
+    mbsmf_core sbi_generated ngap_core ngap_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+add_dependencies(broadcast_tests nrf amf mbsmf)
+target_compile_definitions(broadcast_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    AMF_PATH="$<TARGET_FILE:amf>"
+    MBSMF_PATH="$<TARGET_FILE:mbsmf>")
+gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
+
 # ADR-1088: the SEAL server with the real nrf.
 add_executable(seal_tests test_seal.cpp test_seal_identity.cpp test_seal_places.cpp test_seal_quality.cpp)
 target_link_libraries(seal_tests PRIVATE seal_core OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)

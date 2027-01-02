@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -77,6 +78,11 @@ public:
                                                               const std::string& id,
                                                               const nlohmann::json& changes,
                                                               Time now);
+
+    // Whether base stations send the broadcast `ref`, TS 23.247 7.3.5: who wants to know is told
+    // when it is new.
+    void delivery(const std::string& ref, bool started, Time now);
+    std::map<std::string, nlohmann::json> all() const { return sessions_.all(); }
 
     // Ends the sessions whose time is over or whose group identity is.
     void sweep(Time now);

@@ -3841,7 +3841,7 @@ AMFCPRelocationIndicationIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionSetupRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionSetupRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionSetupRequestIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3860,7 +3860,7 @@ BroadcastSessionSetupRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionSetupResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionSetupResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionSetupResponseIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3878,7 +3878,7 @@ BroadcastSessionSetupResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionSetupFailure ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionSetupFailureIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionSetupFailureIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3903,7 +3903,7 @@ BroadcastSessionSetupFailureIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionModificationRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionModificationRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionModificationRequestIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3921,7 +3921,7 @@ BroadcastSessionModificationRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionModificationResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionModificationResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionModificationResponseIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3939,7 +3939,7 @@ BroadcastSessionModificationResponseIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionModificationFailure ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionModificationFailureIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionModificationFailureIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3964,7 +3964,7 @@ BroadcastSessionModificationFailureIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionReleaseRequest ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionReleaseRequestIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionReleaseRequestIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -3987,7 +3987,7 @@ BroadcastSessionReleaseRequestIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionReleaseRequired ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionReleaseRequiredIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionReleaseRequiredIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -4004,7 +4004,7 @@ BroadcastSessionReleaseRequiredIEs NGAP-PROTOCOL-IES ::= {
 -- **************************************************************
 
 BroadcastSessionReleaseResponse ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {BroadcastSessionReleaseResponseIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per BroadcastSessionReleaseResponseIEs below, ADR-0031/ADR-1096
 	...
 }
 
@@ -7679,7 +7679,7 @@ MBSSessionSetupResponseItem-ExtIEs NGAP-PROTOCOL-EXTENSION ::= {
 }
 
 MBSSessionSetupOrModRequestTransfer ::= SEQUENCE {
-	protocolIEs		ProtocolIE-Container		{ {MBSSessionSetupOrModRequestTransferIEs} },
+	protocolIEs		ConcreteProtocolIE-Container,	-- see ConcreteProtocolIE-Container's own comment; real IEs per MBSSessionSetupOrModRequestTransferIEs below, ADR-0031/ADR-1096
 	...
 }
 
