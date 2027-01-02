@@ -5,11 +5,11 @@
 // Generated from specs/5G_APIs-REL-19/TS29532_Nmbsmf_TMGI.yaml and TS29532_Nmbsmf_MBSSession.yaml
 // (TS 29.532 V19.3.0), forge.3gpp.org REL-19, commit bca84b6.
 //
-// DISCLOSED, not hidden: a session is known here and at the PCF, and nothing is sent yet: nothing
-// towards the AMF and the UPF, and no ingress address when one is asked for. So no subscriber
-// hears BROADCAST_DELIVERY_STATUS or INGRESS_TUNNEL_ADD_CHANGE. No phone joins a multicast session
-// (/contexts), so its keys are refused and the NRF is not told of its address. Two MB-SMFs of one
-// network need ranges of their own: they do not share what they gave out.
+// DISCLOSED, not hidden: broadcast only. It starts, changes and ends broadcasts at the base
+// stations through the AMF (ADR-1096), brings their data through the UPF and charges it (ADR-1097).
+// No phone joins a multicast session (/contexts), so its keys are refused and the NRF is not told
+// of its address. Two MB-SMFs of one network need ranges of their own: they do not share what they
+// gave out.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -457,6 +457,9 @@ int main() {
         }
     } catch (const std::exception& e) {
         nf_config::fatal(std::string("mbsmf: mbs_user_plane: ") + e.what());
+    }
+    if (user_plane.has_value()) {
+        broadcasts->on_answer([&user_plane] { user_plane->wake(); });
     }
     const auto wake = [&broadcasts, &user_plane] {
         broadcasts->wake();

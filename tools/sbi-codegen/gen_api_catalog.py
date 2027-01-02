@@ -14,7 +14,8 @@ The service-level scope is the declared scope without a ':' (resource/operation 
 TS 29.500 6.7.3). An API declaring none is given its only scope if it declares exactly one; any
 other case is reported and left out rather than guessed. An API whose oAuth2ClientCredentials scheme
 declares no scope at all (`scopes: {}`, e.g. the TS 29.122/29.522 northbound APIs) gets an empty
-scope: a token is still required, but there is no scope to check (ADR-0499).
+scope: a token is still required, but there is no scope to check (ADR-0499), unless the scheme's
+description names the scope to use (ADR-1099).
 
 Usage: gen_api_catalog.py <specs/5G_APIs-REL-19> <output .inc>
 """
@@ -47,14 +48,18 @@ def main(spec_dir: str, out_path: str) -> int:
             continue
         schemes = (doc.get("components") or {}).get("securitySchemes") or {}
         # TS29369_Nadm_Sec.yaml writes "oauth2ClientCredentials" (ADR-0979).
-        flows = next((v.get("flows") for k, v in schemes.items()
-                      if k.lower() == "oauth2clientcredentials"), None) or {}
+        scheme = next((v for k, v in schemes.items() if k.lower() == "oauth2clientcredentials"), {})
+        flows = scheme.get("flows") or {}
         scopes = sorted({s for fl in flows.values() for s in (fl.get("scopes") or {})})
         if not flows:
             continue
         plain = [s for s in scopes if ":" not in s]
         if not scopes:
-            scope = ""  # the scheme declares no scope (e.g. TS 29.122/29.522 northbound APIs)
+            # None declared (e.g. TS 29.122/29.522 northbound APIs), unless the text names it, as
+            # those of TS29580_Nmbsf_*.yaml do for an AF inside the network.
+            named = re.findall(r"'([a-z0-9-]+)' shall be used as the scope\b",
+                               " ".join((scheme.get("description") or "").split()))
+            scope = named[0] if len(named) == 1 else ""
         elif len(plain) == 1:
             scope = plain[0]
         elif not plain and len(scopes) == 1:

@@ -31,4 +31,4 @@
 - Not told to a base station: NR RedCap information (`nrRedCapUeInfo`), the associated session of network sharing, satellite areas. Location dependent parts have all flows of the programme, also when the parts differ.
 - Contexts are kept by one AMF; the members of an AMF set do not take them over (TS 23.527 8.3.2.4). gNBs with an N3IWF or ng-eNB identity are not asked.
 
-**Verified.** TODO
+**Verified.** `NgapBroadcast.*`, `AmfMbsBroadcastIntegration.WhatCannotBeBroadcastIsRefused`, `ExposureCharging.AnApiAndItsNotificationsHavePricesOfTheirOwn`, and in test_broadcast.cpp, with the real NRF, AMF, MB-SMF and UPF and scripted base stations: `Broadcast.StartsChangesAndEndsAtTheStationsOfItsArea`, `.TheAreasOfOneServiceAreTogether`, `.IsTriedAgainUntilAStationTakesIt`, `.ASilentStationDoesNotStopTheOthers`, `.OutlivesRestarts`. Settings from the console: `scripts/test/node-config-cluster.py`.

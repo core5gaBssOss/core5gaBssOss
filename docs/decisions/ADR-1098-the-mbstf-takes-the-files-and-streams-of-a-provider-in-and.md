@@ -28,4 +28,4 @@ The MBSTF charges nothing itself: the MB-SMF charges what the UPF sent (ADR-1097
 - No phone receives this yet: a receiver of the test reads the packets. UERANSIM has no broadcast.
 - `SERVICE_MANAGEMENT_FAILURE` is told only when a session cannot go on after a restart.
 
-**Verified.** TODO
+**Verified.** `MbstfFlute.*`, `MbstfDistribution.*`, `MbstfContent.*`, `Mbstf.*` (test_mbstf_distribution.cpp, test_mbstf.cpp), and `Broadcast.AFileGoesToEachStation`: a file that is pushed to the MBSTF comes out of the tunnels of two base stations. Settings from the console: `scripts/test/node-config-cluster.py`.

@@ -307,6 +307,40 @@ Location management. 14 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## MBSF
+
+Planned broadcasts of content providers. 27 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `first_group_address` | First multicast address for broadcasts that do not bring one | Behaviour | text | `"232.1.0.1"` |
+| `group_addresses` | How many addresses from there; each broadcast needs one | Behaviour | whole number, 1 to 65536 | `1000` |
+| `source_address` | IPv4 address of the sender in those packets; auto: the address of this function | Behaviour | text | `"auto"` |
+| `establish_before_seconds` | How many seconds before its start a broadcast gets what it needs | Capacity and timers | whole number, 0 to 3600 | `60` |
+| `max_distributions_per_session` | Most parts in one broadcast, each with its files or stream | Capacity and timers | whole number, 1 to any | `20` |
+| `max_sessions` | Most planned broadcasts, and most services | Capacity and timers | whole number, 1 to any | `100` |
+| `max_subscriptions` | Most subscriptions to news of sessions | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `max_waiting_notifications` | Most news that wait for one subscriber | Capacity and timers | whole number, 1 to any | `100` |
+| `notification_retry_ms` | Time until a notification is sent again, in milliseconds | Capacity and timers | whole number, 1 to any | `5000` |
+| `retry_seconds` | After how many seconds a broadcast that could not start is tried again | Capacity and timers | whole number, 1 to any | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `broadcast_charging` | Charge the provider for each broadcast that goes on the air (TS 32.254) | Charging and prices | group | see the screen |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the planned broadcasts | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "mbsf" | Databases and state | text | `"mbsf"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `group_port` | UDP port in the packets of a broadcast | Identity and addresses | whole number, 1 to 65535 | `5005` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9570"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7864` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## MBSMF
 
 Broadcast and multicast sessions. 38 settings.

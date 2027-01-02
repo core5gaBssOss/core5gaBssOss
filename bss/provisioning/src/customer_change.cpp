@@ -152,7 +152,11 @@ void ProvisioningStore::purchase(const json& balance_request, json customer_requ
 std::size_t ProvisioningStore::settle_purchases(std::chrono::seconds older_than) {
     const auto open =
         owners_.balances.ask("GET", "/purchase?olderThan=" + std::to_string(older_than.count()));
-    if (!open.ok || open.body.empty()) {
+    if (!open.ok) {
+        spdlog::warn("provisioning: the open purchases are not known: {}", open.why);
+        return 0;
+    }
+    if (open.body.empty()) {
         return 0;
     }
     json orders = json::array();

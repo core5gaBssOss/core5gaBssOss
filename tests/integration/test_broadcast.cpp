@@ -312,19 +312,18 @@ protected:
             GTEST_SKIP() << "no Valkey: " << e.what();
         }
         settings("amf", "AMF_CONFIG_FILE", {{"state_name", "amf-air"}, {"redis_url", valkey_}});
-        settings(
-            "mbsmf",
-            "MBSMF_CONFIG_FILE",
-            {{"state_name", "mbsmf-air"},
-             {"redis_url", valkey_},
-             {"policy_control", "own"},
-             {"broadcast_response_seconds", 2},
-             {"broadcast_retry_seconds", 2},
-             {"mbs_user_plane", {{"check_seconds", 1}, {"count_seconds", 1}}},
-             {"mbs_charging",
-              {{"enabled", true},
-               {"chf_base_url", "https://127.0.0.1:" + std::to_string(listener_.local_port())}}},
-             {"sweep_interval_ms", 200}});
+        mbsmf_settings_ = {
+            {"state_name", "mbsmf-air"},
+            {"redis_url", valkey_},
+            {"policy_control", "own"},
+            {"broadcast_response_seconds", 2},
+            {"broadcast_retry_seconds", 2},
+            {"mbs_user_plane", {{"check_seconds", 1}, {"count_seconds", 1}}},
+            {"mbs_charging",
+             {{"enabled", true},
+              {"chf_base_url", "https://127.0.0.1:" + std::to_string(listener_.local_port())}}},
+            {"sweep_interval_ms", 200}};
+        settings("mbsmf", "MBSMF_CONFIG_FILE", mbsmf_settings_);
         nrf_.emplace(NRF_PATH);
         nf_test::wait_tcp_listening(7777);
         start_amf();
@@ -449,6 +448,7 @@ protected:
     std::thread thread_;
     std::vector<std::unique_ptr<Station>> stations_;
     std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_, mbsf_;
+    json mbsmf_settings_;
 };
 
 TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
@@ -553,6 +553,39 @@ TEST_F(Broadcast, TheDataGoesToEachStation) {
     EXPECT_TRUE(air.hear(1).empty());
 }
 
+// The data does not wait for the next round of the MB-SMF when all stations answer at once.
+TEST_F(Broadcast, TheDataComesWithTheAnswerOfTheStations) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    start_upf();
+    mbsmf_.reset();
+    mbsmf_settings_["sweep_interval_ms"] = 60000;
+    settings("mbsmf", "MBSMF_CONFIG_FILE", mbsmf_settings_);
+    mbsmf_.emplace(MBSMF_PATH);
+    nf_test::wait_tcp_listening(7862);
+    const json wanted{{"serviceType", "BROADCAST"},
+                      {"tmgiAllocReq", true},
+                      {"ingressTunAddrReq", true},
+                      {"mbsServiceArea", area({"000001", "000002"})},
+                      {"mbsServInfo", service("radio")}};
+    Answer made;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            made = send("POST", kSessions, {{"mbsSession", wanted}});
+            return made.status == 201;
+        },
+        20s))
+        << made.body;
+    const auto tunnel = made.body.at("mbsSession").at("ingressTunAddr").at(0);
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            air.send(tunnel);
+            return air.hear(2).size() == 2;
+        },
+        10s));
+}
+
 // ADR-1098: a provider gives a file to the MBSTF, and each base station gets it. TS 26.502 6.
 TEST_F(Broadcast, AFileGoesToEachStation) {
     const Air air;
@@ -603,7 +636,8 @@ TEST_F(Broadcast, AFileGoesToEachStation) {
     EXPECT_EQ(taken->status, 204);
     std::set<std::uint32_t> files;
     std::set<std::uint32_t> tables;
-    for (int packets = 0; packets < 200 && (files.size() < 2 || tables.size() < 2); ++packets) {
+    const auto last = std::chrono::steady_clock::now() + 20s;
+    while (std::chrono::steady_clock::now() < last && (files.size() < 2 || tables.size() < 2)) {
         const auto [teid, data] = air.next();
         if (data.ends_with("the news of today")) {
             files.insert(teid);
@@ -664,6 +698,9 @@ TEST_F(Broadcast, AProviderPlansIt) {
     EXPECT_EQ(no.status, 403) << no.body;
     EXPECT_EQ(no.body.at("causes").at("text").at("cause"), "MBS_SERVICE_INFO_NOT_AUTHORIZED");
 
+    auto of_company = service("radio");
+    of_company["afAppId"] = "tv-company"; // who pays for the data
+    ingest["mbsDisSessInfos"]["text"]["mbsServInfo"] = of_company;
     const auto made = send("POST", sessions, ingest);
     ASSERT_EQ(made.status, 201) << made.body;
     const auto& part = made.body.at("mbsDisSessInfos").at("text");
@@ -689,7 +726,8 @@ TEST_F(Broadcast, AProviderPlansIt) {
     ASSERT_TRUE(taken.has_value());
     EXPECT_EQ(taken->status, 204);
     std::set<std::uint32_t> files;
-    for (int packets = 0; packets < 100 && files.size() < 2; ++packets) {
+    const auto last = std::chrono::steady_clock::now() + 20s;
+    while (std::chrono::steady_clock::now() < last && files.size() < 2) {
         const auto [teid, data] = air.next();
         if (data.ends_with("the news of today")) {
             files.insert(teid);
@@ -712,7 +750,7 @@ TEST_F(Broadcast, AProviderPlansIt) {
 
     EXPECT_EQ(send("DELETE", made.location).status, 204);
     EXPECT_EQ(send("GET", made.location).status, 404);
-    EXPECT_TRUE(is_released()) << "the MB-SMF ended its session too";
+    EXPECT_TRUE(is_released()) << "the MB-SMF ends its session too, and its bill";
 }
 
 // ADR-1097: TS 32.279 5.2.2.2.

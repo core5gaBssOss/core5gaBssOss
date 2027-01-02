@@ -58,6 +58,8 @@ public:
                Send send,
                Post post);
 
+    // `does` after each answer of an AMF, which can name new base stations. Before run().
+    void on_answer(std::function<void()> does) { on_answer_ = std::move(does); }
     void set(Settings settings);
     // Brings the AMFs to what the sessions say, until `stop`. On a thread of its own.
     void run(const std::stop_token& stop, std::chrono::milliseconds interval);
@@ -102,6 +104,7 @@ private:
     const std::string self_base_;
     const Send send_;
     const Post post_;
+    std::function<void()> on_answer_ = [] {};
     mutable std::mutex mutex_;
     mutable std::set<std::string> without_area_; // sessions that were warned of
     Settings settings_;

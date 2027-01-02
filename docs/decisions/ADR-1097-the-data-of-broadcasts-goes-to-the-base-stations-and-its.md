@@ -30,4 +30,4 @@
 - Only these triggers of TS 32.279 table 5.2.1.2-1 are used: start, end and volume. A change of the base stations is not reported.
 - Tested with scripted base stations; UERANSIM has no broadcast.
 
-**Verified.** TODO
+**Verified.** `UpfMbs.*`, `Broadcast.TheDataGoesToEachStation` (with a restart of the MB-SMF and of the UPF), `Broadcast.TheProviderPaysForWhatWasSent`, and `Broadcast.TheDataComesWithTheAnswerOfTheStations`. The last one found a fault on the same day: when all base stations answered at once, the data began only at the next round of the MB-SMF, up to a second later. It failed in one of three runs before the correction, and passes in eight of eight after it.

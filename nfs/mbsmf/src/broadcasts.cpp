@@ -338,6 +338,7 @@ void Broadcasts::step(Time now) {
             serving.insert(id);
             if (!before.contains(id)) {
                 start(unit, one, amf);
+                on_answer_();
             }
         }
         for (const auto& [amf, state] : before.items()) {
@@ -345,6 +346,7 @@ void Broadcasts::step(Time now) {
                 stop_at(unit, amf); // another area, or an AMF that is no more
             } else if (state.at("has") != one.context || !state.at("lost").empty()) {
                 change(unit, one, amf);
+                on_answer_();
             }
         }
     }

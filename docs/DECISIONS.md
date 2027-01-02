@@ -991,6 +991,8 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1096](decisions/ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md) Broadcasts start, change and end at the base stations
 - [1097](decisions/ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its.md) The data of broadcasts goes to the base stations, and its provider pays
 - [1098](decisions/ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md) The MBSTF takes the files and streams of a provider in and sends them to all phones of a broadcast
+- [1099](decisions/ADR-1099-the-mbsf-plans-the-broadcasts-of-content-providers-and.md) The MBSF plans the broadcasts of content providers and announces them
+- [1100](decisions/ADR-1100-packages-that-end-together-are-renewed-without-reading.md) Packages that end together are renewed without reading whole tables
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

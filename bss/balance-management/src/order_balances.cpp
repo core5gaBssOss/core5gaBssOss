@@ -280,16 +280,19 @@ json OrderBalances::included(const json& request) {
     auto lease = pool_.acquire();
     pqxx::nontransaction n(lease.conn());
     json out = json::array();
-    // The names of the balances begin with the purchase, whose name may be the beginning of
-    // another one's: both sides are compared whole.
+    // idx_bucket_purchase has the ID without the name, and is used for these very words. The name
+    // of a purchase may be the beginning of another one's: the ID is compared whole.
+    static const std::string kPurchase = "left(b.id, length(b.id) - length(b.name) - 1)";
     for (const auto& row :
-         n.exec("SELECT p.id, b.name, b.remaining_value_unit, b.remaining_value_amount::float8, "
-                "b.reserved_value_amount::float8, (l.amount - l.used)::float8 FROM "
-                "jsonb_array_elements_text($1::jsonb) AS p(id) JOIN balance_mgmt.bucket b ON b.id "
-                "LIKE 'inc-' || replace(replace(replace(p.id, '\\', '\\\\'), '_', '\\_'), '%', "
-                "'\\%') || '-%' AND b.id = 'inc-' || p.id || '-' || b.name LEFT JOIN "
-                "balance_mgmt.spending_limit l ON l.bucket_id = b.id AND l.party_id = $2 ORDER BY "
-                "p.id, b.name",
+         n.exec("SELECT substr(" + kPurchase +
+                    ", 5), b.name, b.remaining_value_unit, b.remaining_value_amount::float8, "
+                    "b.reserved_value_amount::float8, (l.amount - l.used)::float8 FROM "
+                    "balance_mgmt.bucket b LEFT JOIN balance_mgmt.spending_limit l ON l.bucket_id "
+                    "= b.id AND l.party_id = $2 WHERE b.id LIKE 'inc-%' AND " +
+                    kPurchase +
+                    " = ANY(ARRAY(SELECT 'inc-' || p FROM jsonb_array_elements_text($1::jsonb) p)) "
+                    "AND b.id = " +
+                    kPurchase + " || '-' || b.name ORDER BY 1, b.name",
                 pqxx::params{request.at("purchases").dump(),
                              request.at("party").get<std::string>()})) {
         json one{{"purchase", row[0].as<std::string>()},

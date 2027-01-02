@@ -58,10 +58,10 @@ Last updated: 2026-12-30 (products that include amounts, 55 packages, ADR-1006; 
 
 | # | Component | Status |
 |---|---|---|
-| 30 | MB-SMF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1094, ADR-1095): `nfs/mbsmf` gives out, renews and takes back group identities (`Nmbsmf_TMGI`), and makes, changes and ends sessions with a quality of the PCF or its own (`Nmbsmf_MBSSession`), also for applications through the NEF. Broadcasts start, change and end at the base stations through the AMF (`Namf_MBSBroadcast`, NGAP 8.17, ADR-1096). The data goes through the UPF to each base station, and its provider pays for it (ADR-1097). Next: MBSF and MBSTF |
-| 31 | MB-UPF (5MBS) | 🕒 Already in Pipeline |
-| 32 | MBSF (5MBS) | 🕒 Already in Pipeline |
-| 33 | MBSTF (5MBS) | 🕒 Already in Pipeline |
+| 30 | MB-SMF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1094, ADR-1095): `nfs/mbsmf` gives out, renews and takes back group identities (`Nmbsmf_TMGI`), and makes, changes and ends sessions with a quality of the PCF or its own (`Nmbsmf_MBSSession`), also for applications through the NEF. Broadcasts start, change and end at the base stations through the AMF (`Namf_MBSBroadcast`, NGAP 8.17, ADR-1096). The data goes through the UPF to each base station, and its provider pays for it (ADR-1097) |
+| 31 | MB-UPF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1097): `nfs/upf` takes the stream of a broadcast in over N6mb or Nmb9 and sends one copy to each base station (N3mb). No multicast |
+| 32 | MBSF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1099): `nfs/mbsf` plans, starts, announces and ends broadcasts and charges each one (`Nmbsf_MBSUserService`, `Nmbsf_MBSUserDataIngestSession`). No multicast, no MBS AF |
+| 33 | MBSTF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1098): `nfs/mbstf` sends files (FLUTE) and streams of providers to the UPF (`Nmbstf_MBSDistributionSession`). No DASH or HLS, no error correction |
 | 34 | AIOTF (Ambient IoT, TS 23.369) | ⚠️ Partial (2026-12-29, ADR-0981): `nfs/aiotf` finds devices of an area, by name or by a filter, checks that they are genuine, and reads, writes or disables them, for the NEF and trusted applications. No temporary identifiers; running operations go on after a restart (2026-12-30, ADR-0999); tested with simulated devices and readers |
 | 35 | PKMF (ProSe) | 🕒 Already in Pipeline |
 | 36 | PAnF (ProSe) | 🕒 Already in Pipeline |

@@ -19,6 +19,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-1096](docs/decisions/ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md)).
   Its fourth part brings the stream through the UPF to each base station, and the company that sends it pays for the data
   ([ADR-1097](docs/decisions/ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its.md)).
+- **Packages that end together are renewed faster:** the database finds them, and what they include, with indexes
+  ([ADR-1100](docs/decisions/ADR-1100-packages-that-end-together-are-renewed-without-reading.md)).
+- **New functions MBSF and MBSTF: a company plans its broadcasts once.** It names the times, the area and the quality, and gives
+  its files or its stream. The network starts and ends each broadcast by itself, and the company pays for each one
+  ([ADR-1098](docs/decisions/ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md), [ADR-1099](docs/decisions/ADR-1099-the-mbsf-plans-the-broadcasts-of-content-providers-and.md)).
 - **Speed steps come when they should:** a session that uses nothing, such as an idle voice session, no longer slows a customer
   down early. Limits on money count as before ([ADR-1067](docs/decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md)).
 - **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with

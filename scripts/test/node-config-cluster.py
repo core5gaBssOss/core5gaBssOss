@@ -38,6 +38,7 @@ NSACF_PORT = 23886
 ADAES_PORT = 23888
 SEAL_PORT = 23890
 MBSMF_PORT = 23936
+MBSTF_PORT = 23938
 DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924, 23926, 23928
 # With the libraries of a gateway; scripts/test/phone-in-containers.sh builds it.
 GATEWAY_IMAGE = '5gc-idle-phone-test:26.04'
@@ -469,6 +470,8 @@ def main():
                 ('mmsc', MMSC_PORT, {'mm1_bind_address': '127.0.0.1', 'mm1_port': MMSC_PORT, 'database_url':
                                      f'postgresql://postgres@127.0.0.1:{POSTGRES_PORT}/postgres'},
                  (('max_recipients', 5), ('acknowledge_seconds', 0))),
+                ('mbstf', MBSTF_PORT, {'port': MBSTF_PORT, 'sbi_bind_address': '127.0.0.1', 'state_name': 'mbstf-config-test'},
+                 (('content_hosts', ['files.test']), ('max_object_mbytes', 0))),
                 ('nswof', NSWOF_PORT, {'swa_bind_address': '127.0.0.1', 'swa_port': NSWOF_PORT},
                  (('wlan_peers', ['wlan.test']), ('home_plmns', [plmn, {'mcc': '9', 'mnc': '70'}])))):
             config = json.loads((SOURCE / f'config/{name}.json').read_text()) | ports | {
@@ -512,7 +515,7 @@ def main():
 
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mbsmf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mbsmf,mbstf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

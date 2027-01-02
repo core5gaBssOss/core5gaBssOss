@@ -2128,7 +2128,7 @@
    ],
    "glyph": "bars",
    "color": "#9333ea",
-   "planned": true
+   "source": "nfs/mbsf"
   },
   {
    "id": "ucmf",
