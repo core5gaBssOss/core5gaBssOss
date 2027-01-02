@@ -283,7 +283,7 @@ TEST(NwdafPhaseA, ReplicasDeliverEachNotificationOnce) {
     std::vector<std::chrono::steady_clock::time_point> arrivals;
     receiver.add_route("POST", "/nwdaf-notify", [&](const sbi_core::http2::Request& req) {
         const auto body = json::parse(req.body);
-        EXPECT_TRUE(body.contains("eventNotifications")) << req.body;
+        EXPECT_TRUE(body.is_array() && body.at(0).contains("eventNotifications")) << req.body;
         const std::lock_guard<std::mutex> lock(arrivals_mutex);
         arrivals.push_back(std::chrono::steady_clock::now());
         sbi_core::http2::Response resp;

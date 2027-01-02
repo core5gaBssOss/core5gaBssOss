@@ -221,7 +221,7 @@ TEST_F(NefAnalytics, NotificationsHideTheNetworkUnlessTheOperatorShowsIt) {
     auto hidden = make();
     const auto id =
         create(hidden, subscription("UE_MOBILITY", {{"tgtUe", {{"gpsi", "msisdn-1"}}}}));
-    EXPECT_EQ(hidden.notified("af 1", id, event).status, 204);
+    EXPECT_EQ(hidden.notified("af 1", id, json::array({event})).status, 204);
     ASSERT_EQ(told.size(), 1U);
     EXPECT_EQ(told[0]["notifId"], "af-1-n");
     const auto& place = told[0]["analyEventNotifs"][0]["ueMobilityInfos"][0]["locInfo"][0];
@@ -232,12 +232,12 @@ TEST_F(NefAnalytics, NotificationsHideTheNetworkUnlessTheOperatorShowsIt) {
     config.hide_network_area = false;
     auto shown = make();
     const auto other = create(shown, subscription("UE_MOBILITY"));
-    EXPECT_EQ(shown.notified("af 1", other, event).status, 204);
+    EXPECT_EQ(shown.notified("af 1", other, json::array({event})).status, 204);
     ASSERT_EQ(told.size(), 2U);
     EXPECT_EQ(told[1]["analyEventNotifs"][0]["ueMobilityInfos"][0]["locInfo"][0]["loc"]
                   ["nwAreaInfo"]["tais"][0],
               kTai);
-    EXPECT_EQ(shown.notified("af 1", "none", event).status, 404);
+    EXPECT_EQ(shown.notified("af 1", "none", json::array({event})).status, 404);
 }
 
 // ADR-1080
@@ -282,7 +282,7 @@ TEST_F(NefAnalytics, DispersionTellsNoHiddenPlaceOrSlice) {
         const auto id =
             create(exposure, subscription("DISPERSION", {{"tgtUe", {{"gpsi", "msisdn-1"}}}}));
         told.clear();
-        EXPECT_EQ(exposure.notified("af 1", id, event).status, 204);
+        EXPECT_EQ(exposure.notified("af 1", id, json::array({event})).status, 204);
         const auto infos = told.empty() ? json() : told[0]["analyEventNotifs"][0]["disperInfos"];
         return infos.is_null() ? json() : infos[0]["disperCollects"];
     };
@@ -312,7 +312,7 @@ TEST_F(NefAnalytics, SliceLoadCongestionAndFailuresHaveTheirOwnShapes) {
                   {"nsi", {{"congLevel", 3}}}}}}})}});
     both["eventNotifications"].push_back(
         {{"event", "UE_COMMUNICATION"}, {"failNotifyCode", "UNAVAILABLE_DATA"}});
-    EXPECT_EQ(exposure.notified("af 1", id, both).status, 204);
+    EXPECT_EQ(exposure.notified("af 1", id, json::array({both})).status, 204);
     ASSERT_EQ(told.size(), 1U);
     const auto& events = told[0]["analyEventNotifs"];
     ASSERT_EQ(events.size(), 3U);

@@ -66,11 +66,12 @@ DATA, SMS, MMS, EDGE, NEARBY, API, VONR, VOLTE = 1, 5, 6, 7, 8, 9, 12, 13  # the
 CALL_2G, CALL_3G = 20, 21  # the CAMEL service keys
 # APIs with a price of their own (`rating_groups` in `exposure_charging` of config/nef.json, ADR-0981; the last two of
 # config/uae.json, ADR-0996, and config/vae.json, ADR-0997). 20 and 21 are those of CAP.
-TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25
+TAGS, DRONES, VEHICLES, ANALYTICS, PARTNERS, DRONE_TRAFFIC, CONNECTED, GROUPS, PLACES, QUALITY, WATCH, KEYS = 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27
 API_NAMES = {API: "3gpp-as-session-with-qos", TAGS: "3gpp-aiot", DRONES: "3gpp-uav-fa",
              VEHICLES: "3gpp-service-parameter", ANALYTICS: "3gpp-analyticsexposure",
              PARTNERS: "3gpp-monitoring-event", DRONE_TRAFFIC: "uae-ntz", CONNECTED: "vae-message-delivery",
-             GROUPS: "ss-gm", PLACES: "ss-lr", QUALITY: "ss-nra"}  # config/seal.json, ADR-1088, 1090, 1091
+             GROUPS: "ss-gm", PLACES: "ss-lr", QUALITY: "ss-nra",  # config/seal.json, ADR-1088, 1090, 1091
+             WATCH: "ss-nrm", KEYS: "ss-kir"}  # config/seal.json, ADR-1091, 1092
 MB, GB, MINUTE, HOUR = 1000000, 1000000000, 60, 3600
 # The largest data grant of the CHF (`max_volume_grant_megabytes`, ADR-0970; 0: no limit). A session reports at each.
 GRANT = int(os.environ.get("CHF_MAX_VOLUME_GRANT_MEGABYTES", "512")) * MB or 10 ** 18
@@ -167,6 +168,8 @@ OFFERINGS = {
     "team groups": [p("request", GROUPS, 200, "unit", 6.0)],
     "fleet places": [p("report", PLACES, 500, "unit", 10.0)],
     "team video and night data": [p("request", QUALITY, 50, "unit", 15.0)],
+    "speed watch": [p("report", WATCH, 300, "unit", 6.0)],
+    "team keys": [p("request", KEYS, 100, "unit", 4.0)],
     "day pass, one price": [gb("data", 0.0)],
     "7-day pass, one price": [gb("data", 0.0)],
     "30-day pass, one price": [gb("data", 0.0)],
@@ -566,6 +569,10 @@ CASES += [(name, "fleet places", api_call(n, PLACES), 0.02 * n)
           for name, n in (("1 report", 1), ("50 reports", 50), ("all 500 reports", 500))]
 CASES += [(name, "team video and night data", api_call(n, QUALITY), 0.3 * n)
           for name, n in (("1 request", 1), ("10 requests", 10), ("all 50 requests", 50))]
+CASES += [(name, "speed watch", api_call(n, WATCH), 0.02 * n)
+          for name, n in (("1 report", 1), ("30 reports", 30), ("all 300 reports", 300))]
+CASES += [(name, "team keys", api_call(n, KEYS), 0.04 * n)
+          for name, n in (("1 request", 1), ("10 requests", 10), ("all 100 requests", 100))]
 
 # Every row of the README's product table, with the offerings above (round:), the bundles of the main run (bundle:), the
 # command or, for what has no price or no phone in the round, the test program (test:, in tests/integration) that test it. test_product_round.py fails in CI when a row has none.
@@ -632,6 +639,8 @@ README_PRODUCTS = {
                      "test:SealPlaces.WhoLeavesAnAreaAndWhoComes", "test:SealPlaces.ThePlacesOfThePast"],
     "Team video and night data": ["round:team video and night data", "test:Seal.AGroupGetsItsQualityAndItsNight",
                                   "test:SealQuality.WhoJoinsAGroupGetsItsQuality", "test:SealBackground.TheBestOffer"],
+    "Speed watch": ["round:speed watch", "test:SealMeasures.WhenItIsReported", "test:Seal.AGroupGetsItsQualityAndItsNight"],
+    "Team keys": ["round:team keys", "test:Seal.ACompanyBringsItsUsersAndTheirKeys", "test:SealKeys.AreStoredEncrypted"],
 }
 
 

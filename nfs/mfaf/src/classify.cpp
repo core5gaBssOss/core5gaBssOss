@@ -42,9 +42,10 @@ std::optional<Classified> analytics(const nlohmann::json& body) {
     try {
         Classified out;
         out.source = "NWDAF";
+        // TS 29.520 has an array. An NWDAF before v0.6.0 sends one without it.
         out.notification.anaNotifications =
-            std::vector<sbi_gen::NnwdafEventsSubscriptionNotification>{
-                body.get<sbi_gen::NnwdafEventsSubscriptionNotification>()};
+            (body.is_array() ? body : nlohmann::json::array({body}))
+                .get<std::vector<sbi_gen::NnwdafEventsSubscriptionNotification>>();
         return out;
     } catch (const nlohmann::json::exception&) {
         return std::nullopt;
@@ -94,6 +95,10 @@ std::optional<Classified> by_api(const std::string& api, const nlohmann::json& b
 
 std::optional<Classified> by_shape(const nlohmann::json& body) {
     using D = sbi_gen::DataNotification;
+    if (body.is_array() && !body.empty() && body.front().is_object() &&
+        body.front().contains("eventNotifications")) {
+        return analytics(body);
+    }
     if (!body.is_object()) {
         return std::nullopt;
     }

@@ -566,6 +566,30 @@
       },
       "x-parsed-by": "nfs/seal/src/background.cpp"
     },
+    "measure_every_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Measure the data rates of watched users each so many seconds",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "max_users_of_configuration": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most users that an application server can bring in one configuration",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "max_keys": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most keys of services and users",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "max_key_characters": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Largest key, in characters of Base64",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
     "nef_base_url": {
       "type": "string",
       "pattern": "^(https://[^/ ]+(/[^ ]*)?)?$",
@@ -813,8 +837,12 @@
     "history_keep_days",
     "history_max_places",
     "max_groups",
+    "max_key_characters",
+    "max_keys",
     "max_service_areas",
     "max_subscriptions",
+    "max_users_of_configuration",
+    "measure_every_seconds",
     "metrics_bind_address",
     "nef_af_id",
     "nef_base_url",

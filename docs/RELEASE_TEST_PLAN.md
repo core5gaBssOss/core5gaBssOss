@@ -51,7 +51,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
 | v0.5.0 | 250, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
-| v0.6.0 | 259, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.6.0 | 265, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -105,6 +105,8 @@ The 107 cases above, and these 143:
 | team groups | 3 |
 | fleet places | 3 |
 | team video and night data | 3 |
+| speed watch | 3 |
+| team keys | 3 |
 | drone operator package | 10 |
 | vehicle fleet package | 12 |
 | warehouse package | 10 |
@@ -153,6 +155,10 @@ is bought 100 times: 16,800 customers. A package is for consumers or for enterpr
 **Places of a fleet** (from v0.6.0, ADR-1090): `SealPlaces.*`, `Seal.TheDispatcherKnowsWhereTheBusesAre`, and on the test machine: an application server follows 20 phones, one goes to another gNB, and the application hears of it, of the area that it left and of who is near; a customer takes the consent back, and the application hears nothing more and finds no history. The cases of `fleet places` are in the product round.
 
 **Quality and night data of a group** (from v0.6.0, ADR-1091): `SealQuality.*`, `SealBackground.*`, `Seal.AGroupGetsItsQualityAndItsNight`, and on the test machine: an application server orders a quality for a group of 20 phones, the gNB gets a flow with this 5QI for each, a phone that joins gets one and a phone that leaves loses it; background data is agreed for the group, and the rating group of the night applies to its phones in these hours and not before. The cases of `team video and night data` are in the product round.
+
+**Watch of data rates** (from v0.6.0, ADR-1091): `SealMeasures.*`, and on the test machine: an application server watches 20 phones that send at a known speed, the reported average is within 10 percent of that, and when the speed falls below the limit the application hears of it once.
+
+**Users and keys of an application** (from v0.6.0, ADR-1092): `SealOwnUsers.*`, `SealKeys.*`, `Seal.ACompanyBringsItsUsersAndTheirKeys`, and on the test machine: 1,000 users in one configuration, a group of them, a key for each, a restart of the server, and no key in clear in Valkey or in a log.
 
 **Three servers of the records database** (from v0.6.0, ADR-1085): `scripts/test/migrate-cdr-key.py`, and on the test machine, under load: one server of Doris is killed and started again. No acknowledged record is missing on any server, and the CHF goes on charging. Before the run: three times the disk space of the records and 9 GB of memory for Doris.
 

@@ -3648,7 +3648,7 @@ int main() {
                 req.url = *sub.notificationURI;
                 req.headers.emplace("content-type", "application/json");
                 req.headers.emplace(sbi_core::headers::kCallback, kEventsCallback);
-                req.body = json(note).dump();
+                req.body = json::array({json(note)}).dump(); // the YAML has an array
                 std::optional<int> status;
                 {
                     const std::lock_guard<std::mutex> lock(client_mutex);
@@ -3659,7 +3659,7 @@ int main() {
                 // LI (ADR-0489, TS 33.128 7.16.2.3): the Notify was sent (a response came back,
                 // whatever it says).
                 if (li_poi && status) {
-                    li_poi->report_events_notification(json(sub), req.body);
+                    li_poi->report_events_notification(json(sub), json(note).dump());
                 }
                 if (status && *status >= 200 && *status < 300) {
                     notify_counter->Add(1);

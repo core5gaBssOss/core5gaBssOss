@@ -6465,9 +6465,12 @@ int main() {
         "/nnef-callback/v1/analytics-notify/{afId}/{subscriptionId}",
         [&analytics_exposure](const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
-            const auto body =
-                sbi_core::http2::parse_json_body<sbi_gen::NnwdafEventsSubscriptionNotification>(
-                    req, err);
+            auto as_array = req; // an NWDAF before v0.6.0 sends one without the array
+            if (const auto sent = json::parse(req.body, nullptr, false); sent.is_object()) {
+                as_array.body = json::array({sent}).dump();
+            }
+            const auto body = sbi_core::http2::parse_json_body<
+                std::vector<sbi_gen::NnwdafEventsSubscriptionNotification>>(as_array, err);
             return body ? analytics_exposure.notified(req.path_params.at("afId"),
                                                       req.path_params.at("subscriptionId"),
                                                       json(*body))

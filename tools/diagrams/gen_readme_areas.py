@@ -41,7 +41,7 @@ AREAS = [
     ("Edge (EES/ECS · EASDF)", ["r19-edge"], [], "ADR-0544",
      "✅ Built in part (EASDF, ADR-0913; two of the 19 APIs of an EES, ADR-0927, and the registration of a phone's edge client, ADR-1052; the ECS with three of its APIs, ADR-1032) + 🕒 the rest Already in Pipeline"),
     ("Enablers (SEAL · CAPIF · NSCE · AIMLE …)", ["r19-enab"], [], "ADR-0544",
-     "✅ Built in part (CAPIF, ADR-0994; the analytics server ADAES with five of its APIs, ADR-1078, ADR-1079, ADR-1080; the SEAL server with groups, profiles, 5G LANs, events and places, ADR-1088, ADR-1089, ADR-1090) + 🕒 the rest Already in Pipeline"),
+     "✅ Built in part (CAPIF, ADR-0994; the analytics server ADAES with five of its APIs, ADR-1078, ADR-1079, ADR-1080; the SEAL server with groups, profiles, 5G LANs, events, places, quality, monitoring, users and keys, ADR-1088 to ADR-1092) + 🕒 the rest Already in Pipeline"),
     ("IMS and messaging", ["r19-ims"], [], "ADR-0545", None),
     ("Network slice management (NSMF · NSSMF)", [], ["nsms", "nssms"], "ADR-0795",
      "✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546)"),

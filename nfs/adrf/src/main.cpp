@@ -1304,10 +1304,12 @@ int main() {
                                  fp);
                 }
             } else if (col->target == "NWDAF") {
-                // NnwdafEventsSubscriptionNotification, straight from the NWDAF.
-                to_store.emplace_back("analytics",
-                                      json{{"anaSub", json::array({col->spec})},
-                                           {"anaNotifications", json::array({body})}});
+                // array(NnwdafEventsSubscriptionNotification), straight from the NWDAF; before
+                // v0.6.0 one without the array.
+                to_store.emplace_back(
+                    "analytics",
+                    json{{"anaSub", json::array({col->spec})},
+                         {"anaNotifications", body.is_array() ? body : json::array({body})}});
             } else {
                 // NmfafDataRetrievalNotification (TS 29.576 3ca): dataAnaNotif carries the
                 // buckets; a fetchInstruction would mean the DCCF asked the MFAF to buffer,

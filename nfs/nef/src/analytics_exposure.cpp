@@ -681,16 +681,22 @@ Response AnalyticsExposure::remove(const std::string& af_id, const std::string& 
 
 Response AnalyticsExposure::notified(const std::string& af_id,
                                      const std::string& id,
-                                     const json& notification) {
+                                     const json& notifications) {
     const auto resource = store_.get(af_id, id);
     if (!resource) {
         return not_found();
     }
     json events = json::array();
+    json ended;
     try {
-        for (const auto& one : notification.value("eventNotifications", json::array())) {
-            if (auto made = event_for_af(one); !made.is_null()) {
-                events.push_back(std::move(made));
+        for (const auto& notification : notifications) {
+            for (const auto& one : notification.value("eventNotifications", json::array())) {
+                if (auto made = event_for_af(one); !made.is_null()) {
+                    events.push_back(std::move(made));
+                }
+            }
+            if (notification.contains("termCause")) {
+                ended = notification.at("termCause");
             }
         }
     } catch (const json::exception& e) {
@@ -699,8 +705,8 @@ Response AnalyticsExposure::notified(const std::string& af_id,
     }
     if (!events.empty()) {
         json out{{"notifId", resource->at("notifId")}, {"analyEventNotifs", std::move(events)}};
-        if (notification.contains("termCause")) {
-            out["termCause"] = notification.at("termCause");
+        if (!ended.is_null()) {
+            out["termCause"] = ended;
         }
         notify_(af_id, resource->at("notifUri").get<std::string>(), out);
     }

@@ -327,7 +327,7 @@ Network exposure. 45 settings.
 
 ## SEAL
 
-Vertical applications. 32 settings.
+Vertical applications. 36 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -340,6 +340,8 @@ Vertical applications. 32 settings.
 | `max_service_areas` | Most service areas | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `max_users_of_configuration` | Most users that an application server can bring in one configuration | Capacity and timers | whole number, 1 to any | `1000` |
+| `measure_every_seconds` | Measure the data rates of watched users each so many seconds | Capacity and timers | whole number, 1 to any | `60` |
 | `subscription_max_lifetime_seconds` | Longest time of a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
@@ -356,6 +358,8 @@ Vertical applications. 32 settings.
 | `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9567"` |
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7861` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `max_key_characters` | Largest key, in characters of Base64 | Security and access | whole number, 1 to any | `16384` |
+| `max_keys` | Most keys of services and users | Security and access | whole number, 1 to any | `10000` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `background_costs` | What a rating group of background data costs, to choose the cheapest offer | its own entry in the menu | list | `[]` |
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |

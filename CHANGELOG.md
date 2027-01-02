@@ -48,6 +48,11 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   the customer's consent ([ADR-1090](docs/decisions/ADR-1090-seal-places-applications-hear-where-their-users-are-who-is.md)).
 - **Quality and night data for a whole group:** an application orders both once, and who joins or leaves the group is followed
   ([ADR-1091](docs/decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md)).
+- Fixed: a notification of the NWDAF (`Nnwdaf_EventsSubscription`) is now the array that TS 29.520 has. The NEF, the MFAF and the ADRF
+  take both forms, so update them before the NWDAF.
+- **An application watches the data rates and volumes of its users** and hears when one goes over or under a limit (ADR-1091).
+- **Applications bring their own users and keys:** the keys are stored encrypted, and only servers of the same service get them
+  ([ADR-1092](docs/decisions/ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md)).
 - **A permission that is taken away ends at once:** the limits of slices and the lists of which providers may do what are taken
   by the running functions ([ADR-1087](docs/decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md)).
 - **How long will this file take?** The analytics function tells how long a given volume takes to or from which phones

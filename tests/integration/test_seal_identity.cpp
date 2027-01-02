@@ -7,6 +7,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "keys.hpp"
 #include "own_users.hpp"
@@ -21,7 +22,7 @@ namespace {
 using nlohmann::json;
 using namespace seal_testing;
 
-json users_of_buses(const json& targets) {
+json users_of_buses(const std::vector<json>& targets) {
     return {{"valSvcConf", json::array({{{"valServiceId", "buses"}, {"idList", targets}}})}};
 }
 const json kCat{{"valUserId", "cat"}};
@@ -157,7 +158,7 @@ TEST(Seal, ACompanyBringsItsUsersAndTheirKeys) {
     Asker ask;
     const auto token = token_of(nf_test::kTestAfInstanceId);
     const auto team = group("team", {{"members", {kCat}}});
-    EXPECT_EQ(ask(token, "POST", "/ss-gm/v1/group-documents", team).status, 403)
+    EXPECT_EQ(ask(token, "POST", "/ss-gm/v1/group-documents", team).status, 400)
         << "nobody knows this user yet";
 
     const auto made = ask(token, "POST", "/ss-ipp/v1/configurations", users_of_buses({kCat}));
@@ -188,11 +189,7 @@ TEST(Seal, ACompanyBringsItsUsersAndTheirKeys) {
     EXPECT_EQ(ask(token, "GET", records).status, 404);
     EXPECT_EQ(ask(token, "GET", "/ss-kir/v1/key-records").status, 400);
 
-    EXPECT_EQ(ask(token,
-                  "PATCH",
-                  at,
-                  users_of_buses({{{"valUserId", "dan"}}}),
-                  "application/merge-patch+json")
+    EXPECT_EQ(ask(token, "PATCH", at, users_of_buses({user("dan")}), "application/merge-patch+json")
                   .status,
               200);
     EXPECT_EQ(ask(token, "GET", of_cat).status, 404) << "no user any more";

@@ -57,7 +57,7 @@ public:
     sbi_core::http2::Response
     replace(const std::string& af_id, const std::string& id, const nlohmann::json& asked);
     sbi_core::http2::Response remove(const std::string& af_id, const std::string& id);
-    // NnwdafEventsSubscriptionNotification of the NWDAF.
+    // array(NnwdafEventsSubscriptionNotification) of the NWDAF.
     sbi_core::http2::Response
     notified(const std::string& af_id, const std::string& id, const nlohmann::json& notification);
 
