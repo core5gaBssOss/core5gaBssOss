@@ -271,6 +271,10 @@ std::optional<bss_sid::Bucket> BalanceStore::find_shared_bucket_for(const std::s
         txn,
         "WHERE b.is_shared AND (b.status IS NULL OR b.status = 'active') AND EXISTS (SELECT 1 FROM "
         "balance_mgmt.bucket_related_party rp WHERE rp.bucket_id = b.id AND rp.party_id = $1) "
+        // ADR-1002: a purse that has ended pays nothing new, and its money goes back only at the
+        // next check. Until then its members have their own balance. Sessions stay: reserve().
+        "AND NOT EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id AND "
+        "(p.closing OR p.ends_at <= now())) "
         "ORDER BY EXISTS (SELECT 1 FROM balance_mgmt.purse p WHERE p.bucket_id = b.id) DESC, b.id "
         "LIMIT 1", // ADR-1002: a purse before the company's balance
         pqxx::params{party_id});
@@ -787,6 +791,21 @@ BalanceStore::reserve(bss_sid::ReserveBalance request,
     keep_answer(txn, idempotency_key, answer);
     txn.commit();
     return {request, succeeded, false, debited};
+}
+
+std::map<std::string, std::string>
+BalanceStore::payers_of(const std::vector<std::string>& sessions) {
+    auto lease = pool_.acquire();
+    pqxx::nontransaction txn(lease.conn());
+    std::map<std::string, std::string> out;
+    for (const auto& row :
+         txn.exec("SELECT DISTINCT charging_data_ref, bucket_id FROM balance_mgmt.reserve_balance "
+                  "WHERE charging_data_ref IN (SELECT jsonb_array_elements_text($1::jsonb)) AND "
+                  "status = 'completed' AND usage_type = 'monetary' AND amount_value > 0",
+                  pqxx::params{json(sessions).dump()})) {
+        out.emplace(row[0].as<std::string>(), row[1].as<std::string>());
+    }
+    return out;
 }
 
 std::optional<bss_sid::ReserveBalance> BalanceStore::get_reserve(const std::string& id) {

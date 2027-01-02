@@ -4,13 +4,16 @@
   "title": "hello-nf",
   "description": "Example network function",
   "x-group": "Core network",
+  "x-name": "Example Network Function",
+  "x-spec": "TS 29.510",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "HELLO_NF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     }
   },
   "required": [

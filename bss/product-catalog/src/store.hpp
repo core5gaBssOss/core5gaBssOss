@@ -58,6 +58,11 @@ public:
     std::string create(bss_sid::ProductOffering offering);
     std::optional<bss_sid::ProductOffering> get(const std::string& id);
     std::vector<bss_sid::ProductOffering> list();
+    // ADR-1043: name, description, version, lifecycleStatus, statusReason and isSellable, as RFC
+    // 7396 merges them; anything else in `patch` is an InvalidRequest. std::nullopt: no such
+    // offering.
+    std::optional<bss_sid::ProductOffering> patch(const std::string& id,
+                                                  const nlohmann::json& patch);
     bool remove(const std::string& id);
 
     // ADR-0450: real observability for ADR-0449's pool hardening.

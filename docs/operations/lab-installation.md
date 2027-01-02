@@ -56,6 +56,7 @@ make lab-operators
 
 It makes two test logins and prints how to open the console: `operator.lab` sees all screens and proposes changes, `approver.lab`
 approves them. Both need a password, a code that is new every 30 seconds, and the certificate of the terminal in the browser.
+`bash scripts/lab/open-console.sh` does all of it in one step. How to use the console: [its manual](../console-manual/README.md).
 
 ## IPv6 (optional, off by default)
 

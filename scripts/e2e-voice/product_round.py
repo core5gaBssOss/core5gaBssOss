@@ -13,7 +13,8 @@ catalogue, orders the customers and charges them at the CHF, as the SMF, a P-GW,
 the 5G DDNMF or the NEF does; no phone and no other NF takes part. In real use edge services, nearby discovery and API
 calls charge an account of a business partner; here a customer stands in for it.
 
-Consumers are prepaid. Enterprise customers are postpaid, except in the shared cases: there customer k of each case is a
+Half of the customers of each case are prepaid and half are postpaid, of both segments (--each of at least 2), except in
+the shared cases and those with a limit: there all pay from a balance. In the shared cases customer k of each case is a
 member of family k or department k, and all members pay from one balance.
 
 Run the SQL of `shared-balances` on the charging database first. Take IMSIs and numbers that no customer has: the round
@@ -674,7 +675,15 @@ def exchange(sock, command, application, body):
     return answer
 
 
-def diameter(customers):
+def set_aside(failed, supi, why):
+    """As after a 5xx over HTTP: with `failed`, a list, the customer sends nothing more. Without it the run ends."""
+    if failed is None:
+        raise SystemExit("%s: %s" % (supi, why))
+    print("%s SET ASIDE %s: %s" % (now(), supi, why), flush=True)
+    failed.append(supi)
+
+
+def diameter(customers, failed=None):
     """[(supi, rating group, (context, unit AVP, its format, amount, report, extra), visit, more)]: one session each, in
     turn. The first `more` reports are of one unit only.
     No session uses more than the CHF granted."""
@@ -701,7 +710,8 @@ def diameter(customers):
                 granted = avps(avps(answer.get(456, b"")).get(431, b"")).get(unit)
                 used = min(left, 1 if number <= more else report, struct.unpack(form, granted)[0]) if granted else 0
                 if not used:
-                    raise SystemExit("%s: no units granted over Diameter" % supi)
+                    set_aside(failed, supi, "no units granted over Diameter")
+                    break
             requests += number
     return requests
 
@@ -790,7 +800,7 @@ def cap_answer(data):
     return None, inside(body, 0x48)
 
 
-def cap(customers):
+def cap(customers, failed=None):
     """[(supi, rating group, seconds, visit, more)]: one call each, in turn."""
     host, port = os.environ.get("CHF_CAP", "127.0.0.1:2905").rsplit(":", 1)
     messages = 0
@@ -811,7 +821,8 @@ def cap(customers):
                         raise SystemExit("%s: the CHF does not end the call" % supi)
                     break
                 if not granted or granted == "end":
-                    raise SystemExit("%s: no time granted over CAP" % supi)
+                    set_aside(failed, supi, "no time granted over CAP")
+                    break
                 reports += 1
                 used = min(seconds, used + (1 if reports <= more else granted))
                 message = charging_report(used, used < seconds, call)
@@ -838,12 +849,12 @@ def balance_sql(bucket, eur):
             "VALUES('%s','monetary','EUR',%.4f,'active',true) ON CONFLICT (id) DO NOTHING;" % (bucket, eur))
 
 
-def in_parallel(protocol, customers, connections):
+def in_parallel(protocol, customers, connections, failed=None):
     results, failures = [], []
 
     def work(part):
         try:
-            results.append(protocol(part))
+            results.append(protocol(part, failed))
         except (SystemExit, OSError) as e:
             failures.append(str(e))
     threads = [threading.Thread(target=work, args=(customers[n::connections],)) for n in range(connections)]
@@ -872,7 +883,7 @@ def customers_of(first_imsi, each):
                             "shared": shared,
                             **({"holds": limits_of(number, segment)["company"]} if limited else {}),
                             "once": PASSES.get(offering, (0, 0.0))[1] * FACTOR[segment],  # the price of a pass
-                            "prepaid": shared or bool(limited) or segment == CONSUMER})
+                            "prepaid": shared or bool(limited) or k % 2 == 0})
     return out
 
 
@@ -953,7 +964,7 @@ def order(customers, ids, first_msisdn):
 
 def charge(uses, visit, say=print, failed=None):
     """[(supi, act, how many times more it reports)], one for each customer. Returns the requests, each of them one CDR.
-    With `failed`, a list: who gets no answer over HTTP is added there, and sends nothing more in this visit."""
+    With `failed`, a list: who gets no answer over HTTP, or no units over Diameter or CAP, is added there, and sends nothing more in this visit."""
     of = collections.defaultdict(list)
     for supi, act, more in uses:
         of[act[0]].append((supi, act, more))
@@ -991,7 +1002,7 @@ def charge(uses, visit, say=print, failed=None):
                 say("%6d session %s, request %d" % (len(answers), action, sequence))
     for kind, protocol in (("diameter", diameter), ("cap", cap)):
         if of[kind]:
-            requests = in_parallel(protocol, [(supi, act[1], act[2], visit, more) for supi, act, more in of[kind]], 8)
+            requests = in_parallel(protocol, [(supi, act[1], act[2], visit, more) for supi, act, more in of[kind]], 8, failed)
             say("%6d sessions over %s, %d requests" % (len(of[kind]), protocol.__name__, requests))
             done += requests
     return done
@@ -1083,7 +1094,7 @@ def billing_api(args, accounts):
     out = {}
     for account, text in made.items():
         bill = json.loads(text)
-        due = bill["customerBill"]["taxExcludedAmount"]
+        due = bill["customerBill"].get("taxExcludedAmount", {"value": 0.0, "unit": "EUR"})  # nothing to pay
         out[account] = (due["value"], due["unit"], [i["taxExcludedAmount"]["value"] for i in bill["appliedCustomerBillingRate"]])
     return out
 

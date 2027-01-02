@@ -1,0 +1,5 @@
+#pragma once
+// Made by CMake of gui/web/src/schemas/product.schema.json.
+namespace oam_gui_bff {
+inline constexpr const char* kProductSchema = R"product(@PRODUCT_SCHEMA@)product";
+}

@@ -119,6 +119,18 @@ The first 135 were tried on 2026-12-30 with 3 customers for each case and segmen
 
 All 250 were tried on 2026-12-30 with 3 customers for each case and segment on the real CHF, in containers: 1,500 customers and 194 bills, 0 wrong.
 
+**Kinds of customers** (user, 2027-01-01: "make sure that all the above types customers are part of TESTING with TESTMASTER"), in each release, on TESTMASTER:
+
+| Kind | From | What is checked |
+|---|---|---|
+| Prepaid, consumer and enterprise | v0.5.0 | half of the customers of each case, product and package: charge, balance to the cent, stop at the end of the money |
+| Postpaid, consumer and enterprise | v0.5.0 | the other half: charge, untouched balance, and the bill of each person ([ADR-1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md)) |
+| Members of a shared balance or purse, prepaid and postpaid | v0.5.0 | who pays, the limit of each, and that nothing is paid twice |
+| Postpaid by grade: Bronze, Silver, Gold, Platinum, VIP | v0.7.0 | 10,000 customers of each grade in the 100,000, half consumer and half enterprise. Lowest and highest credit limit of the range, one unit above it, warning, stop, payment and back; VIP beyond every range with its warning amount |
+| Changes | v0.7.0 | prepaid to postpaid and back, a new grade during a session, a changed range, a company with several grades |
+
+In v0.7.0 each product is tested with prepaid and with each grade. The 100,000 customers are then divided equally between prepaid and postpaid, and the postpaid ones equally between the five grades: 50,000 and 5 x 10,000. Grades do not exist before v0.7.0.
+
 **Patterns of use**, in each release after the cases ([ADR-1000](decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md)): `scripts/test/patterns-in-containers.sh`, and on the test machine `usage_patterns.py` as in RUN.md. Nine patterns: day, random, twice, last cent, rush, limit, product, pause, crash.
 
 **The 53 products of [`PRODUCT_IDEAS.md`](PRODUCT_IDEAS.md)**, in each release after the patterns: `scripts/test/ideas-in-containers.sh` plays each for a consumer and an enterprise and compares every charge, share, purse and balance (ADR-1001 to ADR-1004). On the test machine `idea_products.py run --times 100` as in RUN.md: 100 consumers and 100 enterprises for each product, 17,000 customers in all.
@@ -127,6 +139,8 @@ Tried on 2026-12-30: 180 customers, 727 charges, 0 wrong, after the fault that t
 **The 55 packages of [`PRODUCT_PACKAGES.md`](PRODUCT_PACKAGES.md)**, in each release after these products: `scripts/test/packages-in-containers.sh`
 buys each, uses every included amount inside, to its last unit and beyond, and once more after the renewal (ADR-1006). In the load run each
 is bought 100 times: 16,800 customers. A package is for consumers or for enterprises, so it has 100 cases of its segment.
+
+**Where a real phone is** (ADR-1064): `integration_tests` `NefLocation.*`, with a phone that registers at the real AMF. In the installation, with a UERANSIM phone: an application asks for the place and gets it from the phone, not from a simulated core.
 
 Drone sessions have their own three tests, with the real AMF, SMF, NEF and PCF and a simulated drone, USS, UPF and CHF (`ChargedDroneSession` in `drone_authentication_tests`): a session that
 is authorized and charged, one that is refused and costs nothing, and one that ends during use because the USS takes the authorization back and pays for what it used
@@ -138,3 +152,5 @@ is authorized and charged, one that is refused and costs nothing, and one that e
 | 5,000,000 | 200 consumer, 200 enterprise | 10,000 |
 | 10,000,000 | 200 consumer, 200 enterprise | 20,000 |
 | 20,000,000 | 200 consumer, 200 enterprise | 40,000 |
+
+**Operator console, v0.5.0** (ADR-1042, ADR-1043, ADR-1066): `render_smoke.py` opens every page of every function. In the installation: change one setting of three functions, approve it as a second person and see it at the function after its restart; make a product from the page of the UAE, buy it and compare the charge; repeat the product round, because the CHF reads every parameter of a message now. Open the databases of the CHF (PostgreSQL and Doris), the UDR and the SMF, compare the number of tables with the server, and see that no row is shown (ADR-1068). During the charging round, open the load of `charging`, `chf_cdr` and the event bus: the rates follow the traffic, the statements have no value in them, and each improvement is true (ADR-1069). Go through the examples of the [manual](console-manual/5-products.md) as it is written.

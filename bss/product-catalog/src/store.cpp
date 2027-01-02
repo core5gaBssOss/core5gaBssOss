@@ -899,6 +899,58 @@ std::vector<bss_sid::ProductOffering> ProductOfferingStore::list() {
     return load_offerings(txn, std::nullopt);
 }
 
+std::optional<bss_sid::ProductOffering> ProductOfferingStore::patch(const std::string& id,
+                                                                    const json& patch) {
+    static const std::map<std::string, std::string> kColumns{
+        {"name", "name"},
+        {"description", "description"},
+        {"version", "version"},
+        {"lifecycleStatus", "lifecycle_status"},
+        {"statusReason", "status_reason"},
+        {"isSellable", "is_sellable"}};
+    if (!patch.is_object() || patch.empty()) {
+        throw InvalidRequest("a patch is an object with at least one attribute");
+    }
+    for (const auto& [name, value] : patch.items()) {
+        if (!kColumns.contains(name)) {
+            throw InvalidRequest(name + " cannot be patched here");
+        }
+        const bool typed = name == "isSellable" ? value.is_boolean() : value.is_string();
+        if (!typed && !(value.is_null() && name != "name")) {
+            throw InvalidRequest(name + " has another type");
+        }
+    }
+    if (patch.contains("name") && patch.at("name").get<std::string>().empty()) {
+        throw InvalidRequest("name cannot be empty");
+    }
+    auto lease = pool_.acquire();
+    pqxx::work txn(lease.conn());
+    if (txn.exec("SELECT 1 FROM product_catalog.product_offering WHERE id = $1 FOR UPDATE",
+                 pqxx::params{id})
+            .empty()) {
+        return std::nullopt;
+    }
+    const auto before = load_offerings(txn, id);
+    for (const auto& [name, value] : patch.items()) {
+        const auto text = value.is_null()      ? std::nullopt
+                          : value.is_boolean() ? std::optional<std::string>(value.dump())
+                                               : std::optional(value.get<std::string>());
+        txn.exec("UPDATE product_catalog.product_offering SET " + kColumns.at(name) +
+                     " = $2::text" + (name == "isSellable" ? "::boolean" : "") +
+                     ", last_update = now() WHERE id = $1",
+                 pqxx::params{id, text});
+    }
+    const auto after = load_offerings(txn, id);
+    write_audit(txn,
+                "PRODUCT_OFFERING",
+                id,
+                "productOffering.patch",
+                json(before.front()).dump(),
+                json(after.front()).dump());
+    txn.commit();
+    return after.front();
+}
+
 bool ProductOfferingStore::remove(const std::string& id) {
     auto lease = pool_.acquire();
     pqxx::work txn(lease.conn());

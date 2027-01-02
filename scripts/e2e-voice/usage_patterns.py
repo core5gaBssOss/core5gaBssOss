@@ -93,7 +93,7 @@ def customers_of(first_imsi, each):
     def add(pattern, segment, offering, start, bucket=None, **more):
         supi = "imsi-%015d" % (first_imsi + len(out))
         out.append({"supi": supi, "pattern": pattern, "segment": segment, "offering": offering, "start": start, "charges": [],
-                    "bucket": bucket or supi, "prepaid": segment == pr.CONSUMER or pattern == "last cent" or bool(bucket), **more})
+                    "bucket": bucket or supi, "prepaid": len(out) % 2 == 0 or pattern == "last cent" or bool(bucket), **more})
     for segment in pr.SEGMENTS:
         factor = pr.FACTOR[segment]
         for pattern in PATTERNS:

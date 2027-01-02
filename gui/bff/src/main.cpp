@@ -6,6 +6,8 @@
 #include "sbi_core/io_context_pool.hpp"
 #include "sbi_core/logging.hpp"
 #include "sbi_core/metrics.hpp"
+#include "sbi_core/oauth2_client.hpp"
+#include "sbi_core/uuid.hpp"
 
 #include <boost/asio/io_context.hpp>
 #include <spdlog/spdlog.h>
@@ -74,6 +76,7 @@ int main() {
         config, "product_catalog_base_url", "OAM_GUI_BFF_PRODUCT_CATALOG_BASE_URL");
     bff.provisioning_base_url = nf_config::require<std::string>(
         config, "provisioning_base_url", "OAM_GUI_BFF_PROVISIONING_BASE_URL");
+    bff.chf_base_url = config.value("chf_base_url", "");
     bff.static_dir =
         resolve(nf_config::require<std::string>(config, "static_dir", "OAM_GUI_BFF_STATIC_DIR"));
 
@@ -102,6 +105,7 @@ int main() {
     // operator_iam, as the least-privileged `oam_gui_bff` role (INSERT-only on the audit trail).
     const auto iam_url =
         nf_config::require<std::string>(config, "iam_database_url", "OAM_GUI_BFF_IAM_DATABASE_URL");
+    bff.own_database_url = iam_url;
     const auto iam_pool =
         nf_config::require<int>(config, "iam_db_pool_size", "OAM_GUI_BFF_IAM_DB_POOL_SIZE");
     const auto chain_key =
@@ -158,7 +162,17 @@ int main() {
     spdlog::info(
         "oam-gui-bff: serving {} static file(s) from {}", static_files.size(), bff.static_dir);
 
-    oam_gui_bff::Deps deps{services, iam, auth, configs, bff};
+    std::optional<sbi_core::OAuth2Client> chf_token;
+    if (!bff.chf_base_url.empty()) { // ADR-1043
+        chf_token.emplace(services,
+                          nf_config::require<std::string>(config, "nrf_base_url") + "/oauth2/token",
+                          sbi_core::generate_uuid_v4(),
+                          "chf-admin",
+                          "CHF");
+    }
+
+    oam_gui_bff::Deps deps{
+        services, iam, auth, configs, bff, chf_token.has_value() ? &*chf_token : nullptr};
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, browser_tls);
     oam_gui_bff::register_routes(server, deps, std::move(static_files));

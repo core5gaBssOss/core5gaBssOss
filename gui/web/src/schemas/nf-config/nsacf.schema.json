@@ -4,30 +4,37 @@
   "title": "nsacf",
   "description": "Network slice admission",
   "x-group": "Core network",
+  "x-name": "Network Slice Admission Control Function",
+  "x-spec": "TS 23.501, TS 29.536",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "NSACF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "NSACF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -64,11 +71,13 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "eac_activation_percent": {
       "type": "integer",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "From this fill level of a slice on, phones are counted before they are let in, in per cent"
     },
     "slices": {
       "type": "array",
@@ -100,7 +109,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/nsacf/src/main.cpp"
+      "x-parsed-by": "nfs/nsacf/src/main.cpp",
+      "title": "Limits of slices: the most phones and the most sessions of each"
     },
     "home_plmns": {
       "type": "array",
@@ -256,7 +266,8 @@
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "NSACF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "management": {
       "type": "object",

@@ -116,12 +116,35 @@ public:
                               }
                               return http2::Response::json(200, out.dump());
                           });
-        server_.add_route("GET", prepay + "/bucket", answer(json::array()));
+        server_.add_route("GET", prepay + "/bucket", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            if (balance_down_) {
+                return http2::Response::json(503, "{}");
+            }
+            const auto who = req.query_params.find("relatedParty.id");
+            return who != req.query_params.end() && who->second == in_purse_
+                       ? http2::Response::json(200, R"([{"id": "trip-purse"}])")
+                       : http2::Response::json(200, "[]");
+        });
+        server_.add_route("POST", "/internal-balance/v1/payers", [this](const http2::Request& req) {
+            const std::lock_guard lock(mutex_);
+            json out = json::object();
+            for (const auto& ref : json::parse(req.body)) {
+                if (const auto it = payers_.find(ref.get<std::string>()); it != payers_.end()) {
+                    out[it->first] = it->second;
+                }
+            }
+            return http2::Response::json(200, out.dump());
+        });
         for (const char* action : {"/reserveBalance", "/adjustBalance"}) {
             server_.add_route("POST", prepay + action, [this](const http2::Request& req) {
                 {
                     const std::lock_guard lock(mutex_);
                     ++balance_calls_;
+                    if (const auto ref = req.headers.find("x-chf-charging-data-ref");
+                        ref != req.headers.end()) {
+                        payers_[ref->second] = "trip-purse";
+                    }
                 }
                 auto body = json::parse(req.body);
                 body["id"] = "action-1";
@@ -166,6 +189,14 @@ public:
                             {"date", "2027-01-01T00:00:00Z"},
                             {"oneTimePrice", {{"value", 1.5}, {"unit", "USD"}}}});
     }
+    void purse_member(const std::string& supi) { // ADR-1071
+        const std::lock_guard lock(mutex_);
+        in_purse_ = supi;
+    }
+    void balance_management_down(bool down) {
+        const std::lock_guard lock(mutex_);
+        balance_down_ = down;
+    }
     void customer_status(const std::string& supi, const std::string& status) {
         const std::lock_guard lock(mutex_);
         customers_.at(supi)["status"] = status;
@@ -187,6 +218,9 @@ private:
     std::map<std::string, json> customers_;
     json charges_ = json::array();
     bool down_ = false;
+    bool balance_down_ = false;
+    std::string in_purse_;
+    std::map<std::string, std::string> payers_;
     int balance_calls_ = 0;
 };
 
@@ -378,6 +412,30 @@ TEST_F(CustomerProducts, APostpaidCustomerIsBilledAndNoBalanceIsTouched) {
     bss_.customer(supi, "POSTPAID", {"enterprise"});
     EXPECT_NEAR(cost_of_1_mb(supi), 2.0, 1e-6);
     EXPECT_EQ(bss_.balance_calls(), 0);
+}
+
+// ADR-1071: nothing would stop them at the end of the purse otherwise, and the bill would ask for
+// it.
+TEST_F(CustomerProducts, APurseAlsoPaysForAPostpaidMember) {
+    const auto supi = subscriber("99986");
+    bss_.customer(supi, "POSTPAID", {"enterprise"});
+    bss_.purse_member(supi);
+    std::string ref;
+    ASSERT_TRUE(open(supi, ref));
+    EXPECT_EQ(bss_.balance_calls(), 1) << "nothing was held in the purse";
+    bss_.purse_member(""); // the session goes on as it began
+    close(supi, ref);
+    EXPECT_EQ(bss_.balance_calls(), 3) << "the purse did not pay";
+    ASSERT_TRUE(open(supi, ref));
+    close(supi, ref);
+    const auto items = bill(supi, 2).at("appliedCustomerBillingRate");
+    ASSERT_EQ(items.size(), 1U) << "the bill asks for what the purse paid: " << items.dump();
+    EXPECT_TRUE(items.at(0).at("id").get<std::string>().starts_with(ref)) << items.dump();
+    EXPECT_EQ(bss_.balance_calls(), 3) << "outside of the purse the bill pays";
+    bss_.balance_management_down(true);
+    EXPECT_FALSE(open(supi, ref)) << "it is not known who pays";
+    bss_.balance_management_down(false);
+    EXPECT_TRUE(open(supi, ref));
 }
 
 TEST_F(CustomerProducts, ASessionIsSettledInThePaymentModeItStartedIn) {

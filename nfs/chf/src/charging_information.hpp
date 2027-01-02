@@ -59,11 +59,12 @@ detect_charging_information(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCha
 // the first recipient of a multi-recipient MMS is a real tariff, and flattening that away would
 // silently make it unexpressible.
 //
-// `max_depth` bounds the walk. A pathological or recursive document cannot be allowed to turn one
-// charging request into unbounded work on the hot path.
+// `max_depth` bounds the walk (ADR-1042: 6 lost the network and the area of a cell). A pathological
+// or recursive document cannot be allowed to turn one charging request into unbounded work on the
+// hot path.
 void flatten_attributes(const nlohmann::json& value,
                         const std::string& prefix,
                         nlohmann::json& out,
-                        int max_depth = 6);
+                        int max_depth = 16);
 
 } // namespace chf

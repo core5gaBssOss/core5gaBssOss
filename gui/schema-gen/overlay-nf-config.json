@@ -32,6 +32,217 @@
      }
     }
    }
+  },
+  "capif": {
+   "source": "libs/capif-aef/src/exposer.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Offer the northbound APIs through CAPIF",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Publish the APIs at the CAPIF core function"
+     },
+     "ccf_base_url": {
+      "type": "string",
+      "title": "Address of the CAPIF core function",
+      "pattern": "^(https://.*[^/])?$"
+     },
+     "credential_file": {
+      "type": "string",
+      "title": "File with the credential for the first registration (below the certificates folder)"
+     },
+     "state_dir": {
+      "type": "string",
+      "title": "Folder for the keys, the identity and the counts (below the certificates folder)"
+     },
+     "ccf_ca_cert_file": {
+      "type": "string",
+      "title": "Certificate authority of the API invokers"
+     },
+     "trust_bundle": {
+      "type": "string",
+      "title": "Certificate authorities that this server trusts"
+     },
+     "token_public_key": {
+      "type": "string",
+      "title": "Public key of the access tokens"
+     },
+     "callback_base_url": {
+      "type": "string",
+      "title": "Address that the CAPIF core function reaches this function at",
+      "pattern": "^(https://.*[^/])?$"
+     },
+     "api_host": {
+      "type": "string",
+      "title": "Host that the API invokers use (empty: that of the address above)"
+     },
+     "api_port": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Its port (0: that of the address above)",
+      "maximum": 65535
+     },
+     "apis": {
+      "type": "array",
+      "title": "APIs that are published (empty: all)",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "resource_owner_apis": {
+      "type": "array",
+      "title": "APIs that need the consent of the customer",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "categories": {
+      "type": "object",
+      "title": "Category of an API, by API name",
+      "additionalProperties": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "shareable": {
+      "type": "boolean",
+      "title": "Other CAPIF core functions may be told of the APIs"
+     },
+     "share_with": {
+      "type": "array",
+      "title": "Only those of these provider domains (empty: any)",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "refresh_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often it is compared with the CAPIF core function, in seconds"
+     },
+     "log_interval_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "title": "How often the calls are reported, in ms"
+     },
+     "max_logs": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most calls that wait to be reported"
+     }
+    }
+   }
+  },
+  "exposure_charging": {
+   "source": "libs/exposure-charging/src/exposure_charging.cpp",
+   "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "title": "Charge the API calls of application functions at the CHF (N44)",
+    "properties": {
+     "enabled": {
+      "type": "boolean",
+      "title": "Charge API calls and notifications"
+     },
+     "chf_base_url": {
+      "type": "string",
+      "title": "CHF",
+      "pattern": "^https?://"
+     },
+     "mode": {
+      "type": "string",
+      "title": "PEC: serve, then report. IEC: serve only what the CHF grants",
+      "enum": [
+       "PEC",
+       "IEC"
+      ]
+     },
+     "no_answer": {
+      "type": "string",
+      "title": "With IEC, when the CHF gives no answer",
+      "enum": [
+       "reject",
+       "allow"
+      ]
+     },
+     "rating_group": {
+      "type": "integer",
+      "title": "Rating group of one call; 0: recorded without a price",
+      "minimum": 0,
+      "maximum": 4294967295
+     },
+     "apis": {
+      "type": "array",
+      "title": "APIs that are charged, e.g. 3gpp-monitoring-event; empty: all",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "charge": {
+      "type": "array",
+      "title": "What is charged",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "enum": [
+        "INVOCATION",
+        "NOTIFICATION"
+       ]
+      }
+     },
+     "only_results": {
+      "type": "array",
+      "title": "APIs of which only a notification with a result is charged, e.g. 3gpp-aiot: the search is free",
+      "uniqueItems": true,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "timeout_ms": {
+      "type": "integer",
+      "title": "Wait for the CHF's answer, ms",
+      "minimum": 1
+     },
+     "retry_interval_ms": {
+      "type": "integer",
+      "title": "First wait before trying again, ms, doubled each time",
+      "minimum": 1
+     },
+     "workers": {
+      "type": "integer",
+      "title": "Events sent at the same time",
+      "minimum": 1
+     },
+     "max_queued": {
+      "type": "integer",
+      "title": "Most events that wait for the CHF",
+      "minimum": 1
+     },
+     "rating_groups": {
+      "type": "object",
+      "title": "Rating groups of APIs that have a price of their own, by API name (e.g. 3gpp-aiot)",
+      "additionalProperties": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 4294967295,
+       "title": "Rating group"
+      }
+     }
+    }
+   }
   }
  },
  "chf": {
@@ -801,7 +1012,10 @@
     "items": {
      "type": "object",
      "additionalProperties": false,
-     "required": ["integrity", "confidentiality"],
+     "required": [
+      "integrity",
+      "confidentiality"
+     ],
      "properties": {
       "dnn": {
        "type": "string",
@@ -810,12 +1024,20 @@
       "integrity": {
        "type": "string",
        "title": "Protected against changes",
-       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+       "enum": [
+        "REQUIRED",
+        "PREFERRED",
+        "NOT_NEEDED"
+       ]
       },
       "confidentiality": {
        "type": "string",
        "title": "Encrypted",
-       "enum": ["REQUIRED", "PREFERRED", "NOT_NEEDED"]
+       "enum": [
+        "REQUIRED",
+        "PREFERRED",
+        "NOT_NEEDED"
+       ]
       }
      }
     }
@@ -2914,7 +3136,11 @@
       "items": {
        "type": "object",
        "additionalProperties": false,
-       "required": ["id", "profile", "private_key_file"],
+       "required": [
+        "id",
+        "profile",
+        "private_key_file"
+       ],
        "properties": {
         "id": {
          "type": "integer",
@@ -2925,7 +3151,10 @@
         "profile": {
          "type": "string",
          "title": "Protection profile (TS 33.501 annex C)",
-         "enum": ["A", "B"]
+         "enum": [
+          "A",
+          "B"
+         ]
         },
         "private_key_file": {
          "type": "string",
@@ -2992,6 +3221,18 @@
     "type": "string",
     "pattern": "^(https://.+)?$",
     "title": "SCP that this NF sends its requests through (empty: straight to the other NF)"
+   }
+  },
+  "amf_base_urls": {
+   "source": "nfs/udm/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "AMFs that report where a phone is to the NEF (N8); empty: not offered",
+    "items": {
+     "type": "string",
+     "pattern": "^https?://"
+    }
    }
   },
   "smf_base_urls": {
@@ -3630,14 +3871,14 @@
  },
  "provisioning": {
   "product_end_check_seconds": {
-      "source": "bss/provisioning/src/main.cpp",
-      "schema": {
-        "type": "integer",
-        "minimum": 1,
-        "title": "How often products bought for a time are looked for that have ended (ADR-0986); a pass can last this much longer"
-      }
-    },
-    "network_profiles": {
+   "source": "bss/provisioning/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often products bought for a time are looked for that have ended; a pass can last this much longer"
+   }
+  },
+  "network_profiles": {
    "source": "bss/provisioning/src/udr_adapter.cpp",
    "schema": {
     "type": "object",
@@ -4486,7 +4727,7 @@
      "floor_octets",
      "max_reported"
     ],
-    "title": "From charging records to abnormal usage (N23, ADR-0885)",
+    "title": "From charging records to abnormal usage (N23)",
     "properties": {
      "enabled": {
       "type": "boolean",
@@ -4571,6 +4812,28 @@
       "minimum": 1,
       "title": "Most subscribers in one report"
      }
+    }
+   }
+  },
+  "data_collection.nrf_status_nf_types": {
+   "source": "nfs/nwdaf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Types of network functions, e.g. AMF",
+    "items": {
+     "type": "string",
+     "pattern": "^[A-Z0-9_]+$"
+    }
+   }
+  },
+  "ml_model_provision.nf_types": {
+   "source": "nfs/nwdaf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Types of network functions, e.g. AMF",
+    "items": {
+     "type": "string",
+     "pattern": "^[A-Z0-9_]+$"
     }
    }
   }
@@ -6513,6 +6776,21 @@
      }
     }
    }
+  },
+  "uas_groups": {
+   "source": "nfs/uae/src/main.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Groups of drones: the phone identities (GPSI) of each",
+    "additionalProperties": {
+     "type": "array",
+     "title": "GPSIs",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
   }
  },
  "vae": {
@@ -6647,6 +6925,124 @@
      "items": {
       "type": "string",
       "minLength": 1
+     }
+    }
+   }
+  },
+  "v2x_groups": {
+   "source": "nfs/vae/src/services.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Groups of vehicles: the members of each",
+    "additionalProperties": {
+     "type": "array",
+     "title": "Members",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "v2x_service_addresses": {
+   "source": "nfs/vae/src/services.cpp",
+   "schema": {
+    "type": "object",
+    "title": "IP address of the server of each V2X service",
+    "additionalProperties": {
+     "type": "string",
+     "minLength": 2,
+     "title": "IP address"
+    }
+   }
+  },
+  "pc5_parameters": {
+   "source": "nfs/vae/src/services.cpp",
+   "schema": {
+    "type": "object",
+    "title": "Direct radio between vehicles (PC5), by V2X service",
+    "additionalProperties": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "plmns",
+      "layer2_ids",
+      "radio_parameters",
+      "area",
+      "authorized_when_not_served",
+      "valid_hours"
+     ],
+     "title": "Parameters",
+     "properties": {
+      "plmns": {
+       "type": "array",
+       "minItems": 1,
+       "title": "Networks (PLMN)",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "layer2_ids": {
+       "type": "array",
+       "minItems": 1,
+       "title": "Layer 2 IDs",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "radio_parameters": {
+       "type": "array",
+       "minItems": 1,
+       "title": "Radio parameters",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "area": {
+       "type": "array",
+       "minItems": 3,
+       "maxItems": 15,
+       "title": "Corners of the area",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "latitude",
+         "longitude"
+        ],
+        "title": "Corner",
+        "properties": {
+         "latitude": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90,
+          "title": "Latitude"
+         },
+         "longitude": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180,
+          "title": "Longitude"
+         }
+        }
+       }
+      },
+      "authorized_when_not_served": {
+       "type": "boolean",
+       "title": "Allowed without network"
+      },
+      "provisioning_policies": {
+       "type": "string",
+       "title": "Provisioning policies"
+      },
+      "valid_hours": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "Valid for so many hours"
+      }
      }
     }
    }
@@ -7540,12 +7936,110 @@
          },
          "location": {
           "type": "object",
-          "title": "Location that is told for its devices (AIoTDeviceLoc)"
+          "title": "Where it is, told with each device that it reads",
+          "properties": {
+           "customLocInfo": {
+            "type": "string",
+            "title": "In your own words, e.g. Warehouse 1, gate 1"
+           }
+          }
          }
         }
        }
       }
      }
+    }
+   }
+  }
+ },
+ "capif": {
+  "resource_owner_functions": {
+   "source": "nfs/capif/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Functions that may ask for the consent of a customer (name in the certificate)",
+    "uniqueItems": true,
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "peers": {
+   "source": "nfs/capif/src/interconnect.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Other CAPIF core functions (CAPIF-6)",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "ccf_id",
+      "base_url",
+      "certificate_cn",
+      "provider_domain",
+      "same_provider"
+     ],
+     "title": "CAPIF core function",
+     "properties": {
+      "ccf_id": {
+       "type": "string",
+       "title": "Its identity",
+       "minLength": 1
+      },
+      "base_url": {
+       "type": "string",
+       "title": "Its address",
+       "pattern": "^https://.*[^/]$"
+      },
+      "certificate_cn": {
+       "type": "string",
+       "title": "Name in its certificate",
+       "minLength": 1
+      },
+      "provider_domain": {
+       "type": "string",
+       "title": "Name of its provider domain",
+       "minLength": 1
+      },
+      "same_provider": {
+       "type": "boolean",
+       "title": "Of the same provider (CAPIF-6, else CAPIF-6e)"
+      }
+     }
+    }
+   }
+  }
+ },
+ "li-admf": {
+  "extra_document_content_types": {
+   "source": "nfs/li-admf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "More content types that a document of a warrant may have",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "network_elements[].target_elements": {
+   "source": "nfs/li-admf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Target identities that it can look for",
+    "items": {
+     "type": "string",
+     "enum": [
+      "supiimsi",
+      "supinai",
+      "imsi",
+      "nai",
+      "peiImei",
+      "peiImeisv",
+      "gpsiMsisdn",
+      "gpsiNai"
+     ]
     }
    }
   }

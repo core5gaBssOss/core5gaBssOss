@@ -192,6 +192,8 @@ services:
       UPF_NRF_BASE_URL: https://nrf:7777
       # ADR-0650: the UE address pool the SMF allocates from (config/smf.json ue_ipv4_pools), routed
       # to upf-tun0 and source-NATed on egress by upf-entrypoint.sh, so a UE can reach N6.
+      # The voice pool, 10.46.0.0/16, has no NAT: a call must reach the phone. Who answers a call in
+      # this network needs the route: ip route add 10.46.0.0/16 via <address of the UPF>.
       UPF_N6_UE_POOL: 10.45.0.0/16
     # ADR-0650: uplink T-PDUs written to upf-tun0 are forwarded out of the container.
     sysctls:
@@ -2037,9 +2039,10 @@ services:
       - ../db:/domain-ddl:ro
     ports:
       - "${LAB_BIND:-127.0.0.1}:5434:5432"
-    # Ready once the databases are there: Patroni names itself primary or standby after that.
+    # Ready once Patroni calls this server primary or standby, which it does after new-database.sh has
+    # ended. Its /health is good before that, and the first databases are there too (ADR-1040).
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request as r; r.urlopen('http://127.0.0.1:8008/health', timeout=3)\" && psql -U postgres -d keycloak -Atc 'SELECT 1'"]
+      test: ["CMD-SHELL", "python3 -c \"import http.client as h, sys; ask = lambda path: (lambda c: (c.request('GET', path), c.getresponse().status)[1])(h.HTTPConnection('127.0.0.1', 8008, timeout=2)); sys.exit(200 not in map(ask, ('/primary', '/replica')))\" && psql -U postgres -d keycloak -Atc 'SELECT 1'"]
       interval: 5s
       timeout: 5s
       start_period: 60s
@@ -2553,8 +2556,9 @@ services:
       # The FE reports healthy before a backend registers; a CREATE TABLE then fails with
       # "available backend num is 0" (ADR-0503). Wait (up to 5 min) for an alive backend first:
       # the Alive column itself -- the Status column's JSON has "isActive":true before the backend
-      # is alive, so matching any `true` in the row passed too early (ADR-0505).
-      - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' 2>/dev/null | grep -q 'Alive: true' && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && bash /migrate-cdr-key.sh /schema.doris.sql mariadb -h doris -P 9030 -u root --skip-ssl && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
+      # is alive, so matching any `true` in the row passed too early (ADR-0505). It tells its disk later
+      # still, and until then a CREATE TABLE fails with "Failed to find enough backend" (ADR-1040).
+      - "for i in $$(seq 1 100); do mariadb -h doris -P 9030 -u root --skip-ssl -e 'SHOW BACKENDS\\G' > /tmp/b 2>/dev/null; grep -q 'Alive: true' /tmp/b && grep -Eq 'TotalCapacity: [0-9.]+ [GTP]B' /tmp/b && break; sleep 3; done && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_cdr' && mariadb -h doris -P 9030 -u root --skip-ssl chf_cdr < /schema.doris.sql && bash /migrate-cdr-key.sh /schema.doris.sql mariadb -h doris -P 9030 -u root --skip-ssl && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS adrf_data' && mariadb -h doris -P 9030 -u root --skip-ssl adrf_data < /adrf-schema.doris.sql && mariadb -h doris -P 9030 -u root --skip-ssl -e 'CREATE DATABASE IF NOT EXISTS chf_features' && mariadb -h doris -P 9030 -u root --skip-ssl chf_features < /features-schema.doris.sql"
 
   chf:
     entrypoint: ["bash", "/scripts/with-secrets.sh", "chf", "/build/chf"] # ADR-1025

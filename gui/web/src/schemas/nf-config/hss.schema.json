@@ -4,52 +4,63 @@
   "title": "hss",
   "description": "Voice subscribers",
   "x-group": "Voice and messages",
+  "x-name": "Home Subscriber Server",
+  "x-spec": "TS 23.632, TS 29.562",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "HSS_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "HSS_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "HSS_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "HSS_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "HSS_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "HSS_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "store_max_entries": {
       "type": "integer",
       "x-env-override": "HSS_STORE_MAX_ENTRIES",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of other functions"
     },
     "store_max_entries_per_consumer": {
       "type": "integer",
       "x-env-override": "HSS_STORE_MAX_ENTRIES_PER_CONSUMER",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions of one other function"
     },
     "repository_data_max_octets": {
       "type": "integer",
@@ -58,7 +69,8 @@
       "x-parsed-by": "nfs/hss/src/main.cpp"
     },
     "hss_group_id": {
-      "type": "string"
+      "type": "string",
+      "title": "Group of this HSS"
     },
     "imsi_ranges": {
       "type": "array",
@@ -92,7 +104,8 @@
         },
         "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/ImsiRange"
       },
-      "x-parsed-by": "nfs/hss/src/main.cpp"
+      "x-parsed-by": "nfs/hss/src/main.cpp",
+      "title": "SIM numbers of this HSS: the ranges that it serves"
     },
     "subscribers": {
       "type": "array",
@@ -497,7 +510,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/hss/src/hss_store.cpp"
+      "x-parsed-by": "nfs/hss/src/hss_store.cpp",
+      "title": "Subscribers of this HSS: for tests; customers come from orders"
     },
     "ims_private_identity_ranges": {
       "type": "array",
@@ -531,7 +545,8 @@
         },
         "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/IdentityRange"
       },
-      "x-parsed-by": "nfs/hss/src/main.cpp"
+      "x-parsed-by": "nfs/hss/src/main.cpp",
+      "title": "Private call identities of this HSS: patterns for those that it serves"
     },
     "ims_public_identity_ranges": {
       "type": "array",
@@ -565,7 +580,8 @@
         },
         "x-yaml": "TS29510_Nnrf_NFManagement.yaml#/components/schemas/IdentityRange"
       },
-      "x-parsed-by": "nfs/hss/src/main.cpp"
+      "x-parsed-by": "nfs/hss/src/main.cpp",
+      "title": "Public call identities of this HSS: patterns of numbers and addresses that it serves"
     },
     "ims_subscriptions": {
       "type": "array",
@@ -1131,7 +1147,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/hss/src/ims_store.cpp"
+      "x-parsed-by": "nfs/hss/src/ims_store.cpp",
+      "title": "Call subscriptions: identities and services of each customer; for tests, customers come from orders"
     }
   },
   "required": [

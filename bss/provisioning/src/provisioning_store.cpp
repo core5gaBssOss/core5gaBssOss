@@ -2,6 +2,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <pqxx/pqxx>
 #include <regex>
 
@@ -30,7 +31,8 @@ ProvisioningStore::ProvisioningStore(const std::string& orchestration_conninfo,
                                      UdrAdapter& udr)
     : orch_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)),
       charging_(std::make_unique<nf_config::PgPool>(charging_conninfo, pool_size)),
-      locks_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)), udr_(udr) {}
+      locks_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)), udr_(udr),
+      ending_workers_(std::max<std::size_t>(pool_size / 2, 1)) {}
 
 void ProvisioningStore::provision_bss(const json& request,
                                       const ProvisionResult& r,

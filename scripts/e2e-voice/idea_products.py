@@ -3,9 +3,12 @@
 
   idea_products.py run   --first-imsi N --first-msisdn N --state state.json
   idea_products.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv
+  idea_products.py bills --state state.json --period-start S --period-end S
 
-Each product is played for a consumer and for an enterprise, who pays half, with --times more than once. Its amounts are worked out by hand.
-`run` stops at a wrong answer; `check` compares every charge and every balance. What another part of the network would tell the
+Each product is played for a consumer and for an enterprise, who pays half, with --times more than once,
+every second time with postpaid people. Its amounts are worked out by hand.
+`run` stops at a wrong answer; `check` compares every charge and every balance; `bills`
+compares the bill of every postpaid person. What another part of the network would tell the
 CHF (a car moves, a drone arrived, a slice is busy) is told by this script here: that part is simulated.
 """
 import argparse
@@ -24,7 +27,7 @@ PURSES = sb.ORDERS.replace("customerOrder", "purse")
 LIMITS = sb.ORDERS.replace("customerOrder", "companyLimit")
 FACTS = rs.CHF + "/chf-admin/v1/facts/"
 START = 100.0
-CLOCK = 0.12  # a part of a time is measured here and in the CHF, so it may differ by this
+CLOCK = 0.005  # seconds that the clocks here and at the CHF, on one computer, may differ
 p, gb = pr.p, pr.gb
 V, D, T, L, A, N, E, S, M, W = (pr.CONNECTED, pr.DRONE_TRAFFIC, pr.TAGS, pr.PARTNERS, pr.ANALYTICS, pr.NEARBY, pr.EDGE, pr.SMS,
                                 pr.MMS, pr.VONR)
@@ -74,8 +77,19 @@ def http(method, url, body=None, bearer=None, key=None):
     return status, where.strip(), text
 
 
+def first_part(start, change, end):
+    """The least and the most that the time before the change can be of the whole. The CHF takes the moment of each while it
+    answers, so it lies between sending the request and having the answer."""
+    def part(s, c, e):
+        return min(1.0, max(0.0, (c - s) / max(e - s, 1e-9)))
+    return (part(start[1] + CLOCK, change[0] - CLOCK, end[1] + CLOCK), part(start[0] - CLOCK, change[1] + CLOCK, end[0] - CLOCK))
+
+
 class Play:
-    """One product for one segment. `people`: {role: product or None}, each with a prepaid balance of its own."""
+    """One product for one segment. `people`: {role: product or None}, each with a balance of its own. With `postpaid`
+    that balance stays as it is: what a person pays for the own use goes on the bill, and is checked by the charges."""
+
+    postpaid = False
 
     def __init__(self, name, segment, people, script, first_imsi):
         self.name, self.segment, self.script, self.factor = name, segment, script, pr.FACTOR[segment]
@@ -84,9 +98,11 @@ class Play:
             self.who[role] = "imsi-%015d" % (first_imsi + i)
         self.money = dict.fromkeys(people, START)  # what each balance has to be at the end
         self.slack = dict.fromkeys(people, 0.0)
+        self.billed = dict.fromkeys(people, 0.0)  # of a postpaid person: EUR on the own bill
         self.charges = []  # [role, rating group, EUR, slack]
         self.purse = "purse-%d" % first_imsi
         self.fault = False
+        self.times = []  # of part_of_time, to explain a difference
 
     def call(self, method, url, body, want, chf=False, key=None):
         scope = "chf-admin" if "/chf-admin/" in url else "nchf-convergedcharging"
@@ -99,9 +115,18 @@ class Play:
         """`by`: the role whose balance pays, "purse", or the user."""
         eur *= self.factor
         self.charges.append([role, group, eur, slack])
-        if by != "purse":
+        if by != "purse" and not (self.postpaid and by in (None, role)):
             self.money[by or role] -= eur
             self.slack[by or role] += slack
+        elif by != "purse":
+            self.billed[role] += eur
+            self.slack[role] += slack
+
+    def bought(self, role, eur):
+        if self.postpaid:
+            self.billed[role] += eur * self.factor
+        else:
+            self.gets(role, -eur)
 
     def gets(self, role, eur, slack=0.0):
         self.money[role] += eur * self.factor
@@ -130,6 +155,7 @@ class Play:
 
     def begin(self, role, act):
         where, text = self.call("POST", rs.SESSIONS, act[2](self.who[role], 1), "201", chf=True)
+        self.created = time.time()
         for n in range(2, act[3] + 1):
             if any("grantedUnit" not in unit for unit in json.loads(text)["multipleUnitInformation"]):
                 raise Wrong("nothing was granted: " + text)
@@ -150,7 +176,7 @@ class Play:
         self.fact(about, fact, values[0])
         began = time.time()
         session = self.begin(role, act)
-        started = time.time()
+        created = self.created  # the CHF counts from the first request on, not from an update
         time.sleep(1)
         changing = time.time()
         self.fact(about, fact, values[1])
@@ -160,9 +186,11 @@ class Play:
         where, _, _ = session
         self.call("POST", where + "/release", act[2](self.who[role], act[3]), "204", chf=True)
         ended = time.time()
-        first = ((changing + changed) - (began + started)) / ((ending + ended) - (began + started))
-        cost = eur * (first * charged[0] + (1 - first) * charged[1])
-        self.paid(role, act[1], cost, slack=eur * CLOCK)
+        low, high = first_part((began, created), (changing, changed), (ending, ended))
+        costs = [eur * (first * charged[0] + (1 - first) * charged[1]) for first in (low, high)]
+        cost = sum(costs) / 2
+        self.paid(role, act[1], cost, slack=abs(costs[1] - costs[0]) / 2 * self.factor)
+        self.times.append([began, created, changing, changed, ending, ended])
         return cost
 
     def open(self, amount, members, **more):
@@ -363,7 +391,8 @@ def site(w):
 
 
 def trip(w):
-    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 4))
+    # Long enough for the three uses on a busy computer.
+    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 15))
     w.open(20.0, ["pupil", "teacher"], until=until)
     w.limit("pupil", 3.0)
     w.event("pupil", pr.sms(10), 0.5, by="purse")
@@ -486,7 +515,7 @@ def cheapest_door(w):
     """Two products; the session takes the one that is cheaper where it is."""
     w.call("POST", pr.CHANGES, {"idempotencyKey": "second-" + w.who["user"], "supi": w.who["user"], "action": "buy",
                                 "productOfferingId": w.ids["travel door"]}, "200")
-    w.gets("user", -1.0)
+    w.bought("user", 1.0)
     time.sleep(1)
     w.use("user", vol(500), 0.5)
     w.use("user", vol(500, serving=pr.PARTNER), 1.0)
@@ -719,18 +748,19 @@ def each_offering(plays, threads):
 
 def cmd_run(args):
     plays, number, orders = plays_of(args.first_imsi, args.times), args.first_msisdn, {}
-    for play, ids in zip(plays, each_offering(plays, args.threads)):
-        play.ids, play.msisdn = ids, {}
+    for n, (play, ids) in enumerate(zip(plays, each_offering(plays, args.threads))):
+        play.ids, play.msisdn, play.postpaid = ids, {}, n // (2 * len(IDEAS)) % 2 == 1  # every second time
         for role, supi in play.who.items():
             play.msisdn[role] = str(number)
             orders[supi] = (sb.ORDERS, {
                 "idempotencyKey": "idea-" + supi, "supi": supi, "msisdn": str(number), "segment": play.segment,
-                "chargingMode": "PREPAID", "productOfferingId": ids[play.product[role]],
+                "chargingMode": "POSTPAID" if play.postpaid else "PREPAID", "productOfferingId": ids[play.product[role]],
                 "individual": {"givenName": "Idea", "familyName": role},
                 "initialBalance": {"usageType": "monetary", "unit": "EUR", "amount": START}, "sim": {"k": "0" * 32, "opc": "1" * 32}})
             number += 1
     pr.post_many(orders, "201", sb.curl_tls())
-    print("%d products, %d customers from %s on" % (len(IDEAS), len(orders), plays[0].who[next(iter(plays[0].who))]), flush=True)
+    print("%d products, %d customers, %d of them postpaid, from %s on" % (
+        len(IDEAS), len(orders), sum(len(x.who) for x in plays if x.postpaid), plays[0].who[next(iter(plays[0].who))]), flush=True)
     time.sleep(args.wait)
     rs.token()
 
@@ -744,7 +774,8 @@ def cmd_run(args):
     faults = [fault for fault in in_threads(one, plays, args.threads) if fault]
     with open(args.state, "w") as f:
         json.dump([{"name": x.name, "segment": x.segment, "who": x.who, "money": x.money, "slack": x.slack, "charges": x.charges,
-                    "purse": x.purse, "fault": x.fault} for x in plays], f)
+                    "purse": x.purse, "fault": x.fault, "times": x.times,
+                    **({"billed": x.billed} if x.postpaid else {})} for x in plays], f)
     print("\n".join(faults[:40]))
     print("%d plays, %d stopped" % (len(plays), len(faults)))
     return 1 if faults else 0
@@ -770,7 +801,8 @@ def cmd_check(args):
             got = sorted(x for x in charged[supi] if x[1] > 0)
             count += len(want)
             if len(got) != len(want) or any(a[0] != b[0] or abs(a[1] - b[1]) > pr.TOLERANCE + b[2] for a, b in zip(got, want)):
-                faults.append("%s was charged %s, expected %s" % (role, got, [w[:2] for w in want]))
+                faults.append("%s was charged %s, expected %s%s" % (role, got, [[round(x, 6) for x in w] for w in want],
+                                                                    ", times %s" % play["times"] if play.get("times") else ""))
             remaining, reserved = have.get(supi, (float("nan"), 0.0))
             if not (abs(remaining - play["money"][role]) <= 2 * pr.TOLERANCE + play["slack"][role] and abs(reserved) <= pr.TOLERANCE):
                 faults.append("%s has %.6f and %.6f held, expected %.6f" % (role, remaining, reserved, play["money"][role]))
@@ -779,11 +811,27 @@ def cmd_check(args):
         good[play["name"]] += not faults
         wrong += ["WRONG %s, %s: %s" % (play["name"], play["segment"].lower(), fault) for fault in faults]
     times = len(plays) // len(IDEAS)
+    wide = collections.Counter(x["name"] for x in plays for _, _, eur, slack in x["charges"] if slack > 0.1 * max(eur, 0.1))
+    if wide:
+        print("slow answers, so checked only within more than 10 percent: " + ", ".join("%s %d" % x for x in sorted(wide.items())))
     for n, (name, _, _) in enumerate(IDEAS, 1):
         print("%s %2d %s" % ("ok   " if good[name] == times else "WRONG", n, name))
     print("\n".join(wrong[:40]))
     print("%d products, %d customers, %d charges, %d wrong" % (
         len(IDEAS), sum(len(x["who"]) for x in plays), count, sum(good[n] != times for n, _, _ in IDEAS)))
+    return 1 if wrong else 0
+
+
+def cmd_bills(args):
+    """The bill of each postpaid person: the own use, and nothing that a purse or somebody else paid (ADR-1071)."""
+    with open(args.state) as f:
+        plays = [x for x in json.load(f) if "billed" in x and not x["fault"]]
+    want = {"acc-" + supi: (x["billed"][role], x["slack"][role], x["name"]) for x in plays for role, supi in x["who"].items()}
+    bills = pr.billing_api(args, {a: {"subscriberIdentifier": a.removeprefix("acc-")} for a in want})
+    wrong = ["WRONG bill, %s, %s: EUR %.6f, expected %.6f" % (name, a, bills[a][0], eur) for a, (eur, slack, name) in want.items()
+             if abs(bills[a][0] - eur) > 2 * pr.TOLERANCE + slack]
+    print("\n".join(wrong[:40]))
+    print("%d bills of postpaid people, EUR %.4f, %d wrong" % (len(want), sum(b[0] for b in bills.values()), len(wrong)))
     return 1 if wrong else 0
 
 
@@ -802,6 +850,10 @@ def main():
     check.set_defaults(function=cmd_check)
     for name in ("--state", "--cdrs", "--balances"):
         check.add_argument(name, required=True)
+    bills = commands.add_parser("bills")
+    bills.set_defaults(function=cmd_bills)
+    for name in ("--state", "--period-start", "--period-end"):
+        bills.add_argument(name, required=True)
     args = parser.parse_args()
     return args.function(args)
 

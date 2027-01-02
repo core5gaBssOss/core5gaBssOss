@@ -4,31 +4,38 @@
   "title": "subscriber-management",
   "description": "Customers",
   "x-group": "Charging and business",
+  "x-name": "Party and customer management",
+  "x-spec": "TMF632",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "SUBSCRIBER_MANAGEMENT_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "database_url": {
       "type": "string",
       "x-env-override": "SUBSCRIBER_MANAGEMENT_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     }
   },
   "required": [

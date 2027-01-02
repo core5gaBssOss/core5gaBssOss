@@ -4,35 +4,43 @@
   "title": "nrf",
   "description": "Repository: knows every network function",
   "x-group": "Core network",
+  "x-name": "Network Repository Function",
+  "x-spec": "TS 23.501, TS 29.510",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "access_token_authorization": {
       "type": "boolean",
       "x-env-override": "NRF_ACCESS_TOKEN_AUTHORIZATION",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "Check who asks before a token is issued: only a registered function with a matching certificate gets one"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "NRF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "heartbeat_sweep_interval_seconds": {
       "type": "integer",
       "x-env-override": "NRF_HEARTBEAT_SWEEP_INTERVAL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds between two looks for functions that no longer report"
     },
     "home_plmns": {
       "type": "array",

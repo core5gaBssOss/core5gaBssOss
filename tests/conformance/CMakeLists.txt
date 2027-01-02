@@ -213,7 +213,9 @@ gtest_discover_tests(easdf_tests PROPERTIES TIMEOUT 60)
 
 # ADR-0888: the SBI client and the other instances of its target. A program of its own, as each test
 # sets the table that a process reads once.
-add_executable(alternatives_tests test_alternatives.cpp)
+add_executable(alternatives_tests test_alternatives.cpp test_chf_balance_request.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/balance_request.cpp)
+target_include_directories(alternatives_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/chf/src)
 target_link_libraries(alternatives_tests PRIVATE sbi_core GTest::gtest GTest::gtest_main)
 target_compile_definitions(alternatives_tests PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs")
 gtest_discover_tests(alternatives_tests PROPERTIES TIMEOUT 60)

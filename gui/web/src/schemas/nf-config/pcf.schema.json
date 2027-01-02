@@ -4,30 +4,37 @@
   "title": "pcf",
   "description": "Policy",
   "x-group": "Core network",
+  "x-name": "Policy Control Function",
+  "x-spec": "TS 23.503, TS 29.512",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "PCF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "PCF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -64,22 +71,26 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "udr_base_url": {
       "type": "string",
       "x-env-override": "PCF_UDR_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDR"
     },
     "chf_base_url": {
       "type": "string",
       "x-env-override": "PCF_CHF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the CHF"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "PCF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "policy_counter_actions": {
       "type": "array",
@@ -4514,24 +4525,30 @@
           }
         }
       },
-      "x-parsed-by": "nfs/pcf/src/main.cpp"
+      "x-parsed-by": "nfs/pcf/src/main.cpp",
+      "title": "Speed steps and stops: what happens to a customer when a counter of the CHF reaches a status"
     },
     "bsf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the BSF, which knows the PCF of each phone address"
     },
     "bsf_retry_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds until a failed registration at the BSF is tried again"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "PCF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "amf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the AMF"
     },
     "udm_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the UDM"
     },
     "v2x_pc5_qos_flows": {
       "type": "array",
@@ -4571,10 +4588,12 @@
           }
         }
       },
-      "x-parsed-by": "nfs/pcf/src/v2x.cpp"
+      "x-parsed-by": "nfs/pcf/src/v2x.cpp",
+      "title": "Quality on the direct radio link between vehicles"
     },
     "pc5_link_aggregate_bit_rate_bps": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Highest speed of a vehicle on the direct radio link, in bits a second"
     },
     "ue_policy_plmn": {
       "type": "object",
@@ -4593,7 +4612,8 @@
           "pattern": "^\\d{2,3}$"
         }
       },
-      "x-parsed-by": "nfs/pcf/src/main.cpp"
+      "x-parsed-by": "nfs/pcf/src/main.cpp",
+      "title": "Network for which vehicles and drones get their radio policy"
     },
     "default_session_ambr": {
       "type": "object",
@@ -7397,7 +7417,8 @@
         }
       },
       "x-unique": "dnn",
-      "x-parsed-by": "nfs/pcf/src/dnn_policy.cpp"
+      "x-parsed-by": "nfs/pcf/src/dnn_policy.cpp",
+      "title": "Policy for each data network: the rules that a new session gets"
     },
     "traffic_influence_resync_seconds": {
       "type": "integer",
@@ -8167,7 +8188,8 @@
         }
       },
       "x-unique": "medType",
-      "x-parsed-by": "nfs/pcf/src/media_policy.cpp"
+      "x-parsed-by": "nfs/pcf/src/media_policy.cpp",
+      "title": "Quality of calls: what voice and video get"
     },
     "qos_reference_policies": {
       "type": "array",
@@ -8236,7 +8258,8 @@
             }
           }
         }
-      }
+      },
+      "title": "Quality by name: what an application gets when it asks for a quality such as v2x-high"
     },
     "background_data": {
       "type": "object",
@@ -8299,7 +8322,8 @@
           "x-parsed-by": "nfs/pcf/src/background_data.cpp"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Background data: the time windows that are offered, and how often bookings are looked at"
     },
     "charging_facts": {
       "type": "object",
@@ -8320,7 +8344,8 @@
         "max_queued": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Facts for prices: what this function tells the CHF, so that a price can depend on it"
     },
     "access_policies": {
       "type": "object",

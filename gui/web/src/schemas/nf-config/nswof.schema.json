@@ -4,23 +4,28 @@
   "title": "nswof",
   "description": "Wi-Fi offload",
   "x-group": "Wi-Fi and fixed access",
+  "x-name": "Non-Seamless WLAN Offload Function",
+  "x-spec": "TS 33.501, TS 29.509",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "NSWOF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "NSWOF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "NSWOF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "ausf_base_url": {
       "type": "string",

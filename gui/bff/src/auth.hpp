@@ -7,8 +7,6 @@
 // mfa_required. Behind an interface so a second IdP protocol (e.g. SAML via a broker) can be added
 // without touching the handlers.
 
-#include "iam.hpp"
-
 #include "sbi_core/http2_client.hpp"
 
 #include <nlohmann/json.hpp>
@@ -19,16 +17,18 @@
 #include <string>
 #include <vector>
 
+#include "iam.hpp"
+
 namespace oam_gui_bff {
 
 struct LoginOutcome {
     bool ok = false;
-    std::string reason;          // for the audit trail when !ok; never shown verbatim to the user
+    std::string reason; // for the audit trail when !ok; never shown verbatim to the user
     std::optional<UserRecord> user;
-    std::string idp_session_id;  // `sid`
+    std::string idp_session_id; // `sid`
     std::string acr;
     std::vector<std::string> amr;
-    std::string subject;         // for auditing a denied login of an unknown subject
+    std::string subject; // for auditing a denied login of an unknown subject
 };
 
 class Authenticator {
@@ -37,7 +37,8 @@ public:
     // Starts a login: stores state/nonce/PKCE bound to `browser_binding`, returns the IdP URL.
     virtual std::string begin(const std::string& browser_binding,
                               const std::string& terminal_cn) = 0;
-    virtual LoginOutcome complete(const std::string& code, const std::string& state,
+    virtual LoginOutcome complete(const std::string& code,
+                                  const std::string& state,
                                   const std::string& browser_binding) = 0;
     // Where the browser goes after local logout (IdP end-session), or "" if none.
     virtual std::string logout_url() const = 0;
@@ -50,7 +51,7 @@ struct OidcConfig {
     std::string jwks_uri;
     std::string end_session_endpoint; // optional
     std::string client_id;
-    std::string client_secret;        // read from a file named in config, never inline
+    std::string client_secret; // read from a file named in config, never inline
     std::string redirect_uri;
     std::string post_logout_redirect_uri;
     std::string scope = "openid";
@@ -65,7 +66,8 @@ public:
     // `idp_tls`: the BFF's client identity + the CA that signs the IdP's server certificate.
     OidcAuthenticator(OidcConfig config, IamStore& iam, sbi_core::http2::TlsConfig idp_tls);
     std::string begin(const std::string& browser_binding, const std::string& terminal_cn) override;
-    LoginOutcome complete(const std::string& code, const std::string& state,
+    LoginOutcome complete(const std::string& code,
+                          const std::string& state,
                           const std::string& browser_binding) override;
     std::string logout_url() const override;
 

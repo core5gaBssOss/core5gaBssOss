@@ -23,6 +23,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -259,6 +260,7 @@ protected:
     };
     std::mutex up_mu_;
     std::vector<Seen> seen_;
+    std::atomic<int> prices_made_{0};
 
     void SetUp() override {
         log_ = std::make_shared<std::ostringstream>();
@@ -294,6 +296,53 @@ protected:
                 j["id"] = "po-1";
                 return Response::json(201, j.dump());
             });
+        us.add_route("POST",
+                     std::string(kTmf620Root) + "/productOfferingPrice",
+                     [this, rec](const Request& r) {
+                         rec(r);
+                         auto j = json::parse(r.body);
+                         if (j.at("name").get<std::string>().ends_with("refused"))
+                             return Response::json(400, R"({"code":"400","reason":"no"})");
+                         j["id"] = "pp-" + std::to_string(++prices_made_);
+                         return Response::json(201, j.dump());
+                     });
+        us.add_route("DELETE",
+                     std::string(kTmf620Root) + "/productOfferingPrice/{id}",
+                     [rec](const Request& r) {
+                         rec(r);
+                         Response gone;
+                         gone.status = 204;
+                         return gone;
+                     });
+        us.add_route(
+            "PATCH", std::string(kTmf620Root) + "/productOffering/{id}", [rec](const Request& r) {
+                rec(r);
+                return Response::json(200, r.body);
+            });
+        // The CHF's own routes ask for a token (ADR-0499).
+        us.add_route("POST", "/oauth2/token", [](const Request&) {
+            return Response::json(
+                200, R"({"access_token":"for-the-chf","token_type":"Bearer","expires_in":300})");
+        });
+        const auto with_token = [rec](const Request& r, int status, const std::string& body) {
+            const auto token = r.headers.find("authorization");
+            if (token == r.headers.end() || token->second != "Bearer for-the-chf")
+                return Response::json(401, "{}");
+            rec(r);
+            return Response::json(status, body);
+        };
+        us.add_route("PUT", "/chf-admin/v1/facts/{subject}/{fact}", [with_token](const Request& r) {
+            return with_token(r, 204, "");
+        });
+        us.add_route("GET", "/chf-admin/v1/facts/{subject}", [with_token](const Request& r) {
+            return with_token(r, 200, R"({"load":5})");
+        });
+        for (const auto* path : {"/purse", "/purse/{purse}/close", "/purse/{purse}/members"}) {
+            us.add_route("POST", std::string(kProvisioningRoot) + path, [rec](const Request& r) {
+                rec(r);
+                return Response::json(200, json{{"purse", "trip"}}.dump());
+            });
+        }
         us.add_route(
             "POST", std::string(kProvisioningRoot) + "/customerOrder", [rec](const Request& r) {
                 rec(r);
@@ -401,11 +450,15 @@ protected:
             NF_CONFIG_SCHEMA_DIR,
             std::set<std::string>{central ? "*" : "product-catalog"},
             central ? central_.get() : nullptr);
-        deps_ = std::make_unique<Deps>(Deps{*services_,
-                                            *iam_,
-                                            *auth_,
-                                            *configs_,
-                                            Config{upstream, upstream, static_dir_.string()}});
+        chf_token_ = std::make_unique<sbi_core::OAuth2Client>(
+            *services_, upstream + "/oauth2/token", "console", "chf-admin", "CHF");
+        deps_ = std::make_unique<Deps>(
+            Deps{*services_,
+                 *iam_,
+                 *auth_,
+                 *configs_,
+                 Config{upstream, upstream, upstream, db.bff_url(), static_dir_.string()},
+                 chf_token_.get()});
         bff_ = std::make_unique<RunningServer>(kBffPort, tls("bff", "operator"));
         register_routes(bff_->server(), *deps_, load_static_files(static_dir_.string()));
         bff_->start();
@@ -490,6 +543,7 @@ protected:
     std::unique_ptr<CentralSettings> central_;
     std::unique_ptr<NfConfigManager> configs_;
     std::unique_ptr<Client> services_;
+    std::unique_ptr<sbi_core::OAuth2Client> chf_token_;
     std::unique_ptr<Deps> deps_;
 };
 
@@ -853,7 +907,137 @@ TEST_F(BffSecurity, SimKeysNeverAppearInAnyResponseLogAuditRowOrStoredPayload) {
     EXPECT_NE(everything.find("[secret: not retained]"), std::string::npos);
 }
 
+// ADR-1043: purses hold customers' money.
+TEST_F(BffSecurity, OnlyTheBackOfficeHandlesPurses) {
+    const auto shop = session_for("sub-super", "terminal-shop-a");
+    const auto office = session_for("sub-bo", "terminal-shop-a");
+    const std::string purse =
+        R"({"purse":"trip","owner":"imsi-999700000000001","amount":20,"members":["imsi-999700000000002"]})";
+    const auto before = seen().size();
+    EXPECT_EQ(call("POST", "/api/provisioning/purse", purse, as(shop, true))->status, 403);
+    EXPECT_EQ(call("GET", "/api/provisioning/purse/trip", "", as(shop))->status, 403);
+    EXPECT_EQ(call("POST", "/api/provisioning/purse/trip/close", "{}", as(shop, true))->status,
+              403);
+    EXPECT_EQ(call("POST", "/api/provisioning/purse", purse, as(office))->status, 403)
+        << "without the CSRF token";
+    EXPECT_EQ(
+        call("POST", "/api/provisioning/purse", R"({"purse":"a/b"})", as(office, true))->status,
+        400);
+    EXPECT_EQ(seen().size(), before) << "a refused call reached the service";
+    EXPECT_EQ(call("POST", "/api/provisioning/purse", purse, as(office, true))->status, 200);
+    EXPECT_EQ(call("POST",
+                   "/api/provisioning/purse/trip/members",
+                   R"({"add":["imsi-999700000000003"]})",
+                   as(office, true))
+                  ->status,
+              200);
+    EXPECT_EQ(call("POST", "/api/provisioning/purse/trip/close", "{}", as(office, true))->status,
+              200);
+    ASSERT_EQ(seen().size(), before + 3);
+    EXPECT_EQ(seen()[before].body, json::parse(purse).dump());
+    EXPECT_EQ(seen()[before + 1].path, "/provisioning/v1/purse/trip/members");
+    EXPECT_EQ(count_audit("user_id = 'u-bo' AND resource_ref = 'purse/trip/close'"), 2u);
+}
+
+// ADR-1043: a fact changes what somebody pays.
+TEST_F(BffSecurity, OnlyTheBackOfficeSetsWhatAPriceDependsOn) {
+    const auto shop = session_for("sub-super", "terminal-shop-a");
+    const auto office = session_for("sub-bo", "terminal-shop-a");
+    const std::string fact = "/api/charging/facts/imsi-999700000000001/rain-check";
+    auto h = as(office, true);
+    h.emplace("x-oam-reason", "storm");
+    const auto before = seen().size();
+    EXPECT_EQ(call("GET", "/api/charging/facts/network", "", as(shop))->status, 403);
+    EXPECT_EQ(call("GET", "/api/charging/charges/abc", "", as(shop))->status, 403);
+    EXPECT_EQ(call("POST", fact, R"({"value":true})", as(shop, true))->status, 403);
+    EXPECT_EQ(call("POST", fact, R"({"value":true})", as(office, true))->status, 400)
+        << "without a reason";
+    EXPECT_EQ(call("POST", fact, R"({"until":"2030-01-01T00:00:00Z"})", h)->status, 400);
+    EXPECT_EQ(seen().size(), before) << "a refused call reached the service";
+    EXPECT_EQ(call("POST", fact, R"({"value":true})", h)->status, 200);
+    auto calls = seen();
+    ASSERT_EQ(calls.size(), before + 1);
+    EXPECT_EQ(calls.back().method, "PUT");
+    EXPECT_EQ(calls.back().path, "/chf-admin/v1/facts/imsi-999700000000001/rain-check");
+    EXPECT_EQ(calls.back().body, R"({"value":true})");
+    EXPECT_EQ(call("GET", "/api/charging/facts/network", "", as(office))->body, R"({"load":5})");
+    EXPECT_EQ(count_audit("user_id = 'u-bo' AND outcome = 'ALLOWED' AND reason = 'storm'"), 1U);
+}
+
 // ================================== maker-checker ===============================================
+
+// ADR-1043: a product with its prices and rules is one request, and one other person decides.
+TEST_F(BffSecurity, AWholeProductIsProposedOnceAndMadeAfterApproval) {
+    const auto maker = session_for("sub-both", "terminal-shop-a");
+    const auto checker = session_for("sub-appr", "terminal-shop-a");
+    const auto office = session_for("sub-bo", "terminal-shop-a"); // may not propose
+    const auto with_reason = [this](const auto& who) {
+        auto h = as(who, true);
+        h.emplace("x-oam-reason", "spring offer");
+        return h;
+    };
+    const auto product = [](const std::string& second) {
+        return json{
+            {"name", "Drone day"},
+            {"prices",
+             {{{"name", "flight"},
+               {"services", {82}},
+               {"amount", 1},
+               {"unit", "UNIT"},
+               {"price", 5},
+               {"chargedIf", {{"fact", "arrived"}, {"test", "is"}, {"value", true}}}},
+              {{"name", second}, {"services", {10}}, {"amount", 1}, {"unit", "GB"}, {"price", 2}}}}}
+            .dump();
+    };
+    const auto propose = [&](const std::string& path, const std::string& body) {
+        const auto r = call("POST", path, body, with_reason(maker));
+        EXPECT_EQ(r->status, 202) << r->body;
+        return json::parse(r->body).value("approvalRequestId", "");
+    };
+    const auto approve = [&](const std::string& id) {
+        return call("POST",
+                    "/api/approvals/" + id + "/decision",
+                    R"({"decision":"approve","reason":"checked"})",
+                    as(checker, true));
+    };
+    EXPECT_EQ(call("POST", "/api/products", product("data"), with_reason(office))->status, 403);
+    EXPECT_EQ(call("POST", "/api/products", product("data"), as(maker, true))->status, 400)
+        << "without a reason";
+    auto wrong = json::parse(product("data"));
+    wrong["prices"][0]["unit"] = "TB";
+    EXPECT_EQ(call("POST", "/api/products", wrong.dump(), with_reason(maker))->status, 400);
+    const auto id = propose("/api/products", product("data"));
+    EXPECT_TRUE(seen().empty()) << "nothing reaches the catalogue before the approval";
+
+    ASSERT_EQ(approve(id)->status, 200);
+    auto calls = seen();
+    ASSERT_EQ(calls.size(), 3U) << "two prices, then the offering that names them";
+    EXPECT_EQ(json::parse(calls[0].body).at("prodSpecCharValueUse")[1].at("name"), "chargedIf");
+    EXPECT_EQ(json::parse(calls[2].body).at("productOfferingPrice"),
+              json::parse(R"([{"id": "pp-1"}, {"id": "pp-2"}])"));
+
+    // The catalogue refuses the second price: the first one goes away again.
+    const auto half = approve(propose("/api/products", product("refused")));
+    calls = seen();
+    ASSERT_EQ(calls.size(), 6U) << half->body;
+    EXPECT_EQ(calls[5].method, "DELETE");
+    EXPECT_TRUE(calls[5].path.ends_with("/productOfferingPrice/pp-3"));
+
+    // Out of sale, in the same way.
+    EXPECT_EQ(call("POST",
+                   "/api/products/po-1/sale",
+                   R"({"sellable":false,"name":"x"})",
+                   with_reason(maker))
+                  ->status,
+              400);
+    const auto out_of_sale = propose("/api/products/po-1/sale", R"({"sellable":false})");
+    EXPECT_EQ(seen().size(), 6U);
+    ASSERT_EQ(approve(out_of_sale)->status, 200);
+    calls = seen();
+    ASSERT_EQ(calls.size(), 7U);
+    EXPECT_EQ(calls[6].method, "PATCH");
+    EXPECT_EQ(calls[6].body, R"({"isSellable":false})");
+}
 
 TEST_F(BffSecurity, AMakerCannotApproveTheirOwnRequestAndACheckerExecutesIt) {
     const auto both = session_for("sub-both", "terminal-shop-a");
@@ -1164,6 +1348,78 @@ TEST_F(Console, ADatabaseMovesAndItsPasswordIsNeverShown) {
     for (const auto& row : audit_rows())
         everything += row.dump();
     EXPECT_EQ(everything.find("s3cr3t"), std::string::npos);
+}
+
+// ADR-1068: the structure and the figures of a database, and nothing of what is in it.
+TEST_F(Console, ShowsADatabaseAsItsAdministratorSeesItButNoRowOfIt) {
+    begin("smsc", "s-1", {{"database_url", db.bff_url()}});
+    const std::string path = "/api/nodes/smsc/databases/database_url";
+    const auto view = get(path, eng_);
+    EXPECT_EQ(view.at("kind"), "PostgreSQL");
+    EXPECT_TRUE(view.at("server").at("leads").get<bool>());
+    EXPECT_GT(view.at("server").at("bytes").get<std::int64_t>(), 0);
+    EXPECT_GT(view.at("sessions").size(), 0U);
+    const auto named = [](const json& list, const std::string& name) {
+        const auto it =
+            std::ranges::find_if(list, [&](const json& x) { return x.at("name") == name; });
+        return it == list.end() ? json(nullptr) : *it;
+    };
+    EXPECT_EQ(named(view.at("settings"), "max_connections").at("takesEffect"), "restart");
+    EXPECT_TRUE(named(view.at("settings"), "primary_conninfo").is_null());
+    const auto users = named(view.at("tables"), "operator_user");
+    EXPECT_EQ(users.at("schema"), "iam");
+    EXPECT_EQ(users.at("rights"), json::array({"SELECT", "UPDATE"}));
+    EXPECT_GT(named(view.at("tables"), "audit_event").at("partitions").get<int>(), 0);
+
+    const auto table = get(path + "/tables/iam.operator_user", eng_);
+    EXPECT_TRUE(named(table.at("columns"), "id").at("key").get<bool>());
+    EXPECT_EQ(named(table.at("columns"), "username").at("type"), "text");
+    EXPECT_GT(table.at("indexes").size(), 0U);
+    EXPECT_GT(table.at("rules").size(), 0U);
+    EXPECT_EQ((view.dump() + table.dump()).find("maker.and.checker"), std::string::npos);
+
+    get(path + "/tables/iam.nothing", eng_, 404);
+    get(path + "/tables/pg_catalog.pg_authid", eng_, 404);
+    get("/api/nodes/smsc/databases/port", eng_, 404);
+    get(path, li_, 403);
+    // Another server, where the console has no login.
+    const auto other = get("/api/nodes/product-catalog/databases/database_url", eng_, 502);
+    EXPECT_NE(other.dump().find("a server of its own"), std::string::npos);
+    EXPECT_EQ(other.dump().find("s3cr3t"), std::string::npos);
+}
+
+TEST_F(Console, ShowsHowHardADatabaseWorksAndWhatWouldMakeItBetter) {
+    begin("smsc", "s-1", {{"database_url", db.bff_url()}});
+    const std::string path = "/api/nodes/smsc/databases/database_url";
+    const auto first = get(path + "/pulse", eng_);
+    const auto second = get(path + "/pulse", eng_);
+    for (const auto& [name, count] : first.at("counters").items())
+        EXPECT_GE(second.at("counters").at(name).get<double>(), count.get<double>()) << name;
+    EXPECT_GE(second.at("at").get<std::int64_t>(), first.at("at").get<std::int64_t>());
+    EXPECT_GT(second.at("now").at("connections").get<int>(), 0);
+
+    const auto load = get(path + "/load", eng_);
+    EXPECT_TRUE(load.at("server").at("leads").get<bool>());
+    const auto& tables = load.at("tables");
+    EXPECT_TRUE(std::ranges::any_of(
+                    tables, [](const json& t) { return t.at("name") == "iam.audit_event"; }) ||
+                tables.size() > 5);
+    for (const auto* list : {"unused", "double", "broken", "missing"})
+        EXPECT_TRUE(load.at("indexes").at(list).is_array()) << list;
+    EXPECT_TRUE(load.at("statements").at("list").is_array());
+    for (const auto& i : load.at("improvements"))
+        EXPECT_FALSE(i.at("how").get<std::string>().empty());
+    get(path + "/load", li_, 403);
+
+    const auto all = get("/api/databases", eng_).at("databases");
+    EXPECT_TRUE(std::ranges::any_of(
+        all, [](const json& d) { return std::ranges::count(d.at("usedBy"), json("smsc")) == 1; }));
+    EXPECT_TRUE(std::ranges::none_of(all, [](const json& d) {
+        return std::ranges::any_of(
+            d.at("usedBy"), [](const json& n) { return n.get<std::string>().starts_with("li-"); });
+    }));
+    EXPECT_EQ(all.dump().find("s3cr3t"), std::string::npos);
+    get("/api/databases", session_for("sub-agent-a", "terminal-shop-a"), 403);
 }
 
 TEST_F(Console, ShowsWhatRunsAndLawfulInterceptionOnlyToItsOwnEngineers) {

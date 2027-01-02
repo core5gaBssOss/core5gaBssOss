@@ -49,6 +49,7 @@ add_executable(integration_tests
     test_http2_route_precedence.cpp
     test_tmf640_events.cpp
     test_http2_authorizer.cpp
+    test_http2_client_ended_connection.cpp
     test_eir_authorization.cpp
     test_eir_shutdown.cpp
     test_gmlc_authorization.cpp
@@ -166,7 +167,7 @@ add_executable(integration_tests
     test_cdr_billing_chain.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/billing_items.cpp
     test_udm_map_server.cpp
-    test_nef_af_traffic_influence.cpp
+    test_nef_af_traffic_influence.cpp test_nef_location.cpp
     test_influence_over_scp.cpp
     test_cdr_retention.cpp
     # ADR-0283: the retention test drives CHF's REAL CdrWriter against a real Doris, so its
@@ -179,6 +180,7 @@ add_executable(integration_tests
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/proportional_debit.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/rating_evidence.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_scope.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_information.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/charging_condition.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/unit_pooling.cpp
     ${CMAKE_SOURCE_DIR}/nfs/chf/src/protocol_attributes.cpp

@@ -4,38 +4,46 @@
   "title": "adrf",
   "description": "Data and model store",
   "x-group": "Analytics and data",
+  "x-name": "Analytics Data Repository Function",
+  "x-spec": "TS 23.288, TS 29.575",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "ADRF_DATA_STORE_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port at which other functions reach this one"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "ADRF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "ADRF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "ADRF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "ADRF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "ADRF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -72,28 +80,33 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "ADRF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "nrf_heartbeat_seconds": {
       "type": "integer",
       "x-env-override": "ADRF_NRF_HEARTBEAT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds between two signs of life to the NRF"
     },
     "dccf_base_url": {
       "type": "string",
       "x-env-override": "ADRF_DCCF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the DCCF, which collects data once for all"
     },
     "nwdaf_base_url": {
       "type": "string",
       "x-env-override": "ADRF_NWDAF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NWDAF"
     },
     "data_store": {
       "type": "object",
@@ -118,13 +131,15 @@
         "max_rows": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Data store: the server that keeps the collected data"
     },
     "ml_model_store_database_url": {
       "type": "string",
       "x-env-override": "ADRF_ML_MODEL_STORE_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database with the models"
     },
     "storage_policy": {
       "type": "object",
@@ -145,7 +160,8 @@
         "reaper_interval_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "How long stored data is kept: normally, and at most"
     },
     "retrieval": {
       "type": "object",
@@ -157,22 +173,26 @@
         "sweep_interval_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Fetching of stored data: how long an answer waits"
     },
     "ml_model_access_policy": {
       "type": "string",
       "x-env-override": "ADRF_ML_MODEL_ACCESS_POLICY",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Who may fetch a model: \"enforced\" checks each request, \"not-enforced\" lets all in"
     },
     "ml_model_download_max_bytes": {
       "type": "integer",
       "x-env-override": "ADRF_ML_MODEL_DOWNLOAD_MAX_BYTES",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Largest model that is stored, in bytes"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "ADRF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

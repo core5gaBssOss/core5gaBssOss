@@ -4,29 +4,37 @@
   "title": "mcp-server",
   "description": "Assistant access",
   "x-group": "Management",
+  "x-name": "Model Context Protocol server",
+  "x-spec": "MCP",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "_comment": {
-      "type": "string"
+      "type": "string",
+      "title": "Note for the reader of the file; no program uses it"
     },
     "pii_audit_database_url": {
       "type": "string",
       "x-env-override": "MCP_PII_AUDIT_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database that records who saw personal data"
     },
     "balance_management_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the balance management"
     },
     "chf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the CHF"
     },
     "product_catalog_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the product catalog"
     },
     "nrf_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "agents": {
       "type": "object",
@@ -80,39 +88,46 @@
             }
           }
         }
-      }
+      },
+      "title": "AI agents: each agent with the tools that it may use"
     },
     "rating_database_url": {
       "type": "string",
       "x-env-override": "MCP_RATING_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database with products, ratings and bills"
     },
     "cdr_host": {
       "type": "string",
       "x-env-override": "MCP_CDR_HOST",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the server with the charging records"
     },
     "cdr_port": {
       "type": "integer",
       "x-env-override": "MCP_CDR_PORT",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Port of the server with the charging records"
     },
     "cdr_user": {
       "type": "string",
       "x-env-override": "MCP_CDR_USER",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Login for the charging records"
     },
     "cdr_password": {
       "type": "string",
       "x-env-override": "MCP_CDR_PASSWORD",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Password for the charging records"
     },
     "cdr_database": {
       "type": "string",
       "x-env-override": "MCP_CDR_DATABASE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of the Doris database with the charging records"
     }
   },
   "required": [

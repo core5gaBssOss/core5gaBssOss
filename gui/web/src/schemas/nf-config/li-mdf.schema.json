@@ -4,39 +4,47 @@
   "title": "li-mdf",
   "description": "Mediation and delivery 2",
   "x-group": "Lawful interception",
+  "x-name": "Mediation and Delivery Function 2",
+  "x-spec": "TS 33.127, TS 33.128",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "x1_port": {
       "type": "integer",
       "x-env-override": "LI_MDF_X1_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for orders of the administration function"
     },
     "x2x3_port": {
       "type": "integer",
       "x-env-override": "LI_MDF_X2X3_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for records of the interception points"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "LI_MDF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "LI_MDF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "LI_MDF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "ne_identifier": {
       "type": "string",
       "x-env-override": "LI_MDF_NE_IDENTIFIER",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this function towards the administration function"
     },
     "network_identifier": {
       "type": "object",
@@ -48,16 +56,20 @@
         "network_element_identifier": {
           "type": "string"
         }
-      }
+      },
+      "title": "Name of the operator and of this function in the records"
     },
     "delivery_country_code": {
-      "type": "string"
+      "type": "string",
+      "title": "Country of the authority that receives the data (two letters)"
     },
     "authorization_country_code": {
-      "type": "string"
+      "type": "string",
+      "title": "Country of the authority that issued the warrants (two letters)"
     },
     "interception_point_id": {
-      "type": "string"
+      "type": "string",
+      "title": "Name of this delivery function in the records"
     },
     "x2x3": {
       "type": "object",
@@ -69,7 +81,8 @@
         "max_pdu_bytes": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Incoming records: the address, and the largest one that is accepted"
     },
     "hi2": {
       "type": "object",
@@ -90,7 +103,8 @@
         "sni": {
           "type": "string"
         }
-      }
+      },
+      "title": "Delivery of events to the authority: when a lost connection is tried again and how it is kept alive"
     },
     "x1_keepalive": {
       "type": "object",
@@ -108,7 +122,8 @@
         "allow_deactivate_all": {
           "type": "boolean"
         }
-      }
+      },
+      "title": "Checks between the administration function and this one: when silence counts as a loss"
     }
   },
   "required": [

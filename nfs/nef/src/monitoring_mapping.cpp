@@ -130,4 +130,23 @@ AfMonitoringPlan af_session_reports(const nlohmann::json& smf_notification,
     return plan;
 }
 
+AfMonitoringPlan af_location_reports(const nlohmann::json& amf_notification,
+                                     const sbi_gen::MonitoringEventSubscription& sub) {
+    auto reports = nlohmann::json::array();
+    AfMonitoringPlan other;
+    for (const auto& report : amf_notification.at("reportList")) {
+        const auto type = report.at("type").get<std::string>();
+        if (type != "LOCATION_REPORT" || !report.contains("location")) {
+            other.not_mapped.push_back(type);
+            continue;
+        }
+        reports.push_back({{"eventType", "LOCATION_REPORTING"},
+                           {"timeStamp", report.at("timeStamp")},
+                           {"report", {{"location", report.at("location")}}}});
+    }
+    auto plan = af_monitoring_reports(reports, sub);
+    plan.not_mapped.insert(plan.not_mapped.end(), other.not_mapped.begin(), other.not_mapped.end());
+    return plan;
+}
+
 } // namespace nef

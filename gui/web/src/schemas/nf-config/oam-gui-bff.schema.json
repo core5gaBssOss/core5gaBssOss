@@ -4,91 +4,117 @@
   "title": "oam-gui-bff",
   "description": "This console",
   "x-group": "Management",
+  "x-name": "Operator console",
+  "x-spec": "",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "bind_address": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address on which the browsers reach the console"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "product_catalog_base_url": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_PRODUCT_CATALOG_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the product catalog"
     },
     "provisioning_base_url": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_PROVISIONING_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the provisioning"
+    },
+    "chf_base_url": {
+      "type": "string",
+      "title": "Address of the CHF"
+    },
+    "nrf_base_url": {
+      "type": "string",
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "static_dir": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_STATIC_DIR",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Folder with the files of this console"
     },
     "server_cert_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_SERVER_CERT_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the certificate that the browsers see"
     },
     "server_key_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_SERVER_KEY_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the key of that certificate"
     },
     "operator_ca_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_OPERATOR_CA_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the authority whose certificates operators' computers need"
     },
     "client_cert_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_CLIENT_CERT_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the certificate that the console shows to the functions"
     },
     "client_key_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_CLIENT_KEY_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the key of that certificate"
     },
     "service_ca_path": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_SERVICE_CA_PATH",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "File with the authority of the functions' certificates"
     },
     "iam_database_url": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_IAM_DATABASE_URL",
       "x-cpp-type": "std::string",
       "x-sensitivity": "credential",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "Address of the database with operators, rights and the audit trail"
     },
     "iam_db_pool_size": {
       "type": "integer",
       "x-env-override": "OAM_GUI_BFF_IAM_DB_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to that database that are kept open"
     },
     "audit_chain_key": {
       "type": "string",
       "x-env-override": "OAM_GUI_BFF_AUDIT_CHAIN_KEY",
       "x-cpp-type": "std::string",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "Name of this console's chain in the audit trail; each console that runs at the same time needs its own"
     },
     "oidc": {
       "type": "object",
@@ -141,7 +167,8 @@
         }
       },
       "x-cpp-type": "nlohmann::json",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "Sign-in of operators: the identity provider, and what counts as a second factor"
     },
     "nf_config": {
       "type": "object",
@@ -161,7 +188,8 @@
         }
       },
       "x-cpp-type": "nlohmann::json",
-      "x-locked": "decides who may use this console: changed in its own configuration only"
+      "x-locked": "decides who may use this console: changed in its own configuration only",
+      "title": "Settings of other functions: which of them the console may change"
     }
   },
   "required": [
@@ -173,6 +201,7 @@
     "iam_db_pool_size",
     "metrics_bind_address",
     "nf_config",
+    "nrf_base_url",
     "oidc",
     "operator_ca_path",
     "port",

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "cap_core/cap_types.hpp"
+#include "tcap_core/ber.hpp"
 
 // CAP (TS 29.078) circuit-switched call-control operation arguments -- the real, minimal subset
 // needed for the InitialDP -> RequestReportBCSMEvent -> ApplyCharging -> EventReportBCSM ->
@@ -18,7 +19,8 @@
 // tag; every field NOT modeled is a real, disclosed gap, not an invented omission):
 //   InitialDPArg:            serviceKey, calledPartyNumber, callingPartyNumber, eventTypeBCSM,
 //                             iMSI, cause. ~24 other real OPTIONAL fields (locationInformation,
-//                             iPSSPCapabilities, redirectingPartyID, ...) not yet modeled.
+//                             iPSSPCapabilities, redirectingPartyID, ...) not yet modeled; the
+//                             decoder keeps all of them undecoded in `parameters` (ADR-1042).
 //   ApplyChargingArg:        aChBillingChargingCharacteristics (timeDurationCharging variant:
 //                             maxCallPeriodDuration, releaseIfdurationExceeded only),
 //                             partyToCharge.
@@ -64,6 +66,8 @@ struct InitialDpArg {
     std::int32_t event_type_bcsm = 0;                              // [28] EventTypeBCSM
     std::optional<std::vector<std::uint8_t>> imsi;                 // [50] IMSI (TBCD, OPTIONAL)
     std::optional<std::vector<std::uint8_t>> cause;                // [17] Cause (opaque, OPTIONAL)
+    // ADR-1042: every parameter as it was received, those above included. Only set by the decoder.
+    std::vector<tcap_core::Tlv> parameters;
 };
 
 std::vector<std::uint8_t> encode_initial_dp_arg(const InitialDpArg& arg);

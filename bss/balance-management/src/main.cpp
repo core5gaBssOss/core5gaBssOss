@@ -378,6 +378,23 @@ int main() {
                          return sbi_core::http2::Response::json(200, json(*record).dump());
                      }));
 
+    // ADR-1071: for the bill of a postpaid customer. Not a TMF654 operation, so outside its root.
+    server.add_route("POST",
+                     "/internal-balance/v1/payers",
+                     guarded([&store](const sbi_core::http2::Request& req) {
+                         const auto body = json::parse(req.body, nullptr, false);
+                         if (!body.is_array() || body.size() > 1000 ||
+                             !std::all_of(body.begin(), body.end(), [](const json& one) {
+                                 return one.is_string();
+                             })) {
+                             return tmf_core::error_response(
+                                 400, "a list of at most 1000 charging sessions is expected");
+                         }
+                         return sbi_core::http2::Response::json(
+                             200,
+                             json(store.payers_of(body.get<std::vector<std::string>>())).dump());
+                     }));
+
     server.start();
     spdlog::info("balance-management: listening on https://0.0.0.0:{} (TLS 1.3 + mTLS)", port);
     spdlog::info("balance-management: Prometheus metrics at http://{}/metrics",

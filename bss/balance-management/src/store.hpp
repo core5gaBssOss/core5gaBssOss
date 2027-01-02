@@ -115,6 +115,10 @@ public:
             bool up_to = false);
     std::optional<bss_sid::ReserveBalance> get_reserve(const std::string& id);
 
+    // ADR-1071: which balance of money held something for each of these charging sessions. A
+    // session that is not in the answer was not paid from a balance.
+    std::map<std::string, std::string> payers_of(const std::vector<std::string>& sessions);
+
     // ADR-0450: real observability for ADR-0449's pool hardening.
     std::size_t pool_in_use() const { return pool_.in_use(); }
     std::uint64_t pool_exhaustion_count() const { return pool_.exhaustion_count(); }

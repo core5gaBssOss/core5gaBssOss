@@ -7858,9 +7858,10 @@ int main() {
                 const auto body = json::parse(req.body);
                 const auto wanted = subscription->get<sbi_gen::MonitoringEventSubscription>();
                 // ADR-0901: PDU session events come from the SMF itself (N29).
-                plan = body.is_object() && body.contains("eventNotifs")
-                           ? nef::af_session_reports(body, wanted)
-                           : nef::af_monitoring_reports(body, wanted);
+                // ADR-1064: where a phone is comes from the AMF itself.
+                plan = !body.is_object()              ? nef::af_monitoring_reports(body, wanted)
+                       : body.contains("eventNotifs") ? nef::af_session_reports(body, wanted)
+                                                      : nef::af_location_reports(body, wanted);
             } catch (const json::exception& e) {
                 return sbi_core::http2::problem_response(
                     400, "Malformed JSON", e.what(), "INVALID_MSG_FORMAT");
@@ -8213,6 +8214,7 @@ int main() {
          &udr_client,
          &monitor_slice,
          &monitor_area,
+         &end_monitoring,
          nsacf_base_url,
          amf_base_urls,
          udm_base_url,
@@ -8271,6 +8273,17 @@ int main() {
                 if (sessions && body->dnn.has_value()) {
                     config.pduSessionStatusCfg.emplace().dnn = *body->dnn;
                 }
+                const bool place = *ee_event == sbi_gen::EventType_Nudm_EE::LOCATION_REPORTING;
+                if (place) { // ADR-1064
+                    const bool once = body->maximumNumberOfReports == 1;
+                    auto& how = config.locationReportingConfiguration.emplace();
+                    how.currentLocation =
+                        !body->locationType.has_value() ||
+                        body->locationType->value !=
+                            sbi_gen::LocationType_MonitoringEvent::LAST_KNOWN_LOCATION;
+                    how.oneTime = once;
+                    config.immediateFlag = once || body->immediateRep.value_or(false);
+                }
                 sbi_gen::EeSubscription_Nudm_EE ee{};
                 // UDM reports to NEF, which then notifies the AF -- the same reason ADR-0315 points
                 // PCF at NEF rather than at the AF.
@@ -8319,8 +8332,18 @@ int main() {
                         }
                     } catch (const json::exception&) {
                     }
-                    if (const auto loc = udm_resp->headers.find("location");
-                        loc != udm_resp->headers.end()) {
+                    const auto loc = udm_resp->headers.find("location");
+                    // ADR-1064, TS 29.122 5.3.3.2.3.4: the only report is the answer.
+                    if (place && body->maximumNumberOfReports == 1 &&
+                        j.contains("monitoringEventReport")) {
+                        af_monitoring_subs.remove(af_id, sub_id);
+                        if (loc != udm_resp->headers.end()) {
+                            end_monitoring(*gpsi, loc->second.substr(loc->second.rfind('/') + 1));
+                        }
+                        return sbi_core::http2::Response::json(
+                            200, j.at("monitoringEventReport").dump());
+                    }
+                    if (loc != udm_resp->headers.end()) {
                         const auto slash = loc->second.rfind('/');
                         if (slash != std::string::npos) {
                             af_monitoring_subs.set_ee_subscription(
@@ -8332,7 +8355,7 @@ int main() {
                                  sub_id,
                                  *gpsi,
                                  *ee_event);
-                } else if (sessions) {
+                } else if (sessions || place) {
                     af_monitoring_subs.remove(af_id, sub_id);
                     if (udm_resp.has_value() && udm_resp->status == 404) {
                         return sbi_core::http2::problem_response(

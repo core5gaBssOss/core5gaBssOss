@@ -56,4 +56,8 @@ nlohmann::json with_environment(const std::string& service, nlohmann::json initi
 nlohmann::json
 central_settings(const std::string& service, const std::string& file, nlohmann::json initial);
 
+// ADR-1060: raises the limit of open files of this program to the most that it may have, up to a
+// million. What it has then. It is 1,024 by default, for programs that use select(); ours do not.
+std::uint64_t raise_open_files_limit();
+
 } // namespace nf_config

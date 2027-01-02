@@ -7,6 +7,8 @@
   "metrics_bind_address": "0.0.0.0:9510",
   "product_catalog_base_url": "https://product-catalog:7785",
   "provisioning_base_url": "https://provisioning:7802",
+  "chf_base_url": "https://chf:7784",
+  "nrf_base_url": "https://nrf:7777",
   "static_dir": "/build/gui/web/dist",
   "server_cert_path": "/build/certs/oam-gui-bff/cert.pem",
   "server_key_path": "/build/certs/oam-gui-bff/key.pem",

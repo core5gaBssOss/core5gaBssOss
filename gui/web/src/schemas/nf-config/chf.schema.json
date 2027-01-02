@@ -4,28 +4,34 @@
   "title": "chf",
   "description": "Charging",
   "x-group": "Charging and business",
+  "x-name": "Charging Function",
+  "x-spec": "TS 32.290, TS 32.291",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "CHF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "CHF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "CHF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "CHF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "home_plmns": {
       "type": "array",
@@ -86,7 +92,8 @@
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "CHF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -123,18 +130,22 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "product_catalog_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the product catalog"
     },
     "balance_management_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the balance management"
     },
     "subscriber_management_base_url": {
       "type": "string",
       "x-env-override": "CHF_SUBSCRIBER_MANAGEMENT_BASE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the subscriber management"
     },
     "customer_products": {
       "type": "object",
@@ -164,109 +175,130 @@
           "title": "Remember a customer's products for (seconds)"
         }
       },
-      "x-parsed-by": "nfs/chf/src/customer_products.cpp"
+      "x-parsed-by": "nfs/chf/src/customer_products.cpp",
+      "title": "Products of customers: charge each customer by the products that they have, and what applies to those who have none"
     },
     "rating_database_url": {
       "type": "string",
       "x-env-override": "CHF_RATING_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the database with products, ratings and bills"
     },
     "idempotency_key_ttl_seconds": {
       "type": "integer",
       "x-env-override": "CHF_IDEMPOTENCY_KEY_TTL_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds for which a request that is sent twice is recognised and charged once; 0: never"
     },
     "settlement_retry_seconds": {
       "type": "integer",
       "x-env-override": "CHF_SETTLEMENT_RETRY_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds until a settlement that the balance did not take is tried again"
     },
     "sms_session_timeout_seconds": {
       "type": "integer",
       "x-env-override": "CHF_SMS_SESSION_TIMEOUT_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds after which an SMS without a result gives back the money that it holds"
     },
     "credit_session_validity_seconds": {
       "type": "integer",
       "x-env-override": "CHF_CREDIT_SESSION_VALIDITY_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds for which a grant over Diameter is valid; a session that is silent for twice as long is closed"
     },
     "idempotency_wait_poll_ms": {
       "type": "integer",
       "x-env-override": "CHF_IDEMPOTENCY_WAIT_POLL_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds between two looks for that answer"
     },
     "idempotency_wait_max_ms": {
       "type": "integer",
       "x-env-override": "CHF_IDEMPOTENCY_WAIT_MAX_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "A repeated request waits at most this long for the answer to the first, in milliseconds"
     },
     "idempotency_claim_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "After this many seconds another CHF takes over a request whose CHF has stopped"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "CHF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "redis_mode": {
       "type": "string",
       "x-env-override": "CHF_REDIS_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "\"single\" for one Valkey server or a watched pair, \"cluster\" for a Valkey cluster"
     },
     "redis_pool_size": {
       "type": "integer",
       "x-env-override": "CHF_REDIS_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to Valkey that are kept open"
     },
     "doris_host": {
       "type": "string",
       "x-env-override": "CHF_DORIS_HOST",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of Doris"
     },
     "doris_port": {
       "type": "integer",
       "x-env-override": "CHF_DORIS_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port of Doris"
     },
     "doris_load_urls": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Addresses at which Doris takes records in bulk"
     },
     "doris_user": {
       "type": "string",
       "x-env-override": "CHF_DORIS_USER",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Login for Doris"
     },
     "doris_password": {
       "type": "string",
       "x-env-override": "CHF_DORIS_PASSWORD",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Password for Doris"
     },
     "doris_database": {
       "type": "string",
       "x-env-override": "CHF_DORIS_DATABASE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of the Doris database with the charging records"
     },
     "cdr_event_bus_brokers": {
       "type": "string",
       "x-env-override": "CHF_CDR_EVENT_BUS_BROKERS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Addresses of the event bus for charging records; empty: none"
     },
     "cdr_event_bus_topic": {
       "type": "string",
       "x-env-override": "CHF_CDR_EVENT_BUS_TOPIC",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Topic of the charging records on the event bus"
     },
     "cdr_direct_insert": {
       "type": "boolean",
       "x-env-override": "CHF_CDR_DIRECT_INSERT",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "The CHF itself writes the charging records into Doris; off: Doris takes them from the event bus"
     },
     "cdr_batch_size": {
       "type": "integer",
@@ -283,47 +315,56 @@
     "cdr_outage_buffer_rows": {
       "type": "integer",
       "x-env-override": "CHF_CDR_OUTAGE_BUFFER_ROWS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "So many charging records can wait while Doris does not answer"
     },
     "cdr_journal_dir": {
       "type": "string",
       "x-env-override": "CHF_CDR_JOURNAL_DIR",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Folder on disk where charging records wait until Doris has them; empty: they wait in memory only"
     },
     "cdr_event_bus_flush_timeout_ms": {
       "type": "integer",
       "x-env-override": "CHF_CDR_EVENT_BUS_FLUSH_TIMEOUT_MS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Milliseconds that the last records have to reach the event bus when the CHF stops"
     },
     "ai_quota_sizing_enabled": {
       "type": "boolean",
       "x-env-override": "CHF_AI_QUOTA_SIZING_ENABLED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A model proposes the size of grants within the two limits; the rules of the CHF still decide"
     },
     "ai_quota_multiplier_min": {
       "type": "number",
       "x-env-override": "CHF_AI_QUOTA_MULTIPLIER_MIN",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "The model may make a grant no smaller than this part of the normal size"
     },
     "ai_quota_multiplier_max": {
       "type": "number",
       "x-env-override": "CHF_AI_QUOTA_MULTIPLIER_MAX",
-      "x-cpp-type": "double"
+      "x-cpp-type": "double",
+      "title": "The model may make a grant at most this many times the normal size"
     },
     "quota_model_path": {
       "type": "string",
       "x-env-override": "CHF_QUOTA_MODEL_PATH",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "File with the model for the size of grants; empty: none"
     },
     "ai_quota_latency_budget_us": {
       "type": "integer",
       "x-env-override": "CHF_AI_QUOTA_LATENCY_BUDGET_US",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "The model must answer within this many microseconds, or the grant is decided without it"
     },
     "diameter_port": {
       "type": "integer",
       "x-env-override": "CHF_DIAMETER_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port for Diameter charging (Gy and Ro)"
     },
     "diameter_lanes_per_connection": {
       "type": "integer",
@@ -335,30 +376,36 @@
     "cap_port": {
       "type": "integer",
       "x-env-override": "CHF_CAP_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port for prepaid calls and messages of 2G and 3G exchanges (CAP)"
     },
     "rating_db_pool_size": {
       "type": "integer",
       "x-env-override": "CHF_RATING_DB_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to that database that are kept open"
     },
     "catalog_snapshot_refresh_interval_seconds": {
       "type": "integer",
       "x-env-override": "CHF_CATALOG_SNAPSHOT_REFRESH_INTERVAL_SECONDS",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Seconds between two looks at the product catalog; a new price works after this time at the latest"
     },
     "usage_settlement_mode": {
       "type": "string",
       "x-env-override": "CHF_USAGE_SETTLEMENT_MODE",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Whether the end of a session is settled by its final figure or by the sum of its reports. It must fit the usage reports of SMF and UPF"
     },
     "max_volume_grant_megabytes": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Largest data grant at a time, in megabytes. A smaller one lets a speed step come closer to its limit, and makes more requests"
     },
     "sms_rating_group": {
       "type": "integer",
       "x-env-override": "CHF_SMS_RATING_GROUP",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Rating group of an SMS; a price for SMS names the same"
     },
     "strange_use": {
       "type": "object",
@@ -382,7 +429,8 @@
         "answer_no": {
           "type": "string"
         }
-      }
+      },
+      "title": "Strange use: switched on or off, and how long a use that looks strange is stopped"
     },
     "policy_counters": {
       "type": "array",
@@ -444,7 +492,8 @@
           }
         }
       },
-      "x-parsed-by": "nfs/chf/src/policy_counter.cpp"
+      "x-parsed-by": "nfs/chf/src/policy_counter.cpp",
+      "title": "Spending counters: from which amount in which period a customer changes status"
     },
     "li_poi": {
       "type": "object",
@@ -490,12 +539,14 @@
           "type": "boolean"
         }
       },
-      "x-locked": "lawful interception: changed by the LI administration only"
+      "x-locked": "lawful interception: changed by the LI administration only",
+      "title": "Interception point: switched on or off, and how the administration function reaches it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "CHF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

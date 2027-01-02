@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A simulated phone on the running lab: registers, sends data, and the charging record must show the
-# octets that the phone counted (ADR-0874, gap OPS-01). About half a minute.
+# octets that the phone counted (ADR-0874, gap OPS-01). A public warning must reach the gNB. About half a minute.
 #
 #   make lab-phone                 with the UERANSIM of simulators/ransim/fetch-and-build.sh
 #   make lab-phone RANSIM=<dir>    with another build: the folder of nr-gnb, nr-ue and nr-cli
 #
-# The first run on an empty lab creates the prices and gives the test customer a balance
+# The first run on a lab without a price for data creates the prices and gives the test customer a balance
 # (scripts/e2e-voice/seed-voice-data-offering.sh: test data, not a tariff).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -29,8 +29,33 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /etc/iproute2 && { cp -n /usr/share/iproute2/rt_tables /etc/iproute2/ || true; }
 EOD
 
+# A public warning of the lab's warning centre (cbe) reaches the gNB, and is cancelled. UERANSIM does not know the
+# message: it says so in its log, sends no answer, and shows nothing at the phone.
+warning() {
+    docker run --rm --network "$net" -v "${project}_certs_data:/c:ro" "$image" sh -ec '
+        ask() { curl -sS --fail-with-body --max-time 10 --cacert /c/ca/ca.crt --cert /c/cbe/cert.pem --key /c/cbe/key.pem "$@"; }
+        for _ in $(seq 70); do # the CBCF looks for new AMFs every 60 seconds
+            ask https://cbcf:7836/cbcf/v1/amfs > /tmp/amfs
+            grep -q "\"subscribed\":true" /tmp/amfs && break
+            sleep 1
+        done
+        cat /tmp/amfs; echo
+        grep -q "\"subscribed\":true" /tmp/amfs
+        ask -D /tmp/head -H "content-type: application/json" \
+            -d "{\"messageIdentifier\":4380,\"text\":\"Test of the lab\",\"language\":\"en\",\"repetitionSeconds\":10}" \
+            https://cbcf:7836/cbcf/v1/warnings
+        echo; sleep 2
+        ask -X DELETE "$(sed -n "s/^location: *//Ip" /tmp/head | tr -d "\r")"' > "$out/warning.log" 2>&1 ||
+        fail "the CBCF did not take the public warning or does not reach the AMF: $(tail -1 "$out/warning.log")"
+    [ "$(grep -c 'Unhandled NGAP initiating-message' "$out/gnb.log")" -ge 1 ] || fail "the public warning did not reach the gNB"
+    echo "a public warning reached the gNB"
+}
+
+# Not "no price at all": an operator may have made a product on the console before the first phone.
 prices=$(docker exec "$(container postgres-chf)" psql -U postgres -d charging -Atc \
-    'SELECT count(*) FROM product_catalog.product_offering_price')
+    "SELECT count(*) FROM product_catalog.prod_spec_char_value_use u
+     JOIN product_catalog.char_value_specification v ON v.char_value_use_id = u.id
+     WHERE u.name = 'ratingGroup' AND v.value = '1'") || fail "the prices could not be read"
 if [ "$prices" = 0 ]; then
     docker run --rm --network "$net" -v "$PWD/scripts:/w/scripts:ro" -v "${project}_certs_data:/c:ro" "$image" sh -ec '
         mkdir -p /w/certs/hello-nf /w/certs/ca; cp /c/nrf/*.pem /w/certs/hello-nf/; cp /c/ca/ca.crt /w/certs/ca/
@@ -38,8 +63,18 @@ if [ "$prices" = 0 ]; then
             SUBSCRIBERS=1 scripts/e2e-voice/seed-voice-data-offering.sh' > "$out/seed.log" 2>&1 ||
         fail "no prices could be created"
     echo "prices and balance created"
+    # The CHF reads the catalogue every 30 seconds and grants nothing without a price.
+    seeded=$(date +%s) read_them=
+    for _ in $(seq 90); do
+        log=$(docker logs --since "$seeded" "$(container chf)" 2>&1)
+        case "$log" in *"catalog snapshot refreshed"*) read_them=yes && break ;; esac
+        sleep 1
+    done
+    [ -n "$read_them" ] || fail "the CHF did not read the new prices"
+    echo "the CHF has the prices"
 fi
 
+began=$(date +%s)
 docker run -d --rm --init --name "$phone" --network "$net" --cap-add NET_ADMIN --device /dev/net/tun \
     --sysctl net.ipv6.conf.all.disable_ipv6=1 -v "$ransim:/ransim:ro" -v "$out:/out" "$image" sleep infinity >/dev/null
 own=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}" "$phone")
@@ -67,6 +102,17 @@ for _ in $(seq 20); do
     sleep 1
     charged=$(docker exec "$(container doris)" mysql -h 127.0.0.1 -P 9030 -u root -N -e \
         "SELECT sum(used_total_volume) FROM chf_cdr.cdr WHERE recorded_at >= '$started' AND subscriber_identifier LIKE '%999700000000001'")
-    [ "$charged" = "$octets" ] && { echo "PASS: the charging record has $charged octets"; rm -rf "$out"; exit 0; }
+    [ "$charged" = "$octets" ] || continue
+    # The functions tell each other about the session; a name that a certificate does not have ends that.
+    refused=""
+    for c in $(docker ps -q --filter "label=com.docker.compose.project=$project"); do
+        log=$(docker logs --since "$began" "$c" 2>&1)
+        case "$log" in *"SSL peer certificate"*) refused+=" $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")" ;; esac
+    done
+    warning
+    [ -z "$refused" ] || fail "certificates refused, see the logs of:$refused"
+    echo "PASS: the charging record has $charged octets"
+    rm -rf "$out"
+    exit 0
 done
 fail "the charging record has ${charged:-no} octets"

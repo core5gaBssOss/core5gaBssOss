@@ -4,32 +4,39 @@
   "title": "aanf",
   "description": "AKMA anchor",
   "x-group": "Core network",
+  "x-name": "AKMA Anchor Function",
+  "x-spec": "TS 33.535, TS 29.535",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "AANF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "AANF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "AANF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "AANF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "scp_base_url": {
       "type": "string",
@@ -66,22 +73,26 @@
           }
         }
       },
-      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp"
+      "x-parsed-by": "libs/sbi-core/src/alternatives.cpp",
+      "title": "Instances that take over from each other: when one does not answer, the next is asked"
     },
     "redis_url": {
       "type": "string",
       "x-env-override": "AANF_REDIS_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of Valkey, which keeps the state of the function"
     },
     "kaf_lifetime_seconds": {
       "type": "integer",
       "x-env-override": "AANF_KAF_LIFETIME_SECONDS",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Seconds for which the key of an application is valid"
     },
     "supi_to_af_without_token": {
       "type": "boolean",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "An application without a token may get the SIM identity"
     },
     "allowed_af_fqdns": {
       "type": "array",
@@ -89,10 +100,12 @@
         "type": "string",
         "minLength": 1
       },
-      "x-parsed-by": "nfs/aanf/src/main.cpp"
+      "x-parsed-by": "nfs/aanf/src/main.cpp",
+      "title": "Applications that may ask for keys; empty: all that are authorised"
     },
     "udm_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address of the UDM"
     },
     "gpsi_af_fqdns": {
       "type": "array",
@@ -100,21 +113,26 @@
         "type": "string",
         "minLength": 1
       },
-      "x-parsed-by": "nfs/aanf/src/main.cpp"
+      "x-parsed-by": "nfs/aanf/src/main.cpp",
+      "title": "Applications that get the phone number in place of the SIM identity"
     },
     "self_base_url": {
-      "type": "string"
+      "type": "string",
+      "title": "Address at which others send their notices to this function"
     },
     "deny_roaming_ues": {
-      "type": "boolean"
+      "type": "boolean",
+      "title": "Refuse keys for applications to phones that roam"
     },
     "roaming_check_on_udm_failure": {
-      "type": "string"
+      "type": "string",
+      "title": "When the UDM cannot say whether a phone roams: \"deny\" refuses the key, \"provide\" gives it"
     },
     "oauth2_required": {
       "type": "boolean",
       "x-env-override": "AANF_OAUTH2_REQUIRED",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     }
   },
   "required": [

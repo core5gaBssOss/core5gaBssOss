@@ -4,118 +4,144 @@
   "title": "scscf",
   "description": "Serving call control",
   "x-group": "Voice and messages",
+  "x-name": "Serving Call Session Control Function",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "SCSCF_PORT",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "SCSCF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "SCSCF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SCSCF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "SCSCF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "hss_base_url": {
       "type": "string",
       "x-env-override": "SCSCF_HSS_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the HSS"
     },
     "oauth2_required": {
-      "type": "boolean"
+      "type": "boolean",
+      "title": "A caller needs an access token of the NRF. Switch it off for tests only"
     },
     "sip_bind_address": {
       "type": "string",
       "x-env-override": "SCSCF_SIP_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for SIP"
     },
     "sip_port": {
       "type": "integer",
       "x-env-override": "SCSCF_SIP_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for SIP"
     },
     "sip_route_uri": {
       "type": "string",
       "x-env-override": "SCSCF_SIP_ROUTE_URI",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "SIP address at which this server gets calls"
     },
     "sip_trusted_networks": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Networks of the own call servers; SIP from anywhere else is not accepted"
     },
     "sip_worker_threads": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many SIP requests are worked on at the same time"
     },
     "sip_max_pending_requests": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many SIP requests can wait"
     },
     "sip_max_transactions": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most SIP transactions at a time"
     },
     "max_dialogs": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most calls and registrations that are followed at a time"
     },
     "icscfs": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Addresses of the I-CSCFs"
     },
     "server_name": {
       "type": "string",
       "x-env-override": "SCSCF_SERVER_NAME",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this S-CSCF in SIP"
     },
     "home_network": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of the home network for calls (IMS domain)"
     },
     "min_expires_seconds": {
       "type": "integer",
       "x-env-override": "SCSCF_MIN_EXPIRES_SECONDS",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Shortest registration of a phone, in seconds"
     },
     "max_expires_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Longest registration of a phone, in seconds"
     },
     "max_registered_users": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most registered customers"
     },
     "max_reg_event_subscriptions_per_user": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most subscriptions to the registration of one customer"
     },
     "as_answer_timeout_ms": {
       "type": "integer",
-      "x-cpp-type": "std::int64_t"
+      "x-cpp-type": "std::int64_t",
+      "title": "Milliseconds that an application server has to answer a SIP request"
     },
     "shared_ifc_sets": {
       "type": "array",

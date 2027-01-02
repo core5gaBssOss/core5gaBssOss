@@ -48,6 +48,9 @@ answers on several threads (ADR-0808), the CHF does not wait for Doris (ADR-0889
 v0.3.3 did not. A request that reports two services gives two CDRs now, in v0.3.3 one of them was lost: compare the counts with
 that in mind.
 
+The NSACF admits 100 phones and 200 sessions at once to slice 1-000001 (`config/nsacf.json`, `max_ues` and `max_pdus`);
+the next phone is refused with cause 69. For more phones raise both, run `make lab-config` and restart the NSACF.
+
 ## Steps
 
 Stop at a step that does not pass. Each `$RUN` is a new folder outside the repository.
@@ -256,7 +259,18 @@ python3 equal_traffic.py shared-balances $size > shared.sql        # then into t
 python3 equal_traffic.py run $size --first-msisdn 99970800000001 --state state.json --rate 100
 ```
 
-A stopped run goes on with the same `run` command. At its end, write `cdrs.tsv` and `balances.tsv` with the two queries of `scripts/test/equal-traffic-in-containers.sh`, for the IMSIs of the run, and compare:
+A stopped run goes on with the same `run` command, but the round that was cut is sent and charged again in full. Its customers then have more CDRs than planned. For a release start again with an empty installation.
+
+A customer whose request fails is set aside (`failed` in the state file): no answer or a 5xx over HTTP, no units over Diameter or CAP. The run ends when more than 20 requests and more than 0.1 % of them failed, at a wrong answer, and when a Diameter or CAP connection breaks.
+
+In the complete Compose installation (v0.5.0):
+
+- The tool runs in a container on the network of the lab, with the certificates of the volume `certs_data` and the names of the services: `make lab-up` publishes the ports on 127.0.0.1 only (ADR-1040).
+- Do not give `--wait`: the default is the time that the CHF needs to read the new offerings.
+- A setting that the run needs is changed on the operator console or with the API of the settings store before the traffic, not in a file.
+- Run `make lab-phone` first. It must end with PASS: charging, the certificates between the functions, and a public warning.
+
+At its end, write `cdrs.tsv` and `balances.tsv` with the two queries of `scripts/test/equal-traffic-in-containers.sh`, for the IMSIs of the run, and compare:
 
 ```sh
 python3 equal_traffic.py check --state state.json --cdrs cdrs.tsv --balances balances.tsv

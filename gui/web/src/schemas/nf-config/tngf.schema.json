@@ -4,35 +4,45 @@
   "title": "tngf",
   "description": "Trusted Wi-Fi",
   "x-group": "Wi-Fi and fixed access",
+  "x-name": "Trusted Non-3GPP Gateway Function",
+  "x-spec": "TS 23.501, TS 24.502",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "metrics_bind_address": {
-      "type": "string"
+      "type": "string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "tngf_id": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Number of this gateway in the network"
     },
     "node_name": {
-      "type": "string"
+      "type": "string",
+      "title": "Name of this gateway"
     },
     "mcc": {
-      "type": "string"
+      "type": "string",
+      "title": "Country code of the network (three digits)"
     },
     "mnc": {
-      "type": "string"
+      "type": "string",
+      "title": "Network code of the network (two or three digits)"
     },
     "amf_hosts": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Addresses of the AMFs"
     },
     "amf_port": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Port of the AMF for N2"
     },
     "amf_reconnect_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds until a lost connection to the AMF is tried again"
     },
     "supported_areas": {
       "type": "array",
@@ -56,13 +66,16 @@
             }
           }
         }
-      }
+      },
+      "title": "Tracking areas and slices that the gateway offers"
     },
     "ike_address": {
-      "type": "string"
+      "type": "string",
+      "title": "Address at which phones connect; \"auto\" takes the one of the computer"
     },
     "ike_identity": {
-      "type": "string"
+      "type": "string",
+      "title": "Name that the gateway shows to phones; \"auto\" takes its address"
     },
     "ike_algorithms": {
       "type": "object",
@@ -92,7 +105,8 @@
             "type": "string"
           }
         }
-      }
+      },
+      "title": "Protection of the sign-in: the algorithms towards the phone, the preferred one first"
     },
     "esp_algorithms": {
       "type": "object",
@@ -110,19 +124,24 @@
             "type": "string"
           }
         }
-      }
+      },
+      "title": "Encryption of user data: the algorithms towards the phone, the preferred one first"
     },
     "narrow_traffic_selectors": {
-      "type": "boolean"
+      "type": "boolean",
+      "title": "Tell each phone exactly which traffic belongs into its tunnel; off: all of it"
     },
     "gre_protocol_type": {
-      "type": "boolean"
+      "type": "boolean",
+      "title": "Use the protocol type of the specification in the tunnel to the phone; off: the one that common phones expect"
     },
     "radius_bind_address": {
-      "type": "string"
+      "type": "string",
+      "title": "Address at which Wi-Fi access points connect"
     },
     "radius_port": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Port at which Wi-Fi access points connect"
     },
     "access_points": {
       "type": "array",
@@ -138,40 +157,52 @@
             "x-sensitivity": "credential"
           }
         }
-      }
+      },
+      "title": "Trusted Wi-Fi access points: their addresses and the files with their RADIUS secrets"
     },
     "inner_network": {
-      "type": "string"
+      "type": "string",
+      "title": "Network from which each phone gets an address for its signalling"
     },
     "inner_interface": {
-      "type": "string"
+      "type": "string",
+      "title": "Name of the network interface for the signalling of the phones"
     },
     "nas_tcp_port": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Port for the signalling of connected phones"
     },
     "n3_address": {
-      "type": "string"
+      "type": "string",
+      "title": "Address for user data towards the UPF; \"auto\" takes the one of the computer"
     },
     "receive_buffer_kilobytes": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Memory for packets that wait to be read, in kilobytes"
     },
     "max_phones": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most phones at a time"
     },
     "cookie_threshold": {
-      "type": "integer"
+      "type": "integer",
+      "title": "From this many half-open connections on, a phone must prove its address first, against floods"
     },
     "retransmit_ms": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Milliseconds until a message to a phone is repeated the first time"
     },
     "retransmissions": {
-      "type": "integer"
+      "type": "integer",
+      "title": "How often a message to a phone is repeated"
     },
     "establishment_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds that a phone has to finish its connection"
     },
     "liveness_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds of silence after which the gateway checks whether a phone is still there"
     }
   },
   "required": [],

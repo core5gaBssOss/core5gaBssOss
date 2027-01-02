@@ -313,6 +313,23 @@ std::vector<sbi_gen::AmfEventReport> immediate_reports(const sbi_gen::AmfEventSu
                        !reports.empty();
             }));
     }
+    // ADR-1064: where a named UE was last. One that is not here has no report yet.
+    for (const auto& event : sub.eventList) {
+        if (event.type.value != sbi_gen::AmfEventType::LOCATION_REPORT ||
+            !event.immediateFlag.value_or(false) || !sub.supi.has_value()) {
+            continue;
+        }
+        if (auto at = locations.of(*sub.supi)) {
+            sbi_gen::AmfEventReport report;
+            report.type = event.type;
+            report.state.active = !one_time;
+            report.timeStamp = sbi_core::format_rfc3339(now);
+            report.supi = *sub.supi;
+            report.location.emplace().nrLocation = std::move(*at);
+            reports.push_back(std::move(report));
+            ++answered;
+        }
+    }
     for (const auto& event : sub.eventList) {
         // A filter that is not applied would give a wrong number.
         if (event.type.value != sbi_gen::AmfEventType::UES_IN_AREA_REPORT ||

@@ -4,36 +4,44 @@
   "title": "product-catalog",
   "description": "Products and prices",
   "x-group": "Charging and business",
+  "x-name": "Product Catalog Management",
+  "x-spec": "TMF620",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "db_pool_size": {
       "type": "integer",
       "x-env-override": "PRODUCT_CATALOG_DB_POOL_SIZE",
-      "x-cpp-type": "int"
+      "x-cpp-type": "int",
+      "title": "Connections to the database that are kept open"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "PRODUCT_CATALOG_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "database_url": {
       "type": "string",
       "x-env-override": "PRODUCT_CATALOG_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     }
   },
   "required": [

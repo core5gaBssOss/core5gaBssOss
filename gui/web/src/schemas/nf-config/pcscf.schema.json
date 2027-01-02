@@ -4,79 +4,96 @@
   "title": "pcscf",
   "description": "Proxy call control",
   "x-group": "Voice and messages",
+  "x-name": "Proxy Call Session Control Function",
+  "x-spec": "TS 23.228, TS 24.229",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
       "x-env-override": "PCSCF_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "PCSCF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "PCSCF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "PCSCF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "PCSCF_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "bsf_base_url": {
       "type": "string",
       "x-env-override": "PCSCF_BSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the BSF, which knows the PCF of each phone address"
     },
     "ims_dnn": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Data network for calls"
     },
     "policy_worker_threads": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "So many requests for quality are worked on at the same time"
     },
     "call_without_qos": {
       "type": "boolean",
-      "x-cpp-type": "bool"
+      "x-cpp-type": "bool",
+      "title": "A call may go on without its own quality when the PCF or the BSF does not answer"
     },
     "gm_address": {
       "type": "string",
       "x-env-override": "PCSCF_GM_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address towards the phones; \"auto\" takes the one of the computer. It must be exact, because the protection of the connection names it"
     },
     "gm_port": {
       "type": "integer",
       "x-env-override": "PCSCF_GM_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for the first registration of a phone"
     },
     "gm_protected_server_port": {
       "type": "integer",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for the protected connection of phones"
     },
     "gm_protected_client_ports": {
       "type": "array",
       "items": {
         "type": "integer"
-      }
+      },
+      "title": "Ports from which protected requests go to the phones"
     },
     "ipsec": {
       "type": "string",
       "x-env-override": "PCSCF_IPSEC",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Protection of calls between phone and network: \"kernel\" uses the operating system, other values are for tests"
     },
     "ipsec_algorithms": {
       "type": "array",
@@ -92,62 +109,75 @@
           }
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Algorithms for the protection of calls, the preferred one first"
     },
     "reg_await_auth_seconds": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Seconds that a phone has to answer the question for its identity"
     },
     "max_security_association_sets": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most protected connections to phones"
     },
     "sip_core_bind_address": {
       "type": "string",
       "x-env-override": "PCSCF_SIP_CORE_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address for SIP towards the core"
     },
     "sip_core_port": {
       "type": "integer",
       "x-env-override": "PCSCF_SIP_CORE_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port for SIP towards the core"
     },
     "sip_core_uri": {
       "type": "string",
       "x-env-override": "PCSCF_SIP_CORE_URI",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "SIP address that the core uses for this server"
     },
     "sip_trusted_networks": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Networks of the own call servers; SIP from anywhere else is not accepted"
     },
     "sip_max_transactions": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most SIP transactions at a time"
     },
     "max_dialogs": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Most calls and registrations that are followed at a time"
     },
     "visited_network_id": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this network towards the home network of a caller"
     },
     "network_ioi": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Name of this network in charging records of calls"
     },
     "icscfs": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Addresses of the I-CSCFs"
     },
     "icscf_response_timeout_ms": {
       "type": "integer",
-      "x-cpp-type": "std::uint32_t"
+      "x-cpp-type": "std::uint32_t",
+      "title": "Milliseconds that the I-CSCF has to answer"
     }
   },
   "required": [

@@ -922,8 +922,17 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1028](decisions/ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md) Only the USS that authenticated a drone can take its authorization back
 - [1033](decisions/ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md) An installation of v0.4.0 is upgraded and brought back, for real
 - [1034](decisions/ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md) The daily partitions are made after a pause too, and Doris makes no statistics of the records
+- [1039](decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md) A read is asked again when the peer ended the connection
 - [1040](decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md) A lab opens its ports to its own machine only and has logins for its console
 - [1041](decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md) A session gives back all the money it holds
+- [1054](decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md) A broken connection to the balance system does not refuse a customer
+- [1060](decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md) Every program may open as many files as the system allows
+- [1061](decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md) The UDM asks the AMF where a phone is
+- [1068](decisions/ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md) The console shows a database as its administrator sees it, wears the brand's colours, and has a manual
+- [1069](decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md) The console shows the load of databases and of the event bus, the system as blocks, and full names
+- [1070](decisions/ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md) The scope of version 0.7.0: the business side as a product of its own
+- [1071](decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md) A shared balance also pays for a postpaid member, and the bill leaves that out
+- [1072](decisions/ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md) Packages that end at the same moment are renewed together
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
@@ -933,3 +942,6 @@ Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 - [ADR-0300 mandate: complete](decisions/_other/adr-0300-mandate-complete.md)
 - [ADR-0318/0319: QoS event delivery, and the UEId service](decisions/_other/adr-0318-0319-qos-event-delivery-and-the-ueid-service.md)
 - [ADR-0344/0345/0346/0347/0348: charging any product, on any protocol, designed for 700M CDRs](decisions/_other/adr-0344-0345-0346-0347-0348-charging-any-product-on-any.md)
+- [1042](decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md) Every parameter of a protocol can be used in a price
+- [1043](decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md) Products, purses and what prices depend on are set on the operator's screens
+- [1066](decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md) The operator console is a product: brand, themes, detailed menus and a page for every function

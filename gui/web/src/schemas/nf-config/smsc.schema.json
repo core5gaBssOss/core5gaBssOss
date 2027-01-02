@@ -4,59 +4,72 @@
   "title": "smsc",
   "description": "SMS centre",
   "x-group": "Voice and messages",
+  "x-name": "Short Message Service Centre",
+  "x-spec": "TS 23.040, TS 23.540",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "port": {
       "type": "integer",
-      "x-cpp-type": "unsigned short"
+      "x-cpp-type": "unsigned short",
+      "title": "Port at which other functions reach this one"
     },
     "sbi_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "SMSC_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "SMSC_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "self_base_url": {
       "type": "string",
       "x-env-override": "SMSC_SELF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which others send their notices to this function"
     },
     "udm_base_url": {
       "type": "string",
       "x-env-override": "SMSC_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "smsf_base_url": {
       "type": "string",
       "x-env-override": "SMSC_SMSF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the SMSF"
     },
     "database_url": {
       "type": "string",
       "x-env-override": "SMSC_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     },
     "db_pool_size": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Connections to the database that are kept open"
     },
     "sc_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Number of the message centre, as phones see it"
     },
     "operator_messages": {
       "type": "object",
@@ -72,7 +85,8 @@
           "type": "string"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Messages of the operator to customers: switched on or off, and the number they come from"
     },
     "delivery": {
       "type": "object",
@@ -96,7 +110,8 @@
         "retention_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Delivery of messages: how many at a time, how often a phone is tried again, and for how long"
     },
     "validity": {
       "type": "object",
@@ -108,7 +123,8 @@
         "max_seconds": {
           "type": "integer"
         }
-      }
+      },
+      "title": "Validity of messages: for how long a message is tried when it names no time, and at most"
     }
   },
   "required": [

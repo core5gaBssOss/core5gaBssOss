@@ -142,6 +142,23 @@ def main(argv: list[str]) -> int:
            0 if is_map and decision.get("x-yaml", "").startswith("TS29512_Npcf_SMPolicyControl.yaml") else 1,
            want_fail=False)
 
+    # Every setting of every component has typed fields on the console: the deriver refuses a setting it
+    # could only show as raw text (user-directed, 2026-12-31).
+    # And it refuses one without a word about what it does (ADR-1068): the last value has a field, but no text.
+    for value, why in [(v, "no fields on the operator's screens for new_setting")
+                       for v in ([], {}, None, {"inner": []}, [{"inner": {}}])] + [(5, "new_setting has no explanation")]:
+        t = Path(tempfile.mkdtemp(prefix="gui-schema-neg-"))
+        (t / "config").mkdir()
+        config = json.loads((repo / "config/hello-nf.json").read_text())
+        (t / "config/hello-nf.json").write_text(json.dumps({**config, "new_setting": value}))
+        for rel in ("nfs/hello-nf", "libs/sbi-core/src", "libs/sbi-core/include"):
+            shutil.copytree(repo / rel, t / rel)
+        done = subprocess.run([sys.executable, str(HERE / "derive_nf_config_schemas.py"), str(t), str(t / "out")],
+                              capture_output=True, text=True)
+        expect(f"config schema rejects: a setting without {'fields' if 'fields' in why else 'an explanation'} ({json.dumps(value)})",
+               1 if why in done.stderr else 0)
+        shutil.rmtree(t)
+
     print(f"{failures} failure(s)")
     return 1 if failures else 0
 

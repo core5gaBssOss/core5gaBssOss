@@ -193,6 +193,10 @@ jobs:
           "$RUNNER_TEMP/pw/bin/playwright" install chromium-headless-shell
           "$RUNNER_TEMP/pw/bin/python" gui/web/scripts/render_smoke.py gui/web/dist
           python3 gui/schema-gen/check_provisioning_schema.py
+          python3 gui/schema-gen/check_product_schema.py .
+          python3 gui/schema-gen/derive_product_templates.py . gui/web/src/schemas/product-templates.json --check
+          "$RUNNER_TEMP/pw/bin/pip" -q install pyyaml
+          "$RUNNER_TEMP/pw/bin/python" gui/schema-gen/derive_charging_parameters.py . gui/web/src/schemas/charging-parameters.json --check
 
   build:
     # ADR-0469: after `lint` (fast, catches formatting/tidy/diagram drift first) and only when code changed.
@@ -672,8 +676,9 @@ jobs:
     runs-on: [self-hosted, linux, x64, 5gc-lab]
     # ADR-0468: bounded well under GitHub's 6 h default so a stuck job fails fast. Measured on the lab
     # runner: ~34 min (build), ~40 min (sanitize legs). A cold ccache cost 172 min of compiling on the slowest
-    # runner (2026-12-26), and 240 cut the tests off.
-    timeout-minutes: 330
+    # runner (2026-12-26), and 240 cut the tests off. 330 cut them off on 2026-12-31, and on 2027-01-01 that
+    # runner still compiled after 270.
+    timeout-minutes: 540
     strategy:
       # fail-fast: false (ADR-0222) -- real, observed waste: default fail-fast:true cancelled a
       # still-running, unrelated `tsan` leg the moment `asan-ubsan` failed from a GitHub-infra-level
@@ -1281,6 +1286,9 @@ jobs:
       # ADR-0834: docs/reference-points.json says which side of every reference point has code.
       - name: Reference point register in sync with the code
         run: python3 scripts/docs/gen_reference_points.py --check
+      # ADR-1068: the manual of the console describes every setting as the screens do.
+      - name: settings reference of the console manual in sync with the screens
+        run: python3 scripts/docs/gen_settings_reference.py --check
       # ADR-0820: a badge may lag behind the repository, but never claim more than it holds.
       - name: README maturity badges do not overstate
         run: python3 scripts/docs/gen_readme_badges.py --check

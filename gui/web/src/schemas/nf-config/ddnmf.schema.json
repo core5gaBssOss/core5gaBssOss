@@ -4,6 +4,8 @@
   "title": "ddnmf",
   "description": "Nearby discovery",
   "x-group": "Exposure and verticals",
+  "x-name": "5G Direct Discovery Name Management Function",
+  "x-spec": "TS 23.304, TS 24.554",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -37,17 +39,20 @@
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "DDNMF_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "DDNMF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "DDNMF_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "aanf_base_url": {
       "type": "string",
@@ -64,7 +69,8 @@
     "udm_base_url": {
       "type": "string",
       "x-env-override": "DDNMF_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "timeout_ms": {
       "type": "integer",
@@ -97,7 +103,8 @@
           "type": "string"
         }
       },
-      "x-cpp-type": "json"
+      "x-cpp-type": "json",
+      "title": "Network of this function"
     },
     "redis_url": {
       "type": "string",

@@ -4,39 +4,47 @@
   "title": "li-admf",
   "description": "Administration",
   "x-group": "Lawful interception",
+  "x-name": "LI Administration Function",
+  "x-spec": "TS 33.127, TS 33.128",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "hi1_port": {
       "type": "integer",
       "x-env-override": "LI_ADMF_HI1_PORT",
-      "x-cpp-type": "std::uint16_t"
+      "x-cpp-type": "std::uint16_t",
+      "title": "Port at which authorities hand in warrants"
     },
     "sbi_bind_address": {
       "type": "string",
       "x-env-override": "LI_ADMF_SBI_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address at which the function listens for others; 0.0.0.0 is every address"
     },
     "metrics_bind_address": {
       "type": "string",
       "x-env-override": "LI_ADMF_METRICS_BIND_ADDRESS",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "database_url": {
       "type": "string",
       "x-env-override": "LI_ADMF_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     },
     "db_pool_size": {
       "type": "integer",
       "x-env-override": "LI_ADMF_DB_POOL_SIZE",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Connections to the database that are kept open"
     },
     "public_base_url": {
       "type": "string",
       "x-env-override": "LI_ADMF_PUBLIC_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address that the authorities are told"
     },
     "endpoint_id": {
       "type": "object",
@@ -48,7 +56,8 @@
         "unique_identifier": {
           "type": "string"
         }
-      }
+      },
+      "title": "Name of this operator towards the authorities"
     },
     "national_profile": {
       "type": "object",
@@ -60,13 +69,15 @@
         "version": {
           "type": "string"
         }
-      }
+      },
+      "title": "National rules that the messages follow"
     },
     "supported_etsi_versions": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "title": "Versions of the ETSI interface that are accepted"
     },
     "lea_bindings": {
       "type": "array",
@@ -84,13 +95,16 @@
             "type": "string"
           }
         }
-      }
+      },
+      "title": "Authorities: which certificate belongs to which authority"
     },
     "x1_admf_identifier": {
-      "type": "string"
+      "type": "string",
+      "title": "Name of this administration function towards the others"
     },
     "x1_version": {
-      "type": "string"
+      "type": "string",
+      "title": "Version of the X1 interface"
     },
     "network_elements": {
       "type": "array",
@@ -114,34 +128,62 @@
             "type": "string"
           },
           "target_elements": {
-            "type": "array"
+            "type": "array",
+            "title": "Target identities that it can look for",
+            "items": {
+              "type": "string",
+              "enum": [
+                "supiimsi",
+                "supinai",
+                "imsi",
+                "nai",
+                "peiImei",
+                "peiImeisv",
+                "gpsiMsisdn",
+                "gpsiNai"
+              ]
+            },
+            "x-parsed-by": "nfs/li-admf/src/main.cpp"
           },
           "cc_capable": {
             "type": "boolean"
           }
         }
-      }
+      },
+      "title": "Functions that take part in interception: their names, roles and addresses"
     },
     "poi_identifier_association_events": {
-      "type": "string"
+      "type": "string",
+      "title": "Whether the AMF reports each change of a temporary identity"
     },
     "cc_capable": {
-      "type": "boolean"
+      "type": "boolean",
+      "title": "The function can also deliver the content of communication"
     },
     "reconcile_interval_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds between two looks at whether every function has the warrants that it should have"
     },
     "retry_interval_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds until a failed order to a function is tried again"
     },
     "maximum_list_records": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Most entries in one answer with a list"
     },
     "extra_document_content_types": {
-      "type": "array"
+      "type": "array",
+      "title": "More content types that a document of a warrant may have",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-parsed-by": "nfs/li-admf/src/main.cpp"
     },
     "keepalive_interval_seconds": {
-      "type": "integer"
+      "type": "integer",
+      "title": "Seconds between two checks of the connections"
     }
   },
   "required": [
@@ -161,8 +203,6 @@
     "endpoint_id: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "national_profile: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
     "lea_bindings[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_elements[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)",
-    "network_elements[].target_elements: empty array, item type unknown",
-    "extra_document_content_types: empty array, item type unknown"
+    "network_elements[]: nested object shape inferred from current values (map-vs-struct meaning unverified; new keys refused until reviewed)"
   ]
 }

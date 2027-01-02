@@ -14,6 +14,7 @@
 #include <nf_config/nf_config.hpp>
 #include <vector>
 
+#include "balance_request.hpp"
 #include "charging_information.hpp"
 #include "unit_pooling.hpp"
 
@@ -172,89 +173,6 @@ static void scale_time_grant(RatingResult& rating, int times) {
     if (rating.cost.has_value() && rating.cost->value.has_value()) {
         rating.cost->value = rating.unitPrice * times;
     }
-}
-
-nlohmann::json
-collect_charging_attributes(const sbi_gen::ChargingDataRequest_Nchf_ConvergedCharging& request,
-                            const sbi_gen::MultipleUnitUsage_Nchf_ConvergedCharging& usage) {
-    nlohmann::json attributes = nlohmann::json::object();
-    attributes["ratingGroup"] = usage.ratingGroup;
-    if (usage.uPFID.has_value()) {
-        attributes["uPFID"] = *usage.uPFID;
-    }
-    if (request.subscriberIdentifier.has_value()) {
-        attributes["subscriberIdentifier"] = *request.subscriberIdentifier;
-    }
-    if (request.tenantIdentifier.has_value()) {
-        attributes["tenantIdentifier"] = *request.tenantIdentifier;
-    }
-    // ADR-0344: the SERVICE this request charges for, as a scopable attribute. Without it an
-    // operator cannot price an SMS differently from a PDU session, because nothing in the request
-    // told the rating engine which one it was looking at.
-    if (const auto detected = detect_charging_information(request); detected.present()) {
-        attributes["chargingInformationType"] = detected.type;
-        // ADR-0344: carried to the CDR writer through the attribute map rather than a new
-        // parameter on every call site. Reserved key (leading underscore) so it cannot collide
-        // with a flattened field name and cannot be scoped on by accident.
-        attributes["_chargingInformationPayload"] = detected.payload;
-        // ADR-0345: every scalar in every block present, as "<Type>.<dotted.path>". This is what
-        // lets an operator price on any field the specification defines -- an SMS message type, an
-        // MMTel supplementary service, an MBS session id -- without an engineering change here.
-        // Added ALONGSIDE the hand-picked attributes above, never replacing them: those are the
-        // short, stable names existing catalog entries already scope on, and renaming them would
-        // silently break every configured product.
-        flatten_attributes(detected.payload, std::string{}, attributes);
-    }
-    if (request.pDUSessionChargingInformation.has_value() &&
-        request.pDUSessionChargingInformation->userInformation.has_value() &&
-        request.pDUSessionChargingInformation->userInformation->servedGPSI.has_value()) {
-        attributes["servedGPSI"] =
-            *request.pDUSessionChargingInformation->userInformation->servedGPSI;
-    }
-    if (request.pDUSessionChargingInformation.has_value() &&
-        request.pDUSessionChargingInformation->pduSessionInformation.has_value()) {
-        const auto& pdu = *request.pDUSessionChargingInformation->pduSessionInformation;
-        attributes["dnnId"] = pdu.dnnId;
-        attributes["pduSessionID"] = pdu.pduSessionID;
-        if (pdu.networkSlicingInfo.has_value()) {
-            // The S-NSSAI as the spec shapes it ({sst, sd}), so a catalog scope can constrain the
-            // whole thing or -- via an array of them -- a set of slices.
-            attributes["sNSSAI"] = nlohmann::json(pdu.networkSlicingInfo->sNSSAI);
-        }
-        if (pdu.ratType.has_value()) {
-            attributes["ratType"] = nlohmann::json(*pdu.ratType);
-        }
-        if (pdu.chargingCharacteristics.has_value()) {
-            attributes["chargingCharacteristics"] = *pdu.chargingCharacteristics;
-        }
-        // hPlmnId vs servingCNPlmnId is what makes a session roaming or not, so both are exposed:
-        // C5's roaming rating is a scope over these two rather than a separate feature.
-        if (pdu.hPlmnId.has_value()) {
-            attributes["hPlmnId"] = nlohmann::json(*pdu.hPlmnId);
-        }
-        if (pdu.servingCNPlmnId.has_value()) {
-            attributes["servingCNPlmnId"] = nlohmann::json(*pdu.servingCNPlmnId);
-        }
-        // ADR-0305 (C5 of ADR-0300): `roaming`, the one DERIVED attribute here -- every other key
-        // is a field copied straight off the request.
-        //
-        // Why derive it rather than leave operators to scope on `servingCNPlmnId`: a roaming
-        // tariff applies to EVERY visited network, so expressing it by exact PLMN would mean one
-        // offering per partner and a catalog edit for every new roaming agreement. `roaming` makes
-        // "charge roaming traffic differently" a single offering.
-        //
-        // It is derived, not invented: `servingCNPlmnId != hPlmnId` is the definition of roaming,
-        // and both operands are real fields of the request this code already reads. When either is
-        // absent the attribute is OMITTED rather than defaulted to false -- a request that does
-        // not say where it is served cannot be asserted to be non-roaming, and a scope
-        // constraining `roaming` then correctly fails to match rather than silently rating home
-        // traffic as roaming or the reverse.
-        if (pdu.hPlmnId.has_value() && pdu.servingCNPlmnId.has_value()) {
-            attributes["roaming"] =
-                nlohmann::json(*pdu.servingCNPlmnId) != nlohmann::json(*pdu.hPlmnId);
-        }
-    }
-    return attributes;
 }
 
 namespace {
@@ -750,7 +668,7 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
     req.method = "GET";
     req.url =
         balance_management_base() + kBalanceManagementApiRoot + "/bucket?relatedParty.id=" + supi;
-    auto resp = balance_client.send(req);
+    auto resp = ask_balance(balance_client, req);
     if (!resp.has_value() || resp->status >= 500) {
         return std::nullopt;
     }
@@ -768,6 +686,67 @@ std::optional<std::string> find_bucket_id(sbi_core::http2::Client& balance_clien
         spdlog::warn("chf: malformed shared-bucket lookup for {}: {}", supi, e.what());
     }
     return supi;
+}
+
+// ADR-1071: {session: the balance that paid}, for 1000 sessions at once. nullopt: not known.
+static std::optional<std::map<std::string, std::string>>
+payers_of(sbi_core::http2::Client& balance_client, const std::vector<std::string>& sessions) {
+    constexpr std::size_t kAtOnce = 1000;
+    std::map<std::string, std::string> out;
+    for (std::size_t from = 0; from < sessions.size(); from += kAtOnce) {
+        const auto to = std::min(from + kAtOnce, sessions.size());
+        sbi_core::http2::ClientRequest req;
+        req.method = "POST";
+        req.url = balance_management_base() + "/internal-balance/v1/payers";
+        req.headers.emplace("content-type", "application/json");
+        req.body = json(std::vector<std::string>(sessions.begin() + static_cast<long>(from),
+                                                 sessions.begin() + static_cast<long>(to)))
+                       .dump();
+        const auto resp = ask_balance(balance_client, req);
+        if (!resp.has_value() || resp->status != 200) {
+            return std::nullopt;
+        }
+        try {
+            out.merge(json::parse(resp->body).get<std::map<std::string, std::string>>());
+        } catch (const json::exception& e) {
+            spdlog::warn("chf: malformed answer about who paid: {}", e.what());
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+bool keep_what_this_bill_asks_for(std::vector<CdrRecord>& cdrs,
+                                  sbi_core::http2::Client& balance_client,
+                                  CustomerProducts& customers,
+                                  const std::string& balance) {
+    std::map<std::string, bool> postpaid;
+    std::vector<std::string> sessions;
+    for (const auto& cdr : cdrs) {
+        const auto [it, added] = postpaid.try_emplace(cdr.subscriber_identifier, false);
+        if (added) {
+            const auto profile = customers.find(balance_client, cdr.subscriber_identifier);
+            if (!profile.has_value()) {
+                return false;
+            }
+            it->second = profile->postpaid;
+        }
+        if (it->second && cdr.reserved_cost.value_or(0.0) > 0.0) {
+            sessions.push_back(cdr.charging_data_ref);
+        }
+    }
+    const auto paid = payers_of(balance_client, sessions);
+    if (!paid.has_value()) {
+        return false;
+    }
+    std::erase_if(cdrs, [&](const CdrRecord& cdr) {
+        if (!postpaid.at(cdr.subscriber_identifier) || cdr.reserved_cost.value_or(0.0) <= 0.0) {
+            return false;
+        }
+        const auto by = paid->find(cdr.charging_data_ref);
+        return balance.empty() ? by != paid->end() : by == paid->end() || by->second != balance;
+    });
+    return true;
 }
 
 // ADR-0987: who uses the balance, for the limits of an employee and a department on a shared one.
@@ -834,7 +813,7 @@ ReserveOutcome reserve_subscriber_balance(sbi_core::http2::Client& balance_clien
         outbox->undo(undoing, outbox->repeat_window());
     }
 
-    auto resp = balance_client.send(req);
+    auto resp = ask_balance(balance_client, req);
     if (!resp.has_value() || resp->status != 201) {
         if (outbox != nullptr && resp.has_value() && resp->status < 500) {
             outbox->forget_undo(key); // refused as a request: nothing is held
@@ -922,7 +901,7 @@ std::optional<double> take_included(sbi_core::http2::Client& balance_client,
     if (outbox != nullptr) {
         outbox->undo(undoing, outbox->repeat_window());
     }
-    const auto resp = balance_client.send(req);
+    const auto resp = ask_balance(balance_client, req);
     if (resp.has_value() && resp->status == 201) {
         try {
             const auto answer = json::parse(resp->body).get<bss_sid::ReserveBalance>();
@@ -1734,14 +1713,26 @@ charge_one_usage(sbi_core::http2::Client& catalog_client,
     } else if (result.rating.cost.has_value() && !supi.empty()) {
         // The payment mode of the session's first charge holds until it ends: what was reserved on
         // a balance must be settled on it.
-        const bool postpaid =
-            charging_data_store.pin_postpaid(ref, customer.has_value() && customer->postpaid);
+        // ADR-1071: a postpaid customer who belongs to a shared balance, such as a purse, draws
+        // from it. What is on a bill is not held anywhere, so nothing else would stop them.
+        bool on_the_bill = customer.has_value() && customer->postpaid;
+        bool payer_known = true;
+        if (on_the_bill && !charging_data_store.knows_payment_mode(ref)) {
+            const auto balance = find_bucket_id(balance_client, supi);
+            payer_known = balance.has_value();
+            on_the_bill = balance == supi;
+        }
+        const bool postpaid = payer_known && charging_data_store.pin_postpaid(ref, on_the_bill);
         // ADR-0888: the CHF that does this request again, after this one died, asks for the same
         // reservation and adds it once.
         auto which = fmt::format(
             "{}:{}:{}", invocation_sequence_number, usage.ratingGroup, usage.uPFID.value_or(""));
         auto reservation = charging_data_store.reservation_key(ref, which);
         const auto reserve = [&] {
+            if (!payer_known) {
+                spdlog::warn("chf: the balance system does not say who pays for {}", supi);
+                return ReserveOutcome::Failed;
+            }
             return postpaid ? ReserveOutcome::Reserved
                             : reserve_subscriber_balance(balance_client,
                                                          supi,

@@ -31,6 +31,7 @@
 #include <pqxx/pqxx>
 #include <string>
 #include <sw/redis++/redis++.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <thread>
@@ -837,7 +838,7 @@ TEST(ChfDiameterLanes, ASlowCallDoesNotHoldUpAnotherOneOfTheSamePeer) {
     const std::string account = std::string("imsi-") + kPayingImsi;
     const double before = remaining(account);
     const std::string slow_call = "slow;" + sbi_core::generate_uuid_v4();
-    // Two calls can have the same lane; this one has another (8 in config/chf.json).
+    // Two calls can have the same lane; this one has another (32 in config/chf.json, 8 divides it).
     const auto lane = [](const std::string& id) { return std::hash<std::string>{}(id) % 8; };
     std::string quick_call;
     do {
@@ -893,6 +894,120 @@ TEST(ChfDiameterLanes, ASlowCallDoesNotHoldUpAnotherOneOfTheSamePeer) {
     EXPECT_EQ(transact(sock, ccr(quick_call, kTalkingImsi, type::kTermination, 1, std::nullopt, 0))
                   .result_code,
               dict::ResultCode::kDiameterSuccess);
+}
+
+namespace {
+
+// The programs that start meanwhile get this limit of open files, as from Docker or systemd.
+class OpenFilesLimit {
+public:
+    explicit OpenFilesLimit(rlim_t limit) {
+        ::getrlimit(RLIMIT_NOFILE, &before_);
+        auto lower = before_;
+        lower.rlim_cur = limit;
+        ::setrlimit(RLIMIT_NOFILE, &lower);
+    }
+    ~OpenFilesLimit() { ::setrlimit(RLIMIT_NOFILE, &before_); }
+    OpenFilesLimit(const OpenFilesLimit&) = delete;
+    OpenFilesLimit& operator=(const OpenFilesLimit&) = delete;
+
+private:
+    rlimit before_{};
+};
+
+} // namespace
+
+// ADR-1060: each lane keeps connections of its own. The load run of v0.5.0 stopped when 8 peers
+// with 32 lanes each had used up the 1,024 open files that a program gets by default. Here it gets
+// 256, fewer than there are lanes, so that it does not depend on how many each lane needs.
+TEST(ChfDiameterLanes, EveryLaneOfEightPeersCanWorkAtTheSameTime) {
+    constexpr std::size_t kPeers = 8;
+    constexpr std::size_t kLanes = 32; // config/chf.json
+    product_catalog::ProductOfferingStore offerings(
+        "https://test/tmf-api/productCatalogManagement/v4/productOffering", conninfo(), 1);
+    product_catalog::ProductOfferingPriceStore prices(
+        "https://test/tmf-api/productCatalogManagement/v4/productOfferingPrice", conninfo(), 1);
+    seed_offering(offerings, prices);
+    seed_balances();
+    const std::string account = std::string("imsi-") + kPayingImsi;
+    {
+        pqxx::connection c(conninfo());
+        pqxx::work t(c);
+        t.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = 1000 WHERE id = $1",
+               pqxx::params{account});
+        t.commit();
+    }
+    nf_test::SpawnedProcess nrf(NRF_PATH);
+    nf_test::SpawnedProcess catalog(PRODUCT_CATALOG_PATH);
+    std::optional<nf_test::SpawnedProcess> balance;
+    std::optional<nf_test::SpawnedProcess> chf;
+    {
+        const OpenFilesLimit few(256);
+        balance.emplace(BALANCE_MANAGEMENT_PATH);
+        chf.emplace(CHF_PATH, log_file("chf-all-lanes").c_str());
+    }
+    ASSERT_TRUE(nf_test::wait_tcp_listening(diameter_core::kDiameterTcpPort));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7786));
+    ASSERT_TRUE(nf_test::wait_tcp_listening(7785));
+    std::this_thread::sleep_for(1s);
+
+    namespace type = dict::Dcc::CcRequestType;
+    boost::asio::io_context ioc;
+    std::vector<boost::asio::ip::tcp::socket> peers;
+    std::vector<std::vector<std::string>> sessions(kPeers); // one for each lane
+    for (std::size_t p = 0; p < kPeers; ++p) {
+        ASSERT_TRUE(connect_peer(peers.emplace_back(ioc)));
+        const timeval limit{.tv_sec = 20, .tv_usec = 0};
+        ::setsockopt(peers.back().native_handle(), SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
+        for (std::size_t lane = 0; lane < kLanes; ++lane) {
+            std::string id;
+            do {
+                id = "lane;" + sbi_core::generate_uuid_v4();
+            } while (std::hash<std::string>{}(id) % kLanes != lane);
+            sessions[p].push_back(std::move(id));
+        }
+    }
+    std::size_t granted = 0;
+    std::size_t ended = 0;
+    const auto all_at_once = [&](std::int32_t what, std::uint32_t number, std::size_t& good) {
+        for (std::size_t p = 0; p < kPeers; ++p) {
+            std::vector<std::uint8_t> requests;
+            for (const auto& id : sessions[p]) {
+                const bool first = what == type::kInitial;
+                const auto one = ccr(id,
+                                     kPayingImsi,
+                                     what,
+                                     number,
+                                     first ? std::optional<std::uint32_t>(300) : std::nullopt,
+                                     first ? std::nullopt : std::optional<std::uint32_t>(300));
+                requests.insert(requests.end(), one.begin(), one.end());
+            }
+            boost::asio::write(peers[p], boost::asio::buffer(requests));
+        }
+        for (auto& peer : peers) {
+            for (std::size_t i = 0; i < kLanes; ++i) {
+                const auto answer = read_answer(peer);
+                ASSERT_TRUE(answer.has_value());
+                const auto got = summarise(*answer);
+                good += got.result_code == dict::ResultCode::kDiameterSuccess &&
+                                (what != type::kInitial || got.granted_s == kGrantSeconds)
+                            ? 1
+                            : 0;
+            }
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(all_at_once(type::kInitial, 0, granted));
+    EXPECT_EQ(granted, kPeers * kLanes);
+    const auto files =
+        std::filesystem::directory_iterator("/proc/" + std::to_string(chf->pid()) + "/fd");
+    const auto open = std::distance(begin(files), end(files));
+    RecordProperty("open_files", static_cast<int>(open));
+    std::printf("open files of the CHF: %td\n", open);
+    EXPECT_GT(open, 256) << "the lanes did not need more than the limit: nothing is tested";
+    ASSERT_NO_FATAL_FAILURE(all_at_once(type::kTermination, 1, ended));
+    EXPECT_EQ(ended, kPeers * kLanes);
+    EXPECT_TRUE(nf_test::wait_until_ready([&] { return held(account) < 1e-6; }, 20s));
+    EXPECT_NEAR(remaining(account), 1000.0 - 256.0, 1e-6) << "256 calls of 5 minutes at 1 EUR";
 }
 
 TEST(ChfReservation, MoneyThatNoSessionCountsIsGivenBack) {

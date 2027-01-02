@@ -4,6 +4,8 @@
   "title": "mmsc",
   "description": "Multimedia messages",
   "x-group": "Voice and messages",
+  "x-name": "Multimedia Messaging Service Centre",
+  "x-spec": "TS 32.270",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -36,16 +38,19 @@
     "advertised_ipv4": {
       "type": "string",
       "x-env-override": "MMSC_ADVERTISED_IPV4",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "IPv4 address that the function registers at the NRF; \"auto\" takes the one that it uses towards the NRF"
     },
     "metrics_bind_address": {
       "type": "string",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address and port for measurements of the function (Prometheus)"
     },
     "nrf_base_url": {
       "type": "string",
       "x-env-override": "MMSC_NRF_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the NRF, where functions register and get tokens; several with commas"
     },
     "bsf_base_url": {
       "type": "string",
@@ -56,7 +61,8 @@
     "udm_base_url": {
       "type": "string",
       "x-env-override": "MMSC_UDM_BASE_URL",
-      "x-cpp-type": "std::string"
+      "x-cpp-type": "std::string",
+      "title": "Address of the UDM"
     },
     "timeout_ms": {
       "type": "integer",
@@ -74,11 +80,13 @@
       "type": "string",
       "x-env-override": "MMSC_DATABASE_URL",
       "x-cpp-type": "std::string",
-      "x-sensitivity": "credential"
+      "x-sensitivity": "credential",
+      "title": "Address of the function's database, with login"
     },
     "db_pool_size": {
       "type": "integer",
-      "x-cpp-type": "std::size_t"
+      "x-cpp-type": "std::size_t",
+      "title": "Connections to the database that are kept open"
     },
     "message_id_domain": {
       "type": "string",

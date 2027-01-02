@@ -7,11 +7,13 @@
 
 #include <boost/asio/io_context.hpp>
 #include <nlohmann/json.hpp>
+#include <spdlog/spdlog.h>
 
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <future>
+#include <iostream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -89,6 +91,9 @@ private:
 class CustomerOrders : public ::testing::Test {
 protected:
     void SetUp() override {
+        // spdlog comes from vcpkg without -fsanitize=thread, so TSan does not see that its registry
+        // is made once. Make it before the store's threads log (the program does it in main()).
+        spdlog::default_logger();
         try {
             pqxx::connection c(charging_);
             pqxx::work t(c);
@@ -487,4 +492,147 @@ TEST_F(CustomerOrders, AProductIsBoughtForATimePaidOnceAndEndsByItself) {
     EXPECT_EQ(ended(), "2");
     EXPECT_EQ(products(who), "po-0876-b");
     EXPECT_EQ(balance(), "2");
+}
+
+// ADR-1072: at the start of a month many packages end at the same moment.
+TEST_F(CustomerOrders, PackagesThatEndTogetherAreRenewedBeforeTheNetworkIsTold) {
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ('po-1072-pack', 'Package', 'Active', true) ON CONFLICT (id) "
+               "DO UPDATE SET lifecycle_status = 'Active', is_sellable = true");
+        t.exec("INSERT INTO product_catalog.product_offering_price (id, price_type, price_unit, "
+               "price_value) VALUES ('pr-1072', 'oneTime', 'EUR', 4) ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_price_ref (offering_id, price_id) VALUES "
+               "('po-1072-pack', 'pr-1072') ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_term (id, offering_id, duration_amount, "
+               "duration_units) VALUES ('t-1072', 'po-1072-pack', 1, 'day') ON CONFLICT DO "
+               "NOTHING");
+        t.commit();
+    }
+    std::vector<std::string> customers;
+    const int count = std::stoi(env_or("TEST_RENEWALS", "12")); // more, to measure
+    for (int i = 0; i < count; ++i) {
+        customers.push_back(supi());
+        const auto& who = customers.back();
+        ASSERT_EQ(activate(who, who + ".1").status, "completed"); // with 10 EUR
+        ASSERT_EQ(store_
+                      .change_customer({{"supi", who},
+                                        {"idempotencyKey", who + ".2"},
+                                        {"action", "buy"},
+                                        {"productOfferingId", "po-1072-pack"},
+                                        {"renew", true}})
+                      .status,
+                  "completed");
+    }
+    const auto all_end_now = [&] {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        for (const auto& who : customers) {
+            t.exec("UPDATE subscriber_mgmt.product_subscription SET end_date = now() - interval "
+                   "'1 second' WHERE subscriber_id = $1 AND end_date IS NOT NULL AND status = "
+                   "'active'",
+                   pqxx::params{"sub-" + who.substr(5)});
+        }
+        t.commit();
+    };
+    const auto each_has = [&](const std::string& packages, const std::string& money) {
+        for (const auto& who : customers) {
+            EXPECT_EQ(stored("SELECT count(*) FILTER (WHERE status = 'active' AND end_date > "
+                             "now()) || ' of ' || count(*) FROM subscriber_mgmt."
+                             "product_subscription WHERE subscriber_id = $1 AND "
+                             "product_offering_id = 'po-1072-pack'",
+                             who),
+                      packages);
+            EXPECT_EQ(stored("SELECT remaining_value_amount::float8::text FROM "
+                             "balance_mgmt.bucket WHERE 'sub-' || substr(id, 6) = $1",
+                             who),
+                      money);
+        }
+    };
+    each_has("1 of 1", "6");
+
+    all_end_now();
+    udr_.reset();
+    const auto begin = std::chrono::steady_clock::now();
+    store_.end_expired_products();
+    std::cout << count << " renewals took "
+              << std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count()
+              << " s\n";
+    each_has("1 of 2", "2"); // paid once, and there although the UDR does not answer
+    store_.end_expired_products();
+    each_has("1 of 2", "2");
+
+    udr_.emplace(UDR_PATH);
+    nf_test::wait_tcp_listening(7781);
+    provisioning::ProvisioningStore restarted{orchestration_, charging_, 4, adapter_};
+    std::size_t told = 0;
+    while (const auto steps = restarted.end_expired_products()) {
+        told += steps;
+    }
+    EXPECT_GE(told, customers.size()) << "the UDR is told later";
+    for (const auto& who : customers) {
+        EXPECT_EQ(stored("SELECT count(*) FROM subscriber_mgmt.product_subscription WHERE "
+                         "subscriber_id = $1 AND characteristics ? 'networkToTell'",
+                         who),
+                  "0");
+    }
+    each_has("1 of 2", "2");
+
+    all_end_now(); // 2 EUR do not pay for a third one
+    while (store_.end_expired_products() > 0) {
+    }
+    each_has("0 of 2", "2");
+}
+
+// ADR-1072: only a customer who cannot pay loses the renewal, not one whose turn the database
+// missed.
+TEST_F(CustomerOrders, ARenewalThatTheDatabaseMissedIsTriedAgain) {
+    const auto who = supi();
+    ASSERT_EQ(activate(who, who + ".1").status, "completed");
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ('po-1072-free', 'Package', 'Active', true) ON CONFLICT (id) "
+               "DO UPDATE SET lifecycle_status = 'Active', is_sellable = true");
+        t.exec("INSERT INTO product_catalog.offering_term (id, offering_id, duration_amount, "
+               "duration_units) VALUES ('t-1072-free', 'po-1072-free', 1, 'day') ON CONFLICT DO "
+               "NOTHING");
+        t.commit();
+    }
+    ASSERT_EQ(store_
+                  .change_customer({{"supi", who},
+                                    {"idempotencyKey", who + ".2"},
+                                    {"action", "buy"},
+                                    {"productOfferingId", "po-1072-free"},
+                                    {"renew", true}})
+                  .status,
+              "completed");
+    const auto packages = [&] {
+        return stored("SELECT count(*) FILTER (WHERE status = 'active' AND end_date > now()) || "
+                      "' of ' || count(*) FROM subscriber_mgmt.product_subscription WHERE "
+                      "subscriber_id = $1 AND product_offering_id = 'po-1072-free'",
+                      who);
+    };
+    pqxx::connection c(charging_);
+    {
+        pqxx::work t(c);
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET end_date = now() - interval '1 "
+               "second' WHERE subscriber_id = $1 AND end_date IS NOT NULL",
+               pqxx::params{"sub-" + who.substr(5)});
+        t.commit();
+    }
+    provisioning::ProvisioningStore impatient{
+        orchestration_, charging_ + "?options=-c%20lock_timeout%3D300ms", 4, adapter_};
+    {
+        pqxx::work busy(c);
+        busy.exec("SELECT 1 FROM balance_mgmt.bucket WHERE 'sub-' || substr(id, 6) = $1 FOR UPDATE",
+                  pqxx::params{"sub-" + who.substr(5)});
+        impatient.end_expired_products();
+        EXPECT_EQ(packages(), "0 of 1");
+    }
+    impatient.end_expired_products();
+    EXPECT_EQ(packages(), "1 of 2");
 }

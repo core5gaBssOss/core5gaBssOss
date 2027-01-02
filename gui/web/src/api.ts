@@ -22,15 +22,27 @@ export async function call(
     headers['x-requested-by'] = 'oam-gui';
     payload = JSON.stringify(body ?? {});
   }
-  let resp: Response;
+  const ask = async () => {
+    const resp = await fetch(path, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
+    return { resp, text: await resp.text() };
+  };
+  let answer: Awaited<ReturnType<typeof ask>>;
   try {
-    resp = await fetch(path, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
+    // A browser drops its open requests when the computer's network changes. Reading again is harmless.
+    answer = await ask().catch((e: unknown) => {
+      if (method !== 'GET') throw e;
+      return new Promise((r) => setTimeout(r, 500)).then(ask);
+    });
   } catch {
-    return { status: 0, ok: false, body: { title: 'Network error', detail: 'the GUI backend is unreachable' } };
+    const detail =
+      method === 'GET'
+        ? 'The console gets no answer. Check the connection to it.'
+        : 'No answer came back, but it may have been carried out. Look under Approvals or refresh the page before you send it again.';
+    return { status: 0, ok: false, body: { title: 'No answer', detail } };
   } finally {
     payload = undefined; // drop our reference to a body that may carry SIM keys
   }
-  const text = await resp.text();
+  const { resp, text } = answer;
   let parsed: unknown = text;
   try {
     parsed = text === '' ? null : JSON.parse(text);

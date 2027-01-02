@@ -425,7 +425,8 @@
   "archive/ADR-0461-amfstartofinterceptionwithregisteredue-the-poi-learns-which.md",
   "ADR-0462-nfs-li-admf-li-increment-5-plan-decisions-and-step-1-the-x1.md",
   "archive/ADR-0463-smf-and-upf-pois-the-plan-the-shared-poi-runtime-and-the.md",
-  "archive/ADR-0464-cc-chain-cc-tf-in-the-smf-cc-poi-in-the-upf-x3-mdf3-adr.md"
+  "archive/ADR-0464-cc-chain-cc-tf-in-the-smf-cc-poi-in-the-upf-x3-mdf3-adr.md",
+  "ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md"
  ],
  "appended": [
   "ADR-0465-closed-adrs-status-verified-against-origin-main-archived.md",
@@ -921,8 +922,19 @@
   "ADR-1028-only-the-uss-that-authenticated-a-drone-can-take-its.md",
   "ADR-1033-an-installation-of-v0-4-0-is-upgraded-and-brought-back-for.md",
   "ADR-1034-the-daily-partitions-are-made-after-a-pause-too.md",
+  "ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md",
   "ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md",
-  "ADR-1041-a-session-gives-back-all-the-money-it-holds.md"
+  "ADR-1041-a-session-gives-back-all-the-money-it-holds.md",
+  "ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md",
+  "ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md",
+  "ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md",
+  "ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md",
+  "ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md",
+  "ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md",
+  "ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md",
+  "ADR-1070-the-scope-of-version-0-7-0-the-business-side-as-a-product.md",
+  "ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md",
+  "ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md"
  ],
  "split_commit": "0530e4f"
 }

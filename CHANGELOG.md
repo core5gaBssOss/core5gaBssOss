@@ -10,6 +10,22 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Added
 
+- **Functions found through the NRF are reached in Compose:** the certificates have the addresses of the containers;
+  before, for example the CBCF got no answers to emergency warnings ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
+- **The AMF, the MFAF and the UDSF are called back by their names:** with an IP address the certificate check refused
+  what others had to tell them, for example the end of a session ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
+- **A first start waits for its databases:** the migrations no longer begin while PostgreSQL is still making them ([ADR-1040](docs/decisions/ADR-1040-a-lab-opens-its-ports-to-its-own-machine-only-and-has.md)).
+- **Fix:** from the moment a purse ends, its members pay with their own balance; before, they were refused until the purse was cleaned up ([ADR-1002](docs/decisions/ADR-1002-a-purse-pays-for-a-purpose-and-gives-back-the-rest.md)).
+- **A new operator console:** the product's logo, colour themes and detailed menus; every network function has its own page with status, settings by topic, products and prices, interfaces, databases, versions and restart ([ADR-1066](docs/decisions/ADR-1066-the-operator-console-is-a-product-brand-themes-detailed.md)).
+- **Databases on the operator's screens:** tables, columns, sizes, sessions and server settings of each function's databases, never a row of data; an explanation for every setting; the console in the colours of the logo ([ADR-1068](docs/decisions/ADR-1068-the-console-shows-a-database-as-its-administrator-sees-it.md)).
+- **Postpaid members of a purse or a shared balance** draw from it now, and their bill leaves it out. Before, the cost went on their bill and the purse stopped nobody ([ADR-1071](docs/decisions/ADR-1071-a-shared-balance-also-pays-for-a-postpaid-member-and-the.md)).
+- **Packages that end at the same moment** are renewed together. Before, they were renewed one after the other, and with thousands of them some customers had no package for up to 20 minutes ([ADR-1072](docs/decisions/ADR-1072-packages-that-end-at-the-same-moment-are-renewed-together.md)).
+- **Load of the databases and of the event bus:** charts, the statements that cost the most, and improvements for PostgreSQL, Doris and Kafka; block diagrams of the system and of each function; the full name and the specification of every function ([ADR-1069](docs/decisions/ADR-1069-the-console-shows-the-load-of-databases-and-of-the-event.md)).
+- **A manual of the operator console:** from the first start to networks, products and customers, with a reference of all settings ([docs/console-manual](docs/console-manual/README.md)).
+- **Products on the operator's screens:** one form for a whole product with every rule of its prices, 146 ready products and 12 ready purses to start from, screens for purses and for what prices depend on ([ADR-1043](docs/decisions/ADR-1043-products-purses-and-what-prices-depend-on-are-set-on-the.md)).
+- **Every parameter in a price:** any member of an N40, Gy/Ro or CAP message can decide a price, with tests such as "at least", "starts with" or "is missing" ([ADR-1042](docs/decisions/ADR-1042-every-parameter-of-a-protocol-can-be-used-in-a-price.md)).
+- **A restart of a function** no longer lets a read of another one fail: the read is asked again on a new connection
+  ([ADR-1039](docs/decisions/ADR-1039-a-read-is-asked-again-when-the-peer-ended-the-connection.md)).
 - **CAPIF, the whole framework for applications of partners:** the CAPIF core function serves all APIs of TS 29.222
   ([ADR-0993](docs/decisions/ADR-0993-the-capif-core-function-serves-all-apis-of-ts-29-222.md)); the NEF,
   the drone, vehicle and edge servers publish their APIs there, check each call and charge it
@@ -152,6 +168,16 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 ### Fixed
 
+- **An application that asks for the place of a phone now gets it.** The request was accepted, but the UDM never asked
+  the AMF, so no report came from a real phone. This also concerned the drone server, the vehicle server and "Proof of
+  place" ([ADR-1064](docs/decisions/ADR-1064-the-udm-asks-the-amf-where-a-phone-is.md)).
+- **Open files:** a CHF with many busy Diameter connections used up its 1,024 open files and refused customers. Every
+  program now raises that limit when it starts ([ADR-1060](docs/decisions/ADR-1060-every-program-may-open-as-many-files-as-the-system-allows.md)).
+- **CDR retention lost CDRs** (only with `cdr_retention_days` set; the default is 0, off): rows that became old while the
+  archive was written were deleted without being archived, and four columns were not in the archive. Affects v0.1.0 to
+  v0.4.0 ([ADR-0283](docs/decisions/archive/ADR-0283-cdr-retention-and-archival-p14-archive-first-delete-second.md)).
+- **Broken connections:** a customer was refused when one connection between the CHF and the balance system broke. The
+  CHF now asks once more, and logs the reason ([ADR-1054](docs/decisions/ADR-1054-a-broken-connection-to-the-balance-system-does-not-refuse-a.md)).
 - **Held money:** after a session with thousands of updates its whole reservation could stay held, although the charge
   was right. The balance now gives back exactly what the session holds
   ([ADR-1041](docs/decisions/ADR-1041-a-session-gives-back-all-the-money-it-holds.md)).
