@@ -32,4 +32,4 @@
 - Permissions are the operator's table, not entries of the UDR. The BSF is not used: with several PCFs the parts of a session may go to different ones.
 - A session without a service description gets no quality. A geographical area is refused, as in ADR-1094. An identity of another MB-SMF is not taken.
 
-**Verified.** TODO
+**Verified.** `mbsmf_tests`: 20 of 20, among them `Mbsmf.AnApplicationHasASessionWithAQuality` with the real NEF, MB-SMF, NRF and PCF. `seal_tests` (41, the mailbox moved), `nef_charging_integration_tests` (11) and the five tests of the policy APIs of the PCF and of the causes of the NEF pass. The live settings test passes with 135 checks.

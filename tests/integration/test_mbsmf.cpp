@@ -148,7 +148,7 @@ TEST_F(MbsmfTmgis, HaveANewLifetimeWhenTheSettingChanges) {
     EXPECT_FALSE(tmgis_.allocate("nef", 1, start_).has_value());
 }
 
-// --- the quality of a session, TS 23.247 6.14 and TS 29.537 5.3.6.2.3 ---
+// --- the quality of a session, TS 23.247 6.14 and TS 29.537 6.1.6.2.3 ---
 
 mbs_policy::Rules the_rules() {
     std::ifstream in(std::string(CONFIG_TEMPLATES) + "/mbsmf.json");
@@ -766,11 +766,7 @@ TEST_F(Mbsmf, AnApplicationHasASessionWithAQuality) {
     const auto& session = made.body.at("mbsSession");
     const auto& subscription = session.at("mbsSessionSubsc");
     EXPECT_TRUE(subscription.contains("expiryTime"));
-    EXPECT_EQ(
-        send("GET",
-             "https://127.0.0.1:7790" + subscription.at("mbsSessionSubscUri").get<std::string>())
-            .status,
-        200);
+    EXPECT_EQ(send("GET", subscription.at("mbsSessionSubscUri").get<std::string>()).status, 200);
 
     const auto refused = make({{"mbsServInfo", service({{{"qosRef", "cinema"}}})}});
     EXPECT_EQ(refused.status, 400) << refused.body;
@@ -790,7 +786,7 @@ TEST_F(Mbsmf, AnApplicationHasASessionWithAQuality) {
                     .dump();
     const auto second = client_.send(post);
     ASSERT_TRUE(second.has_value() && second->status == 201);
-    const auto at = "https://127.0.0.1:7790" + second->headers.find("location")->second;
+    const auto at = second->headers.find("location")->second;
     const auto change = [&](const std::string& path, const json& value) {
         http2::ClientRequest req;
         req.method = "PATCH";

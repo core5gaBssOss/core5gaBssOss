@@ -27,8 +27,8 @@ namespace nef {
 class MbsSessions {
 public:
     using Response = sbi_core::http2::Response;
-    // `callback`: where the MB-SMF sends its news, before "/{id}".
-    MbsSessions(std::string callback,
+    // `self_base`: the own address, for the news of the MB-SMF and for the links in answers.
+    MbsSessions(std::string self_base,
                 sbi_core::StoreLimits limits,
                 MbsTmgis& tmgis,
                 MbsTmgis::Send send,
@@ -70,7 +70,7 @@ private:
                                                       const std::string& root,
                                                       const nlohmann::json& request);
 
-    const std::string callback_;
+    const std::string self_base_;
     const sbi_core::StoreLimits limits_;
     MbsTmgis& tmgis_;
     const MbsTmgis::Send send_;

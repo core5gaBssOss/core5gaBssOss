@@ -92,12 +92,12 @@ std::optional<std::string> location_of(const ClientResponse& resp, const std::st
 
 } // namespace
 
-MbsSessions::MbsSessions(std::string callback,
+MbsSessions::MbsSessions(std::string self_base,
                          sbi_core::StoreLimits limits,
                          MbsTmgis& tmgis,
                          MbsTmgis::Send send,
                          MbsTmgis::Notify notify)
-    : callback_(std::move(callback)), limits_(limits), tmgis_(tmgis), send_(std::move(send)),
+    : self_base_(std::move(self_base)), limits_(limits), tmgis_(tmgis), send_(std::move(send)),
       notify_(std::move(notify)) {}
 
 std::optional<MbsSessions::Session> MbsSessions::session(const std::string& caller,
@@ -321,7 +321,7 @@ tl::expected<json, Response> MbsSessions::subscribed(const std::string& caller,
         subscriptions_[id] = {.caller = caller, .url = "", .content = request};
     }
     auto own = request.at("subscription");
-    own["notifyUri"] = callback_ + "/" + id;
+    own["notifyUri"] = self_base_ + "/nnef-callback/v1/mbs-session-notify/" + id;
     own.erase("notifyCorrelationId");
     own.erase("nfcInstanceId");
     const auto resp =
@@ -336,7 +336,7 @@ tl::expected<json, Response> MbsSessions::subscribed(const std::string& caller,
     }
     full["subscriptionId"] = id;
     auto& content = full["subscription"];
-    content["mbsSessionSubscUri"] = path + "/" + id;
+    content["mbsSessionSubscUri"] = self_base_ + path + "/" + id;
     if (answer.at("subscription").contains("expiryTime")) {
         content["expiryTime"] = answer.at("subscription").at("expiryTime");
     }
@@ -445,8 +445,7 @@ void MbsSessions::sweep(std::chrono::system_clock::time_point now) {
     const std::lock_guard lock(mutex_);
     std::erase_if(sessions_, [&](const auto& one) {
         const auto& session = one.second;
-        return !session.tmgi.is_null() &&
-               !tmgis_.mbsmf_of(session.af_id, session.tmgi).has_value();
+        return !session.tmgi.is_null() && !tmgis_.mbsmf_of(session.af_id, session.tmgi).has_value();
     });
     std::erase_if(subscriptions_, [&](const auto& one) {
         const auto& content = one.second.content.at("subscription");

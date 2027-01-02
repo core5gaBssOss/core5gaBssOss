@@ -1215,7 +1215,7 @@ int main() {
     nef::MbsTmgis mbs_tmgis(
         nrf_base, store_limits, to_mbsmf, tell_mbs(kAfMbsTmgiApiRoot, "TMGI expiry notification"));
     // ADR-1095: their sessions.
-    nef::MbsSessions mbs_sessions(self_base_url + "/nnef-callback/v1/mbs-session-notify",
+    nef::MbsSessions mbs_sessions(self_base_url,
                                   store_limits,
                                   mbs_tmgis,
                                   to_mbsmf,

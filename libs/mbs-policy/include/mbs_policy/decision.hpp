@@ -8,7 +8,7 @@
 #include <tl/expected.hpp>
 #include <vector>
 
-// From an MbsServiceInfo (TS 29.571) to an MbsPolicyDecision (TS 29.537 V19.5.0, 5.3.6.2.3):
+// From an MbsServiceInfo (TS 29.571) to an MbsPolicyDecision (TS 29.537 V19.4.0, 6.1.6.2.3):
 // TS 23.247 V19.3.0 6.10 and 6.14.
 namespace mbs_policy {
 

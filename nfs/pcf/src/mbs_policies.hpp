@@ -1,7 +1,7 @@
 #pragma once
 
 // ADR-1095: what the PCF decides on multicast and broadcast sessions, TS 23.247 V19.3.0 7.1.1.3,
-// steps 16 and 25, and TS 29.537 V19.5.0.
+// steps 16 and 25, and TS 29.537 V19.4.0.
 //
 // DISCLOSED: the permissions are the PCF's own settings, not those of the UDR. The PCF does not
 // register at the BSF that it has a session, which a network with one PCF does not need.
