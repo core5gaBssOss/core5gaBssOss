@@ -197,25 +197,9 @@ Response MbsTmgis::fresh(const json& request) {
                                     "INSUFFICIENT_RESOURCES");
         }
     }
-    const auto found =
-        send_("GET",
-              nrf_base_ + "/nnrf-disc/v1/nf-instances?target-nf-type=MB_SMF&requester-nf-type=NEF"
-                          "&service-names=nmbsmf-tmgi",
-              "");
-    const auto search = found.has_value() && found->status == 200
-                            ? json::parse(found->body, nullptr, false)
-                            : json();
-    if (!search.is_object()) {
-        spdlog::warn("nef: the NRF named no MB-SMF (status={})", found ? found->status : 0);
-        return not_available();
-    }
-    const auto root = mbsmf_for(search, request.value("mbsServiceArea", json()));
+    const auto root = find(request.value("mbsServiceArea", json()));
     if (!root.has_value()) {
-        if (root.error().empty()) {
-            spdlog::warn("nef: no MB-SMF is registered at the NRF");
-            return not_available();
-        }
-        return problem_response(403, "Forbidden", "no MB-SMF serves the whole area", root.error());
+        return root.error();
     }
     const auto resp = send_("POST", *root + kTmgis, json{{"tmgiNumber", number}}.dump());
     if (!resp.has_value() || resp->status != 200) {
@@ -236,6 +220,47 @@ Response MbsTmgis::fresh(const json& request) {
                                 .until = *until};
     }
     return Response::json(200, json{{"tmgiInfo", info}}.dump());
+}
+
+tl::expected<std::string, Response> MbsTmgis::find(const json& area) const {
+    const auto found =
+        send_("GET",
+              nrf_base_ + "/nnrf-disc/v1/nf-instances?target-nf-type=MB_SMF&requester-nf-type=NEF"
+                          "&service-names=nmbsmf-tmgi",
+              "");
+    const auto search = found.has_value() && found->status == 200
+                            ? json::parse(found->body, nullptr, false)
+                            : json();
+    if (!search.is_object()) {
+        spdlog::warn("nef: the NRF named no MB-SMF (status={})", found ? found->status : 0);
+        return tl::unexpected(not_available());
+    }
+    const auto root = mbsmf_for(search, area);
+    if (!root.has_value()) {
+        if (root.error().empty()) {
+            spdlog::warn("nef: no MB-SMF is registered at the NRF");
+            return tl::unexpected(not_available());
+        }
+        return tl::unexpected(
+            problem_response(403, "Forbidden", "no MB-SMF serves the whole area", root.error()));
+    }
+    return *root;
+}
+
+std::optional<std::string> MbsTmgis::mbsmf_of(const std::string& af_id, const json& tmgi) const {
+    const std::lock_guard lock(mutex_);
+    const auto it = given_.find(key_of(tmgi));
+    return it == given_.end() || it->second.af_id != af_id ? std::nullopt
+                                                           : std::optional(it->second.mbsmf);
+}
+
+void MbsTmgis::adopt(const std::string& af_id,
+                     const std::string& mbsmf,
+                     const json& tmgi,
+                     std::time_t until) {
+    const std::lock_guard lock(mutex_);
+    given_[key_of(tmgi)] = {
+        .tmgi = tmgi, .af_id = af_id, .mbsmf = mbsmf, .notification_uri = "", .until = until};
 }
 
 std::optional<std::map<std::string, std::set<std::string>>> MbsTmgis::of(const std::string& af_id,

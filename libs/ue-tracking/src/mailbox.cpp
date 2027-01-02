@@ -1,4 +1,4 @@
-#include "mailbox.hpp"
+#include "ue_tracking/mailbox.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -6,7 +6,7 @@
 #include <map>
 #include <utility>
 
-namespace seal {
+namespace ue_tracking {
 
 using nlohmann::json;
 
@@ -119,7 +119,7 @@ void Mailbox::tell(const std::function<json(const Reader&)>& news) {
         while (waiting.size() > settings_.most_waiting) {
             waiting.erase(waiting.begin());
             changed["taken"] = changed.at("taken").get<std::int64_t>() + 1;
-            spdlog::warn("seal: news of subscription {} is lost, too much waits", id);
+            spdlog::warn("news of subscription {} is lost, too much waits", id);
         }
         subscriptions_.replace(id, std::move(changed));
         some = true;
@@ -205,4 +205,4 @@ void Mailbox::send(const std::stop_token& stop) {
     }
 }
 
-} // namespace seal
+} // namespace ue_tracking

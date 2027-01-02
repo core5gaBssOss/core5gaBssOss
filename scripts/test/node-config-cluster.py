@@ -369,7 +369,7 @@ def main():
             if name == 'seal':
                 config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'seal-config-test', 'nef_base_url': ''}
             if name == 'mbsmf':
-                config |= {'state_name': 'mbsmf-config-test'}
+                config |= {'state_name': 'mbsmf-config-test', 'policy_control': 'own'}
             (work / f'{name}.json').write_text(json.dumps(config))
             program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
 
@@ -413,7 +413,19 @@ def main():
         until('the MB-SMF runs and gives out group identities', lambda: running('mbsmf') and groups(2) == '200', 30)
         check('one function may have only one now', slices('mbsmf', 0, 'max_tmgis_per_consumer', 1) == 200)
         until('and the next request is refused without a restart', lambda: groups(1) == '403', 15)
-        check('a lifetime that is none is stored', slices('mbsmf', 1, 'tmgi_lifetime_seconds', -5) == 200)
+        # ADR-1095: the qualities of sessions, here without a PCF.
+        def session(quality):
+            return answer(f'https://127.0.0.1:{MBSMF_PORT}/nmbsmf-mbssession/v1/mbs-sessions', {'mbsSession': {
+                'serviceType': 'BROADCAST', 'mbsSessionId': {'ssm': {'sourceIpAddr': {'ipv4Addr': '10.1.1.1'}, 'destIpAddr': {
+                    'ipv4Addr': '232.0.0.1'}}}, 'mbsServInfo': {'mbsMediaComps': {'1': {'mbsMedCompNum': 1, 'qosRef': quality}}}}})[0]
+        cinema = {'name': 'cinema', 'media_types': [], 'five_qi': 4, 'priority': 7, 'guaranteed_mbit_per_s': 10, 'max_mbit_per_s': 20}
+        check('no session has a quality that the operator does not offer', session('cinema') == '400')
+        check('the operator offers it', slices('mbsmf', 1, 'mbs_qualities', [cinema]) == 200)
+        until('and a session has it without a restart', lambda: session('cinema') == '201', 15)
+        check('two qualities with one name are stored', slices('mbsmf', 2, 'mbs_qualities', [cinema, cinema]) == 200)
+        until('and refused by the MB-SMF', lambda: ['mbs_qualities'] in [i[2] for i in running('mbsmf')], 15)
+        check('the good one is stored again', slices('mbsmf', 3, 'mbs_qualities', [cinema]) == 200)
+        check('a lifetime that is none is stored', slices('mbsmf', 4, 'tmgi_lifetime_seconds', -5) == 200)
         until('and refused by the MB-SMF', lambda: [i[2] for i in running('mbsmf')] != [[]], 15)
 
         # ADR-1093: functions that phones and other networks talk to. Each takes a good change, and refuses a bad one.

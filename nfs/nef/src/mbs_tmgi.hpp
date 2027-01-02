@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <ctime>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -42,8 +43,18 @@ public:
 
     sbi_core::http2::Response allocate(const nlohmann::json& request);   // TmgiAllocRequest
     sbi_core::http2::Response deallocate(const nlohmann::json& request); // TmgiDeallocRequest
+    // The apiRoot of the MB-SMF that gave `tmgi` to `af_id`.
+    std::optional<std::string> mbsmf_of(const std::string& af_id, const nlohmann::json& tmgi) const;
+    // One that came with a session of `af_id`.
+    void adopt(const std::string& af_id,
+               const std::string& mbsmf,
+               const nlohmann::json& tmgi,
+               std::time_t until);
     // Tells of those whose time is over, and forgets them.
     void sweep(std::chrono::system_clock::time_point now);
+
+    // An MB-SMF for all of `area` (MbsServiceArea or null), or what the application function gets.
+    tl::expected<std::string, sbi_core::http2::Response> find(const nlohmann::json& area) const;
 
 private:
     struct One {

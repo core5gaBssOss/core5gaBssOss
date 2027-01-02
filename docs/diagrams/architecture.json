@@ -2104,7 +2104,7 @@
     "TS 29.532"
    ],
    "svc": [
-    "Nmbsmf_TMGI",
+    "Nmbsmf_TMGI · MBSSession",
     "group identities"
    ],
    "glyph": "stream",

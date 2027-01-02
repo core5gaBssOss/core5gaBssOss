@@ -1,4 +1,5 @@
-// ADR-1094, step A: group identities (TMGI) of multicast and broadcast services, TS 23.247 7.1.1.
+// ADR-1094: group identities (TMGI) of multicast and broadcast services, TS 23.247 7.1.1.
+// ADR-1095: their sessions, 7.1.1.2 to 7.1.1.7.
 // First the rules, then an application function through the real nef, nrf and mbsmf over mTLS with
 // OAuth2; what the MB-SMF gave out outlives a restart of it.
 
@@ -24,8 +25,13 @@
 #include <thread>
 #include <vector>
 
+#include "TS29522_MBSSession.hpp"
 #include "TS29522_MBSTMGI.hpp"
+#include "TS29532_Nmbsmf_MBSSession.hpp"
+#include "TS29537_Npcf_MBSPolicyControl.hpp"
+#include "mbs_policy/decision.hpp"
 #include "mbs_tmgi.hpp"
+#include "sessions.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
 #include "tmgis.hpp"
@@ -140,6 +146,320 @@ TEST_F(MbsmfTmgis, HaveANewLifetimeWhenTheSettingChanges) {
     tmgis_.set({.lifetime = 10s, .most = 4, .most_per_consumer = 1});
     EXPECT_EQ(tmgis_.allocate("nef", 1, start_)->until, start_ + 10s);
     EXPECT_FALSE(tmgis_.allocate("nef", 1, start_).has_value());
+}
+
+// --- the quality of a session, TS 23.247 6.14 and TS 29.537 5.3.6.2.3 ---
+
+mbs_policy::Rules the_rules() {
+    std::ifstream in(std::string(CONFIG_TEMPLATES) + "/mbsmf.json");
+    return mbs_policy::rules_of(json::parse(in));
+}
+json service(const std::vector<json>& components) {
+    json out{{"mbsMediaComps", json::object()}};
+    int number = 0;
+    for (auto one : components) {
+        one["mbsMedCompNum"] = ++number;
+        out["mbsMediaComps"][std::to_string(number)] = one;
+    }
+    return out;
+}
+
+TEST(MbsPolicy, ReadsAndWritesBitRates) {
+    EXPECT_EQ(mbs_policy::bits_per_second("1.5 Mbps"), 1'500'000U);
+    EXPECT_EQ(mbs_policy::bits_per_second("128 Kbps"), 128'000U);
+    for (const char* wrong : {"", "5", "5Mbps", " Mbps", "5 mbps", "1.2.3 Gbps", "-1 bps"}) {
+        EXPECT_FALSE(mbs_policy::bits_per_second(wrong).has_value()) << wrong;
+    }
+    EXPECT_EQ(mbs_policy::bit_rate(1'500'000), "1500 Kbps");
+    EXPECT_EQ(mbs_policy::bit_rate(12'000'000), "12 Mbps");
+}
+
+TEST(MbsPolicy, GivesWhatTheOperatorOffers) {
+    const auto decision = mbs_policy::decide(
+        the_rules(),
+        service({{{"mbsMediaInfo", {{"mbsMedType", "VIDEO"}, {"maxReqMbsBwDl", "8 Mbps"}}},
+                  {"mbsFlowDescs", json::array({"permit out udp from 10.1.1.1 to 232.0.0.1"})}},
+                 {{"qosRef", "radio"}},
+                 {{"qosRef", "files"}}}));
+    ASSERT_TRUE(decision.has_value()) << decision.error().why;
+    EXPECT_NO_THROW(decision->get<sbi_gen::MbsPolicyDecision>());
+    const auto& qos = decision->at("mbsQosDecs");
+    EXPECT_EQ(qos.at("qos-1").at("5qi"), 4);
+    EXPECT_EQ(qos.at("qos-1").at("gbrDl"), "5 Mbps");
+    EXPECT_EQ(qos.at("qos-1").at("mbrDl"), "8 Mbps");
+    EXPECT_EQ(qos.at("qos-2").at("arp").at("priorityLevel"), 8);
+    EXPECT_FALSE(qos.at("qos-3").contains("gbrDl")) << "5QI 9 guarantees nothing";
+    EXPECT_EQ(decision->at("authMbsSessAmbr"), "28384 Kbps");
+    EXPECT_EQ(decision->at("mbsPccRules").at("rule-1").at("mbsDlIpFlowInfo").size(), 1U);
+}
+
+TEST(MbsPolicy, RefusesWhatItCannotOrMayNotGive) {
+    const auto cause = [](const json& wanted) {
+        const auto decision = mbs_policy::decide(the_rules(), wanted);
+        return decision.has_value() ? std::string("none") : decision.error().cause;
+    };
+    EXPECT_EQ(cause(service({{{"qosRef", "cinema"}}})), "INVALID_MBS_SERVICE_INFO");
+    EXPECT_EQ(cause(service({json::object()})), "INVALID_MBS_SERVICE_INFO");
+    EXPECT_EQ(cause(service({{{"mbsQoSReq", {{"5qi", 1}}}}})), "INVALID_MBS_SERVICE_INFO")
+        << "5QI 1 needs a rate";
+    EXPECT_EQ(
+        cause(service(
+            {{{"mbsQoSReq", {{"5qi", 1}, {"guarBitRate", "2 Mbps"}, {"maxBitRate", "1 Mbps"}}}}})),
+        "INVALID_MBS_SERVICE_INFO");
+    EXPECT_EQ(cause(service(
+                  {{{"mbsMediaInfo", {{"mbsMedType", "VIDEO"}, {"maxReqMbsBwDl", "13 Mbps"}}}}})),
+              "MBS_SERVICE_INFO_NOT_AUTHORIZED");
+    EXPECT_EQ(cause(service({{{"mbsQoSReq", {{"5qi", 9}, {"maxBitRate", "51 Mbps"}}}}})),
+              "MBS_SERVICE_INFO_NOT_AUTHORIZED");
+    EXPECT_EQ(cause(service({{{"qosRef", "files"}}, {{"qosRef", "files"}}, {{"qosRef", "files"}}})),
+              "MBS_SERVICE_INFO_NOT_AUTHORIZED")
+        << "60 Mbit/s together";
+    auto two = json::parse(R"([{"name":"a","five_qi":9,"priority":1,"max_mbit_per_s":1}])");
+    EXPECT_TRUE(mbs_policy::parse_qualities(two).has_value());
+    two.push_back(two[0]);
+    EXPECT_FALSE(mbs_policy::parse_qualities(two).has_value());
+    two[1]["name"] = "b";
+    two[1]["guaranteed_mbit_per_s"] = 2;
+    EXPECT_FALSE(mbs_policy::parse_qualities(two).has_value());
+}
+
+// --- sessions, TS 29.532 5.3.2 ---
+
+json a_tai(const std::string& tac) {
+    return {{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}}, {"tac", tac}};
+}
+json tais(const std::vector<std::string>& tacs) {
+    auto out = json::array();
+    for (const auto& tac : tacs) {
+        out.push_back(a_tai(tac));
+    }
+    return {{"taiList", out}};
+}
+
+class MbsmfSessions : public ::testing::Test {
+protected:
+    using Sessions = mbsmf::Sessions;
+    json broadcast(const json& more = json::object()) const {
+        json out{{"serviceType", "BROADCAST"}, {"tmgiAllocReq", true}};
+        out.update(more);
+        return out;
+    }
+    std::string cause(const json& wanted) {
+        const auto made = sessions_->create("nef", wanted, start_);
+        return made.has_value() ? "none" : made.error().cause;
+    }
+    std::vector<json> told() {
+        const std::lock_guard lock(mutex_);
+        return told_;
+    }
+    void start(nf_config::StateMap& kept, nf_config::StateMap& subscriptions) {
+        sessions_.reset();
+        news_.reset();
+        news_.emplace(
+            subscriptions,
+            ue_tracking::Mailbox::Settings{.most = 2, .longest = 1h, .again = 20ms},
+            [this](const std::string&, const std::string& uri, const json& notification) {
+                const std::lock_guard lock(mutex_);
+                told_.push_back({{"uri", uri}, {"body", notification}});
+                return true;
+            },
+            [](const std::string&, const json& some) { return mbsmf::status_notification(some); });
+        sessions_.emplace(
+            kept,
+            Sessions::Settings{.most = 3,
+                               .areas = json::array({a_tai("000001"), a_tai("00000A")}),
+                               .frequency_areas = {{.id = "0000A1", .tai = a_tai("000001")},
+                                                   {.id = "0000A2", .tai = a_tai("00000a")}}},
+            tmgis_,
+            mbsmf::Policies{
+                .create = [this](const json& context)
+                    -> tl::expected<mbsmf::Policies::Made, mbsmf::Refusal> {
+                    asked_.push_back(context);
+                    if (refuse_) {
+                        return tl::unexpected(mbsmf::Refusal{
+                            .status = 403, .cause = "MBS_POLICY_CONTEXT_DENIED", .why = ""});
+                    }
+                    return mbsmf::Policies::Made{.ref = "p", .decision = json()};
+                },
+                .update = [this](const std::string&,
+                                 const json& change) -> tl::expected<json, mbsmf::Refusal> {
+                    asked_.push_back(change);
+                    return json();
+                },
+                .remove = [this](const std::string&) { ++removed_; }},
+            *news_);
+    }
+    void SetUp() override { start(memory_, subscriptions_); }
+
+    Memory memory_, subscriptions_, identities_;
+    const mbsmf::Time start_ =
+        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    mbsmf::Tmgis tmgis_{identities_,
+                        {{.mcc = "999", .mnc = "70", .first = 1, .last = 100}},
+                        {.lifetime = 100s, .most = 50, .most_per_consumer = 50}};
+    std::vector<json> asked_;
+    bool refuse_ = false;
+    int removed_ = 0;
+    std::mutex mutex_;
+    std::vector<json> told_;
+    std::optional<ue_tracking::Mailbox> news_;
+    std::optional<Sessions> sessions_;
+};
+
+TEST_F(MbsmfSessions, AreMadeWithAnIdentityAnAreaAndAPolicy) {
+    const auto made = sessions_->create(
+        "nef", broadcast({{"mbsServiceArea", tais({"000001", "000077"})}, {"dnn", "tv"}}), start_);
+    ASSERT_TRUE(made.has_value()) << made.error().why;
+    EXPECT_NO_THROW(made->session.get<sbi_gen::ExtMbsSession>());
+    EXPECT_EQ(made->session.at("redMbsServArea"), tais({"000001"})) << "the part that it serves";
+    EXPECT_EQ(made->session.at("mbsFsaIdList"), json::array({"0000A1"}));
+    EXPECT_EQ(made->session.at("mbsSessionId").at("tmgi"), made->session.at("tmgi"));
+    EXPECT_TRUE(made->session.contains("expirationTime"));
+    EXPECT_FALSE(made->session.contains("dnn")) << "writeOnly";
+    EXPECT_EQ(asked_.at(0).at("dnn"), "tv");
+    EXPECT_NO_THROW(asked_.at(0).get<sbi_gen::MbsPolicyCtxtData>());
+    EXPECT_FALSE(sessions_->release(made->ref, start_).has_value());
+    EXPECT_EQ(removed_, 1);
+    EXPECT_EQ(sessions_->release(made->ref, start_)->cause, "UNKNOWN_MBS_SESSION");
+}
+
+TEST_F(MbsmfSessions, AreRefusedWithTheCauseOfTheStandard) {
+    EXPECT_EQ(cause({{"serviceType", "BROADCAST"}}), "MANDATORY_IE_MISSING");
+    EXPECT_EQ(cause(broadcast({{"locationDependent", true}})), "MANDATORY_IE_MISSING");
+    EXPECT_EQ(cause(broadcast({{"mbsServiceArea", tais({"000077"})}})),
+              "MBS_POLICY_CONTEXT_DENIED");
+    EXPECT_EQ(cause(broadcast({{"terminationTime", "2020-01-01T00:00:00Z"}})),
+              "OPTIONAL_IE_INCORRECT");
+    const json tmgi = tmgis_.allocate("nef", 1, start_)->tmgis.at(0);
+    auto other = tmgi;
+    other["mbsServiceId"] = "000063";
+    const auto with = [](const json& one) {
+        return json{{"serviceType", "MULTICAST"}, {"mbsSessionId", {{"tmgi", one}}}};
+    };
+    EXPECT_EQ(cause(with(other)), "UNKNOWN_TMGI");
+    EXPECT_EQ(cause(with(tmgi)), "none");
+    EXPECT_EQ(cause(with(tmgi)), "MBS_SESSION_ALREADY_CREATED");
+    refuse_ = true;
+    const auto before = tmgis_.in_use(start_);
+    EXPECT_EQ(cause(broadcast()), "MBS_POLICY_CONTEXT_DENIED");
+    EXPECT_EQ(tmgis_.in_use(start_), before) << "the identity is given back";
+    refuse_ = false;
+    EXPECT_EQ(cause(broadcast()), "none");
+    EXPECT_EQ(cause(broadcast()), "none");
+    EXPECT_EQ(cause(broadcast()), "INSUFFICIENT_RESOURCES");
+}
+
+TEST_F(MbsmfSessions, OfOneIdentityCanHaveAnAreaEach) {
+    const json tmgi = tmgis_.allocate("nef", 1, start_)->tmgis.at(0);
+    const auto in = [&](const json& area) {
+        return json{{"serviceType", "BROADCAST"},
+                    {"locationDependent", true},
+                    {"mbsSessionId", {{"tmgi", tmgi}}},
+                    {"mbsServiceArea", area}};
+    };
+    const json cell{{"ncgiList",
+                     json::array({{{"tai", a_tai("000001")},
+                                   {"cellList",
+                                    json::array({{{"plmnId", {{"mcc", "999"}, {"mnc", "70"}}},
+                                                  {"nrCellId", "000000001"}}})}}})}};
+    const auto first = sessions_->create("nef", in(tais({"000001"})), start_);
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->session.at("areaSessionId"), 1);
+    EXPECT_EQ(asked_.at(0).at("areaSessPolId"), 1);
+    EXPECT_EQ(cause(in(tais({"000001"}))), "MBS_SESSION_ALREADY_CREATED");
+    EXPECT_EQ(cause(in(tais({"000001", "00000a"}))), "OVERLAPPING_MBS_SERVICE_AREA");
+    EXPECT_EQ(cause(in(cell)), "OVERLAPPING_MBS_SERVICE_AREA") << "a cell of that tracking area";
+    const auto second = sessions_->create("nef", in(tais({"00000A"})), start_);
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(second->session.at("areaSessionId"), 2);
+    const auto wider = sessions_->update(second->ref,
+                                         json::array({{{"op", "replace"},
+                                                       {"path", "/mbsServiceArea"},
+                                                       {"value", tais({"00000A", "000001"})}}}),
+                                         start_);
+    ASSERT_FALSE(wider.has_value());
+    EXPECT_EQ(wider.error().cause, "OVERLAPPING_MBS_SERVICE_AREA");
+    const json subscription{{"mbsSessionId", {{"tmgi", tmgi}}},
+                            {"areaSessionId", 3},
+                            {"notifyUri", "x"},
+                            {"eventList", json::array()}};
+    EXPECT_EQ(sessions_->subscribe("nef", subscription, start_).error().cause,
+              "UNKNOWN_MBS_SERVICE_AREA");
+}
+
+TEST_F(MbsmfSessions, AreChangedOnlyWhereTheStandardAllowsIt) {
+    const auto made = sessions_->create("nef", broadcast(), start_);
+    ASSERT_TRUE(made.has_value());
+    EXPECT_EQ(made->session.at("mbsFsaIdList"), json::array({"0000A1", "0000A2"}));
+    const auto change = [&](const std::string& path, const json& value) {
+        return sessions_->update(
+            made->ref, json::array({{{"op", "add"}, {"path", path}, {"value", value}}}), start_);
+    };
+    EXPECT_EQ(change("/serviceType", "MULTICAST").error().cause, "MODIFICATION_NOT_ALLOWED");
+    EXPECT_EQ(change("/activityStatus", "INACTIVE").error().cause, "MODIFICATION_NOT_ALLOWED")
+        << "only of a multicast session";
+    EXPECT_EQ(change("/mbsServInfo", 5).error().cause, "MANDATORY_IE_INCORRECT");
+    const auto asked = asked_.size();
+    const auto area = change("/mbsServiceArea", tais({"00000A"}));
+    ASSERT_TRUE(area.has_value()) << area.error().why;
+    EXPECT_FALSE(area->has_value()) << "nothing was made smaller";
+    EXPECT_EQ(asked_.size(), asked) << "the PCF has nothing to do with the area";
+    const auto smaller = change("/mbsServiceArea", tais({"00000A", "000099"}));
+    ASSERT_TRUE(smaller.has_value() && smaller->has_value());
+    EXPECT_EQ((*smaller)->at("redMbsServArea"), tais({"00000A"}));
+    EXPECT_EQ((*smaller)->at("mbsFsaIdList"), json::array({"0000A2"}));
+    EXPECT_TRUE(change("/contactPcfInd", true).has_value());
+    EXPECT_EQ(asked_.back(), json::object());
+    EXPECT_TRUE(change("/mbsServInfo", service({{{"qosRef", "radio"}}})).has_value());
+    EXPECT_TRUE(asked_.back().contains("mbsServInfo"));
+    EXPECT_EQ(asked_.size(), asked + 2);
+}
+
+TEST_F(MbsmfSessions, EndWithTheirIdentityAndTellWhoAskedForIt) {
+    const auto made = sessions_->create("nef", broadcast(), start_);
+    ASSERT_TRUE(made.has_value());
+    const json ssm{{"sourceIpAddr", {{"ipv4Addr", "10.1.1.1"}}},
+                   {"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}}};
+    const auto hidden = sessions_->create(
+        "nef", {{"serviceType", "MULTICAST"}, {"mbsSessionId", {{"ssm", ssm}}}}, start_);
+    ASSERT_TRUE(hidden.has_value());
+    EXPECT_FALSE(hidden->session.contains("tmgi")) << "nobody asked for one";
+    const auto subscription = [&](const std::string& event) {
+        return json{{"mbsSessionId", made->session.at("mbsSessionId")},
+                    {"notifyUri", "https://nef/" + event},
+                    {"notifyCorrelationId", "c"},
+                    {"eventList", json::array({{{"eventType", event}}})}};
+    };
+    ASSERT_TRUE(sessions_->subscribe("nef", subscription("MBS_REL_TMGI_EXPIRY"), start_));
+    ASSERT_TRUE(sessions_->subscribe("nef", subscription("BROADCAST_DELIVERY_STATUS"), start_));
+    EXPECT_EQ(sessions_->subscribe("nef", subscription("x"), start_).error().cause,
+              "INSUFFICIENT_RESOURCES");
+
+    start(memory_, subscriptions_); // it knows all of that after a restart
+    EXPECT_EQ(sessions_->count(), 2U);
+    sessions_->sweep(start_ + 60s);
+    EXPECT_EQ(sessions_->count(), 2U);
+    sessions_->sweep(start_ + 120s);
+    EXPECT_EQ(sessions_->count(), 1U) << "the MB-SMF renews the identity that nobody knows";
+    EXPECT_EQ(removed_, 1);
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !told().empty(); }, 5s));
+    std::this_thread::sleep_for(100ms);
+    ASSERT_EQ(told().size(), 1U) << "the other one asked for something else";
+    EXPECT_EQ(told()[0].at("uri"), "https://nef/MBS_REL_TMGI_EXPIRY");
+    EXPECT_NO_THROW(told()[0].at("body").get<sbi_gen::StatusNotifyReqData>());
+    EXPECT_EQ(told()[0].at("body").at("eventList").at("notifyCorrelationId"), "c");
+    EXPECT_FALSE(sessions_->release(hidden->ref, start_ + 120s).has_value());
+    EXPECT_EQ(tmgis_.in_use(start_ + 120s), 0U);
+}
+
+TEST_F(MbsmfSessions, EndAtTheirTime) {
+    const auto made = sessions_->create(
+        "nef", broadcast({{"terminationTime", sbi_core::format_rfc3339(start_ + 30s)}}), start_);
+    ASSERT_TRUE(made.has_value());
+    sessions_->sweep(start_ + 29s);
+    EXPECT_EQ(sessions_->count(), 1U);
+    sessions_->sweep(start_ + 30s);
+    EXPECT_EQ(sessions_->count(), 0U);
 }
 
 // --- which MB-SMF the NEF takes, TS 29.522 4.4.29.2.2 ---
@@ -411,6 +731,96 @@ TEST_F(Mbsmf, AFunctionOfTheCoreAsksTheMbSmfItself) {
     EXPECT_EQ(send("DELETE", with(json::array({list[1]}))).status, 404);
     EXPECT_EQ(send("POST", tmgis, json::object()).status, 400);
     EXPECT_EQ(send("POST", tmgis, {{"tmgiNumber", 0}}).status, 403);
+}
+
+// An application makes, changes and ends a session: NEF, MB-SMF, NRF and PCF are the real programs.
+TEST_F(Mbsmf, AnApplicationHasASessionWithAQuality) {
+    const auto port = std::to_string(af_.local_port());
+    const std::string nef = "https://127.0.0.1:7790/3gpp-mbs-session/v1/mbs-sessions";
+    const auto make = [&](const json& more) {
+        json session{{"serviceType", "BROADCAST"}, {"tmgiAllocReq", true}};
+        session.update(more);
+        return send("POST", nef, {{"afId", "tv"}, {"suppFeat", "2"}, {"mbsSession", session}});
+    };
+    const json film{{"mbsServInfo", service({{{"qosRef", "television"}}})}};
+    EXPECT_EQ(make(film).status, 500) << "no PCF: no session";
+
+    std::optional<nf_test::SpawnedProcess> pcf;
+    pcf.emplace(PCF_PATH);
+    nf_test::wait_tcp_listening(7783);
+    Answer made;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            auto wanted = film;
+            wanted["mbsServiceArea"] = {{"taiList", json::array({tai("000001")})}};
+            wanted["mbsSessionSubsc"] = {
+                {"notifyUri", "https://127.0.0.1:" + port + "/over"},
+                {"notifyCorrelationId", "film"},
+                {"eventList", json::array({{{"eventType", "MBS_REL_TMGI_EXPIRY"}}})}};
+            made = make(wanted);
+            return made.status == 201;
+        },
+        20s))
+        << made.body;
+    EXPECT_NO_THROW(made.body.get<sbi_gen::MbsSessionCreateRsp>());
+    const auto& session = made.body.at("mbsSession");
+    const auto& subscription = session.at("mbsSessionSubsc");
+    EXPECT_TRUE(subscription.contains("expiryTime"));
+    EXPECT_EQ(
+        send("GET",
+             "https://127.0.0.1:7790" + subscription.at("mbsSessionSubscUri").get<std::string>())
+            .status,
+        200);
+
+    const auto refused = make({{"mbsServInfo", service({{{"qosRef", "cinema"}}})}});
+    EXPECT_EQ(refused.status, 400) << refused.body;
+    EXPECT_EQ(refused.body.value("cause", ""), "INVALID_MBS_SERVICE_INFO") << "says the PCF";
+    EXPECT_EQ(make({{"mbsServiceArea", {{"taiList", json::array({tai("000001"), tai("000002")})}}}})
+                  .body.value("cause", ""),
+              "MBS_SERVICE_AREA_TOO_LARGE");
+
+    // A second one is changed and ended by the application.
+    http2::ClientRequest post;
+    post.method = "POST";
+    post.url = nef;
+    post.headers.emplace("content-type", "application/json");
+    post.body = json{{"afId", "tv"},
+                     {"suppFeat", "2"},
+                     {"mbsSession", {{"serviceType", "BROADCAST"}, {"tmgiAllocReq", true}}}}
+                    .dump();
+    const auto second = client_.send(post);
+    ASSERT_TRUE(second.has_value() && second->status == 201);
+    const auto at = "https://127.0.0.1:7790" + second->headers.find("location")->second;
+    const auto change = [&](const std::string& path, const json& value) {
+        http2::ClientRequest req;
+        req.method = "PATCH";
+        req.url = at;
+        req.headers.emplace("content-type", "application/json-patch+json");
+        req.body = json::array({{{"op", "add"}, {"path", path}, {"value", value}}}).dump();
+        const auto resp = client_.send(req);
+        return resp.has_value()
+                   ? Answer{static_cast<int>(resp->status), json::parse(resp->body, nullptr, false)}
+                   : Answer{};
+    };
+    EXPECT_EQ(change("/mbsServInfo", service({{{"qosRef", "radio"}}})).status, 204);
+    EXPECT_EQ(change("/mbsServInfo", service({{{"qosRef", "cinema"}}})).body.value("cause", ""),
+              "INVALID_MBS_SERVICE_INFO");
+    const auto smaller =
+        change("/mbsServiceArea", {{"taiList", json::array({tai("000001"), tai("000002")})}});
+    EXPECT_EQ(smaller.status, 200);
+    EXPECT_NO_THROW(smaller.body.get<sbi_gen::MbsSessionUpdateResp>());
+    EXPECT_EQ(smaller.body.at("reducedMbsServArea"),
+              (json{{"taiList", json::array({tai("000001")})}}));
+    EXPECT_EQ(change("/serviceType", "MULTICAST").status, 403);
+    EXPECT_EQ(send("DELETE", at).status, 204);
+    EXPECT_EQ(send("DELETE", at).body.value("cause", ""), "MBS_SESSION_CONTEXT_NOT_FOUND");
+
+    // The first ends with its group identity, after 4 seconds, and the application hears of it.
+    ASSERT_TRUE(nf_test::wait_until_ready([&] { return !told().empty(); }, 15s));
+    const auto news = told()[0];
+    EXPECT_NO_THROW(news.get<sbi_gen::MbsSessionStatusNotif>()) << news;
+    EXPECT_EQ(news.at("eventList").value("notifyCorrelationId", ""), "film");
+    EXPECT_EQ(news.at("eventList").at("eventReportList")[0].at("eventType"), "MBS_REL_TMGI_EXPIRY");
 }
 
 } // namespace

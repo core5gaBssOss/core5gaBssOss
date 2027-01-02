@@ -301,6 +301,39 @@
   ],
   "partner_networks": [],
   "inter_plmn_fqdn": "",
+  "mbs_qualities": [
+    {
+      "name": "radio",
+      "media_types": [
+        "AUDIO"
+      ],
+      "five_qi": 2,
+      "priority": 8,
+      "guaranteed_mbit_per_s": 0.128,
+      "max_mbit_per_s": 0.384
+    },
+    {
+      "name": "television",
+      "media_types": [
+        "VIDEO"
+      ],
+      "five_qi": 4,
+      "priority": 9,
+      "guaranteed_mbit_per_s": 5,
+      "max_mbit_per_s": 12
+    },
+    {
+      "name": "files",
+      "media_types": [
+        "DATA"
+      ],
+      "five_qi": 9,
+      "priority": 12,
+      "guaranteed_mbit_per_s": 0,
+      "max_mbit_per_s": 20
+    }
+  ],
+  "mbs_session_max_mbit_per_s": 50,
   "max_tps": 0,
   "tps_burst": 0,
   "node_config_base_url": "https://node-config:7857",

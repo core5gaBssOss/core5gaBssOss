@@ -14,13 +14,17 @@
 #include <thread>
 #include <tl/expected.hpp>
 
-#include "groups.hpp"
 #include "ue_tracking/report_rules.hpp"
 #include "ue_tracking/resources.hpp"
 
-namespace seal {
+namespace ue_tracking {
 
-using ue_tracking::Clock;
+// Why something is not done, as an HTTP status.
+struct Refusal {
+    int status = 400;
+    std::string why;
+    std::string where; // JSON pointer of the attribute, for 400
+};
 
 // Subscriptions, each with what its subscriber still has to hear. That is stored until the
 // subscriber took it, so a pause of either side loses nothing.
@@ -78,11 +82,11 @@ private:
     const Deliver deliver_;
     const Body body_;
     std::mutex changing_; // of a stored subscription
-    ue_tracking::Resources subscriptions_;
+    Resources subscriptions_;
     std::mutex waking_;
     std::condition_variable_any wake_;
     bool news_ = true;    // some may wait since before the start
     std::jthread sender_; // last: it uses the others
 };
 
-} // namespace seal
+} // namespace ue_tracking

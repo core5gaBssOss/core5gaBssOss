@@ -12,6 +12,8 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
 
 - **New function MB-SMF, for broadcast and multicast services.** Its first part gives applications the identities of their groups (TMGI)
   for a time, through the NEF ([ADR-1094](docs/decisions/ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md)).
+  Its second part makes sessions with an area, a time and a quality that the PCF allows. Nothing is sent yet
+  ([ADR-1095](docs/decisions/ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md)).
 - **Speed steps come when they should:** a session that uses nothing, such as an idle voice session, no longer slows a customer
   down early. Limits on money count as before ([ADR-1067](docs/decisions/ADR-1067-a-session-that-uses-nothing-does-not-bring-a-speed-limit.md)).
 - **A customer agrees to be located, or not:** the operator records it on the new screen "Customer consent"; with

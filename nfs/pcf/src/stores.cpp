@@ -393,6 +393,18 @@ std::optional<nlohmann::json> MbsAppSessionStore::get(const std::string& context
     return std::make_optional(it->second);
 }
 
+std::optional<nlohmann::json> MbsAppSessionStore::of_session(const nlohmann::json& mbs_session_id,
+                                                             const nlohmann::json& area_policy_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& [id, context] : contexts_) {
+        if (context.at("mbsSessionId") == mbs_session_id &&
+            context.value("areaSessPolId", nlohmann::json()) == area_policy_id) {
+            return std::make_optional(context);
+        }
+    }
+    return std::nullopt;
+}
+
 bool MbsAppSessionStore::put(const std::string& context_id, nlohmann::json context) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = contexts_.find(context_id);

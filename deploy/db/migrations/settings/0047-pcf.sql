@@ -49,6 +49,8 @@ CREATE TABLE pcf.setting (
     sepp_certificate_names_set boolean NOT NULL DEFAULT false,
     partner_networks_set boolean NOT NULL DEFAULT false,
     inter_plmn_fqdn text,
+    mbs_qualities_set boolean NOT NULL DEFAULT false,
+    mbs_session_max_mbit_per_s numeric,
     max_tps numeric,
     tps_burst numeric
 );
@@ -2579,5 +2581,24 @@ CREATE TABLE pcf.partner_networks (
     plmn_mcc text,
     plmn_mnc text,
     pcf_api_root text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.mbs_qualities (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    name text NOT NULL,
+    media_types_set boolean NOT NULL DEFAULT false,
+    five_qi bigint NOT NULL,
+    priority bigint NOT NULL,
+    guaranteed_mbit_per_s numeric NOT NULL,
+    max_mbit_per_s numeric NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE pcf.media_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES pcf.mbs_qualities(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('AUDIO', 'VIDEO', 'DATA', 'APPLICATION', 'CONTROL', 'TEXT', 'MESSAGE', 'OTHER')),
     UNIQUE (parent_id, position)
 );

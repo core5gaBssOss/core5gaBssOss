@@ -163,6 +163,7 @@
 #include "dnn_policy.hpp"
 #include "influence.hpp"
 #include "influence_service.hpp"
+#include "mbs_policies.hpp"
 #include "media_policy.hpp"
 #include "serving_amf.hpp"
 #include "stores.hpp"
@@ -746,6 +747,16 @@ PolicyTables read_policy_tables(const nlohmann::json& settings) {
     return out;
 }
 
+// What the service of a session needs: from the MB-SMF, else as authorized before (TS 23.247
+// 7.1.1.3, step 22).
+json mbs_service_of(const json& context, pcf::MbsAppSessionStore& authorized) {
+    if (context.contains("mbsServInfo")) {
+        return context;
+    }
+    return authorized.of_session(context.at("mbsSessionId"), context.value("areaSessPolId", json()))
+        .value_or(json::object());
+}
+
 } // namespace
 
 int main() {
@@ -797,6 +808,16 @@ int main() {
                                                           "media_component_policies",
                                                           "policy_counter_actions"},
                                                          take_policy_tables);
+    // ADR-1095: the qualities of multicast and broadcast sessions.
+    std::optional<pcf::MbsDecisions> mbs_decisions;
+    try {
+        mbs_decisions.emplace(config);
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("pcf: ") + e.what());
+    }
+    const auto live_mbs_decisions = nf_config::on_change(
+        {"mbs_qualities", "mbs_session_max_mbit_per_s"},
+        [&mbs_decisions](const nlohmann::json& settings) { mbs_decisions->take(settings); });
     // ADR-0883: which DNNs an AF may steer traffic of, and where to.
     auto influence_policies = pcf::influence::parse(config);
     if (!influence_policies) {
@@ -3135,13 +3156,17 @@ int main() {
     server.add_route(
         "POST",
         std::string(kMbsPolicyAuthApiRoot) + "/contexts",
-        [&mbs_app_sessions, &mbs_auth_create_counter](const sbi_core::http2::Request& req) {
+        [&mbs_app_sessions, &mbs_decisions, &mbs_auth_create_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::MbsAppSessionCtxt>(req, err);
             if (!body.has_value()) {
                 return err;
             }
             json j = *body;
+            if (const auto decision = mbs_decisions->decide(j); !decision.has_value()) {
+                return decision.error();
+            }
             const auto id = mbs_app_sessions.create(j);
             mbs_auth_create_counter->Add(1);
 
@@ -3172,7 +3197,8 @@ int main() {
     server.add_route(
         "PATCH",
         std::string(kMbsPolicyAuthApiRoot) + "/contexts/{contextId}",
-        [&mbs_app_sessions, &mbs_auth_update_counter](const sbi_core::http2::Request& req) {
+        [&mbs_app_sessions, &mbs_decisions, &mbs_auth_update_counter](
+            const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("contextId");
             auto stored = mbs_app_sessions.get(id);
             if (!stored.has_value()) {
@@ -3189,6 +3215,13 @@ int main() {
             auto context = stored->get<sbi_gen::MbsAppSessionCtxt>();
             if (body->mbsServInfo.has_value()) {
                 context.mbsServInfo = body->mbsServInfo;
+            }
+            if (body->mbsServInfo.has_value()) {
+                if (const auto decision = mbs_decisions->decide(json(*body));
+                    !decision.has_value()) {
+                    return decision.error();
+                }
+                context.contactPcfInd = true; // the MB-SMF has to ask for the new policy
             }
             json j = context;
             mbs_app_sessions.put(id, j);
@@ -3218,7 +3251,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kMbsPolicyControlApiRoot) + "/mbs-policies",
-        [&mbs_policies, &mbs_policy_create_counter](const sbi_core::http2::Request& req) {
+        [&mbs_policies, &mbs_app_sessions, &mbs_decisions, &mbs_policy_create_counter](
+            const sbi_core::http2::Request& req) {
             sbi_core::http2::Response err;
             auto body = sbi_core::http2::parse_json_body<sbi_gen::MbsPolicyCtxtData>(req, err);
             if (!body.has_value()) {
@@ -3227,6 +3261,14 @@ int main() {
             sbi_gen::MbsPolicyData policy{};
             policy.mbsPolicyCtxtData = *body;
             json j = policy;
+            const auto decision =
+                mbs_decisions->decide(mbs_service_of(j.at("mbsPolicyCtxtData"), mbs_app_sessions));
+            if (!decision.has_value()) {
+                return decision.error();
+            }
+            if (!decision->is_null()) {
+                j["mbsPolicies"] = *decision;
+            }
             const auto id = mbs_policies.create(j);
             mbs_policy_create_counter->Add(1);
 
@@ -3270,7 +3312,8 @@ int main() {
     server.add_route(
         "POST",
         std::string(kMbsPolicyControlApiRoot) + "/mbs-policies/{mbsPolicyId}/update",
-        [&mbs_policies, &mbs_policy_update_counter](const sbi_core::http2::Request& req) {
+        [&mbs_policies, &mbs_app_sessions, &mbs_decisions, &mbs_policy_update_counter](
+            const sbi_core::http2::Request& req) {
             const auto id = req.path_params.at("mbsPolicyId");
             auto stored = mbs_policies.get(id);
             if (!stored.has_value()) {
@@ -3287,13 +3330,16 @@ int main() {
             if (body->mbsServInfo.has_value()) {
                 policy.mbsPolicyCtxtData.mbsServInfo = body->mbsServInfo;
             }
-            // Disclosed simplification (ADR-0205): no real MBS PCC-rule/QoS decision engine
-            // exists in this build, so `mbsPcrts`/`mbsErrorReport` in the update request are
-            // accepted (structurally validated) but not applied to any real `mbsPolicies`
-            // decision data -- same class of gap as PCF's own pre-existing SM/AM policy defaults
-            // (this file's own header, "fixed default policy... not real subscriber-specific
-            // decisioning").
+            // DISCLOSED: `mbsErrorReport` is taken and not acted on, and no trigger is ever set.
             json j = policy;
+            const auto decision =
+                mbs_decisions->decide(mbs_service_of(j.at("mbsPolicyCtxtData"), mbs_app_sessions));
+            if (!decision.has_value()) {
+                return decision.error();
+            }
+            if (!decision->is_null()) {
+                j["mbsPolicies"] = *decision;
+            }
             mbs_policies.put(id, j);
             mbs_policy_update_counter->Add(1);
             return sbi_core::http2::Response::json(200, j.dump());

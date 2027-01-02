@@ -211,6 +211,9 @@ public:
     std::string create(nlohmann::json context);
     std::optional<nlohmann::json> get(const std::string& context_id);
     bool put(const std::string& context_id, nlohmann::json context);
+    // The one for a session, and for a part of it if the session depends on the place.
+    std::optional<nlohmann::json> of_session(const nlohmann::json& mbs_session_id,
+                                             const nlohmann::json& area_policy_id);
     bool remove(const std::string& context_id);
 
 private:

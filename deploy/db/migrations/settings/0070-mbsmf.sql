@@ -27,6 +27,16 @@ CREATE TABLE mbsmf.setting (
     max_tmgis bigint,
     max_tmgis_per_consumer bigint,
     service_areas_set boolean NOT NULL DEFAULT false,
+    policy_control text NOT NULL CHECK (policy_control IN ('pcf', 'own')),
+    mbs_qualities_set boolean NOT NULL DEFAULT false,
+    mbs_session_max_mbit_per_s numeric,
+    frequency_selection_areas_set boolean NOT NULL DEFAULT false,
+    max_sessions bigint,
+    max_subscriptions bigint,
+    max_subscription_seconds bigint,
+    max_waiting_notifications bigint,
+    notification_retry_ms bigint,
+    sweep_interval_ms bigint,
     max_tps numeric,
     tps_burst numeric
 );
@@ -122,6 +132,35 @@ CREATE TABLE mbsmf.service_areas (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     parent_id bigint NOT NULL REFERENCES mbsmf.setting(id) ON DELETE CASCADE,
     position integer NOT NULL,
+    mcc text NOT NULL,
+    mnc text NOT NULL,
+    tac text NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mbsmf.mbs_qualities (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mbsmf.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    name text NOT NULL,
+    media_types_set boolean NOT NULL DEFAULT false,
+    five_qi bigint NOT NULL,
+    priority bigint NOT NULL,
+    guaranteed_mbit_per_s numeric NOT NULL,
+    max_mbit_per_s numeric NOT NULL,
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mbsmf.media_types (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mbsmf.mbs_qualities(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    value text NOT NULL CHECK (value IN ('AUDIO', 'VIDEO', 'DATA', 'APPLICATION', 'CONTROL', 'TEXT', 'MESSAGE', 'OTHER')),
+    UNIQUE (parent_id, position)
+);
+CREATE TABLE mbsmf.frequency_selection_areas (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    parent_id bigint NOT NULL REFERENCES mbsmf.setting(id) ON DELETE CASCADE,
+    position integer NOT NULL,
+    fsa_id text NOT NULL,
     mcc text NOT NULL,
     mnc text NOT NULL,
     tac text NOT NULL,

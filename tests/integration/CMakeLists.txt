@@ -666,12 +666,13 @@ add_executable(mbsmf_tests test_mbsmf.cpp ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_tm
 target_include_directories(mbsmf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(mbsmf_tests PRIVATE
     mbsmf_core sbi_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(mbsmf_tests nrf nef mbsmf)
+add_dependencies(mbsmf_tests nrf nef pcf mbsmf)
 target_compile_definitions(mbsmf_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     NEF_PATH="$<TARGET_FILE:nef>"
+    PCF_PATH="$<TARGET_FILE:pcf>"
     MBSMF_PATH="$<TARGET_FILE:mbsmf>")
 gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 

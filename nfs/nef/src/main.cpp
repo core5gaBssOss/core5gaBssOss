@@ -181,6 +181,7 @@
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
+#include "mbs_sessions.hpp"
 #include "mbs_tmgi.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
@@ -232,6 +233,7 @@
 #include "TS29522_VFLInference.hpp"                 // ADR-0326
 #include "TS29522_VFLNFDiscovery.hpp"               // ADR-0327
 #include "TS29522_VFLTraining.hpp"                  // ADR-0326
+#include "TS29532_Nmbsmf_MBSSession.hpp"
 #include "TS29541_Nnef_SMContext.hpp"
 #include "TS29565_Ntsctsf_ASTI.hpp"
 #include "TS29577_Nipsmgw_SMService.hpp"
@@ -1183,29 +1185,41 @@ int main() {
     // ADR-1094: group identities of multicast and broadcast services, by an MB-SMF.
     sbi_core::http2::Client mbsmf_client(ims_tls);
     mbsmf_client.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
-    nef::MbsTmgis mbs_tmgis(
-        nrf_base,
-        store_limits,
+    const nef::MbsTmgis::Send to_mbsmf =
         [&mbsmf_client](const std::string& method,
                         const std::string& url,
                         const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
-            sbi_core::http2::ClientRequest out;
-            out.method = method;
-            out.url = url;
-            if (!body.empty()) {
-                out.headers.emplace("content-type", "application/json");
-                out.body = body;
+        sbi_core::http2::ClientRequest out;
+        out.method = method;
+        out.url = url;
+        if (!body.empty()) {
+            out.headers.emplace("content-type",
+                                method == "PATCH" ? "application/json-patch+json"
+                                                  : "application/json");
+            out.body = body;
+        }
+        auto resp = mbsmf_client.send(out);
+        return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+    };
+    const auto tell_mbs = [&](const char* api, const char* what) -> nef::MbsTmgis::Notify {
+        return [&, api, what](
+                   const std::string& af_id, const std::string& url, const json& notification) {
+            if (!ims_notifier.try_post(
+                    [&notify_af, api, what, af_id, url, body = notification.dump()] {
+                        notify_af(af_id, api, url, body, what);
+                    })) {
+                spdlog::warn("nef: {} for AF {} dropped: queue full", what, af_id);
             }
-            auto resp = mbsmf_client.send(out);
-            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
-        },
-        [&](const std::string& af_id, const std::string& url, const json& notification) {
-            if (!ims_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
-                    notify_af(af_id, kAfMbsTmgiApiRoot, url, body, "TMGI expiry notification");
-                })) {
-                spdlog::warn("nef: TMGI expiry notification for AF {} dropped: queue full", af_id);
-            }
-        });
+        };
+    };
+    nef::MbsTmgis mbs_tmgis(
+        nrf_base, store_limits, to_mbsmf, tell_mbs(kAfMbsTmgiApiRoot, "TMGI expiry notification"));
+    // ADR-1095: their sessions.
+    nef::MbsSessions mbs_sessions(self_base_url + "/nnef-callback/v1/mbs-session-notify",
+                                  store_limits,
+                                  mbs_tmgis,
+                                  to_mbsmf,
+                                  tell_mbs(kAfMbsSessionApiRoot, "MBS session notification"));
     // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
     std::optional<nef::BackgroundData> background_data;
     if (nf_config::require<bool>(config, "background_data_at_pcf")) {
@@ -4369,144 +4383,68 @@ int main() {
                          }
                          return sbi_core::http2::Response::json(200, j.dump());
                      });
+    // ADR-1095: the sessions are made by an MB-SMF. Before the routes of one session: the first
+    // that fits is taken.
+    const auto mbs_path = std::string(kAfMbsSessionApiRoot) + "/mbs-sessions";
+    server.add_route(
+        "POST", mbs_path, [&mbs_sessions, mbs_path](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::MbsSessionCreateReq>(req, err);
+            return body ? mbs_sessions.create(req.token_sub, mbs_path, json(*body)) : err;
+        });
+    server.add_route(
+        "GET", mbs_path + "/subscriptions", [&mbs_sessions](const sbi_core::http2::Request& req) {
+            return mbs_sessions.subscriptions(req.token_sub);
+        });
     server.add_route("POST",
-                     std::string(kAfMbsSessionApiRoot) + "/mbs-sessions",
-                     [&af_mbs_session](const sbi_core::http2::Request& req) {
+                     mbs_path + "/subscriptions",
+                     [&mbs_sessions, mbs_path](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         auto body = sbi_core::http2::parse_json_body<sbi_gen::MbsSessionCreateReq>(
-                             req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         json j = *body;
-                         const auto id_created = af_mbs_session.create("", j, req.token_sub);
-                         if (!id_created) {
-                             return nef_store_refused(req, id_created.error());
-                         }
-                         const auto& id = *id_created;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         // req.path still carries any query string (the router strips it only for
-                         // matching), so Location must be built from the path portion alone.
-                         const auto path_only = req.path.substr(0, req.path.find('?'));
-                         resp.headers.emplace("location", path_only + "/" + id);
-                         resp.body = j.dump();
-                         return resp;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::MbsSessionSubsc>(req, err);
+                         return body ? mbs_sessions.subscribe(
+                                           req.token_sub, mbs_path + "/subscriptions", json(*body))
+                                     : err;
                      });
     server.add_route("GET",
-                     std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/subscriptions",
-                     [&af_mbs_session](const sbi_core::http2::Request& req) {
-                         json out = json::array();
-                         for (const auto& doc : af_mbs_session.list("")) {
-                             out.push_back(doc);
-                         }
-                         return sbi_core::http2::Response::json(200, out.dump());
+                     mbs_path + "/subscriptions/{subscriptionId}",
+                     [&mbs_sessions](const sbi_core::http2::Request& req) {
+                         return mbs_sessions.subscription(req.token_sub,
+                                                          req.path_params.at("subscriptionId"));
                      });
-    server.add_route("POST",
-                     std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/subscriptions",
-                     [&af_mbs_session](const sbi_core::http2::Request& req) {
-                         sbi_core::http2::Response err;
-                         auto body =
-                             sbi_core::http2::parse_json_body<sbi_gen::MbsSessionSubsc>(req, err);
-                         if (!body.has_value()) {
-                             return err;
-                         }
-                         json j = *body;
-                         const auto id_created = af_mbs_session.create("", j, req.token_sub);
-                         if (!id_created) {
-                             return nef_store_refused(req, id_created.error());
-                         }
-                         const auto& id = *id_created;
-                         sbi_core::http2::Response resp;
-                         resp.status = 201;
-                         resp.headers.emplace("content-type", "application/json");
-                         // req.path still carries any query string (the router strips it only for
-                         // matching), so Location must be built from the path portion alone.
-                         const auto path_only = req.path.substr(0, req.path.find('?'));
-                         resp.headers.emplace("location", path_only + "/" + id);
-                         resp.body = j.dump();
-                         return resp;
-                     });
-    server.add_route(
-        "DELETE",
-        std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/subscriptions/{subscriptionId}",
-        [&af_mbs_session](const sbi_core::http2::Request& req) {
-            if (!af_mbs_session.remove("", req.path_params.at("subscriptionId"))) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such MBS session resource", "SUBSCRIPTION_NOT_FOUND");
-            }
-            sbi_core::http2::Response resp;
-            resp.status = 204;
-            return resp;
-        });
-    server.add_route(
-        "GET",
-        std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/subscriptions/{subscriptionId}",
-        [&af_mbs_session](const sbi_core::http2::Request& req) {
-            auto doc = af_mbs_session.get("", req.path_params.at("subscriptionId"));
-            if (!doc.has_value()) {
-                return sbi_core::http2::problem_response(
-                    404, "Not Found", "No such MBS session resource", "SUBSCRIPTION_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, doc->dump());
-        });
     server.add_route("DELETE",
-                     std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/{mbsSessionRef}",
-                     [&af_mbs_session](const sbi_core::http2::Request& req) {
-                         if (!af_mbs_session.remove("", req.path_params.at("mbsSessionRef"))) {
-                             return sbi_core::http2::problem_response(
-                                 404,
-                                 "Not Found",
-                                 "No such MBS session resource",
-                                 "MBS_SESSION_CONTEXT_NOT_FOUND");
-                         }
-                         sbi_core::http2::Response resp;
-                         resp.status = 204;
-                         return resp;
+                     mbs_path + "/subscriptions/{subscriptionId}",
+                     [&mbs_sessions](const sbi_core::http2::Request& req) {
+                         return mbs_sessions.unsubscribe(req.token_sub,
+                                                         req.path_params.at("subscriptionId"));
+                     });
+    server.add_route("PATCH",
+                     mbs_path + "/{mbsSessionRef}",
+                     [&mbs_sessions](const sbi_core::http2::Request& req) {
+                         const auto changes = sbi_core::http2::parse_json_patch_body(req);
+                         return changes ? mbs_sessions.update(req.token_sub,
+                                                              req.path_params.at("mbsSessionRef"),
+                                                              *changes)
+                                        : changes.error();
+                     });
+    server.add_route("DELETE",
+                     mbs_path + "/{mbsSessionRef}",
+                     [&mbs_sessions](const sbi_core::http2::Request& req) {
+                         return mbs_sessions.remove(req.token_sub,
+                                                    req.path_params.at("mbsSessionRef"));
                      });
     server.add_route(
-        "PATCH",
-        std::string(kAfMbsSessionApiRoot) + "/mbs-sessions/{mbsSessionRef}",
-        [&af_mbs_session](const sbi_core::http2::Request& req) {
-            // RFC 6902, per this operation's declared application/json-patch+json.
-            json patch_doc;
-            try {
-                patch_doc = json::parse(req.body);
-            } catch (const std::exception& e) {
-                return sbi_core::http2::problem_response(400,
-                                                         "Bad Request",
-                                                         std::string("Invalid JSON: ") + e.what(),
-                                                         "INVALID_MSG_FORMAT");
-            }
-            if (!patch_doc.is_array() || patch_doc.empty()) {
-                return sbi_core::http2::problem_response(
-                    400,
-                    "Bad Request",
-                    "JSON Patch body must be a non-empty array",
-                    "MANDATORY_IE_INCORRECT",
-                    // RFC 6901: "" is the whole body, the IE that is not a non-empty array.
-                    {sbi_core::invalid_body_ie(json::json_pointer(""), "not a non-empty array")});
-            }
-            std::optional<json> patched;
-            try {
-                patched =
-                    af_mbs_session.json_patch("", req.path_params.at("mbsSessionRef"), patch_doc);
-            } catch (const std::exception& e) {
-                return sbi_core::http2::problem_response(400,
-                                                         "Bad Request",
-                                                         std::string("Invalid JSON Patch: ") +
-                                                             e.what(),
-                                                         "INVALID_MSG_FORMAT");
-            }
-            if (!patched.has_value()) {
-                return sbi_core::http2::problem_response(404,
-                                                         "Not Found",
-                                                         "No such MBS session resource",
-                                                         "MBS_SESSION_CONTEXT_NOT_FOUND");
-            }
-            return sbi_core::http2::Response::json(200, patched->dump());
-        });
+        "POST",
+        "/nnef-callback/v1/mbs-session-notify/{id}",
+        [&mbs_sessions](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::StatusNotifyReqData>(req, err);
+            return body ? mbs_sessions.notified(req.path_params.at("id"), json(*body)) : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
     // --- TS29522_MBSTMGI : /3gpp-mbs-tmgi/v1, done by an MB-SMF (ADR-1094) ---
     server.add_route("POST",
                      std::string(kAfMbsTmgiApiRoot) + "/allocate",
@@ -9650,6 +9588,7 @@ int main() {
     // swept here has a peer-side resource. Declared after the stores, so it stops first.
     std::jthread expiry_sweeper([&ambient_iot,
                                  &mbs_tmgis,
+                                 &mbs_sessions,
                                  &event_exposure_subs,
                                  &af_monitoring_subs,
                                  &af_time_sync,
@@ -9686,6 +9625,7 @@ int main() {
             };
             ambient_iot.expire();
             mbs_tmgis.sweep(now);
+            mbs_sessions.sweep(now);
             tally(af_time_sync.sweep([now](json& d) { return nef::expire_time_sync(d, now); }));
             tally(af_np_config.sweep(
                 [now](json& d) { return nef::expire_np_configuration(d, now); }));

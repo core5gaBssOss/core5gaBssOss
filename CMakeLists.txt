@@ -94,6 +94,7 @@ add_subdirectory(libs/event-charging) # ADR-0926
 add_subdirectory(libs/exposure-charging) # ADR-0996
 add_subdirectory(libs/app-keys) # ADR-0928
 add_subdirectory(libs/ue-tracking) # ADR-0978
+add_subdirectory(libs/mbs-policy) # ADR-1095
 add_subdirectory(libs/uas-core) # UUAA, TS 23.256
 add_subdirectory(libs/capif-aef) # API exposing function of CAPIF, TS 23.222 6.3.4
 add_subdirectory(libs/ims-sip) # ADR-0823: after aka-crypto, which it links

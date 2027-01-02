@@ -271,6 +271,24 @@ void Tmgis::deallocate_all(const std::string& consumer, Time now) {
     std::ranges::for_each(mine, [this](const auto& key) { drop(key); });
 }
 
+std::optional<Time> Tmgis::until(const nlohmann::json& tmgi, Time now) {
+    const std::lock_guard lock(mutex_);
+    drop_expired(now);
+    const auto it = given_.find(key_of(tmgi));
+    return it == given_.end() ? std::nullopt : std::optional(it->second.until);
+}
+
+void Tmgis::keep(const nlohmann::json& tmgi, Time now) {
+    const std::lock_guard lock(mutex_);
+    drop_expired(now);
+    const auto it = given_.find(key_of(tmgi));
+    if (it != given_.end() && it->second.until - now < limits_.lifetime / 2) {
+        auto one = it->second;
+        one.until = now + limits_.lifetime;
+        hold(it->first, std::move(one));
+    }
+}
+
 std::size_t Tmgis::in_use(Time now) {
     const std::lock_guard lock(mutex_);
     drop_expired(now);

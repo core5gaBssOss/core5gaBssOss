@@ -1,11 +1,15 @@
 // nfs/mbsmf: the MB-SMF (ADR-1094), the function that looks after multicast and broadcast sessions.
-// Step A: it gives out their group identities (TMGI), TS 23.247 V19.3.0 7.1.1.
+// It gives out their group identities (TMGI), TS 23.247 V19.3.0 7.1.1, and it makes, changes and
+// ends the sessions with their quality, 7.1.1.2 to 7.1.1.7 (ADR-1095).
 //
-// Generated from specs/5G_APIs-REL-19/TS29532_Nmbsmf_TMGI.yaml (TS 29.532 V19.3.0), forge.3gpp.org
-// REL-19, commit bca84b6.
+// Generated from specs/5G_APIs-REL-19/TS29532_Nmbsmf_TMGI.yaml and TS29532_Nmbsmf_MBSSession.yaml
+// (TS 29.532 V19.3.0), forge.3gpp.org REL-19, commit bca84b6.
 //
-// DISCLOSED, not hidden: no sessions yet (Nmbsmf_MBSSession), nothing towards the AMF and the UPF.
-// Two MB-SMFs of one network need ranges of their own: they do not share what they gave out.
+// DISCLOSED, not hidden: a session is known here and at the PCF, and nothing is sent yet: nothing
+// towards the AMF and the UPF, and no ingress address when one is asked for. So no subscriber
+// hears BROADCAST_DELIVERY_STATUS or INGRESS_TUNNEL_ADD_CHANGE. No phone joins a multicast session
+// (/contexts), so its keys are refused and the NRF is not told of its address. Two MB-SMFs of one
+// network need ranges of their own: they do not share what they gave out.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -30,17 +34,23 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "TS29532_Nmbsmf_MBSSession.hpp"
 #include "TS29532_Nmbsmf_TMGI.hpp"
 #include "nf_config/nf_config.hpp"
 #include "nf_config/valkey_state.hpp"
+#include "policy_control.hpp"
+#include "sessions.hpp"
 #include "tmgis.hpp"
 
 namespace {
@@ -60,6 +70,7 @@ using sbi_core::http2::Response;
 // The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kTmgis = "/nmbsmf-tmgi/v1/tmgi";
+constexpr const char* kSessions = "/nmbsmf-mbssession/v1/mbs-sessions";
 
 sbi_core::http2::TlsConfig mbsmf_tls() {
     return {.cert_path = CERTS_DIR "/mbsmf/cert.pem",
@@ -109,19 +120,23 @@ mbsmf::Tmgis::Limits limits_of(const json& settings) {
             .most_per_consumer = static_cast<std::size_t>(positive("max_tmgis_per_consumer"))};
 }
 
+json tai_of(const json& one) {
+    return {{"plmnId", {{"mcc", one.at("mcc")}, {"mnc", one.at("mnc")}}}, {"tac", one.at("tac")}};
+}
+
 // The setting `service_areas` as array(Tai) of TS 29.571.
 json areas_of(const json& setting) {
     auto out = json::array();
     for (const auto& one : setting) {
-        out.push_back(
-            {{"plmnId", {{"mcc", one.at("mcc")}, {"mnc", one.at("mnc")}}}, {"tac", one.at("tac")}});
+        out.push_back(tai_of(one));
     }
     return out;
 }
 
 Response refuse(const mbsmf::Refusal& refusal) {
     return problem_response(refusal.status,
-                            refusal.status == 403   ? "Forbidden"
+                            refusal.status == 400   ? "Bad Request"
+                            : refusal.status == 403 ? "Forbidden"
                             : refusal.status == 404 ? "Not Found"
                                                     : "Internal Server Error",
                             refusal.why,
@@ -189,6 +204,92 @@ int main() {
             }
         },
         &*tmgis);
+
+    // Sessions (ADR-1095).
+    const auto at_least_1 = [&config](const char* name) {
+        const auto value = nf_config::require<std::int64_t>(config, name);
+        if (value < 1) {
+            nf_config::fatal(std::string("mbsmf: ") + name + " must be at least 1");
+        }
+        return value;
+    };
+    mbsmf::Sessions::Settings session_settings{
+        .most = static_cast<std::size_t>(at_least_1("max_sessions")),
+        .areas = areas,
+        .frequency_areas = {}};
+    std::shared_ptr<mbsmf::OwnRules> own_rules;
+    try {
+        for (const auto& one : nf_config::require<json>(config, "frequency_selection_areas")) {
+            session_settings.frequency_areas.push_back(
+                {.id = one.at("fsa_id").get<std::string>(), .tai = tai_of(one)});
+        }
+        own_rules = std::make_shared<mbsmf::OwnRules>(mbs_policy::rules_of(config));
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("mbsmf: the settings cannot be used: ") + e.what());
+    }
+    const auto policy_control = nf_config::require<std::string>(config, "policy_control");
+    if (policy_control != "pcf" && policy_control != "own") {
+        nf_config::fatal("mbsmf: policy_control is pcf or own");
+    }
+    sbi_core::http2::Client peers(mbsmf_tls());
+    sbi_core::install_default_token_source(peers.tls(), nrf_base + "/oauth2/token", instance_id);
+    peers.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+    const mbsmf::Send send =
+        [&peers](const std::string& method, const std::string& url, const std::string& body) {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = peers.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        };
+    // Without tokens: TS 33.501 13.4.1.0 excludes notifications.
+    sbi_core::http2::Client subscribers(mbsmf_tls());
+    subscribers.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+    std::optional<ue_tracking::Mailbox> news;
+    std::optional<mbsmf::Sessions> sessions;
+    try {
+        news.emplace(
+            *state.map("subscriptions"),
+            ue_tracking::Mailbox::Settings{
+                .most = static_cast<std::size_t>(at_least_1("max_subscriptions")),
+                .longest = std::chrono::seconds(at_least_1("max_subscription_seconds")),
+                .most_waiting = static_cast<std::size_t>(at_least_1("max_waiting_notifications")),
+                .again = std::chrono::milliseconds(at_least_1("notification_retry_ms"))},
+            [&subscribers](const std::string&, const std::string& uri, const json& notification) {
+                sbi_core::http2::ClientRequest out;
+                out.method = "POST";
+                out.url = uri;
+                out.headers.emplace("content-type", "application/json");
+                out.body = notification.dump();
+                const auto resp = subscribers.send(out);
+                return resp.has_value() && resp->status < 300;
+            },
+            [](const std::string&, const json& some) { return mbsmf::status_notification(some); });
+        sessions.emplace(*state.map("sessions"),
+                         std::move(session_settings),
+                         *tmgis,
+                         policy_control == "pcf" ? mbsmf::policies_of_pcf(nrf_base, send)
+                                                 : mbsmf::own_policies(own_rules),
+                         *news);
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("mbsmf: its sessions cannot be read: ") + e.what());
+    }
+    const auto sessions_now = meter->CreateInt64ObservableGauge(
+        "mbsmf_sessions", "Multicast and broadcast sessions that there are now");
+    sessions_now->AddCallback(
+        [](opentelemetry::metrics::ObserverResult result, void* of) {
+            if (auto out = opentelemetry::nostd::get_if<opentelemetry::nostd::shared_ptr<
+                    opentelemetry::metrics::ObserverResultT<std::int64_t>>>(&result)) {
+                (*out)->Observe(
+                    static_cast<std::int64_t>(static_cast<mbsmf::Sessions*>(of)->count()));
+            }
+        },
+        &*sessions);
+    const std::chrono::milliseconds sweep_interval(at_least_1("sweep_interval_ms"));
 
     boost::asio::io_context ioc;
     sbi_core::http2::Server server(ioc, bind_address, port, mbsmf_tls());
@@ -268,31 +369,162 @@ int main() {
         return refused.has_value() ? refuse(*refused) : done;
     });
 
+    const auto api_root = "https://" + profile_ipv4 + ":" + std::to_string(port);
+    const auto created = [&api_root](const std::string& path, const json& body) {
+        auto resp = Response::json(201, body.dump());
+        resp.headers.emplace("location", api_root + path);
+        return resp;
+    };
+    const auto subscribed = [&](mbsmf::Sessions::Subscribed made) {
+        made.subscription["mbsSessionSubscUri"] =
+            api_root + kSessions + "/subscriptions/" + made.id;
+        return made;
+    };
+
+    // Nmbsmf_MBSSession_StatusSubscribe and StatusUnsubscribe, TS 29.532 5.3.2.6 and 5.3.2.7.
+    // Before the routes of one session: the first that fits is taken.
+    route("POST",
+          std::string(kSessions) + "/subscriptions",
+          "session_subscribe",
+          [&](const Request& req) {
+              Response no;
+              const auto body =
+                  sbi_core::http2::parse_json_body<sbi_gen::StatusSubscribeReqData>(req, no);
+              if (!body.has_value()) {
+                  return no;
+              }
+              auto made = sessions->subscribe(req.token_sub, json(body->subscription), now());
+              if (!made.has_value()) {
+                  return refuse(made.error());
+              }
+              const auto full = subscribed(*std::move(made));
+              return created(std::string(kSessions) + "/subscriptions/" + full.id,
+                             {{"subscription", full.subscription}});
+          });
+    route("PATCH",
+          std::string(kSessions) + "/subscriptions/{subscriptionId}",
+          "session_subscription_change",
+          [&](const Request& req) {
+              const auto changes = sbi_core::http2::parse_json_patch_body(req);
+              if (!changes.has_value()) {
+                  return changes.error();
+              }
+              const auto after = sessions->change_subscription(
+                  req.token_sub, req.path_params.at("subscriptionId"), *changes, now());
+              return after.has_value() ? Response::json(200, after->dump()) : refuse(after.error());
+          });
+    route("DELETE",
+          std::string(kSessions) + "/subscriptions/{subscriptionId}",
+          "session_unsubscribe",
+          [&](const Request& req) {
+              const auto done = news->end(req.token_sub, req.path_params.at("subscriptionId"));
+              if (!done.has_value()) {
+                  return refuse({.status = 404,
+                                 .cause = "SUBSCRIPTION_NOT_FOUND",
+                                 .why = "there is no such subscription"});
+              }
+              Response resp;
+              resp.status = 204;
+              return resp;
+          });
+
+    // Nmbsmf_MBSSession_Create, 5.3.2.2.
+    route("POST", kSessions, "session_create", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::CreateReqData>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const auto wanted = json(body->mbsSession);
+        auto made = sessions->create(req.token_sub, wanted, now());
+        if (!made.has_value()) {
+            return refuse(made.error());
+        }
+        if (wanted.contains("mbsSessionSubsc")) {
+            auto subscription = wanted.at("mbsSessionSubsc");
+            subscription["mbsSessionId"] = made->session.at("mbsSessionId");
+            if (made->session.contains("areaSessionId")) {
+                subscription["areaSessionId"] = made->session.at("areaSessionId");
+            }
+            // "and the subscription was created successfully": without it the session stays.
+            if (auto one = sessions->subscribe(req.token_sub, subscription, now())) {
+                made->session["mbsSessionSubsc"] = subscribed(*std::move(one)).subscription;
+            }
+        }
+        return created(std::string(kSessions) + "/" + made->ref, {{"mbsSession", made->session}});
+    });
+    // Nmbsmf_MBSSession_Update, 5.3.2.3.
+    route("PATCH",
+          std::string(kSessions) + "/{mbsSessionRef}",
+          "session_update",
+          [&](const Request& req) {
+              const auto changes = sbi_core::http2::parse_json_patch_body(req);
+              if (!changes.has_value()) {
+                  return changes.error();
+              }
+              const auto smaller =
+                  sessions->update(req.path_params.at("mbsSessionRef"), *changes, now());
+              if (!smaller.has_value()) {
+                  return refuse(smaller.error());
+              }
+              if (smaller->has_value()) {
+                  return Response::json(200, json{{"mbsSession", **smaller}}.dump());
+              }
+              Response done;
+              done.status = 204;
+              return done;
+          });
+    // Nmbsmf_MBSSession_Release, 5.3.2.4.
+    route("DELETE",
+          std::string(kSessions) + "/{mbsSessionRef}",
+          "session_release",
+          [&](const Request& req) {
+              const auto no = sessions->release(req.path_params.at("mbsSessionRef"), now());
+              Response done;
+              done.status = 204;
+              return no.has_value() ? refuse(*no) : done;
+          });
+
     json info{{"tmgiRangeList", mbsmf::ranges_for_nrf(*ranges, nid)}};
     if (!areas.empty()) {
         info["taiList"] = areas;
     }
-    const json profile{{"nfInstanceId", instance_id},
-                       {"nfType", "MB_SMF"},
-                       {"nfStatus", "REGISTERED"},
-                       {"ipv4Addresses", json::array({profile_ipv4})},
-                       {"heartBeatTimer", 30},
-                       {"mbSmfInfo", std::move(info)},
-                       {"nfServices",
-                        json::array({sbi_core::nrf::service_entry(
-                            "nmbsmf-tmgi", "v1", "1.1.0", profile_ipv4, port)})}};
+    const json profile{
+        {"nfInstanceId", instance_id},
+        {"nfType", "MB_SMF"},
+        {"nfStatus", "REGISTERED"},
+        {"ipv4Addresses", json::array({profile_ipv4})},
+        {"heartBeatTimer", 30},
+        {"mbSmfInfo", std::move(info)},
+        {"nfServices",
+         json::array(
+             {sbi_core::nrf::service_entry("nmbsmf-tmgi", "v1", "1.1.0", profile_ipv4, port),
+              sbi_core::nrf::service_entry(
+                  "nmbsmf-mbssession", "v1", "1.3.0", profile_ipv4, port)})}};
     const auto live_limits = nf_config::on_change(
         {"tmgi_lifetime_seconds", "max_tmgis", "max_tmgis_per_consumer"},
         [&tmgis](const json& settings) {
             tmgis->set(limits_of(settings));
             spdlog::info("mbsmf: the lifetime and the limits of group identities are new");
         });
+    const auto live_rules = nf_config::on_change(
+        {"mbs_qualities", "mbs_session_max_mbit_per_s"},
+        [&own_rules](const json& settings) { own_rules->set(mbs_policy::rules_of(settings)); });
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {
             sbi_core::apply_common_settings(server, settings);
         });
     server.start();
     const std::jthread nrf_lifecycle(run_nrf_lifecycle, instance_id, nrf_base, profile);
+    const std::jthread sweeper([&sessions, sweep_interval](const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!wake.wait_for(lock, stop, sweep_interval, [] { return false; }) &&
+               !stop.stop_requested()) {
+            sessions->sweep(now());
+        }
+    });
     spdlog::info("mbsmf: listening on https://{}:{}", bind_address, port);
     sbi_core::run_multi_threaded(ioc);
     return 0;

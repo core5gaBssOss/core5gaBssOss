@@ -8728,6 +8728,76 @@
       "title": "N24: the name of this PCF for other networks, which need it to reach it (empty: none)",
       "x-parsed-by": "nfs/pcf/src/main.cpp"
     },
+    "mbs_qualities": {
+      "type": "array",
+      "title": "Qualities of broadcast and multicast services",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "media_types",
+          "five_qi",
+          "priority",
+          "guaranteed_mbit_per_s",
+          "max_mbit_per_s"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name, which an application can ask for"
+          },
+          "media_types": {
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Kinds of media that get it without a name",
+            "items": {
+              "type": "string",
+              "enum": [
+                "AUDIO",
+                "VIDEO",
+                "DATA",
+                "APPLICATION",
+                "CONTROL",
+                "TEXT",
+                "MESSAGE",
+                "OTHER"
+              ]
+            }
+          },
+          "five_qi": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 254,
+            "title": "5QI"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15,
+            "title": "Priority of allocation, 1 is the highest"
+          },
+          "guaranteed_mbit_per_s": {
+            "type": "number",
+            "minimum": 0,
+            "title": "Guaranteed rate in Mbit/s; 0: none"
+          },
+          "max_mbit_per_s": {
+            "type": "number",
+            "minimum": 0,
+            "title": "Highest rate in Mbit/s"
+          }
+        }
+      },
+      "x-parsed-by": "libs/mbs-policy/src/decision.cpp"
+    },
+    "mbs_session_max_mbit_per_s": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Most of one broadcast or multicast session in Mbit/s; 0: no limit",
+      "x-parsed-by": "libs/mbs-policy/src/decision.cpp"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,

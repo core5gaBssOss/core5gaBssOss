@@ -1177,6 +1177,80 @@
     "type": "string",
     "title": "N24: the name of this PCF for other networks, which need it to reach it (empty: none)"
    }
+  },
+  "mbs_qualities": {
+   "source": "libs/mbs-policy/src/decision.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Qualities of broadcast and multicast services",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "media_types",
+      "five_qi",
+      "priority",
+      "guaranteed_mbit_per_s",
+      "max_mbit_per_s"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Name, which an application can ask for"
+      },
+      "media_types": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Kinds of media that get it without a name",
+       "items": {
+        "type": "string",
+        "enum": [
+         "AUDIO",
+         "VIDEO",
+         "DATA",
+         "APPLICATION",
+         "CONTROL",
+         "TEXT",
+         "MESSAGE",
+         "OTHER"
+        ]
+       }
+      },
+      "five_qi": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 254,
+       "title": "5QI"
+      },
+      "priority": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 15,
+       "title": "Priority of allocation, 1 is the highest"
+      },
+      "guaranteed_mbit_per_s": {
+       "type": "number",
+       "minimum": 0,
+       "title": "Guaranteed rate in Mbit/s; 0: none"
+      },
+      "max_mbit_per_s": {
+       "type": "number",
+       "minimum": 0,
+       "title": "Highest rate in Mbit/s"
+      }
+     }
+    }
+   }
+  },
+  "mbs_session_max_mbit_per_s": {
+   "source": "libs/mbs-policy/src/decision.cpp",
+   "schema": {
+    "type": "number",
+    "minimum": 0,
+    "title": "Most of one broadcast or multicast session in Mbit/s; 0: no limit"
+   }
   }
  },
  "smf": {
@@ -9605,6 +9679,179 @@
       }
      }
     }
+   }
+  },
+  "mbs_qualities": {
+   "source": "libs/mbs-policy/src/decision.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Qualities of broadcast and multicast services",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "media_types",
+      "five_qi",
+      "priority",
+      "guaranteed_mbit_per_s",
+      "max_mbit_per_s"
+     ],
+     "properties": {
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Name, which an application can ask for"
+      },
+      "media_types": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Kinds of media that get it without a name",
+       "items": {
+        "type": "string",
+        "enum": [
+         "AUDIO",
+         "VIDEO",
+         "DATA",
+         "APPLICATION",
+         "CONTROL",
+         "TEXT",
+         "MESSAGE",
+         "OTHER"
+        ]
+       }
+      },
+      "five_qi": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 254,
+       "title": "5QI"
+      },
+      "priority": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 15,
+       "title": "Priority of allocation, 1 is the highest"
+      },
+      "guaranteed_mbit_per_s": {
+       "type": "number",
+       "minimum": 0,
+       "title": "Guaranteed rate in Mbit/s; 0: none"
+      },
+      "max_mbit_per_s": {
+       "type": "number",
+       "minimum": 0,
+       "title": "Highest rate in Mbit/s"
+      }
+     }
+    }
+   }
+  },
+  "mbs_session_max_mbit_per_s": {
+   "source": "libs/mbs-policy/src/decision.cpp",
+   "schema": {
+    "type": "number",
+    "minimum": 0,
+    "title": "Most of one broadcast or multicast session in Mbit/s; 0: no limit"
+   }
+  },
+  "policy_control": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "enum": [
+     "pcf",
+     "own"
+    ],
+    "title": "Who decides the quality of a session: the PCF, or this function by its own qualities"
+   }
+  },
+  "frequency_selection_areas": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Frequency selection areas (FSA) of broadcast sessions, one row for each tracking area",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "fsa_id",
+      "mcc",
+      "mnc",
+      "tac"
+     ],
+     "properties": {
+      "fsa_id": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "FSA ID, 6 hexadecimal digits"
+      },
+      "mcc": {
+       "type": "string",
+       "pattern": "^[0-9]{3}$",
+       "title": "MCC"
+      },
+      "mnc": {
+       "type": "string",
+       "pattern": "^[0-9]{2,3}$",
+       "title": "MNC"
+      },
+      "tac": {
+       "type": "string",
+       "pattern": "^([A-Fa-f0-9]{4}|[A-Fa-f0-9]{6})$",
+       "title": "Tracking area code"
+      }
+     }
+    }
+   }
+  },
+  "max_sessions": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most sessions at one time"
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions to news of sessions"
+   }
+  },
+  "max_subscription_seconds": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription, in seconds"
+   }
+  },
+  "max_waiting_notifications": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most news that wait for one subscriber"
+   }
+  },
+  "notification_retry_ms": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time until a notification is sent again, in milliseconds"
+   }
+  },
+  "sweep_interval_ms": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often it looks for sessions that are over, in milliseconds"
    }
   }
  }

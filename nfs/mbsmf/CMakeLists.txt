@@ -1,9 +1,10 @@
-# MB-SMF (ADR-1094): group identities of multicast and broadcast services.
+# MB-SMF (ADR-1094): group identities of multicast and broadcast services; ADR-1095: their
+# sessions.
 find_package(redis++ CONFIG REQUIRED)
-add_library(mbsmf_core STATIC src/tmgis.cpp)
+add_library(mbsmf_core STATIC src/tmgis.cpp src/sessions.cpp src/policy_control.cpp)
 target_include_directories(mbsmf_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(mbsmf_core PUBLIC sbi_core nf_config redis++::redis++_static)
+target_link_libraries(mbsmf_core PUBLIC sbi_core sbi_generated nf_config ue_tracking mbs_policy redis++::redis++_static)
 
 add_executable(mbsmf src/main.cpp)
-target_link_libraries(mbsmf PRIVATE mbsmf_core sbi_generated mns_core)
+target_link_libraries(mbsmf PRIVATE mbsmf_core mns_core)
 target_compile_definitions(mbsmf PRIVATE CERTS_DIR="${CMAKE_SOURCE_DIR}/certs" CONFIG_DIR="${CMAKE_SOURCE_DIR}/config")

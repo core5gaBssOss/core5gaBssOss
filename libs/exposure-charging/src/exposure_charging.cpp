@@ -26,7 +26,9 @@ const std::set<std::string> kAfInBody{"/3gpp-ueid/v1/retrieve",
                                       "/3gpp-ueid/v1/get-msisdn",
                                       "/3gpp-ueid/v1/verify-msisdn",
                                       "/3gpp-mbs-tmgi/v1/allocate",
-                                      "/3gpp-mbs-tmgi/v1/deallocate"};
+                                      "/3gpp-mbs-tmgi/v1/deallocate",
+                                      "/3gpp-mbs-session/v1/mbs-sessions",
+                                      "/3gpp-mbs-session/v1/mbs-sessions/subscriptions"};
 
 std::string prefixed(const std::string& value, std::string_view prefix) {
     return value.starts_with(prefix) ? value : std::string(prefix) + value;

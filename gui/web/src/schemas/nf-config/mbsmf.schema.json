@@ -401,6 +401,159 @@
       },
       "x-parsed-by": "nfs/mbsmf/src/main.cpp"
     },
+    "policy_control": {
+      "type": "string",
+      "enum": [
+        "pcf",
+        "own"
+      ],
+      "title": "Who decides the quality of a session: the PCF, or this function by its own qualities",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "mbs_qualities": {
+      "type": "array",
+      "title": "Qualities of broadcast and multicast services",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "media_types",
+          "five_qi",
+          "priority",
+          "guaranteed_mbit_per_s",
+          "max_mbit_per_s"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name, which an application can ask for"
+          },
+          "media_types": {
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Kinds of media that get it without a name",
+            "items": {
+              "type": "string",
+              "enum": [
+                "AUDIO",
+                "VIDEO",
+                "DATA",
+                "APPLICATION",
+                "CONTROL",
+                "TEXT",
+                "MESSAGE",
+                "OTHER"
+              ]
+            }
+          },
+          "five_qi": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 254,
+            "title": "5QI"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15,
+            "title": "Priority of allocation, 1 is the highest"
+          },
+          "guaranteed_mbit_per_s": {
+            "type": "number",
+            "minimum": 0,
+            "title": "Guaranteed rate in Mbit/s; 0: none"
+          },
+          "max_mbit_per_s": {
+            "type": "number",
+            "minimum": 0,
+            "title": "Highest rate in Mbit/s"
+          }
+        }
+      },
+      "x-parsed-by": "libs/mbs-policy/src/decision.cpp"
+    },
+    "mbs_session_max_mbit_per_s": {
+      "type": "number",
+      "minimum": 0,
+      "title": "Most of one broadcast or multicast session in Mbit/s; 0: no limit",
+      "x-parsed-by": "libs/mbs-policy/src/decision.cpp"
+    },
+    "frequency_selection_areas": {
+      "type": "array",
+      "uniqueItems": true,
+      "title": "Frequency selection areas (FSA) of broadcast sessions, one row for each tracking area",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fsa_id",
+          "mcc",
+          "mnc",
+          "tac"
+        ],
+        "properties": {
+          "fsa_id": {
+            "type": "string",
+            "pattern": "^[A-Fa-f0-9]{6}$",
+            "title": "FSA ID, 6 hexadecimal digits"
+          },
+          "mcc": {
+            "type": "string",
+            "pattern": "^[0-9]{3}$",
+            "title": "MCC"
+          },
+          "mnc": {
+            "type": "string",
+            "pattern": "^[0-9]{2,3}$",
+            "title": "MNC"
+          },
+          "tac": {
+            "type": "string",
+            "pattern": "^([A-Fa-f0-9]{4}|[A-Fa-f0-9]{6})$",
+            "title": "Tracking area code"
+          }
+        }
+      },
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "max_sessions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most sessions at one time",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "max_subscriptions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most subscriptions to news of sessions",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "max_subscription_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest time of a subscription, in seconds",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "max_waiting_notifications": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most news that wait for one subscriber",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "notification_retry_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Time until a notification is sent again, in milliseconds",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
+    "sweep_interval_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often it looks for sessions that are over, in milliseconds",
+      "x-parsed-by": "nfs/mbsmf/src/main.cpp"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,
@@ -416,10 +569,12 @@
   },
   "required": [
     "advertised_ipv4",
+    "frequency_selection_areas",
     "metrics_bind_address",
     "nid",
     "nrf_base_url",
     "oauth2_required",
+    "policy_control",
     "port",
     "sbi_bind_address",
     "service_areas",

@@ -11,9 +11,9 @@
 #include <tl/expected.hpp>
 
 #include "groups.hpp"
-#include "mailbox.hpp"
 #include "places.hpp"
 #include "service_areas.hpp"
+#include "ue_tracking/mailbox.hpp"
 #include "val_services.hpp"
 
 namespace seal {

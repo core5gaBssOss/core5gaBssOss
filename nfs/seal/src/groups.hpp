@@ -11,6 +11,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "ue_tracking/mailbox.hpp"
 #include "ue_tracking/resources.hpp"
 #include "val_services.hpp"
 
@@ -20,11 +21,8 @@ namespace seal {
 // (TS29549_SS_GroupManagement.yaml). A group belongs to one or more VAL services. Whoever acts for
 // one of them may read it, and who acts for all of them may change it.
 
-struct Refusal {
-    int status = 400;
-    std::string why;
-    std::string where; // JSON pointer of the attribute, for 400
-};
+using ue_tracking::Mailbox;
+using ue_tracking::Refusal;
 
 // The 5G LAN groups at the NEF: 5GLANParameterProvision, TS 29.522 V19.8.0 4.4.15.
 class LanGroups {

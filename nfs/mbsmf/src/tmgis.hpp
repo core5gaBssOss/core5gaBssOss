@@ -67,6 +67,10 @@ public:
     void deallocate_all(const std::string& consumer, Time now);
 
     std::size_t in_use(Time now);
+    // Until when it is given out; nothing: it is not.
+    std::optional<Time> until(const nlohmann::json& tmgi, Time now);
+    // A new lifetime for one that no consumer knows of, when half of the old one is over.
+    void keep(const nlohmann::json& tmgi, Time now);
 
 private:
     struct One {

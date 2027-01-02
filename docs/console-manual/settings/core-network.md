@@ -307,14 +307,22 @@ Location management. 14 settings.
 
 ## MBSMF
 
-Broadcast and multicast sessions. 21 settings.
+Broadcast and multicast sessions. 31 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `nid` | Network ID (NID) of a private network; empty: a public one | Behaviour | text | `""` |
+| `policy_control` | Who decides the quality of a session: the PCF, or this function by its own qualities | Behaviour | one of `pcf`, `own` | `"pcf"` |
+| `max_sessions` | Most sessions at one time | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_subscription_seconds` | Longest time of a subscription, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
+| `max_subscriptions` | Most subscriptions to news of sessions | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_tmgis` | Most group identities given out at one time | Capacity and timers | whole number, 1 to any | `10000` |
 | `max_tmgis_per_consumer` | Most of them for one network function, such as the NEF | Capacity and timers | whole number, 1 to any | `5000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `max_waiting_notifications` | Most news that wait for one subscriber | Capacity and timers | whole number, 1 to any | `100` |
+| `mbs_session_max_mbit_per_s` | Most of one broadcast or multicast session in Mbit/s; 0: no limit | Capacity and timers | number, 0 to any | `50` |
+| `notification_retry_ms` | Time until a notification is sent again, in milliseconds | Capacity and timers | whole number, 1 to any | `5000` |
+| `sweep_interval_ms` | How often it looks for sessions that are over, in milliseconds | Capacity and timers | whole number, 1 to any | `1000` |
 | `tmgi_lifetime_seconds` | How long a group identity is given out for, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
@@ -329,6 +337,8 @@ Broadcast and multicast sessions. 21 settings.
 | `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7862` |
 | `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `frequency_selection_areas` | Frequency selection areas (FSA) of broadcast sessions, one row for each tracking area | its own entry in the menu | list | `[]` |
+| `mbs_qualities` | Qualities of broadcast and multicast services | its own entry in the menu | list | see the screen |
 | `service_areas` | Tracking areas that it serves; empty: all of the network | its own entry in the menu | list | `[]` |
 | `tmgi_ranges` | Group identities (TMGI) that it can give out | its own entry in the menu | list | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
@@ -449,7 +459,7 @@ Network slice selection. 25 settings.
 
 ## PCF
 
-Policy. 41 settings.
+Policy. 43 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -457,6 +467,7 @@ Policy. 41 settings.
 | `analytics_resync_seconds` | How often the PCF renews its subscription at the NWDAF | Capacity and timers | whole number, 1 to any | `60` |
 | `bsf_retry_seconds` | Seconds until a failed registration at the BSF is tried again | Capacity and timers | whole number | `5` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `mbs_session_max_mbit_per_s` | Most of one broadcast or multicast session in Mbit/s; 0: no limit | Capacity and timers | number, 0 to any | `50` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `traffic_influence_resync_seconds` | How often the PCF asks the UDR for all influence data again | Capacity and timers | whole number, 1 to any | `300` |
 | `charging_facts` | Facts for prices: what this function tells the CHF, so that a price can depend on it | Charging and prices | group | see the screen |
@@ -488,6 +499,7 @@ Policy. 41 settings.
 | `background_data` | Background data: the time windows that are offered, and how often bookings are looked at | its own entry in the menu | group | see the screen |
 | `default_session_ambr` | Speed limit of a session whose request has none | its own entry in the menu | group | `{"uplink": "1 Gbps", "downlink": "1 Gbps"}` |
 | `dnn_policy_decisions` | Policy for each data network: the rules that a new session gets | its own entry in the menu | list | see the screen |
+| `mbs_qualities` | Qualities of broadcast and multicast services | its own entry in the menu | list | see the screen |
 | `media_component_policies` | Quality of calls: what voice and video get | its own entry in the menu | list | see the screen |
 | `partner_networks` | N24: networks with a roaming agreement | its own entry in the menu | list | `[]` |
 | `qos_reference_policies` | Quality by name: what an application gets when it asks for a quality such as v2x-high | its own entry in the menu | list | see the screen |
