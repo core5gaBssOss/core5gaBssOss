@@ -51,7 +51,7 @@ segment = total / (2 x cases). When that leaves a remainder, two cases differ by
 |---|---|---|---|---|---|
 | v0.4.0 | 107 | 143,014 | 101,507 / 41,507 | 2,007,731 in the main run, 78,200 in the cases, 15,000 in roaming, 84,313 in the retest | passed; limits in the README |
 | v0.5.0 | 250, more if the release adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
-| v0.6.0 | 265, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
+| v0.6.0 | 268, more when a capability adds more | 100,000 | 50,000 / 50,000 | 2,110,000, then 10,000,000 | planned |
 
 v0.4.0 began before the rule: its main run has nine products for 80,000 consumer and 20,000 enterprise customers, and the cases have customers of their own.
 
@@ -107,6 +107,7 @@ The 107 cases above, and these 143:
 | team video and night data | 3 |
 | speed watch | 3 |
 | team keys | 3 |
+| broadcast group | 3 |
 | drone operator package | 10 |
 | vehicle fleet package | 12 |
 | warehouse package | 10 |
@@ -159,6 +160,8 @@ is bought 100 times: 16,800 customers. A package is for consumers or for enterpr
 **Watch of data rates** (from v0.6.0, ADR-1091): `SealMeasures.*`, and on the test machine: an application server watches 20 phones that send at a known speed, the reported average is within 10 percent of that, and when the speed falls below the limit the application hears of it once.
 
 **Users and keys of an application** (from v0.6.0, ADR-1092): `SealOwnUsers.*`, `SealKeys.*`, `Seal.ACompanyBringsItsUsersAndTheirKeys`, and on the test machine: 1,000 users in one configuration, a group of them, a key for each, a restart of the server, and no key in clear in Valkey or in a log.
+
+**Group identities for broadcast and multicast** (from v0.6.0, ADR-1094): `MbsmfTmgis.*`, `NefMbsmfSelection.*`, `Mbsmf.*`, and on the test machine: 100 applications hold 50 identities each, no identity twice, the MB-SMF restarts in between, and each application hears of the end of those that it did not renew.
 
 **Three servers of the records database** (from v0.6.0, ADR-1085): `scripts/test/migrate-cdr-key.py`, and on the test machine, under load: one server of Doris is killed and started again. No acknowledged record is missing on any server, and the CHF goes on charging. Before the run: three times the disk space of the records and 9 GB of memory for Doris.
 

@@ -305,6 +305,34 @@ Location management. 14 settings.
 | `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## MBSMF
+
+Broadcast and multicast sessions. 21 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `nid` | Network ID (NID) of a private network; empty: a public one | Behaviour | text | `""` |
+| `max_tmgis` | Most group identities given out at one time | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_tmgis_per_consumer` | Most of them for one network function, such as the NEF | Capacity and timers | whole number, 1 to any | `5000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tmgi_lifetime_seconds` | How long a group identity is given out for, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the group identities | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "mbsmf" | Databases and state | text | `"mbsmf"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9568"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7862` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `service_areas` | Tracking areas that it serves; empty: all of the network | its own entry in the menu | list | `[]` |
+| `tmgi_ranges` | Group identities (TMGI) that it can give out | its own entry in the menu | list | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## NRF
 
 Repository: knows every network function. 16 settings.

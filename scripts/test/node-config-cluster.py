@@ -36,6 +36,7 @@ AMF_PORT = 23884
 NSACF_PORT = 23886
 ADAES_PORT = 23888
 SEAL_PORT = 23890
+MBSMF_PORT = 23936
 DDNMF_PORT, ICSCF_PORT, MMSC_PORT, NSWOF_PORT, IMSGWF_PORT = 23920, 23922, 23924, 23926, 23928
 # With the libraries of a gateway; scripts/test/phone-in-containers.sh builds it.
 GATEWAY_IMAGE = '5gc-idle-phone-test:26.04'
@@ -357,7 +358,7 @@ def main():
         check('a slice that is none is stored', slices('amf', 1, 'supported_slices', [{'sst': 7000}]) == 200)
         until('and refused by the AMF', lambda: [i[2] for i in running('amf')] == [['supported_slices']], 15)
         # ADR-1087: the limits of slices, and the lists of who may do what.
-        for name, own in (('nsacf', NSACF_PORT), ('adaes', ADAES_PORT), ('seal', SEAL_PORT)):
+        for name, own in (('nsacf', NSACF_PORT), ('adaes', ADAES_PORT), ('seal', SEAL_PORT), ('mbsmf', MBSMF_PORT)):
             config = json.loads((SOURCE / f'config/{name}.json').read_text())
             config |= {'port': own, 'metrics_bind_address': f'127.0.0.1:{own + 1}', 'sbi_bind_address': '127.0.0.1',
                        'nrf_base_url': f'https://127.0.0.1:{NRF_PORT}',
@@ -367,6 +368,8 @@ def main():
                 config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'config-test', 'consumers': []}
             if name == 'seal':
                 config |= {'self_base_url': f'https://127.0.0.1:{own}', 'state_name': 'seal-config-test', 'nef_base_url': ''}
+            if name == 'mbsmf':
+                config |= {'state_name': 'mbsmf-config-test'}
             (work / f'{name}.json').write_text(json.dumps(config))
             program(name, f'nfs/{name}/{name}', {f'{name.upper()}_CONFIG_FILE': str(work / f'{name}.json')})
 
@@ -403,6 +406,15 @@ def main():
         check('two users with one ID are stored', slices('seal', 1, 'val_services', [
             {'id': 'buses', 'servers': [], 'users': [{'val_user_id': 'ann'}, {'val_user_id': 'ann'}]}]) == 200)
         until('and refused by the SEAL server', lambda: [i[2] for i in running('seal')] == [['val_services']], 15)
+
+        # ADR-1094.
+        def groups(number):
+            return answer(f'https://127.0.0.1:{MBSMF_PORT}/nmbsmf-tmgi/v1/tmgi', {'tmgiNumber': number})[0]
+        until('the MB-SMF runs and gives out group identities', lambda: running('mbsmf') and groups(2) == '200', 30)
+        check('one function may have only one now', slices('mbsmf', 0, 'max_tmgis_per_consumer', 1) == 200)
+        until('and the next request is refused without a restart', lambda: groups(1) == '403', 15)
+        check('a lifetime that is none is stored', slices('mbsmf', 1, 'tmgi_lifetime_seconds', -5) == 200)
+        until('and refused by the MB-SMF', lambda: [i[2] for i in running('mbsmf')] != [[]], 15)
 
         # ADR-1093: functions that phones and other networks talk to. Each takes a good change, and refuses a bad one.
         plmn = {'mcc': '999', 'mnc': '70'}
@@ -460,7 +472,7 @@ def main():
 
         # ADR-1053: the AMF's settings in PostgreSQL.
         until('PostgreSQL has all functions', lambda: sql(
-            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
+            "SELECT string_agg(node, ',' ORDER BY node) FROM common.node") == 'adaes,amf,ddnmf,eir,icscf,imsgwf,mbsmf,mmsc,nrf,nsacf,nssf,nswof,pcf,seal,sepp,smf' + ',tngf' * gateway, 15)
         check('each slice is a row', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '7000')
         check('the slices are corrected', slices('amf', 2, 'supported_slices', [{'sst': 1}, {'sst': 9}]) == 200)
         check('and are in the table at once', sql('SELECT sst FROM amf.supported_slices ORDER BY position') == '1\n9')

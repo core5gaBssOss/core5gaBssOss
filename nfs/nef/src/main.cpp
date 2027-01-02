@@ -181,6 +181,7 @@
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
+#include "mbs_tmgi.hpp"
 #include "monitoring_mapping.hpp"
 #include "qos_mapping.hpp"
 #include "racs.hpp"
@@ -1177,6 +1178,32 @@ int main() {
                 })) {
                 spdlog::warn("nef: time distribution notification for AF {} dropped: queue full",
                              af_id);
+            }
+        });
+    // ADR-1094: group identities of multicast and broadcast services, by an MB-SMF.
+    sbi_core::http2::Client mbsmf_client(ims_tls);
+    mbsmf_client.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+    nef::MbsTmgis mbs_tmgis(
+        nrf_base,
+        store_limits,
+        [&mbsmf_client](const std::string& method,
+                        const std::string& url,
+                        const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
+            sbi_core::http2::ClientRequest out;
+            out.method = method;
+            out.url = url;
+            if (!body.empty()) {
+                out.headers.emplace("content-type", "application/json");
+                out.body = body;
+            }
+            auto resp = mbsmf_client.send(out);
+            return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+        },
+        [&](const std::string& af_id, const std::string& url, const json& notification) {
+            if (!ims_notifier.try_post([&notify_af, af_id, url, body = notification.dump()] {
+                    notify_af(af_id, kAfMbsTmgiApiRoot, url, body, "TMGI expiry notification");
+                })) {
+                spdlog::warn("nef: TMGI expiry notification for AF {} dropped: queue full", af_id);
             }
         });
     // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
@@ -4480,36 +4507,24 @@ int main() {
             }
             return sbi_core::http2::Response::json(200, patched->dump());
         });
-    // --- TS29522_MBSTMGI : /3gpp-mbs-tmgi/v1 (ADR-0327) ---
+    // --- TS29522_MBSTMGI : /3gpp-mbs-tmgi/v1, done by an MB-SMF (ADR-1094) ---
     server.add_route("POST",
                      std::string(kAfMbsTmgiApiRoot) + "/allocate",
-                     [](const sbi_core::http2::Request& req) {
+                     [&mbs_tmgis](const sbi_core::http2::Request& req) {
                          sbi_core::http2::Response err;
-                         if (!sbi_core::http2::parse_json_body<sbi_gen::TmgiAllocRequest>(req, err)
-                                  .has_value()) {
-                             return err;
-                         }
-                         return sbi_core::http2::problem_response(
-                             501,
-                             "Not Implemented",
-                             "TMGI request: no downstream is wired for this operation in this core",
-                             std::nullopt);
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::TmgiAllocRequest>(req, err);
+                         return body.has_value() ? mbs_tmgis.allocate(json(*body)) : err;
                      });
-    server.add_route(
-        "POST",
-        std::string(kAfMbsTmgiApiRoot) + "/deallocate",
-        [](const sbi_core::http2::Request& req) {
-            sbi_core::http2::Response err;
-            if (!sbi_core::http2::parse_json_body<sbi_gen::TmgiDeallocRequest>(req, err)
-                     .has_value()) {
-                return err;
-            }
-            return sbi_core::http2::problem_response(
-                501,
-                "Not Implemented",
-                "TMGI request: no downstream is wired for this operation in this core",
-                std::nullopt);
-        });
+    server.add_route("POST",
+                     std::string(kAfMbsTmgiApiRoot) + "/deallocate",
+                     [&mbs_tmgis](const sbi_core::http2::Request& req) {
+                         sbi_core::http2::Response err;
+                         const auto body =
+                             sbi_core::http2::parse_json_body<sbi_gen::TmgiDeallocRequest>(req,
+                                                                                           err);
+                         return body.has_value() ? mbs_tmgis.deallocate(json(*body)) : err;
+                     });
     // --- TS29522_MoLcsNotify : /3gpp-mo-lcs-notify/v1 (ADR-0327) ---
     server.add_route(
         "POST", std::string(kAfMoLcsApiRoot) + "/", [](const sbi_core::http2::Request& req) {
@@ -9634,6 +9649,7 @@ int main() {
     // A removed monitoring subscription's UDM ee-subscription is deleted there too; nothing else
     // swept here has a peer-side resource. Declared after the stores, so it stops first.
     std::jthread expiry_sweeper([&ambient_iot,
+                                 &mbs_tmgis,
                                  &event_exposure_subs,
                                  &af_monitoring_subs,
                                  &af_time_sync,
@@ -9669,6 +9685,7 @@ int main() {
                 rewritten += count.rewritten;
             };
             ambient_iot.expire();
+            mbs_tmgis.sweep(now);
             tally(af_time_sync.sweep([now](json& d) { return nef::expire_time_sync(d, now); }));
             tally(af_np_config.sweep(
                 [now](json& d) { return nef::expire_np_configuration(d, now); }));

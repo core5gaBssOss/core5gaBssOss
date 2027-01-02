@@ -26,8 +26,8 @@ Every major area of the project, with what is built and what is already in the p
 | Enablers (SEAL · CAPIF · NSCE · AIMLE …) | 3 — SEAL, ADAES, CAPIF | 9 — NSCE, SM/SAn, AIMLE, LMS, ETC, AADRF, SEALDD, VFL, PIN | ADR-0544 | ✅ Built in part (CAPIF, ADR-0994; the analytics server ADAES with five of its APIs, ADR-1078, ADR-1079, ADR-1080; the SEAL server with groups, profiles, 5G LANs, events, places, quality, monitoring, users and keys, ADR-1088 to ADR-1092) + 🕒 the rest Already in Pipeline |
 | IMS and messaging | 10 — HSS, GBA BSF, IMS AS, SMSC, P-CSCF, I-CSCF, S-CSCF, DCSF, IMS-GWF, MMSC | 4 — MF, MMTel, SMS-R, MSGin5G | ADR-0545 | ✅ Built + 🕒 extensions Already in Pipeline |
 | Network slice management (NSMF · NSSMF) | 2 — NSMF, NSSMF | 0 | ADR-0795 | ✅ Built for the 5G core: slice subnets (`nfs/nssms`, 2026-12-27, ADR-0935), slices and the customer's order (`nfs/nsms` and `bss/provisioning`, 2026-12-27, ADR-0936) + 🕒 radio and transport Already in Pipeline (NSACF, NSSF built; NSSAAF in ADR-0546) |
-| ProSe · 5MBS · positioning | 3 — LMF, GMLC, 5G DDNMF | 6 — ProSe AF, PKMF, PAnF, SLPKMF, MB-SMF/UPF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
+| ProSe · 5MBS · positioning | 4 — LMF, GMLC, 5G DDNMF, MB-SMF | 5 — ProSe AF, PKMF, PAnF, SLPKMF, MBSF/MBSTF | ADR-0546 | ✅ Built + 🕒 extensions Already in Pipeline |
 
-Totals: 80 built tiles, 24 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
+Totals: 81 built tiles, 23 in pipeline — the same tiles as the complete architecture map below; each tile is counted in exactly one area. A ✅ area can still have deferred items inside a built function: see `docs/COMPONENT_STATUS.md` and ADR-0553.
 
 <!-- r19-areas:end -->

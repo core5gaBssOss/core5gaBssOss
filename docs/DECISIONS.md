@@ -986,6 +986,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1091](decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md) SEAL network resources: quality and night data for a whole group
 - [1092](decisions/ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md) SEAL identities and keys: applications bring their users and keys
 - [1093](decisions/ADR-1093-partners-and-limits-of-four-functions-at-the-edge-follow.md) Partners and limits of four functions at the edge follow the settings
+- [1094](decisions/ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md) MB-SMF: group identities for broadcast and multicast services
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

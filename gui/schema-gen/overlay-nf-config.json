@@ -9464,5 +9464,148 @@
     }
    }
   }
+ },
+ "mbsmf": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the group identities"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"mbsmf\""
+   }
+  },
+  "tmgi_ranges": {
+   "source": "nfs/mbsmf/src/tmgis.cpp",
+   "schema": {
+    "type": "array",
+    "minItems": 1,
+    "title": "Group identities (TMGI) that it can give out",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "mcc",
+      "mnc",
+      "first_service_id",
+      "last_service_id"
+     ],
+     "properties": {
+      "mcc": {
+       "type": "string",
+       "pattern": "^[0-9]{3}$",
+       "title": "MCC"
+      },
+      "mnc": {
+       "type": "string",
+       "pattern": "^[0-9]{2,3}$",
+       "title": "MNC"
+      },
+      "first_service_id": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "First MBS service ID, 6 hexadecimal digits"
+      },
+      "last_service_id": {
+       "type": "string",
+       "pattern": "^[A-Fa-f0-9]{6}$",
+       "title": "Last MBS service ID, 6 hexadecimal digits"
+      }
+     }
+    }
+   }
+  },
+  "nid": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^([A-Fa-f0-9]{11})?$",
+    "title": "Network ID (NID) of a private network; empty: a public one"
+   }
+  },
+  "tmgi_lifetime_seconds": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How long a group identity is given out for, in seconds"
+   }
+  },
+  "max_tmgis": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most group identities given out at one time"
+   }
+  },
+  "max_tmgis_per_consumer": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most of them for one network function, such as the NEF"
+   }
+  },
+  "service_areas": {
+   "source": "nfs/mbsmf/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Tracking areas that it serves; empty: all of the network",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "mcc",
+      "mnc",
+      "tac"
+     ],
+     "properties": {
+      "mcc": {
+       "type": "string",
+       "pattern": "^[0-9]{3}$",
+       "title": "MCC"
+      },
+      "mnc": {
+       "type": "string",
+       "pattern": "^[0-9]{2,3}$",
+       "title": "MNC"
+      },
+      "tac": {
+       "type": "string",
+       "pattern": "^([A-Fa-f0-9]{4}|[A-Fa-f0-9]{6})$",
+       "title": "Tracking area code"
+      }
+     }
+    }
+   }
+  }
  }
 }

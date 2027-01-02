@@ -45,6 +45,7 @@ Stated at the honest level of detail — what is really expressible today, and w
 | **Team video and night data** (e.g. a bus company that orders clear video for the cameras of one line, and new maps for all its buses in the cheapest hours of the night) | **Supported from v0.6.0** | an application server orders a quality by its name for one user, several users or a whole group; who joins the group gets it and who leaves it loses it, without another order. It asks for a time for background data, and the network gives the cheapest hours, or the fastest ones for an agreed cost ([ADR-1091](../decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md)). |
 | **Speed watch** (e.g. a TV station that hears at once when the cameras of its team send slower than 5 Mbit/s) | **Supported from v0.6.0** | an application server watches the data rates and the volumes of users or of a whole group: each few minutes, when a value goes over or under a limit, or once. It can end after so many reports, after a time, or at a value ([ADR-1091](../decisions/ADR-1091-seal-network-resources-quality-and-night-data-for-a-whole.md)). |
 | **Team keys** (e.g. a security company that brings its guards into the service itself, and gives each radio application the key of its guard) | **Supported from v0.6.0** | an application server names the users of its services without the operator, and leaves keys for a service, a user or a phone; only the servers of the same service get them, and they are stored encrypted ([ADR-1092](../decisions/ADR-1092-seal-identities-and-keys-applications-bring-their-users-and.md)). |
+| **Broadcast group** (e.g. a radio station that books the group identities for its live programmes, a day at a time) | **Supported from v0.6.0** in part | an application gets identities of groups (TMGI) for a time, keeps them longer, or gives them back, and hears when their time is over; each request has its price. The sending itself comes in the next steps ([ADR-1094](../decisions/ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md)). |
 | **Pay by how you call** (e.g. calls from the stadium cell or in HD video) | **Supported from v0.6.0** in part | the P-CSCF tells the CHF the cell, codec, or any other parameter of the phone's SIP messages, and a price can use it ([ADR-1047](../decisions/ADR-1047-a-price-can-ask-for-any-parameter-of-a-sip-message-of-a.md)). Tested up to the CHF's door; a real call at such a price is not tested yet |
 | **Nearby discovery** (e.g. an app that finds friends close by) | **Supported** | the 5G DDNMF charges announcing, monitoring and matches on N48 ([ADR-0928](../decisions/ADR-0928-a-5g-ddnmf-lets-phones-find-each-other-nearby-and-charges.md)); off as shipped (`prose_charging` in `config/ddnmf.json`) |
 | **API calls** (e.g. 1,000 calls for a partner) | **Supported** | the NEF charges the calls of an application ([ADR-0897](../decisions/ADR-0897-api-calls-through-the-nef-are-charged-at-the-chf.md)); off as shipped (`exposure_charging` in `config/nef.json`) |
@@ -95,7 +96,7 @@ does not price is charged at the standard tariff.
 
 The product round has 107 cases, each for 100 consumers and 100 enterprise customers: 21,400 customers. From v0.5.0 it has 144: tracking of goods, drones, vehicles, analytics, 2G and 3G calls, a day pass with one price, the limits of a company, speed steps, partner applications, drone traffic management and connected vehicle services are new (cases 108 to 144).
 With the packages, the passes and the limits of [ADR-1000](../decisions/ADR-1000-a-settlement-debits-in-one-step-and-patterns-of-use-find.md) it has 250 (cases 145 to 250), which divide 100,000 customers evenly: 200 consumers and 200 enterprise customers each.
-From v0.6.0 it has 265: the groups of an application (cases 251 to 253), the places of a fleet (cases 254 to 256), quality and night data for a group (cases 257 to 259), the watch of data rates (cases 260 to 262) and the keys of a team (cases 263 to 265) are new.
+From v0.6.0 it has 268: the groups of an application (cases 251 to 253), the places of a fleet (cases 254 to 256), quality and night data for a group (cases 257 to 259), the watch of data rates (cases 260 to 262), the keys of a team (cases 263 to 265) and the identities of broadcast groups (cases 266 to 268) are new.
 
 | # | Offering | Case | Consumer pays (EUR) | Enterprise pays (EUR) |
 |---|---|---|---|---|
@@ -364,6 +365,9 @@ From v0.6.0 it has 265: the groups of an application (cases 251 to 253), the pla
 | 263 | team keys | 1 request | 0.04 | 0.02 |
 | 264 | team keys | 10 requests | 0.4 | 0.2 |
 | 265 | team keys | all 100 requests | 4 | 2 |
+| 266 | broadcast group | 1 request | 0.1 | 0.05 |
+| 267 | broadcast group | 10 requests | 1 | 0.5 |
+| 268 | broadcast group | all 100 requests | 10 | 5 |
 
 **53 products that are not common**, from "Ask-me money" (a person earns when an application asks about them) to "Bill you can check": the list with the rule of each is in [`PRODUCT_IDEAS.md`](../PRODUCT_IDEAS.md). Their charging works and is tested
 with [`ideas-in-containers.sh`](../../scripts/test/ideas-in-containers.sh), each for a consumer and an enterprise ([ADR-1001](../decisions/ADR-1001-the-person-whom-a-request-is-about-gets-a-share-of-its-price.md),

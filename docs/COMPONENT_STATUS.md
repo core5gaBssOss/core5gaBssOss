@@ -58,7 +58,7 @@ Last updated: 2026-12-30 (products that include amounts, 55 packages, ADR-1006; 
 
 | # | Component | Status |
 |---|---|---|
-| 30 | MB-SMF (5MBS) | 🕒 Already in Pipeline |
+| 30 | MB-SMF (5MBS) | ⚠️ Partial (2027-01-02, ADR-1094): `nfs/mbsmf` gives out, renews and takes back group identities (`Nmbsmf_TMGI`), also for applications through the NEF. Next: sessions, broadcast through the AMF, the user plane |
 | 31 | MB-UPF (5MBS) | 🕒 Already in Pipeline |
 | 32 | MBSF (5MBS) | 🕒 Already in Pipeline |
 | 33 | MBSTF (5MBS) | 🕒 Already in Pipeline |

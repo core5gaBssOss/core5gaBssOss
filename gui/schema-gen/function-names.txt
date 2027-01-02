@@ -33,6 +33,7 @@ li-mdf = Mediation and Delivery Function 2 | TS 33.127, TS 33.128
 li-mdf3 = Mediation and Delivery Function 3 | TS 33.127, TS 33.128
 lmf = Location Management Function | TS 38.305, TS 29.572
 mcp-server = Model Context Protocol server | MCP
+mbsmf = Multicast/Broadcast Session Management Function | TS 23.247, TS 29.532
 mfaf = Messaging Framework Adaptor Function | TS 23.288, TS 29.576
 mmsc = Multimedia Messaging Service Centre | TS 32.270
 n3iwf = Non-3GPP InterWorking Function | TS 23.501, TS 24.502

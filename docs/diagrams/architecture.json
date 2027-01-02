@@ -2096,19 +2096,20 @@
    "area": "r19-prose",
    "col": 5,
    "row": 0,
-   "acronym": "MB-SMF/UPF",
+   "acronym": "MB-SMF",
    "name": [
-    "5MBS session · UP"
+    "Broadcast · multicast"
    ],
    "ts": [
     "TS 29.532"
    ],
    "svc": [
-    "Nmbsmf_*"
+    "Nmbsmf_TMGI",
+    "group identities"
    ],
    "glyph": "stream",
    "color": "#9333ea",
-   "planned": true
+   "source": "nfs/mbsmf"
   },
   {
    "id": "mbsf",
