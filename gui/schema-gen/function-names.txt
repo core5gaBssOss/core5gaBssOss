@@ -55,6 +55,7 @@ provisioning = Product ordering and activation | TMF622
 roaming-interconnect = Roaming and interconnect agreements | TMF651
 scp = Service Communication Proxy | TS 23.501, TS 29.500
 scscf = Serving Call Session Control Function | TS 23.228, TS 24.229
+seal = Service Enabler Architecture Layer Server | TS 23.434, TS 29.549
 sepp = Security Edge Protection Proxy | TS 33.501, TS 29.573
 smf = Session Management Function | TS 23.501, TS 29.502
 smsc = Short Message Service Centre | TS 23.040, TS 23.540

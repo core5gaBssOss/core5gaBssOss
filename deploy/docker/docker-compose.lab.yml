@@ -547,9 +547,9 @@ services:
         node-config=172.30.0.59 nrf=172.30.0.60 nsacf=172.30.0.61 nsms=172.30.0.62 nssaaf=172.30.0.63
         nssf=172.30.0.64 nssms=172.30.0.65 nswof=172.30.0.66 nwdaf=172.30.0.67 nwdaf=172.30.0.68 oam-pm=172.30.0.70
         pcf=172.30.0.74 pcscf=172.30.0.75 product-catalog=172.30.0.80 provisioning=172.30.0.81 roaming-interconnect=172.30.0.83
-        scp=172.30.0.84 scscf=172.30.0.85 sepp=172.30.0.87 smf=172.30.0.88 smsc=172.30.0.89 smsf=172.30.0.90
-        subscriber-management=172.30.0.91 tngf=172.30.0.92 tsctsf=172.30.0.93 uae=172.30.0.94 ucmf=172.30.0.95
-        udm=172.30.0.96 udr=172.30.0.97 udsf=172.30.0.98 upf=172.30.0.99 vae=172.30.0.100
+        scp=172.30.0.84 scscf=172.30.0.85 seal=172.30.0.86 sepp=172.30.0.88 smf=172.30.0.89 smsc=172.30.0.90
+        smsf=172.30.0.91 subscriber-management=172.30.0.92 tngf=172.30.0.93 tsctsf=172.30.0.94 uae=172.30.0.95
+        ucmf=172.30.0.96 udm=172.30.0.97 udr=172.30.0.98 udsf=172.30.0.99 upf=172.30.0.100 vae=172.30.0.101
     networks:
       lab:
         ipv4_address: 172.30.0.76
@@ -613,16 +613,26 @@ services:
         ipv4_address: 172.30.0.85
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
+  seal:
+    environment:
+      SEAL_CONFIG_FILE: /build/deploy/docker/lab/config/seal.json
+    networks:
+      lab:
+        aliases:
+        - seal.5gc.mnc070.mcc999.3gppnetwork.org
+        ipv4_address: 172.30.0.86
+    volumes:
+    - ./lab/config:/build/deploy/docker/lab/config:ro
   secrets:
     networks:
       lab:
-        ipv4_address: 172.30.0.86
+        ipv4_address: 172.30.0.87
   sepp:
     environment:
       SEPP_CONFIG_FILE: /build/deploy/docker/lab/config/sepp.json
     networks:
       lab:
-        ipv4_address: 172.30.0.87
+        ipv4_address: 172.30.0.88
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smf:
@@ -632,7 +642,7 @@ services:
       lab:
         aliases:
         - smf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.88
+        ipv4_address: 172.30.0.89
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smsc:
@@ -642,7 +652,7 @@ services:
       lab:
         aliases:
         - smsc.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.89
+        ipv4_address: 172.30.0.90
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   smsf:
@@ -652,7 +662,7 @@ services:
       lab:
         aliases:
         - smsf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.90
+        ipv4_address: 172.30.0.91
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   subscriber-management:
@@ -660,7 +670,7 @@ services:
       SUBSCRIBER-MANAGEMENT_CONFIG_FILE: /build/deploy/docker/lab/config/subscriber-management.json
     networks:
       lab:
-        ipv4_address: 172.30.0.91
+        ipv4_address: 172.30.0.92
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   tngf:
@@ -668,7 +678,7 @@ services:
       TNGF_CONFIG_FILE: /build/deploy/docker/lab/config/tngf.json
     networks:
       lab:
-        ipv4_address: 172.30.0.92
+        ipv4_address: 172.30.0.93
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   tsctsf:
@@ -678,7 +688,7 @@ services:
       lab:
         aliases:
         - tsctsf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.93
+        ipv4_address: 172.30.0.94
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   uae:
@@ -688,7 +698,7 @@ services:
       lab:
         aliases:
         - uae.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.94
+        ipv4_address: 172.30.0.95
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   ucmf:
@@ -698,7 +708,7 @@ services:
       lab:
         aliases:
         - ucmf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.95
+        ipv4_address: 172.30.0.96
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udm:
@@ -708,7 +718,7 @@ services:
       lab:
         aliases:
         - udm.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.96
+        ipv4_address: 172.30.0.97
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udr:
@@ -718,7 +728,7 @@ services:
       lab:
         aliases:
         - udr.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.97
+        ipv4_address: 172.30.0.98
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   udsf:
@@ -728,7 +738,7 @@ services:
       lab:
         aliases:
         - udsf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.98
+        ipv4_address: 172.30.0.99
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   upf:
@@ -738,7 +748,7 @@ services:
       lab:
         aliases:
         - upf.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.99
+        ipv4_address: 172.30.0.100
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   vae:
@@ -748,54 +758,54 @@ services:
       lab:
         aliases:
         - vae.5gc.mnc070.mcc999.3gppnetwork.org
-        ipv4_address: 172.30.0.100
+        ipv4_address: 172.30.0.101
     volumes:
     - ./lab/config:/build/deploy/docker/lab/config:ro
   valkey:
     networks:
       lab:
-        ipv4_address: 172.30.0.101
+        ipv4_address: 172.30.0.102
   valkey-2:
     networks:
       lab:
-        ipv4_address: 172.30.0.102
+        ipv4_address: 172.30.0.103
   valkey-cluster-1:
     networks:
       lab:
-        ipv4_address: 172.30.0.103
+        ipv4_address: 172.30.0.104
   valkey-cluster-2:
     networks:
       lab:
-        ipv4_address: 172.30.0.104
+        ipv4_address: 172.30.0.105
   valkey-cluster-3:
     networks:
       lab:
-        ipv4_address: 172.30.0.105
+        ipv4_address: 172.30.0.106
   valkey-cluster-4:
     networks:
       lab:
-        ipv4_address: 172.30.0.106
+        ipv4_address: 172.30.0.107
   valkey-cluster-5:
     networks:
       lab:
-        ipv4_address: 172.30.0.107
+        ipv4_address: 172.30.0.108
   valkey-cluster-6:
     networks:
       lab:
-        ipv4_address: 172.30.0.108
+        ipv4_address: 172.30.0.109
   valkey-cluster-init:
     networks:
       lab:
-        ipv4_address: 172.30.0.109
+        ipv4_address: 172.30.0.110
   valkey-watch-1:
     networks:
       lab:
-        ipv4_address: 172.30.0.110
+        ipv4_address: 172.30.0.111
   valkey-watch-2:
     networks:
       lab:
-        ipv4_address: 172.30.0.111
+        ipv4_address: 172.30.0.112
   valkey-watch-3:
     networks:
       lab:
-        ipv4_address: 172.30.0.112
+        ipv4_address: 172.30.0.113

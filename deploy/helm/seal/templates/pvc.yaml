@@ -1,0 +1,19 @@
+{{- /* ADR-0994: the keys and the registration of this API provider domain of CAPIF. */ -}}
+{{- if .Values.capif.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-seal-capif
+  labels:
+    app.kubernetes.io/name: seal
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+{{- end }}

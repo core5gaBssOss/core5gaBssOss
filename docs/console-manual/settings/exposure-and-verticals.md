@@ -324,6 +324,34 @@ Network exposure. 44 settings.
 | `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## SEAL
+
+Vertical applications. 21 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `seal_servers` | Other SEAL servers that may ask for the users of every service; empty: nobody | Behaviour | list | `[]` |
+| `max_groups` | Most groups | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `self_base_url` | Address that application servers reach this server at | Connections to other functions | text | `"https://127.0.0.1:7861"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the groups | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "seal" | Databases and state | text | `"seal"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9567"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7861` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `capif` | Offer the northbound APIs through CAPIF | its own entry in the menu | group | see the screen |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+| `val_services` | Services of vertical applications, with their servers and users | its own entry in the menu | list | `[]` |
+
 ## UAE
 
 Drones. 30 settings.

@@ -7467,6 +7467,128 @@
    }
   }
  },
+ "seal": {
+  "self_base_url": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^https://.+$",
+    "title": "Address that application servers reach this server at"
+   }
+  },
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the groups"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"seal\""
+   }
+  },
+  "max_groups": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most groups"
+   }
+  },
+  "val_services": {
+   "source": "nfs/seal/src/val_services.cpp",
+   "schema": {
+    "type": "array",
+    "title": "Services of vertical applications, with their servers and users",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "id",
+      "servers"
+     ],
+     "properties": {
+      "id": {
+       "type": "string",
+       "minLength": 1,
+       "title": "Service ID"
+      },
+      "servers": {
+       "type": "array",
+       "uniqueItems": true,
+       "title": "Who acts for it: NF instance IDs, or the IDs that CAPIF gave; empty: nobody",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      },
+      "users": {
+       "type": "array",
+       "title": "Its users and phones",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "val_user_id": {
+          "type": "string",
+          "title": "User ID in the service (or the phone ID)"
+         },
+         "val_ue_id": {
+          "type": "string",
+          "title": "Phone ID in the service"
+         },
+         "profile": {
+          "type": "string",
+          "title": "Profile, a text that the application understands"
+         },
+         "service_information": {
+          "type": "string",
+          "title": "Information for other servers of this kind"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "seal_servers": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Other SEAL servers that may ask for the users of every service; empty: nobody",
+    "items": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  }
+ },
  "uae": {
   "self_base_url": {
    "source": "nfs/uae/src/main.cpp",

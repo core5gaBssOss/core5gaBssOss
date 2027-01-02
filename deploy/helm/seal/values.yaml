@@ -1,0 +1,31 @@
+image:
+  repository: 5gc-seal
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Overrides merged over the generated files/seal.json (tools/lab/gen_helm_config.py), e.g.
+#   configOverrides: {nrf_base_url: "https://nrf.5gc.svc.cluster.local:7777"}
+configOverrides: {}
+
+certs:
+  # Secret holding ca.crt, cert.pem, key.pem and nrf-jwt-public.pem; default "seal-certs".
+  secretName: ""
+
+# ADR-0994: publish this server's APIs at the CAPIF core function. Needs the capif-provider-* keys
+# of the Secret (scripts/helm/lab-pki-secrets.sh).
+capif:
+  enabled: false
+persistence:
+  size: 64Mi
+  storageClassName: ""

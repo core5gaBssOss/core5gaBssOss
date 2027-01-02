@@ -201,6 +201,9 @@ set(SBI_CODEGEN_PILOT_FILES
     TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml
     TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     TS29549_SS_ADCCF_DataCollection.yaml
+    TS29549_SS_GroupManagement.yaml
+    TS29549_SS_UserProfileRetrieval.yaml
+    TS29549_SS_VALServiceData.yaml
     TS29558_Eecs_EASInfoManagement.yaml
     TS24558_Eecs_ServiceProvisioning.yaml
     TS29257_UAE_C2OperationModeManagement.yaml
@@ -466,6 +469,9 @@ set(SBI_CODEGEN_PILOT_PATHS
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_SliceUsagePatternAnalytics.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADAE_VALPerformanceAnalytics.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_ADCCF_DataCollection.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_GroupManagement.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_UserProfileRetrieval.yaml
+    ${SBI_CODEGEN_SPECS_DIR}/TS29549_SS_VALServiceData.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29558_Eecs_EASInfoManagement.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS24558_Eecs_ServiceProvisioning.yaml
     ${SBI_CODEGEN_SPECS_DIR}/TS29257_UAE_C2OperationModeManagement.yaml

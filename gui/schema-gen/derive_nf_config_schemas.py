@@ -233,7 +233,7 @@ NODES = {
         "hello-nf": "Example network function"},
     "Exposure and verticals": {
         "nef": "Network exposure", "capif": "API gateway for partners", "akma-af": "AKMA application",
-        "ees": "Edge enabler server", "ecs": "Edge configuration server", "adaes": "Application analytics",
+        "ees": "Edge enabler server", "ecs": "Edge configuration server", "adaes": "Application analytics", "seal": "Vertical applications",
         "uae": "Drones", "vae": "Vehicles", "ddnmf": "Nearby discovery",
         "aiotf": "Ambient IoT function", "adm": "Ambient IoT device keys"},
     "Voice and messages": {
