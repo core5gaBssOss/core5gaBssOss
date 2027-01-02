@@ -181,6 +181,7 @@
 #include "capif_aef/exposer.hpp"
 #include "expiry.hpp"
 #include "exposure_charging/exposure_charging.hpp"
+#include "mbs_broadcasts.hpp"
 #include "mbs_sessions.hpp"
 #include "mbs_tmgi.hpp"
 #include "monitoring_mapping.hpp"
@@ -237,6 +238,8 @@
 #include "TS29541_Nnef_SMContext.hpp"
 #include "TS29565_Ntsctsf_ASTI.hpp"
 #include "TS29577_Nipsmgw_SMService.hpp"
+#include "TS29580_Nmbsf_MBSUserDataIngestSession_grp.hpp"
+#include "TS29580_Nmbsf_MBSUserService.hpp"
 #include "TS29591_Nnef_EASDeployment.hpp"
 #include "TS29591_Nnef_ECSAddress.hpp"
 #include "TS29591_Nnef_Inference.hpp"
@@ -251,6 +254,7 @@
 #include "influence.hpp"
 #include "li_poi.hpp"
 #include "nf_config/nf_config.hpp"
+#include "nf_config/valkey_state.hpp"
 #include "slice_status.hpp"
 #include "stores.hpp"
 #include "time_distribution.hpp"
@@ -360,6 +364,8 @@ constexpr const char* kAfAmPolicyAuthApiRoot =
 constexpr const char* kAfEasDeployApiRoot = "/3gpp-eas-deployment/v1"; // TS29522_EASDeployment
 constexpr const char* kAfEcsAddressApiRoot = "/3gpp-ecs-address/v1";   // TS29522_ECSAddress
 constexpr const char* kAfMbsSessionApiRoot = "/3gpp-mbs-session/v1";   // TS29522_MBSSession
+constexpr const char* kAfMbsServiceApiRoot = "/3gpp-mbs-us/v1";        // TS29522_MBSUserService
+constexpr const char* kAfMbsIngestApiRoot = "/3gpp-mbs-ud-ingest/v1";  // TS29522_MBSUserDataIngest
 constexpr const char* kAfMbsTmgiApiRoot = "/3gpp-mbs-tmgi/v1";         // TS29522_MBSTMGI
 constexpr const char* kAfMoLcsApiRoot = "/3gpp-mo-lcs-notify/v1";      // TS29522_MoLcsNotify
 constexpr const char* kAfTimeSyncApiRoot = "/3gpp-time-sync/v1";       // TS29522_TimeSyncExposure
@@ -802,7 +808,19 @@ int main() {
 
     sbi_core::init_metrics(metrics_bind_address);
 
-    const std::string nef_instance_id = sbi_core::generate_uuid_v4();
+    // ADR-1101. Its own ID too: the MBSF gives a broadcast only to the one who made it.
+    std::optional<nf_config::NfState> mbs_state;
+    if (auto valkey = nf_config::state_valkey(config, "NEF", "nef")) {
+        mbs_state.emplace(std::move(valkey),
+                          nf_config::optional<std::string>(config, "state_name", "NEF_STATE_NAME")
+                              .value_or("nef"));
+    } else {
+        spdlog::warn("nef: redis_url is empty: after a restart application functions cannot change "
+                     "their planned broadcasts any more");
+    }
+    const std::string nef_instance_id = mbs_state.has_value()
+                                            ? mbs_state->instance_id(sbi_core::generate_uuid_v4())
+                                            : sbi_core::generate_uuid_v4();
     spdlog::info("nef: starting, nfInstanceId={}", nef_instance_id);
 
     sbi_core::http2::TlsConfig server_tls{
@@ -1220,6 +1238,60 @@ int main() {
                                   mbs_tmgis,
                                   to_mbsmf,
                                   tell_mbs(kAfMbsSessionApiRoot, "MBS session notification"));
+    // ADR-1101: planned broadcasts, by an MBSF. They can last for months: they are kept in Valkey.
+    struct Nothing : nf_config::StateMap {
+        void put(const std::string&, const std::string&) override {}
+        void remove(const std::string&) override {}
+        std::vector<std::pair<std::string, std::string>> load() override { return {}; }
+    } nothing_kept;
+    const auto mbs_kept = mbs_state.has_value() ? mbs_state->map("mbs-broadcasts") : nullptr;
+    const nef::MbsTmgis::Send to_mbsf =
+        [&mbsmf_client](const std::string& method,
+                        const std::string& url,
+                        const std::string& body) -> std::optional<sbi_core::http2::ClientResponse> {
+        sbi_core::http2::ClientRequest out;
+        out.method = method;
+        out.url = url;
+        if (!body.empty()) {
+            out.headers.emplace("content-type",
+                                method == "PATCH" ? "application/merge-patch+json"
+                                                  : "application/json");
+            out.body = body;
+        }
+        auto resp = mbsmf_client.send(out);
+        return resp.has_value() ? std::optional(std::move(*resp)) : std::nullopt;
+    };
+    std::optional<nef::MbsBroadcasts> mbs_broadcasts;
+    try {
+        mbs_broadcasts.emplace(
+            mbs_kept != nullptr ? *mbs_kept : static_cast<nf_config::StateMap&>(nothing_kept),
+            nef::MbsBroadcasts::Settings{
+                .self_base = self_base_url,
+                .nrf_base = nrf_base,
+                .most = static_cast<std::size_t>(store_limits.max_entries),
+                .most_of_one = static_cast<std::size_t>(store_limits.max_per_consumer)},
+            to_mbsf,
+            tell_mbs(kAfMbsIngestApiRoot, "MBS ingest session notification"),
+            [&application_functions](const std::string& caller,
+                                     const std::string& wanted) -> std::optional<std::string> {
+                if (application_functions->empty()) {
+                    return wanted.empty() ? caller : wanted; // not checked, as elsewhere
+                }
+                auto who = caller;
+                std::ranges::transform(
+                    who, who.begin(), [](unsigned char c) { return std::tolower(c); });
+                const auto it = application_functions->find(who);
+                if (it == application_functions->end() || it->second.empty()) {
+                    return std::nullopt;
+                }
+                if (wanted.empty()) {
+                    return *it->second.begin();
+                }
+                return it->second.contains(wanted) ? std::optional(wanted) : std::nullopt;
+            });
+    } catch (const std::exception& e) {
+        nf_config::fatal(std::string("nef: the planned broadcasts cannot be read: ") + e.what());
+    }
     // ADR-1016: background data transfer, by the PCF and the UDR. Off: only kept, as before.
     std::optional<nef::BackgroundData> background_data;
     if (nf_config::require<bool>(config, "background_data_at_pcf")) {
@@ -4443,6 +4515,76 @@ int main() {
                 sbi_core::http2::parse_json_body<sbi_gen::StatusNotifyReqData_Nmbsmf_MBSSession>(
                     req, err);
             return body ? mbs_sessions.notified(req.path_params.at("id"), json(*body)) : err;
+        },
+        // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
+        sbi_core::http2::RouteAuth::None);
+    // --- TS29522_MBSUserService and TS29522_MBSUserDataIngestSession, by an MBSF (ADR-1101) ---
+    const auto add_broadcasts = [&server, &mbs_broadcasts](nef::MbsBroadcasts::Kind kind,
+                                                           const std::string& path,
+                                                           auto type) {
+        using Body = decltype(type);
+        server.add_route("GET", path, [&mbs_broadcasts, kind](const sbi_core::http2::Request& req) {
+            return mbs_broadcasts->list(kind, req.token_sub);
+        });
+        server.add_route(
+            "POST", path, [&mbs_broadcasts, kind, path](const sbi_core::http2::Request& req) {
+                sbi_core::http2::Response err;
+                const auto body = sbi_core::http2::parse_json_body<Body>(req, err);
+                return body ? mbs_broadcasts->create(kind, req.token_sub, path, json(*body)) : err;
+            });
+        for (const char* method : {"GET", "DELETE"}) {
+            server.add_route(method,
+                             path + "/{id}",
+                             [&mbs_broadcasts, kind, method](const sbi_core::http2::Request& req) {
+                                 return mbs_broadcasts->one(
+                                     kind, method, req.token_sub, req.path_params.at("id"));
+                             });
+        }
+        server.add_route(
+            "PUT", path + "/{id}", [&mbs_broadcasts, kind](const sbi_core::http2::Request& req) {
+                sbi_core::http2::Response err;
+                const auto body = sbi_core::http2::parse_json_body<Body>(req, err);
+                return body ? mbs_broadcasts->one(
+                                  kind, "PUT", req.token_sub, req.path_params.at("id"), json(*body))
+                            : err;
+            });
+        server.add_route(
+            "PATCH", path + "/{id}", [&mbs_broadcasts, kind](const sbi_core::http2::Request& req) {
+                const auto at = req.headers.find("content-type");
+                if (at == req.headers.end() ||
+                    !at->second.starts_with("application/merge-patch+json")) {
+                    return sbi_core::http2::problem_response(
+                        415,
+                        "Unsupported Media Type",
+                        "application/merge-patch+json is needed",
+                        "UNSUPPORTED_MEDIA_TYPE");
+                }
+                auto patch = json::parse(req.body, nullptr, false);
+                if (!patch.is_object()) {
+                    return sbi_core::http2::problem_response(
+                        400, "Bad Request", "the body is not a JSON object", "INVALID_MSG_FORMAT");
+                }
+                return mbs_broadcasts->one(
+                    kind, "PATCH", req.token_sub, req.path_params.at("id"), std::move(patch));
+            });
+    };
+    add_broadcasts(nef::MbsBroadcasts::Kind::Service,
+                   std::string(kAfMbsServiceApiRoot) + "/mbs-user-services",
+                   sbi_gen::MBSUserService{});
+    add_broadcasts(nef::MbsBroadcasts::Kind::Session,
+                   std::string(kAfMbsIngestApiRoot) + "/sessions",
+                   sbi_gen::MBSUserDataIngSession{});
+    add_broadcasts(nef::MbsBroadcasts::Kind::Subscription,
+                   std::string(kAfMbsIngestApiRoot) + "/status-subscriptions",
+                   sbi_gen::MBSUserDataIngStatSubsc{});
+    server.add_route(
+        "POST",
+        "/nnef-callback/v1/mbs-ingest-notify/{id}",
+        [&mbs_broadcasts](const sbi_core::http2::Request& req) {
+            sbi_core::http2::Response err;
+            const auto body =
+                sbi_core::http2::parse_json_body<sbi_gen::MBSUserDataIngStatNotif>(req, err);
+            return body ? mbs_broadcasts->notified(req.path_params.at("id"), json(*body)) : err;
         },
         // TS 33.501 13.4.1.0: OAuth 2.0 does not apply to the notification operation (ADR-0499).
         sbi_core::http2::RouteAuth::None);

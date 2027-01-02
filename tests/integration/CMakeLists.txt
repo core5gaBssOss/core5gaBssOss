@@ -680,7 +680,7 @@ gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 add_executable(broadcast_tests test_broadcast.cpp ngap_test_gnb.cpp)
 target_link_libraries(broadcast_tests PRIVATE
     mbsmf_core sbi_generated ngap_core ngap_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(broadcast_tests nrf amf mbsmf upf mbstf mbsf)
+add_dependencies(broadcast_tests nrf amf mbsmf upf mbstf mbsf nef)
 target_compile_definitions(broadcast_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
@@ -689,11 +689,14 @@ target_compile_definitions(broadcast_tests PRIVATE
     UPF_PATH="$<TARGET_FILE:upf>"
     MBSMF_PATH="$<TARGET_FILE:mbsmf>"
     MBSTF_PATH="$<TARGET_FILE:mbstf>"
-    MBSF_PATH="$<TARGET_FILE:mbsf>")
+    MBSF_PATH="$<TARGET_FILE:mbsf>"
+    NEF_PATH="$<TARGET_FILE:nef>")
 gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
 
 # ADR-1099: the MBSF with a clock and other functions of the test.
-add_executable(mbsf_tests test_mbsf.cpp)
+add_executable(mbsf_tests test_mbsf.cpp test_nef_mbs_broadcasts.cpp
+    ${CMAKE_SOURCE_DIR}/nfs/nef/src/mbs_broadcasts.cpp)
+target_include_directories(mbsf_tests PRIVATE ${CMAKE_SOURCE_DIR}/nfs/nef/src)
 target_link_libraries(mbsf_tests PRIVATE mbsf_core sbi_generated GTest::gtest GTest::gtest_main)
 gtest_discover_tests(mbsf_tests PROPERTIES TIMEOUT 120)
 

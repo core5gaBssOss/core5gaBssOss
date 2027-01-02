@@ -25,7 +25,7 @@
 - Broadcast only. Multicast needs phones that join (left out of the approved list).
 - No MBS AF and no announcement channel, so phones cannot ask the network for the announcement.
 - Refused with a reason: the STREAMING mode, error correction, several sessions in one multiplex, services that only some may hear, areas of geographic kind, network sharing, RedCap settings and traffic marking.
-- The NEF has no API for this yet (`3gpp-mbs-ud-ingest` and `3gpp-mbs-us` of TS 29.522), so a provider has to be inside the trusted domain, with a token of the NRF.
+- A provider outside the network uses the NEF ([ADR-1101](ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md)).
 - Tested with scripted base stations, not with real phones.
 
 **Verified.** `MbsfSchedule.*`, `MbsfAnnouncement.*` (the number of TS 26.517 6.2.2.2), `Mbsf.*` with a clock and other functions of the test (periods, restarts, failures, changes), and `Broadcast.AProviderPlansIt` with the real NRF, AMF, MB-SMF, UPF, MBSTF and MBSF: a provider plans a broadcast, pushes a file, and it comes out at two base stations. That test also found that an AF got no token for the two services, because their YAML names the scope only in its text; `gen_api_catalog.py` reads it there now (`SbiApiCatalog.*`).

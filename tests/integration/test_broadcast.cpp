@@ -1,6 +1,7 @@
 // ADR-1096: a broadcast from its session to the base stations and back, TS 23.247 7.3.1 to 7.3.3,
 // 7.3.5 and 7.3.6. MB-SMF, AMF and NRF are the real programs, the gNBs are scripted.
 
+#include "sbi_core/datetime.hpp"
 #include "sbi_core/http2_client.hpp"
 #include "sbi_core/http2_server.hpp"
 
@@ -26,6 +27,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include "TS29580_Nmbsf_MBSUserDataIngestSession_grp.hpp"
+#include "TS29580_Nmbsf_MBSUserService.hpp"
 #include "ngap_core/broadcast.hpp"
 #include "ngap_test_gnb.hpp"
 #include "spawn_guard.hpp"
@@ -283,6 +286,7 @@ protected:
         thread_ = std::thread([this] { ioc_.run(); });
     }
     ~Broadcast() override {
+        nef_.reset();
         mbsf_.reset();
         mbstf_.reset();
         mbsmf_.reset();
@@ -299,7 +303,8 @@ protected:
         try {
             sw::redis::Redis redis(valkey_);
             std::vector<std::string> old;
-            for (const char* pattern : {"*mbsmf-air*", "*amf-air*", "*mbstf-air*", "*mbsf-air*"}) {
+            for (const char* pattern :
+                 {"*mbsmf-air*", "*amf-air*", "*mbstf-air*", "*mbsf-air*", "*nef-air*"}) {
                 long long cursor = 0;
                 do {
                     cursor = redis.scan(cursor, pattern, 1000, std::back_inserter(old));
@@ -338,6 +343,7 @@ protected:
         ::unsetenv("MBSMF_CONFIG_FILE");
         ::unsetenv("MBSTF_CONFIG_FILE");
         ::unsetenv("MBSF_CONFIG_FILE");
+        ::unsetenv("NEF_CONFIG_FILE");
     }
     void start_amf() {
         amf_.emplace(AMF_PATH);
@@ -447,7 +453,7 @@ protected:
     http2::Server listener_;
     std::thread thread_;
     std::vector<std::unique_ptr<Station>> stations_;
-    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_, mbsf_;
+    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_, mbsf_, nef_;
     json mbsmf_settings_;
 };
 
@@ -751,6 +757,62 @@ TEST_F(Broadcast, AProviderPlansIt) {
     EXPECT_EQ(send("DELETE", made.location).status, 204);
     EXPECT_EQ(send("GET", made.location).status, 404);
     EXPECT_TRUE(is_released()) << "the MB-SMF ends its session too, and its bill";
+}
+
+// ADR-1101: a company outside plans its broadcast for later, and the NEF starts again meanwhile.
+TEST_F(Broadcast, ACompanyOutsidePlansIt) {
+    settings("mbsf", "MBSF_CONFIG_FILE", {{"state_name", "mbsf-air"}, {"redis_url", valkey_}});
+    settings("nef", "NEF_CONFIG_FILE", {{"state_name", "nef-air"}, {"redis_url", valkey_}});
+    mbsf_.emplace(MBSF_PATH);
+    nef_.emplace(NEF_PATH);
+    nf_test::wait_tcp_listening(7864);
+    nf_test::wait_tcp_listening(7790);
+    ASSERT_TRUE(nf_test::wait_registered("MBSF", "nmbsf-mbs-us"));
+    const std::string nef = "https://127.0.0.1:7790";
+    const json news{{"extServiceIds", {"https://tv.example/news"}},
+                    {"servType", "BROADCAST"},
+                    {"servClass", "urn:oma:bcast:oma_bsc:st:1.0"},
+                    {"servAnnModes", {"PASSED_BACK"}},
+                    {"servNameDescs", json::array({{{"servName", "News"}, {"language", "eng"}}})}};
+    Answer service;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            service = send("POST", nef + "/3gpp-mbs-us/v1/mbs-user-services", news);
+            return service.status == 201;
+        },
+        20s))
+        << service.body;
+    EXPECT_NO_THROW(service.body.get<sbi_gen::MBSUserService>());
+    const auto soon = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    const json wanted{{"mbsUserServId", service.location.substr(service.location.rfind('/') + 1)},
+                      {"actPeriods",
+                       json::array({{{"startTime", sbi_core::format_rfc3339(soon + 3600s)},
+                                     {"stopTime", sbi_core::format_rfc3339(soon + 7200s)}}})},
+                      {"mbsDisSessInfos",
+                       {{"text",
+                         {{"distrMethod", "OBJECT"},
+                          {"maxContBitRate", "300 Kbps"},
+                          {"tgtServAreas", area({"000001"})},
+                          {"objDistrInfo",
+                           {{"operatingMode", "SINGLE"},
+                            {"objAcqMethod", "PUSH"},
+                            {"objAcqIds", {"news.txt"}}}}}}}}};
+    const auto made = send("POST", nef + "/3gpp-mbs-ud-ingest/v1/sessions", wanted);
+    ASSERT_EQ(made.status, 201) << made.body;
+    EXPECT_NO_THROW(made.body.get<sbi_gen::MBSUserDataIngSession>());
+    EXPECT_EQ(made.body.at("mbsDisSessInfos").at("text").at("mbsDistSessState"), "INACTIVE");
+    EXPECT_TRUE(made.body.at("mbsDisSessInfos").at("text").contains("mbsServInfo"));
+
+    nef_.reset();
+    nef_.emplace(NEF_PATH);
+    nf_test::wait_tcp_listening(7790);
+    ASSERT_TRUE(
+        nf_test::wait_until_ready([&] { return send("GET", made.location).status == 200; }, 20s));
+    EXPECT_EQ(send("GET", nef + "/3gpp-mbs-us/v1/mbs-user-services").body.size(), 1U);
+    EXPECT_EQ(send("DELETE", service.location).status, 403) << "it has a session";
+    EXPECT_EQ(send("DELETE", made.location).status, 204);
+    EXPECT_EQ(send("GET", made.location).status, 404);
+    EXPECT_EQ(send("DELETE", service.location).status, 204);
 }
 
 // ADR-1097: TS 32.279 5.2.2.2.

@@ -275,7 +275,7 @@ Edge enabler server. 34 settings.
 
 ## NEF
 
-Network exposure. 45 settings.
+Network exposure. 49 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -303,6 +303,10 @@ Network exposure. 45 settings.
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
 | `uss_base_urls` | Drone traffic systems: the address of each by its name | Connections to other functions | group | `{}` |
 | `uss_default_base_url` | Address of the drone traffic system for drones that name none; empty: refused | Connections to other functions | text | `""` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `2` |
+| `redis_url` | Valkey that keeps who planned which broadcast; empty: lost at a restart | Databases and state | text | `""` |
+| `state_name` | Name of the kept state; must begin with "nef" | Databases and state | text | `"nef"` |
 | `store_max_entries` | Most subscriptions of other functions | Databases and state | whole number | `100000` |
 | `store_max_entries_per_consumer` | Most subscriptions of one other function | Databases and state | whole number | `10000` |
 | `store_sweep_interval_seconds` | Seconds between two looks for subscriptions that have ended | Databases and state | whole number | `60` |

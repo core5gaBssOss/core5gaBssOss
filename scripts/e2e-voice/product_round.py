@@ -685,7 +685,7 @@ README_PRODUCTS = {
     "Broadcast on the air": ["round:broadcast on the air", "test:Broadcast.StartsChangesAndEndsAtTheStationsOfItsArea",
                              "test:Broadcast.IsTriedAgainUntilAStationTakesIt"],
     "Broadcast data": ["round:broadcast data", "test:Broadcast.TheProviderPaysForWhatWasSent", "test:Broadcast.TheDataGoesToEachStation"],
-    "Planned broadcast": ["round:planned broadcast", "test:Broadcast.AProviderPlansIt", "test:Broadcast.AFileGoesToEachStation",
+    "Planned broadcast": ["round:planned broadcast", "test:Broadcast.AProviderPlansIt", "test:Broadcast.ACompanyOutsidePlansIt", "test:Broadcast.AFileGoesToEachStation",
                           "test:Mbsf.EachPeriodHasItsOwnResourcesAndOneIdentity"],
 }
 

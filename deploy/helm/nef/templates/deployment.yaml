@@ -99,6 +99,9 @@ spec:
                 path: nef/cert.pem
               - key: key.pem
                 path: nef/key.pem
+              # ADR-0514: this NF's own Valkey ACL password (redis_password_file).
+              - key: valkey.password
+                path: nef/valkey.password
               - key: nrf-jwt-public.pem
                 path: nrf-jwt/public.pem
               {{- if .Values.capif.enabled }}

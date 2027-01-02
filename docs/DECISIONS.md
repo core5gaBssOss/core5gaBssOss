@@ -993,6 +993,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1098](decisions/ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md) The MBSTF takes the files and streams of a provider in and sends them to all phones of a broadcast
 - [1099](decisions/ADR-1099-the-mbsf-plans-the-broadcasts-of-content-providers-and.md) The MBSF plans the broadcasts of content providers and announces them
 - [1100](decisions/ADR-1100-packages-that-end-together-are-renewed-without-reading.md) Packages that end together are renewed without reading whole tables
+- [1101](decisions/ADR-1101-companies-outside-plan-their-broadcasts-through-the-nef.md) Companies outside plan their broadcasts through the NEF
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

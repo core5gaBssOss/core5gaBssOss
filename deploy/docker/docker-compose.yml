@@ -387,6 +387,10 @@ services:
       - "${LAB_BIND:-127.0.0.1}:9477:9477"   # Prometheus /metrics
 
   nef:
+    entrypoint: ["bash", "/scripts/with-secrets.sh", "nef", "/build/nef"] # ADR-1025
+    tmpfs: ["/run/secrets-of-node:uid=10001,mode=0700,size=1m"]
+    dns_opt: ["timeout:1", "attempts:1"] # ADR-1023: the name of a dead server is given up quickly
+    dns_search: ["."]
     restart: unless-stopped # ADR-1022
     build:
       context: ../..
@@ -394,13 +398,20 @@ services:
     cap_drop: [ALL] # ADR-1021
     security_opt: ["no-new-privileges:true"]
     depends_on:
+      secrets:
+        condition: service_completed_successfully
       pki-init:
         condition: service_completed_successfully
       nrf:
         condition: service_started
+      valkey-watch-1:
+        condition: service_healthy
     environment:
+      NEF_REDIS_URL: tcp://valkey-watch-1:26379,valkey-watch-2:26379,valkey-watch-3:26379?sentinel=core # ADR-1101
       CAPIF_ENABLED: "true"   # ADR-0994: its APIs are published at the CAPIF core function
     volumes:
+      - ./openbao:/scripts:ro
+      - bao:/bao:ro
       - certs_data:/build/certs
       # ADR-0453: every NF service gets this -- see this file's own header note (top of
       # file) for why. Bind mount, not a Dockerfile COPY, so editing config/<nf>.json on the
