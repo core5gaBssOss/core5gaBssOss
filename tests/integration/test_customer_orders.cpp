@@ -110,6 +110,14 @@ protected:
         nf_test::wait_tcp_listening(7777);
         udr_.emplace(UDR_PATH);
         nf_test::wait_tcp_listening(7781);
+        start_catalogue();
+    }
+    // The real one (ADR-1082), on the database of this test.
+    void start_catalogue() {
+        ::setenv("PRODUCT_CATALOG_DATABASE_URL", charging_.c_str(), 1);
+        offers_.emplace(PRODUCT_CATALOG_PATH);
+        ::unsetenv("PRODUCT_CATALOG_DATABASE_URL");
+        nf_test::wait_tcp_listening(7785);
     }
 
     static std::string supi() {
@@ -217,9 +225,14 @@ protected:
                 {"policy_counter", "speed-limit"},
                 {"ue_ambr", {{"uplink", "1 Gbps"}, {"downlink", "1 Gbps"}}}}}}}}),
         tls("provisioning")};
-    provisioning::ProvisioningStore store_{orchestration_, charging_, 4, adapter_};
+    http2::Client catalog_client_{tls("provisioning")};
+    provisioning::ProductCatalog catalog_{
+        [this](const auto& req) { return catalog_client_.send(req); },
+        "https://127.0.0.1:7785",
+        0s};
+    provisioning::ProvisioningStore store_{orchestration_, charging_, 4, adapter_, catalog_};
     http2::Client client_{tls("hello-nf")};
-    std::optional<nf_test::SpawnedProcess> nrf_, udr_;
+    std::optional<nf_test::SpawnedProcess> nrf_, udr_, offers_;
 };
 
 } // namespace
@@ -566,7 +579,7 @@ TEST_F(CustomerOrders, PackagesThatEndTogetherAreRenewedBeforeTheNetworkIsTold) 
 
     udr_.emplace(UDR_PATH);
     nf_test::wait_tcp_listening(7781);
-    provisioning::ProvisioningStore restarted{orchestration_, charging_, 4, adapter_};
+    provisioning::ProvisioningStore restarted{orchestration_, charging_, 4, adapter_, catalog_};
     std::size_t told = 0;
     while (const auto steps = restarted.end_expired_products()) {
         told += steps;
@@ -625,7 +638,7 @@ TEST_F(CustomerOrders, ARenewalThatTheDatabaseMissedIsTriedAgain) {
         t.commit();
     }
     provisioning::ProvisioningStore impatient{
-        orchestration_, charging_ + "?options=-c%20lock_timeout%3D300ms", 4, adapter_};
+        orchestration_, charging_ + "?options=-c%20lock_timeout%3D300ms", 4, adapter_, catalog_};
     {
         pqxx::work busy(c);
         busy.exec("SELECT 1 FROM balance_mgmt.bucket WHERE 'sub-' || substr(id, 6) = $1 FOR UPDATE",
@@ -635,4 +648,164 @@ TEST_F(CustomerOrders, ARenewalThatTheDatabaseMissedIsTriedAgain) {
     }
     impatient.end_expired_products();
     EXPECT_EQ(packages(), "1 of 2");
+}
+
+// ADR-1082: a catalogue that is silent says nothing about a product. Nothing is sold at a guess,
+// and no customer loses a package by it.
+TEST_F(CustomerOrders, ASilentCatalogueDelaysAnOrderAndLosesNoRenewal) {
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("INSERT INTO product_catalog.product_offering (id, name, lifecycle_status, "
+               "is_sellable) VALUES ('po-1082', 'Day pass', 'Active', true) ON CONFLICT (id) DO "
+               "NOTHING");
+        t.exec("INSERT INTO product_catalog.product_offering_price (id, price_type, price_unit, "
+               "price_value) VALUES ('pp-1082', 'oneTime', 'EUR', 2.5) ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_price_ref (offering_id, price_id) VALUES "
+               "('po-1082', 'pp-1082') ON CONFLICT DO NOTHING");
+        t.exec("INSERT INTO product_catalog.offering_term (id, offering_id, duration_amount, "
+               "duration_units) VALUES ('t-1082', 'po-1082', 1, 'day') ON CONFLICT DO NOTHING");
+        t.commit();
+    }
+    const auto who = supi();
+    const auto balance = [&] {
+        return stored("SELECT trim_scale(remaining_value_amount) FROM balance_mgmt.bucket WHERE "
+                      "'sub-' || substr(id, 6) = $1",
+                      who);
+    };
+    const auto passes = [&] {
+        return stored("SELECT count(*) FILTER (WHERE status = 'active' AND end_date > now()) || "
+                      "' of ' || count(*) FROM subscriber_mgmt.product_subscription WHERE "
+                      "subscriber_id = $1 AND product_offering_id = 'po-1082'",
+                      who);
+    };
+    const auto buy = [&] {
+        return store_
+            .change_customer({{"supi", who},
+                              {"idempotencyKey", who + ".2"},
+                              {"action", "buy"},
+                              {"productOfferingId", "po-1082"},
+                              {"renew", true}})
+            .status;
+    };
+
+    offers_.reset();
+    EXPECT_EQ(activate(who, who + ".1").status, "failed");
+    start_catalogue();
+    EXPECT_EQ(activate(who, who + ".1").status, "completed") << "the same order goes on";
+    EXPECT_EQ(balance(), "10");
+
+    offers_.reset();
+    EXPECT_EQ(buy(), "unavailable");
+    EXPECT_EQ(passes(), "0 of 0");
+    EXPECT_EQ(balance(), "10");
+    EXPECT_FALSE(store_.get_order("ord-" + who + ".2").has_value()) << "it was written down";
+    EXPECT_EQ(change(who, who + ".3", "suspend").status, "completed")
+        << "the network profile is known";
+    EXPECT_EQ(change(who, who + ".4", "resume").status, "completed");
+    start_catalogue();
+    EXPECT_EQ(buy(), "completed");
+    EXPECT_EQ(buy(), "completed") << "the same order again";
+    EXPECT_EQ(passes(), "1 of 1");
+    EXPECT_EQ(balance(), "7.5");
+
+    offers_.reset();
+    {
+        pqxx::connection c(charging_);
+        pqxx::work t(c);
+        t.exec("UPDATE subscriber_mgmt.product_subscription SET end_date = now() - interval '2 "
+               "days' WHERE subscriber_id = $1 AND end_date IS NOT NULL",
+               pqxx::params{"sub-" + who.substr(5)});
+        t.commit();
+    }
+    store_.end_expired_products();
+    EXPECT_EQ(passes(), "0 of 1");
+    EXPECT_EQ(balance(), "7.5");
+    start_catalogue();
+    store_.end_expired_products();
+    EXPECT_EQ(passes(), "1 of 2") << "the renewal was given up";
+    EXPECT_EQ(balance(), "5");
+    EXPECT_EQ(store_.included(who).size(), 0U);
+}
+
+TEST(ProductOfTheCatalogue, IsSoldForATimeOnlyWithOneTermAndOneCurrency) {
+    const json offering{
+        {"id", "po"},
+        {"name", "Pass"},
+        {"lifecycleStatus", "Active"},
+        {"isSellable", true},
+        {"serviceCandidate", {{"id", "rfs"}}},
+        {"productOfferingTerm", json::array({{{"duration", {{"amount", 2}, {"units", "Hour"}}}}})}};
+    const auto price = [](double value, const char* unit, json included = nullptr) {
+        json out{
+            {"id", "pp"}, {"priceType", "oneTime"}, {"price", {{"value", value}, {"unit", unit}}}};
+        if (!included.is_null()) {
+            out["prodSpecCharValueUse"] = json::array(
+                {{{"name", "included"},
+                  {"productSpecCharacteristicValue", json::array({{{"value", included}}})}}});
+        }
+        return out.get<bss_sid::ProductOfferingPrice>();
+    };
+    const auto read = [](const json& offering, const auto&... prices) {
+        return provisioning::read_product(offering.get<bss_sid::ProductOffering>(), {prices...});
+    };
+    const auto one = read(offering, price(0.1, "EUR"), price(0.2, "EUR"));
+    ASSERT_TRUE(one.timed.has_value());
+    EXPECT_EQ(one.name, "Pass");
+    EXPECT_EQ(one.service_candidate, "rfs");
+    EXPECT_EQ(one.timed->price, "0.3");
+    EXPECT_EQ(one.timed->unit, "EUR");
+    EXPECT_EQ(one.timed->amount, 2);
+    EXPECT_EQ(one.timed->duration, "hours");
+    EXPECT_EQ(read(offering, price(100, "EUR")).timed->price, "100");
+    EXPECT_EQ(read(offering).timed->price, "0");
+    EXPECT_FALSE(read(offering, price(1, "EUR"), price(1, "USD")).timed.has_value());
+    for (const auto& change : {json{{"isSellable", false}},
+                               json{{"isSellable", nullptr}},
+                               json{{"lifecycleStatus", "Retired"}},
+                               json{{"productOfferingTerm", json::array()}}}) {
+        auto other = offering;
+        other.merge_patch(change);
+        EXPECT_FALSE(read(other).timed.has_value()) << change;
+    }
+
+    const json ten{{"name", "data"}, {"amount", 10}, {"unit", "GB"}};
+    auto eleven = ten;
+    eleven["amount"] = 11;
+    const auto with = read(offering, price(1, "EUR", ten), price(1, "EUR", ten));
+    EXPECT_TRUE(with.included_error.empty());
+    EXPECT_EQ(with.included.at("data").amount, 10e9);
+    EXPECT_FALSE(
+        read(offering, price(1, "EUR", ten), price(1, "EUR", eleven)).included_error.empty());
+    EXPECT_FALSE(read(offering, price(1, "EUR", json{{"amount", 1}})).included_error.empty());
+}
+
+TEST(ProductOfTheCatalogue, IsAskedOncePerTimeAndByItsWholeId) {
+    std::vector<std::string> asked;
+    long status = 200;
+    provisioning::ProductCatalog catalog(
+        [&](const http2::ClientRequest& req) -> tl::expected<http2::ClientResponse, std::string> {
+            asked.push_back(req.url);
+            return http2::ClientResponse{.status = status,
+                                         .headers = {},
+                                         .body = R"({"id":"a","name":"A"})",
+                                         .tls_exports = {}};
+        },
+        "https://catalogue",
+        60s);
+    ASSERT_NE(catalog.product("a/../b?c"), nullptr);
+    EXPECT_EQ(catalog.product("a/../b?c")->name, "A");
+    ASSERT_EQ(asked.size(), 1U);
+    EXPECT_EQ(asked[0],
+              "https://catalogue/tmf-api/productCatalogManagement/v4/productOffering/"
+              "a%2F..%2Fb%3Fc");
+    EXPECT_EQ(catalog.product(""), nullptr);
+    EXPECT_EQ(asked.size(), 1U);
+    status = 404;
+    EXPECT_EQ(catalog.product("gone"), nullptr);
+    status = 500;
+    EXPECT_THROW(catalog.product("other"), provisioning::ProductCatalog::Unavailable);
+    const auto before = asked.size();
+    EXPECT_THROW(catalog.product("third"), provisioning::ProductCatalog::Unavailable);
+    EXPECT_EQ(asked.size(), before) << "a silent catalogue is asked by everyone";
 }

@@ -4008,6 +4008,14 @@
   }
  },
  "provisioning": {
+  "product_catalog_keep_seconds": {
+   "source": "bss/provisioning/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 0,
+    "title": "How long an answer of the product catalogue is used again; a new price counts for orders after this time (0: asked each time)"
+   }
+  },
   "product_end_check_seconds": {
    "source": "bss/provisioning/src/main.cpp",
    "schema": {

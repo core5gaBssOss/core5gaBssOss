@@ -42,7 +42,7 @@ END $$;
 -- What still reaches into the space of another program, table by table, until it asks the owner.
 
 -- Does the product of a subscription exist?
-GRANT USAGE ON SCHEMA product_catalog TO subscriber_management, provisioning;
+GRANT USAGE ON SCHEMA product_catalog TO subscriber_management;
 GRANT SELECT ON product_catalog.product_offering TO subscriber_management;
 
 -- The TMF651 agreements behind the interconnect agreements.
@@ -61,9 +61,9 @@ END $$;
 
 -- An order: the customer, the subscription, the first balance.
 GRANT USAGE ON SCHEMA party, balance_mgmt TO provisioning;
-GRANT SELECT ON product_catalog.product_offering, product_catalog.offering_price_ref, product_catalog.offering_term,
-    product_catalog.product_offering_price, product_catalog.prod_spec_char_value_use,
-    product_catalog.char_value_specification TO provisioning;
+-- ADR-1082: provisioning asks the product catalogue; what an earlier version was given is taken back.
+REVOKE ALL ON ALL TABLES IN SCHEMA product_catalog FROM provisioning;
+REVOKE ALL ON SCHEMA product_catalog FROM provisioning;
 GRANT SELECT, INSERT ON party.individual, party.contact_medium, party.individual_identification,
     subscriber_mgmt.subscriber_lifecycle_event, balance_mgmt.adjust_balance TO provisioning;
 GRANT SELECT, INSERT, UPDATE ON subscriber_mgmt.account, subscriber_mgmt.subscriber,

@@ -23,6 +23,7 @@
 #include <string>
 #include <tl/expected.hpp>
 
+#include "product_catalog.hpp"
 #include "udr_adapter.hpp"
 
 namespace provisioning {
@@ -35,7 +36,8 @@ struct ProvisionResult {
     std::string supi;
     std::string msisdn;
     // completed | failed | rejected (invalid request, nothing written) | conflict (not possible for
-    // this customer now, nothing written) | notFound (no such customer)
+    // this customer now, nothing written) | notFound (no such customer) | unavailable (another
+    // service does not answer, nothing written)
     std::string status;
     std::optional<std::string> error;
     nlohmann::json tasks = nlohmann::json::array(); // [{node,status,attempts,lastError?}]
@@ -46,7 +48,8 @@ public:
     ProvisioningStore(const std::string& orchestration_conninfo,
                       const std::string& charging_conninfo,
                       std::size_t pool_size,
-                      UdrAdapter& udr);
+                      UdrAdapter& udr,
+                      ProductCatalog& catalog);
 
     // Create + run a customer order. Idempotent on the caller-supplied idempotency key: a repeat
     // returns the same order without double-provisioning. Request shape (our own API, not a
@@ -126,6 +129,7 @@ private:
     // connections.
     std::unique_ptr<nf_config::PgPool> locks_;
     UdrAdapter& udr_;
+    ProductCatalog& catalog_;
 
     // ADR-0988: the key in `network_profiles` for the customers of an offering: its own id, else
     // the service candidate it names in the catalogue (TMF620 serviceCandidate), else "default".
@@ -148,7 +152,8 @@ private:
     std::vector<Ended> products_to(Step step, std::size_t most);
     bool with_the_customer(const Ended& one, const std::function<void()>& work);
     // ADR-1006: buys a product again. Refused: it cannot be paid, or is not sold any more.
-    enum class Renewal { Done, Refused, TryAgain };
+    // Wait: the product catalogue does not answer.
+    enum class Renewal { Done, Refused, TryAgain, Wait };
     Renewal renew(const std::string& purchase);
     void do_not_renew(const std::string& purchase);
     std::size_t ending_workers_; // half of the connections; the orders have the others
@@ -162,16 +167,10 @@ private:
         std::string status, segment, charging_mode, msisdn, offering;
     };
     std::optional<Customer> customer(const std::string& subscriber_id);
-    // What `offering` costs once and how long it lasts; nullopt: it is not sold for a time.
-    struct TimedProduct {
-        std::string price, unit; // of the one-time prices, exact decimals; "0" without one
-        int amount = 0;          // of the offering's term
-        std::string duration;    // minutes | hours | days | weeks
-    };
-    std::optional<TimedProduct> timed_product(const std::string& offering);
     // Why this customer cannot pay `product`; empty: they can.
-    std::string
-    cannot_pay(const std::string& supi, const Customer& customer, const TimedProduct& product);
+    std::string cannot_pay(const std::string& supi,
+                           const Customer& customer,
+                           const ProductCatalog::Timed& product);
     bool bss_applied(const std::string& subscriber_id, const std::string& order_id);
     // Records a task outcome; attempts is incremented on every run.
     void record_task(const std::string& task_id,

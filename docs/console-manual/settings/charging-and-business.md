@@ -104,14 +104,16 @@ Products and prices. 8 settings.
 
 ## Provisioning
 
-Orders and activation. 15 settings.
+Orders and activation. 17 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
 | `db_pool_size` | Connections to the database that are kept open | Capacity and timers | whole number | `8` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `product_catalog_keep_seconds` | How long an answer of the product catalogue is used again; a new price counts for orders after this time (0: asked each time) | Charging and prices | whole number, 0 to any | `5` |
 | `product_end_check_seconds` | How often products bought for a time are looked for that have ended; a pass can last this much longer | Charging and prices | whole number, 1 to any | `5` |
+| `product_catalog_base_url` | Address of the product catalog | Connections to other functions | text | `"https://127.0.0.1:7785"` |
 | `udr_base_url` | Address of the UDR | Connections to other functions | text | `"https://127.0.0.1:7781"` |
 | `charging_database_url` | Address of the database with products, customers and balances | Databases and state | text | a secret, never shown |
 | `orchestration_database_url` | Address of the database with the state of orders | Databases and state | text | a secret, never shown |

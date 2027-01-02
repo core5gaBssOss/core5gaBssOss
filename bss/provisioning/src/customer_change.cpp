@@ -65,22 +65,22 @@ struct NotRenewable : std::runtime_error {
 
 // ADR-0986: the price from the balance (prepaid) and the product, in one transaction. What was paid
 // stands with the product; the bill takes it from there.
-template <typename Product>
 void pay_and_add(pqxx::work& t,
                  const ProvisionResult& r,
                  const std::string& account_id,
                  const std::string& offering,
-                 const std::optional<Product>& product,
+                 const ProductCatalog::Product* catalogued,
                  const json& sharing,
                  const std::string& after = "") { // the product that this one follows
-    if (!product.has_value()) {
+    if (catalogued == nullptr || !catalogued->timed.has_value()) {
         throw NotRenewable("the product is not sold for a time any more");
     }
+    const auto* product = &*catalogued->timed;
     const bool prepaid =
         t.exec("SELECT charging_mode = 'PREPAID' FROM subscriber_mgmt.subscriber WHERE id = $1",
                pqxx::params{r.subscriber_id})
             .one_row()[0]
-            .template as<bool>();
+            .as<bool>();
     if (prepaid) {
         const auto paid =
             t.exec("UPDATE balance_mgmt.bucket SET remaining_value_amount = remaining_value_amount "
@@ -115,7 +115,7 @@ void pay_and_add(pqxx::work& t,
                      product->unit,
                      (sharing.empty() ? json::object() : json{{"sharing", sharing}}).dump(),
                      after});
-    add_included(t, "ps-" + r.order_id, offering, sharing);
+    add_included(t, "ps-" + r.order_id, offering, *catalogued, sharing);
 }
 
 void end_purchase(pqxx::work& t, const std::string& purchase) {
@@ -160,46 +160,9 @@ bool ProvisioningStore::bss_applied(const std::string& subscriber_id, const std:
                 .empty();
 }
 
-std::optional<ProvisioningStore::TimedProduct>
-ProvisioningStore::timed_product(const std::string& offering) {
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
-    const auto rows = n.exec(
-        "SELECT t.duration_amount, lower(t.duration_units), "
-        "coalesce(sum(p.price_value) FILTER (WHERE lower(p.price_type) = 'onetime'), 0)::text, "
-        "coalesce(min(p.price_unit) FILTER (WHERE lower(p.price_type) = 'onetime'), ''), "
-        "count(DISTINCT p.price_unit) FILTER (WHERE lower(p.price_type) = 'onetime') "
-        "FROM product_catalog.product_offering o JOIN product_catalog.offering_term t ON "
-        "t.offering_id = o.id LEFT JOIN product_catalog.offering_price_ref f ON f.offering_id = "
-        "o.id LEFT JOIN product_catalog.product_offering_price p ON p.id = f.price_id WHERE o.id = "
-        "$1 AND o.lifecycle_status = 'Active' AND o.is_sellable GROUP BY t.id, t.duration_amount, "
-        "t.duration_units",
-        pqxx::params{offering});
-    static const std::map<std::string, std::string> kUnits{{"minute", "minutes"},
-                                                           {"minutes", "minutes"},
-                                                           {"hour", "hours"},
-                                                           {"hours", "hours"},
-                                                           {"day", "days"},
-                                                           {"days", "days"},
-                                                           {"week", "weeks"},
-                                                           {"weeks", "weeks"}};
-    if (rows.size() != 1 || rows[0][4].as<int>() > 1) { // one term, one currency
-        return std::nullopt;
-    }
-    const auto unit = kUnits.find(rows[0][1].as<std::string>(""));
-    const int amount = rows[0][0].as<int>(0);
-    if (unit == kUnits.end() || amount <= 0) {
-        return std::nullopt;
-    }
-    return TimedProduct{.price = rows[0][2].as<std::string>(),
-                        .unit = rows[0][3].as<std::string>(),
-                        .amount = amount,
-                        .duration = unit->second};
-}
-
 std::string ProvisioningStore::cannot_pay(const std::string& supi,
                                           const Customer& customer,
-                                          const TimedProduct& product) {
+                                          const ProductCatalog::Timed& product) {
     if (customer.charging_mode == "POSTPAID") {
         return {}; // on the bill
     }
@@ -218,7 +181,7 @@ void ProvisioningStore::change_bss(const ProvisionResult& r,
                                    const std::string& offering,
                                    const json& sharing) {
     const auto& transition = transitions().at(action);
-    const auto product = action == "buy" ? timed_product(offering) : std::nullopt;
+    const auto product = action == "buy" ? catalog_.product(offering) : nullptr;
     auto lease = charging_->acquire();
     pqxx::work t(lease.conn());
     const auto status =
@@ -242,7 +205,7 @@ void ProvisioningStore::change_bss(const ProvisionResult& r,
                pqxx::params{r.subscriber_id, action == "terminate"});
     }
     if (action == "buy") {
-        pay_and_add(t, r, status[1].as<std::string>(), offering, product, sharing);
+        pay_and_add(t, r, status[1].as<std::string>(), offering, product.get(), sharing);
     }
     if (action == "modify") {
         t.exec("INSERT INTO subscriber_mgmt.product_subscription (id, subscriber_id, account_id, "
@@ -283,7 +246,12 @@ tl::expected<json, std::string> ProvisioningStore::change_udr(const ProvisionRes
     if (!now.has_value()) {
         return tl::unexpected(std::string("the customer is gone"));
     }
-    const auto profile = network_profile(now->offering);
+    std::string profile;
+    try {
+        profile = network_profile(now->offering);
+    } catch (const ProductCatalog::Unavailable& e) {
+        return tl::unexpected(std::string(e.what()));
+    }
     if (profile.empty()) {
         return tl::unexpected("no network profile for offering '" + now->offering + "'");
     }
@@ -397,6 +365,8 @@ std::size_t ProvisioningStore::end_expired_products() {
                         do_not_renew(one.product);
                     }
                     break;
+                case Renewal::Wait: // also after a day: the customer is not to blame
+                    break;
             }
         });
     });
@@ -494,10 +464,10 @@ ProvisioningStore::Renewal ProvisioningStore::renew(const std::string& purchase)
         r.order_id = first + ".r" + std::to_string(number);
         sharing["number"] = number;
         sharing["first"] = first;
-        const auto product = timed_product(offering);
+        const auto product = catalog_.product(offering);
         auto lease = charging_->acquire();
         pqxx::work t(lease.conn());
-        pay_and_add(t, r, account, offering, product, sharing, purchase);
+        pay_and_add(t, r, account, offering, product.get(), sharing, purchase);
         end_purchase(t, purchase);
         t.exec("UPDATE subscriber_mgmt.product_subscription SET characteristics = characteristics "
                "|| '{\"networkToTell\": true}' WHERE id = $1",
@@ -507,6 +477,8 @@ ProvisioningStore::Renewal ProvisioningStore::renew(const std::string& purchase)
     } catch (const NotRenewable& e) {
         spdlog::warn("provisioning: the product {} is not renewed: {}", purchase, e.what());
         return Renewal::Refused;
+    } catch (const ProductCatalog::Unavailable&) { // it has said so in the log
+        return Renewal::Wait;
     } catch (const std::exception& e) { // the database or its connections, not the customer
         spdlog::warn("provisioning: the renewal of {} is tried again: {}", purchase, e.what());
         return Renewal::TryAgain;
@@ -606,14 +578,19 @@ ProvisionResult ProvisioningStore::change_customer(const json& request) {
                 return refused(r, "conflict", "the customer has this product already");
             }
             if (action == "buy") {
-                const auto product = timed_product(offering);
-                if (!product.has_value()) {
+                std::shared_ptr<const ProductCatalog::Product> product;
+                try {
+                    product = catalog_.product(offering);
+                } catch (const ProductCatalog::Unavailable&) {
+                    return refused(r, "unavailable", "the product catalogue does not answer now");
+                }
+                if (product == nullptr || !product->timed.has_value()) {
                     return refused(r,
                                    "rejected",
                                    "productOfferingId is not sold for a time: it needs a term and "
                                    "must be active");
                 }
-                if (const auto why = cannot_pay(r.supi, *known, *product); !why.empty()) {
+                if (const auto why = cannot_pay(r.supi, *known, *product->timed); !why.empty()) {
                     return refused(r, "conflict", why);
                 }
             }

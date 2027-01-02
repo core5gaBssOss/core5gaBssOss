@@ -56,6 +56,18 @@
       "title": "How often products bought for a time are looked for that have ended; a pass can last this much longer",
       "x-parsed-by": "bss/provisioning/src/main.cpp"
     },
+    "product_catalog_base_url": {
+      "type": "string",
+      "x-env-override": "PROVISIONING_PRODUCT_CATALOG_BASE_URL",
+      "x-cpp-type": "std::string",
+      "title": "Address of the product catalog"
+    },
+    "product_catalog_keep_seconds": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "How long an answer of the product catalogue is used again; a new price counts for orders after this time (0: asked each time)",
+      "x-parsed-by": "bss/provisioning/src/main.cpp"
+    },
     "udr_base_url": {
       "type": "string",
       "title": "Address of the UDR"
@@ -222,6 +234,8 @@
     "metrics_bind_address",
     "orchestration_database_url",
     "port",
+    "product_catalog_base_url",
+    "product_catalog_keep_seconds",
     "product_end_check_seconds",
     "sbi_bind_address"
   ],

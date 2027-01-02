@@ -50,6 +50,9 @@ sbi_core::http2::Response order_answer(const provisioning::ProvisionResult& resu
     if (result.status == "notFound") {
         return provisioning::order_api::customer_not_found();
     }
+    if (result.status == "unavailable") {
+        return provisioning::order_api::unavailable(why);
+    }
     json out{{"orderId", result.order_id},
              {"accountId", result.customer_account_id},
              {"subscriberId", result.subscriber_id},
@@ -95,7 +98,18 @@ int main() {
                                      .key_path = CERTS_DIR "/provisioning/key.pem",
                                      .ca_path = CERTS_DIR "/ca/ca.crt",
                                  });
-    provisioning::ProvisioningStore store(orchestration_url, charging_url, db_pool_size, udr);
+    // ADR-1082: what a product costs and includes is asked of the product catalogue.
+    sbi_core::http2::Client catalog_client({.cert_path = CERTS_DIR "/provisioning/cert.pem",
+                                            .key_path = CERTS_DIR "/provisioning/key.pem",
+                                            .ca_path = CERTS_DIR "/ca/ca.crt",
+                                            .verify = {}});
+    provisioning::ProductCatalog catalog(
+        [&catalog_client](const auto& req) { return catalog_client.send(req); },
+        nf_config::require<std::string>(
+            config, "product_catalog_base_url", "PROVISIONING_PRODUCT_CATALOG_BASE_URL"),
+        std::chrono::seconds(nf_config::require<int>(config, "product_catalog_keep_seconds")));
+    provisioning::ProvisioningStore store(
+        orchestration_url, charging_url, db_pool_size, udr, catalog);
     // ADR-0569: TMF640 Services live in the same orchestration DB, on their own pool.
     provisioning::tmf640::ServiceStore service_store(orchestration_url, db_pool_size);
     // ADR-0936: network slices are Services too; realised by the network slice manager.

@@ -1,8 +1,6 @@
 // ADR-1006: what a bought product includes. Each amount becomes a balance of its own, in octets,
 // seconds or units, for as long as the product lasts; the CHF takes from it before it charges.
 
-#include <spdlog/spdlog.h>
-
 #include <map>
 #include <pqxx/pqxx>
 #include <regex>
@@ -14,33 +12,6 @@
 namespace provisioning {
 
 using nlohmann::json;
-
-namespace {
-
-// The amounts of an offering by their name. Throws when two prices do not agree about one.
-std::map<std::string, bss_sid::IncludedAmount> amounts_of(pqxx::work& t,
-                                                          const std::string& offering) {
-    std::map<std::string, bss_sid::IncludedAmount> out;
-    for (const auto& row :
-         t.exec("SELECT v.value::text FROM product_catalog.offering_price_ref f JOIN "
-                "product_catalog.prod_spec_char_value_use u ON u.price_id = f.price_id JOIN "
-                "product_catalog.char_value_specification v ON v.char_value_use_id = u.id WHERE "
-                "f.offering_id = $1 AND u.name = 'included'",
-                pqxx::params{offering})) {
-        const auto one = bss_sid::parse_included_amount(
-            json::parse(row[0].as<std::string>("null"), nullptr, false));
-        if (!one.has_value()) {
-            throw std::runtime_error("an included amount of the product is not understood");
-        }
-        const auto [known, added] = out.emplace(one->name, *one);
-        if (!added && (known->second.amount != one->amount || known->second.kind != one->kind)) {
-            throw std::runtime_error("the prices of the product do not agree about " + one->name);
-        }
-    }
-    return out;
-}
-
-} // namespace
 
 std::string check_sharing(const json& request) {
     static const std::regex kImsiSupi("^imsi-[0-9]{5,15}$");
@@ -83,8 +54,12 @@ std::string check_sharing(const json& request) {
 void add_included(pqxx::work& t,
                   const std::string& purchase,
                   const std::string& offering,
+                  const ProductCatalog::Product& product,
                   const json& sharing) {
-    const auto amounts = amounts_of(t, offering);
+    if (!product.included_error.empty()) {
+        throw std::runtime_error(product.included_error);
+    }
+    const auto& amounts = product.included;
     const auto members = sharing.value("members", json::array());
     const auto limits = sharing.value("memberLimits", json::object());
     if (amounts.empty()) {
@@ -141,33 +116,43 @@ void add_included(pqxx::work& t,
 }
 
 json ProvisioningStore::included(const std::string& supi) {
-    auto lease = charging_->acquire();
-    pqxx::nontransaction n(lease.conn());
     json out = json::array();
-    for (const auto& row :
-         n.exec("SELECT p.product_offering_id, coalesce(o.name, ''), b.name, "
-                "b.remaining_value_unit, b.remaining_value_amount::float8, "
-                "b.reserved_value_amount::float8, to_char(p.end_date AT TIME ZONE 'UTC', "
-                "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), (l.amount - l.used)::float8 FROM "
-                "subscriber_mgmt.product_subscription p JOIN balance_mgmt.bucket b ON b.id LIKE "
-                "'inc-' || (p.characteristics->>'includedOf') || '-%' AND b.id = 'inc-' || "
-                "(p.characteristics->>'includedOf') || '-' || b.name LEFT JOIN "
-                "product_catalog.product_offering o ON o.id = p.product_offering_id LEFT JOIN "
-                "balance_mgmt.spending_limit l ON l.bucket_id = b.id AND l.party_id = $1 WHERE "
-                "p.subscriber_id = 'sub-' || substr($1, 6) AND p.status = 'active' AND p.end_date "
-                "> now() ORDER BY p.end_date, b.name",
-                pqxx::params{supi})) {
-        json one{{"productOfferingId", row[0].as<std::string>()},
-                 {"product", row[1].as<std::string>()},
-                 {"name", row[2].as<std::string>()},
-                 {"unit", row[3].as<std::string>()},
-                 {"left", row[4].as<double>()},
-                 {"held", row[5].as<double>()},
-                 {"until", row[6].as<std::string>()}};
-        if (!row[7].is_null()) {
-            one["leftForThisMember"] = std::max(0.0, row[7].as<double>());
+    {
+        auto lease = charging_->acquire();
+        pqxx::nontransaction n(lease.conn());
+        for (const auto& row : n.exec(
+                 "SELECT p.product_offering_id, b.name, "
+                 "b.remaining_value_unit, b.remaining_value_amount::float8, "
+                 "b.reserved_value_amount::float8, to_char(p.end_date AT TIME ZONE 'UTC', "
+                 "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), (l.amount - l.used)::float8 FROM "
+                 "subscriber_mgmt.product_subscription p JOIN balance_mgmt.bucket b ON b.id LIKE "
+                 "'inc-' || (p.characteristics->>'includedOf') || '-%' AND b.id = 'inc-' || "
+                 "(p.characteristics->>'includedOf') || '-' || b.name LEFT JOIN "
+                 "balance_mgmt.spending_limit l ON l.bucket_id = b.id AND l.party_id = $1 WHERE "
+                 "p.subscriber_id = 'sub-' || substr($1, 6) AND p.status = 'active' AND p.end_date "
+                 "> now() ORDER BY p.end_date, b.name",
+                 pqxx::params{supi})) {
+            json one{{"productOfferingId", row[0].as<std::string>()},
+                     {"name", row[1].as<std::string>()},
+                     {"unit", row[2].as<std::string>()},
+                     {"left", row[3].as<double>()},
+                     {"held", row[4].as<double>()},
+                     {"until", row[5].as<std::string>()}};
+            if (!row[6].is_null()) {
+                one["leftForThisMember"] = std::max(0.0, row[6].as<double>());
+            }
+            out.push_back(std::move(one));
         }
-        out.push_back(std::move(one));
+    }
+    for (auto& one : out) {
+        std::string name; // the amounts are worth showing without it
+        try {
+            if (const auto product = catalog_.product_or_last_known(one.at("productOfferingId"))) {
+                name = product->name;
+            }
+        } catch (const ProductCatalog::Unavailable&) {
+        }
+        one["product"] = name;
     }
     return out;
 }

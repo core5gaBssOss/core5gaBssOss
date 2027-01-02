@@ -28114,6 +28114,8 @@
 "charging_database_url":"text",
 "db_pool_size":"bigint",
 "product_end_check_seconds":"bigint",
+"product_catalog_base_url":"text",
+"product_catalog_keep_seconds":"bigint",
 "udr_base_url":"text",
 "serving_plmn_id":"text",
 "authentication_set":"boolean",
@@ -28171,6 +28173,14 @@
 },
 "product_end_check_seconds":{
 "column":"product_end_check_seconds",
+"type":"bigint"
+},
+"product_catalog_base_url":{
+"column":"product_catalog_base_url",
+"type":"text"
+},
+"product_catalog_keep_seconds":{
+"column":"product_catalog_keep_seconds",
 "type":"bigint"
 },
 "udr_base_url":{

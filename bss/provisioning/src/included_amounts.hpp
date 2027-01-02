@@ -5,6 +5,8 @@
 #include <pqxx/pqxx>
 #include <string>
 
+#include "product_catalog.hpp"
+
 // ADR-1006: see bss_sid/included_amount.hpp for what a price says.
 namespace provisioning {
 
@@ -17,6 +19,7 @@ std::string check_sharing(const nlohmann::json& request);
 void add_included(pqxx::work& t,
                   const std::string& purchase,
                   const std::string& offering,
+                  const ProductCatalog::Product& product,
                   const nlohmann::json& sharing);
 
 } // namespace provisioning

@@ -23,6 +23,9 @@ is 0.x, a minor release may break configuration or APIs. How releases are cut:
   ([ADR-1063](docs/decisions/ADR-1063-every-application-knows-a-phone-by-its-own-name.md)).
 - **Every screen of the console shows the installed version**; it is kept in the database
   ([ADR-1075](docs/decisions/ADR-1075-the-installed-version-is-in-the-database-and-on-every-screen.md)).
+- **An order survives a silent product catalogue:** the order programme asks the catalogue for prices instead of reading its
+  tables. Without an answer nothing is sold, and no customer loses a renewal
+  ([ADR-1082](docs/decisions/ADR-1082-provisioning-asks-the-product-catalogue-what-a-product-is.md)).
 - **An application server has phones led to it** at its edge site, if the operator allows its provider
   ([ADR-1073](docs/decisions/ADR-1073-an-application-server-has-phones-led-to-it-at-its-edge-site.md)).
 - **A group uses the same server although its phones are at two edge sites**, also without a configuration server

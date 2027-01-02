@@ -91,12 +91,19 @@ protected:
         env_or("TEST_BALANCE_POSTGRES_URL", "postgresql://postgres@127.0.0.1:5434/charging");
     std::string company_, first_, second_;
     provisioning::UdrAdapter udr_{{}, {}};
+    provisioning::ProductCatalog catalog_{
+        [](const auto&) -> tl::expected<sbi_core::http2::ClientResponse, std::string> {
+            return tl::unexpected(std::string("not needed here"));
+        },
+        "",
+        std::chrono::seconds(0)};
     provisioning::ProvisioningStore provisioning_{
         env_or("PROVISIONING_ORCHESTRATION_DATABASE_URL",
                "postgresql://postgres@127.0.0.1:5434/orchestration"),
         charging_,
         2,
-        udr_};
+        udr_,
+        catalog_};
     balance_management::BalanceStore balance_{"https://127.0.0.1", charging_, 8};
 };
 

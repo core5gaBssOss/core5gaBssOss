@@ -28,11 +28,12 @@ std::string key_of(const std::string& supi) {
 ProvisioningStore::ProvisioningStore(const std::string& orchestration_conninfo,
                                      const std::string& charging_conninfo,
                                      std::size_t pool_size,
-                                     UdrAdapter& udr)
+                                     UdrAdapter& udr,
+                                     ProductCatalog& catalog)
     : orch_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)),
       charging_(std::make_unique<nf_config::PgPool>(charging_conninfo, pool_size)),
       locks_(std::make_unique<nf_config::PgPool>(orchestration_conninfo, pool_size)), udr_(udr),
-      ending_workers_(std::max<std::size_t>(pool_size / 2, 1)) {}
+      catalog_(catalog), ending_workers_(std::max<std::size_t>(pool_size / 2, 1)) {}
 
 void ProvisioningStore::provision_bss(const json& request,
                                       const ProvisionResult& r,
@@ -230,15 +231,8 @@ std::string ProvisioningStore::network_profile(const std::string& offering) {
     if (udr_.has_profile(offering)) {
         return offering;
     }
-    std::string candidate;
-    {
-        auto lease = charging_->acquire();
-        pqxx::nontransaction n(lease.conn());
-        const auto row = n.exec("SELECT service_candidate_id FROM product_catalog.product_offering "
-                                "WHERE id = $1 AND service_candidate_id IS NOT NULL",
-                                pqxx::params{offering});
-        candidate = row.empty() ? "" : row[0][0].as<std::string>();
-    }
+    const auto product = catalog_.product_or_last_known(offering);
+    const std::string candidate = product == nullptr ? "" : product->service_candidate;
     if (udr_.has_profile(candidate)) {
         return candidate;
     }
@@ -383,10 +377,16 @@ ProvisionResult ProvisioningStore::create_customer_order(const json& request) {
     }
     // ---- Task 2: UDR subscription/auth/policy (only after BSS succeeded). ----
     if (task_done(bss_task) && !task_done(udr_task)) {
-        if (auto profile = network_profile(offering); !profile.empty()) {
-            spec.offering_id = std::move(profile); // the key the adapter looks for
-        }
-        auto outcome = udr_.provision(spec);
+        const auto outcome = [&]() -> decltype(udr_.provision(spec)) {
+            try {
+                if (auto profile = network_profile(offering); !profile.empty()) {
+                    spec.offering_id = std::move(profile); // the key the adapter looks for
+                }
+            } catch (const ProductCatalog::Unavailable& e) {
+                return tl::unexpected(std::string(e.what()));
+            }
+            return udr_.provision(spec);
+        }();
         if (outcome.has_value()) {
             record_task(udr_task,
                         true,

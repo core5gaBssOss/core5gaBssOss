@@ -974,6 +974,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1079](decisions/ADR-1079-application-servers-hear-of-their-data-rates-their-slice.md) Application servers hear of their data rates, their slice and the use of an API
 - [1080](decisions/ADR-1080-an-allowed-server-hears-which-phones-travel-together.md) An allowed server hears which phones travel together
 - [1081](decisions/ADR-1081-every-picture-shows-its-version-in-the-centre-of-the-bottom.md) Every picture shows its version in the centre of the bottom
+- [1082](decisions/ADR-1082-provisioning-asks-the-product-catalogue-what-a-product-is.md) Provisioning asks the product catalogue what a product is
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

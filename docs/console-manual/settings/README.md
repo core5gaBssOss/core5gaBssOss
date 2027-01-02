@@ -9,7 +9,7 @@ What each setting does, where it is in the menu of the function, and the value t
 | Area | Functions | Settings |
 |---|---|---|
 | [Core network](core-network.md) | 5G-EIR, AANF, AMF, AUSF, BSF, BSF (GBA), CBCF, EASDF, Example NF, GMLC, LMF, NRF, NSACF, NSSAAF, NSSF, PCF, SCP, SEPP, SMF, TSCTSF, UCMF, UDM, UDR, UDSF, UPF | 598 |
-| [Charging and business](charging-and-business.md) | Balance management, CHF, Product catalog, Provisioning, Roaming agreements, Subscriber management | 106 |
+| [Charging and business](charging-and-business.md) | Balance management, CHF, Product catalog, Provisioning, Roaming agreements, Subscriber management | 108 |
 | [Voice and messages](voice-and-messages.md) | DCSF, HSS, I-CSCF, IMS AS, IMS-GWF, MMSC, P-CSCF, S-CSCF, SMSC, SMSF | 236 |
 | [Analytics and data](analytics-and-data.md) | ADRF, DCCF, MFAF, NWDAF | 122 |
 | [Exposure and verticals](exposure-and-verticals.md) | 5G DDNMF, ADAES, ADM, AIOTF, AKMA-AF, CAPIF, ECS, EES, NEF, UAE, VAE | 321 |

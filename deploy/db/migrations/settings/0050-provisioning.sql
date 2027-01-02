@@ -14,6 +14,8 @@ CREATE TABLE provisioning.setting (
     charging_database_url text NOT NULL,
     db_pool_size bigint NOT NULL,
     product_end_check_seconds bigint NOT NULL,
+    product_catalog_base_url text NOT NULL,
+    product_catalog_keep_seconds bigint NOT NULL,
     udr_base_url text,
     serving_plmn_id text,
     authentication_set boolean NOT NULL DEFAULT false,
