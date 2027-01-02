@@ -1714,11 +1714,11 @@
    ],
    "svc": [
     "SS_GroupManagement",
-    "profiles, 5G LAN"
+    "profiles, events"
    ],
    "glyph": "hub",
    "color": "#7c3aed",
-   "chip": "3 APIs",
+   "chip": "4 APIs",
    "source": "nfs/seal"
   },
   {

@@ -1,13 +1,15 @@
 // nfs/seal: the SEAL server (ADR-1088), services that applications of vertical industries (VAL)
 // share: the group management server and the configuration management server so far.
 //
-// Stage 2: TS 23.434 V19.8.0 clauses 10 and 11. Stage 3: TS 29.549 V19.9.0 7.2.1, 7.3.1 and 7.3.2
-// (TS29549_SS_GroupManagement.yaml, TS29549_SS_UserProfileRetrieval.yaml,
-// TS29549_SS_VALServiceData.yaml); specs/5G_APIs-REL-19, forge.3gpp.org REL-19, commit bca84b6. It
-// registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no NFType for a SEAL server.
+// Stage 2: TS 23.434 V19.8.0 clauses 10 and 11. Stage 3: TS 29.549 V19.9.0 7.2.1, 7.3.1, 7.3.2
+// and 7.5.1 (TS29549_SS_GroupManagement.yaml, TS29549_SS_UserProfileRetrieval.yaml,
+// TS29549_SS_VALServiceData.yaml, TS29549_SS_Events.yaml); specs/5G_APIs-REL-19, forge.3gpp.org
+// REL-19, commit bca84b6. It registers with the NRF as an AF: TS29510_Nnrf_NFManagement.yaml has no
+// NFType for a SEAL server.
 //
 // DISCLOSED, not hidden: no SEAL client on phones (GM-UU, CM-UU). No interface writes profiles;
-// they are the setting `val_services`. No groups by place, no events.
+// they are the setting `val_services`. Events of groups and profiles only, none of places;
+// no groups by place.
 
 #include "sbi_core/advertised_address.hpp"
 #include "sbi_core/authorizer.hpp"
@@ -42,9 +44,11 @@
 #include <thread>
 #include <utility>
 
+#include "TS29549_SS_Events.hpp"
 #include "TS29549_SS_GroupManagement.hpp"
 #include "TS29549_SS_UserProfileRetrieval.hpp"
 #include "capif_aef/exposer.hpp"
+#include "events.hpp"
 #include "exposure_charging/exposure_charging.hpp"
 #include "groups.hpp"
 #include "mns_core/live.hpp"
@@ -70,6 +74,7 @@ using sbi_core::http2::Response;
 // The issuer of every access token: nfs/nrf/src/main.cpp has the same (ADR-0018).
 constexpr const char* kNrfInstanceId = "5ba9a927-1d31-4c8e-8a10-000000000001";
 constexpr const char* kGroups = "/ss-gm/v1/group-documents";
+constexpr const char* kEvents = "/ss-events/v1/subscriptions";
 constexpr const char* kProfiles = "/ss-upr/v1/val-services";
 constexpr const char* kServiceData = "/ss-vsd/v1/val-servdata";
 constexpr const char* kMergePatch = "application/merge-patch+json";
@@ -142,6 +147,17 @@ std::set<std::string> query_all(const Request& req, const char* name) {
     return out;
 }
 
+bool is_merge_patch(const Request& req) {
+    const auto type = req.headers.find("content-type");
+    return type != req.headers.end() && type->second.starts_with(kMergePatch);
+}
+Response wrong_patch_type() {
+    auto resp = problem_response(
+        415, "Unsupported Media Type", std::string("PATCH needs ") + kMergePatch, std::nullopt);
+    resp.headers.emplace("accept-patch", kMergePatch);
+    return resp;
+}
+
 } // namespace
 
 int main() {
@@ -157,10 +173,15 @@ int main() {
     const auto self_base =
         nf_config::require<std::string>(config, "self_base_url", "SEAL_SELF_BASE_URL");
     const auto most_groups = nf_config::require<std::size_t>(config, "max_groups");
+    const auto most_subscriptions = nf_config::require<std::size_t>(config, "max_subscriptions");
+    const auto longest_subscription =
+        nf_config::require<int>(config, "subscription_max_lifetime_seconds");
     auto services = seal::parse_val_services(nf_config::require<json>(config, "val_services"));
-    if (!services.has_value() || most_groups < 1) {
+    if (!services.has_value() || most_groups < 1 || most_subscriptions < 1 ||
+        longest_subscription < 1) {
         spdlog::critical("seal: the settings cannot be used: {}",
-                         services.has_value() ? "max_groups" : "val_services: " + services.error());
+                         services.has_value() ? "the limits of groups and subscriptions"
+                                              : "val_services: " + services.error());
         return 1;
     }
     mns::Live val_services(*std::move(services));
@@ -185,6 +206,16 @@ int main() {
         "seal_requests_total", "Requests of application servers, by operation and result");
 
     const std::string instance_id = state.instance_id(sbi_core::generate_uuid_v4());
+    // TS 32.254 5.4: who calls an API pays for it, and for what it is told.
+    std::unique_ptr<exposure_charging::ExposureCharging> charging;
+    if (const auto wanted = exposure_charging::parse_exposure_charging(
+            nf_config::require<json>(config, "exposure_charging"));
+        !wanted.has_value()) {
+        nf_config::fatal("seal: exposure_charging: " + wanted.error());
+    } else if (wanted->enabled) {
+        charging = std::make_unique<exposure_charging::ExposureCharging>(
+            *wanted, "seal", instance_id, nrf_base, seal_tls(), "/ss-");
+    }
     std::unique_ptr<seal::NefLan> lan; // 5G LAN groups, when there is a NEF
     if (const auto nef_base =
             nf_config::require<std::string>(config, "nef_base_url", "SEAL_NEF_BASE_URL");
@@ -207,12 +238,63 @@ int main() {
         return 1;
     }
 
+    sbi_core::http2::Client subscribers(seal_tls()); // on the thread of the events only
+    subscribers.set_timeouts(std::chrono::seconds(2), std::chrono::seconds(5));
+    const auto notify = [&](const std::string& owner, const std::string& uri, const json& news) {
+        const auto send = [&] {
+            sbi_core::http2::ClientRequest req;
+            req.method = "POST";
+            req.url = uri;
+            req.headers.emplace("content-type", "application/json");
+            req.body = news.dump();
+            const auto resp = subscribers.send(req);
+            const int status = resp.has_value() ? static_cast<int>(resp->status) : 0;
+            if (status / 100 != 2) {
+                spdlog::warn("seal: a notification was not taken: {}",
+                             status != 0 ? "HTTP " + std::to_string(status) : resp.error());
+            }
+            return status;
+        };
+        if (!charging) {
+            return send() / 100 == 2;
+        }
+        int status = 0;
+        exposure_charging::ApiEvent event;
+        event.af_id = owner;
+        event.api = "ss-events";
+        event.direction = "NOTIFICATION";
+        event.operation = "POST";
+        event.resource = "event notification";
+        if (!charging->on_notification(event, [&] { return status = send(); })) {
+            spdlog::warn("seal: a notification for {} waits: the CHF did not grant it", owner);
+        }
+        return status / 100 == 2;
+    };
+    std::optional<seal::Events> events;
+    try {
+        events.emplace(
+            *state.map("events"),
+            seal::Events::Settings{.most = most_subscriptions,
+                                   .longest = std::chrono::seconds(longest_subscription)},
+            *groups,
+            notify);
+    } catch (const std::exception& e) {
+        spdlog::critical("seal: its state cannot be read: {}", e.what());
+        return 1;
+    }
+    groups->tell([&events](const auto& services, const json& before, const json& after) {
+        events->group(services, before, after);
+    });
+
     boost::asio::io_context ioc;
     auto server_tls = seal_tls();
     std::unique_ptr<capif::Exposer> capif_exposer; // ADR-0994
     try {
-        capif_exposer = capif::make_exposer(
-            config, CERTS_DIR, "seal", {"/ss-gm/", "/ss-upr/", "/ss-vsd/"}, server_tls);
+        capif_exposer = capif::make_exposer(config,
+                                            CERTS_DIR,
+                                            "seal",
+                                            {"/ss-gm/", "/ss-upr/", "/ss-vsd/", "/ss-events/"},
+                                            server_tls);
     } catch (const std::exception& e) {
         spdlog::critical("{}", e.what());
         return 1;
@@ -310,14 +392,8 @@ int main() {
                                 : no;
     });
     route("PATCH", one_group, "update_group", [&](const Request& req) {
-        const auto type = req.headers.find("content-type");
-        if (type == req.headers.end() || !type->second.starts_with(kMergePatch)) {
-            auto resp = problem_response(415,
-                                         "Unsupported Media Type",
-                                         std::string("PATCH needs ") + kMergePatch,
-                                         std::nullopt);
-            resp.headers.emplace("accept-patch", kMergePatch);
-            return resp;
+        if (!is_merge_patch(req)) {
+            return wrong_patch_type();
         }
         Response no;
         const auto body = sbi_core::http2::parse_json_body<sbi_gen::VALGroupDocumentPatch>(req, no);
@@ -334,6 +410,55 @@ int main() {
             groups->remove(*val_services.now(), req.token_sub, req.path_params.at("id"));
         if (!removed.has_value()) {
             return refuse(removed.error());
+        }
+        Response resp;
+        resp.status = 204;
+        return resp;
+    });
+
+    // --- SS_Events, TS 29.549 5.6.1 and 7.5.1 ---
+    route("POST", kEvents, "subscribe", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SEALEventSubscription>(req, no);
+        if (!body.has_value()) {
+            return no;
+        }
+        const auto made = events->subscribe(*val_services.now(), req.token_sub, json(*body));
+        if (!made.has_value()) {
+            return refuse(made.error());
+        }
+        auto resp = Response::json(201, made->content.dump());
+        resp.headers.emplace("location", self_base + kEvents + "/" + made->id);
+        return resp;
+    });
+    const auto one_subscription = std::string(kEvents) + "/{id}";
+    const auto subscription = [](const tl::expected<json, seal::Refusal>& content) {
+        return content.has_value() ? Response::json(200, content->dump()) : refuse(content.error());
+    };
+    route("PUT", one_subscription, "update_subscription", [&](const Request& req) {
+        Response no;
+        const auto body = sbi_core::http2::parse_json_body<sbi_gen::SEALEventSubscription>(req, no);
+        return body.has_value()
+                   ? subscription(events->replace(
+                         *val_services.now(), req.token_sub, req.path_params.at("id"), json(*body)))
+                   : no;
+    });
+    route("PATCH", one_subscription, "update_subscription", [&](const Request& req) {
+        if (!is_merge_patch(req)) {
+            return wrong_patch_type();
+        }
+        Response no;
+        const auto body =
+            sbi_core::http2::parse_json_body<sbi_gen::SEALEventSubscriptionPatch>(req, no);
+        return body.has_value()
+                   ? subscription(events->change(
+                         *val_services.now(), req.token_sub, req.path_params.at("id"), json(*body)))
+                   : no;
+    });
+    route("DELETE", one_subscription, "unsubscribe", [&](const Request& req) {
+        const auto ended = events->end(req.token_sub, req.path_params.at("id"));
+        if (!ended.has_value()) {
+            return refuse(ended.error());
         }
         Response resp;
         resp.status = 204;
@@ -384,8 +509,10 @@ int main() {
     });
 
     auto services_offered = json::array();
-    for (const auto& [name, version] :
-         {std::pair{"ss-gm", "1.3.0"}, {"ss-upr", "1.3.0"}, {"ss-vsd", "1.0.0"}}) {
+    for (const auto& [name, version] : {std::pair{"ss-gm", "1.3.0"},
+                                        {"ss-events", "1.3.0"},
+                                        {"ss-upr", "1.3.0"},
+                                        {"ss-vsd", "1.0.0"}}) {
         services_offered.push_back(
             sbi_core::nrf::service_entry(name, "v1", version, profile_ipv4, port));
     }
@@ -395,15 +522,7 @@ int main() {
                        {"ipv4Addresses", json::array({profile_ipv4})},
                        {"heartBeatTimer", 30},
                        {"nfServices", std::move(services_offered)}};
-    // TS 32.254 5.4: who calls an API pays for it.
-    std::unique_ptr<exposure_charging::ExposureCharging> charging;
-    if (const auto wanted = exposure_charging::parse_exposure_charging(
-            nf_config::require<json>(config, "exposure_charging"));
-        !wanted.has_value()) {
-        nf_config::fatal("seal: exposure_charging: " + wanted.error());
-    } else if (wanted->enabled) {
-        charging = std::make_unique<exposure_charging::ExposureCharging>(
-            *wanted, "seal", instance_id, nrf_base, server_tls, "/ss-");
+    if (charging) {
         server.set_interceptor([&charging](const Request& req,
                                            const std::string& path,
                                            const sbi_core::http2::Handler& handler) {
@@ -421,7 +540,9 @@ int main() {
                 throw std::runtime_error("val_services: " + wanted.error());
             }
             auto servers = settings.at("seal_servers").get<std::set<std::string>>();
+            const auto before = val_services.now();
             val_services.set(*std::move(wanted));
+            events->profiles(*before, *val_services.now());
             seal_servers.set(std::move(servers));
             spdlog::info("seal: the services and their users are new");
         });

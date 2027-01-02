@@ -145,6 +145,7 @@ Groups::put(const ValServices& services, const std::string& id, const Kept& befo
     if (!groups_.replace(id, stored(*group))) {
         return tl::make_unexpected(unknown_group());
     }
+    told_(services, before.document, group->document);
     return std::move(group->document);
 }
 
@@ -236,6 +237,7 @@ Groups::create(const ValServices& services, const std::string& caller, json docu
         }
         return tl::make_unexpected(Refusal{.status = 500, .why = "too many groups", .where = ""});
     }
+    told_(services, json(), group->document);
     return Created{.id = *id, .document = std::move(group->document)};
 }
 
@@ -321,6 +323,7 @@ Groups::remove(const ValServices& services, const std::string& caller, const std
     if (!groups_.remove(id)) {
         return tl::make_unexpected(unknown_group());
     }
+    told_(services, group->document, json());
     return {};
 }
 

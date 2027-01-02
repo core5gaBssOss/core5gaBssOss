@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -48,6 +49,11 @@ public:
         std::string id;
         nlohmann::json document;
     };
+
+    // Hears each change, in their order: the document before and after it; null: there is none.
+    using Told = std::function<void(
+        const ValServices& services, const nlohmann::json& before, const nlohmann::json& after)>;
+    void tell(Told told) { told_ = std::move(told); }
 
     // `lan`: nullptr when there is no NEF. `domain`: of the external group IDs made here.
     Groups(nf_config::StateMap& state, std::size_t most, LanGroups* lan, std::string domain);
@@ -108,6 +114,7 @@ private:
     ue_tracking::Resources groups_;
     LanGroups* const lan_;
     const std::string domain_;
+    Told told_ = [](const auto&, const auto&, const auto&) {};
 };
 
 // What a read of one group answers: all of it, or its ID with what the query asks for.

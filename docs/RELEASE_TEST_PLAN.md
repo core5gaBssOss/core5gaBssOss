@@ -146,7 +146,9 @@ is bought 100 times: 16,800 customers. A package is for consumers or for enterpr
 
 **Transfer time of a volume** (from v0.6.0, ADR-1086): `NwdafTransferTime.*`, `NwdafTransferTimeE2e.*`, and on the test machine ask for 10 MB downlink in the area of both cells, with phones in each.
 
-**Groups of an application** (from v0.6.0, ADR-1088): `SealGroups.*`, `SealLan.*`, `SealServices.*`, `Seal.*`, and on the test machine: an application server makes a group of 20 phones as a 5G LAN, two of them exchange data, one is taken out and the group is ended; each request is charged to the application. The cases of `team groups` are in the product round.
+**Groups of an application** (from v0.6.0, ADR-1088): `SealGroups.*`, `SealLan.*`, `SealServices.*`, `SealEvents.*`, `Seal.*`, and on the test machine: an application server makes a group of 20 phones as a 5G LAN, two of them exchange data, one is taken out and the group is ended; the application hears of each step, also when it was away for a minute; each request is charged to the application. The cases of `team groups` are in the product round.
+
+**Three servers of the records database** (from v0.6.0, ADR-1085): `scripts/test/migrate-cdr-key.py`, and on the test machine, under load: one server of Doris is killed and started again. No acknowledged record is missing on any server, and the CHF goes on charging. Before the run: three times the disk space of the records and 9 GB of memory for Doris.
 
 **Orders that break off** (from v0.6.0, ADR-1084): `CustomerOrders.AnOrderThatBreaksOffLeavesMoneyAndProductTogether`, and on the test
 machine the customer or the balance management is stopped for a minute while customers buy; afterwards no purchase is open

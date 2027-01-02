@@ -319,6 +319,18 @@
       "title": "Most groups",
       "x-parsed-by": "nfs/seal/src/main.cpp"
     },
+    "max_subscriptions": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Most subscriptions",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
+    "subscription_max_lifetime_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "Longest time of a subscription (s)",
+      "x-parsed-by": "nfs/seal/src/main.cpp"
+    },
     "val_services": {
       "type": "array",
       "title": "Services of vertical applications, with their servers and users",
@@ -676,6 +688,7 @@
     "exposure_charging",
     "external_group_domain",
     "max_groups",
+    "max_subscriptions",
     "metrics_bind_address",
     "nef_af_id",
     "nef_base_url",
@@ -684,6 +697,7 @@
     "port",
     "sbi_bind_address",
     "self_base_url",
+    "subscription_max_lifetime_seconds",
     "val_services"
   ],
   "x-config-file": "config/seal.json",

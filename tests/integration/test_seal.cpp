@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@
 
 #include "TS29549_SS_GroupManagement.hpp"
 #include "enabler_peers.hpp"
+#include "events.hpp"
 #include "groups.hpp"
 #include "spawn_guard.hpp"
 #include "test_tokens.hpp"
@@ -265,11 +267,199 @@ std::string token_of(const std::string& instance_id) {
     req.url = std::string(nf_test::kTestNrfBase) + "/oauth2/token";
     req.headers.emplace("content-type", "application/x-www-form-urlencoded");
     req.body = "grant_type=client_credentials&nfInstanceId=" + instance_id +
-               "&scope=ss-gm%20ss-upr%20ss-vsd&targetNfType=AF";
+               "&scope=ss-gm%20ss-upr%20ss-vsd%20ss-events&targetNfType=AF";
     const auto resp = nf_test::test_af_client().send(req);
     return resp.has_value() && resp->status == 200
                ? json::parse(resp->body).at("access_token").get<std::string>()
                : "";
+}
+
+// A subscriber that can be away.
+struct Subscriber {
+    bool take(const std::string& uri, const json& notification) {
+        const std::lock_guard lock(mutex);
+        if (away) {
+            return false;
+        }
+        EXPECT_EQ(uri, "https://company/news");
+        for (const auto& event : notification.at("eventDetails")) {
+            heard.push_back(event);
+        }
+        ++notifications;
+        return true;
+    }
+    bool has(std::size_t count) {
+        return nf_test::wait_until_ready(
+            [&] {
+                const std::lock_guard lock(mutex);
+                return heard.size() >= count;
+            },
+            std::chrono::seconds(5));
+    }
+    std::mutex mutex;
+    bool away = false;
+    int notifications = 0;
+    std::vector<json> heard;
+};
+
+class SealEvents : public ::testing::Test {
+protected:
+    static json wanted(json events, json rules = json::object()) {
+        return {{"subscriberId", "company"},
+                {"eventSubs", std::move(events)},
+                {"eventReq", std::move(rules)},
+                {"notificationDestination", "https://company/news"}};
+    }
+    static json groups_named(json ids) {
+        return {{"eventId", "GM_GROUP_INFO_CHANGE"},
+                {"valGroups", {{{"valGrpIds", std::move(ids)}}}}};
+    }
+    SealEvents() { start(); }
+    void start() {
+        events_.reset();
+        groups_.emplace(memory_, 10, nullptr, "lan.example");
+        events_.emplace(kept_events_,
+                        seal::Events::Settings{.most = 2,
+                                               .longest = std::chrono::hours(1),
+                                               .most_waiting = 3,
+                                               .again = std::chrono::milliseconds(50)},
+                        *groups_,
+                        [this](const std::string& owner, const std::string& uri, const json& news) {
+                            EXPECT_EQ(owner, "company");
+                            return subscriber_.take(uri, news);
+                        });
+        groups_->tell([this](const auto& services, const json& before, const json& after) {
+            events_->group(services, before, after);
+        });
+    }
+    std::string make(const json& document, const std::string& caller = "company") {
+        return groups_->create(services_, caller, document).value().id;
+    }
+
+    const seal::ValServices services_ =
+        *seal::parse_val_services(services_setting("company", "city"));
+    Memory memory_, kept_events_;
+    Subscriber subscriber_; // before the events, which use it
+    std::optional<seal::Groups> groups_;
+    std::optional<seal::Events> events_;
+};
+
+TEST_F(SealEvents, AGroupIsMadeChangedAndEnded) {
+    const auto first = make(group("g1"));
+    ASSERT_TRUE(events_
+                    ->subscribe(services_,
+                                "company",
+                                wanted({{{"eventId", "GM_GROUP_CREATE"}},
+                                        {{"eventId", "GM_GROUP_DELETION"}},
+                                        groups_named({"g1"})}))
+                    .has_value());
+    const auto second = make(group("g2"));
+    ASSERT_TRUE(subscriber_.has(1));
+    EXPECT_EQ(subscriber_.heard[0].at("eventId"), "GM_GROUP_CREATE");
+    EXPECT_EQ(subscriber_.heard[0].at("valGroupDocuments")[0].at("valGroupId"), "g2");
+    make(group("g3", {{"valServiceIds", {"trams"}}}), "city"); // not of the company
+    ASSERT_TRUE(groups_->change(services_, "company", second, {{"grpDesc", "x"}}).has_value());
+    ASSERT_TRUE(groups_->change(services_, "company", first, json::object()).has_value());
+    ASSERT_TRUE(
+        groups_->change(services_, "company", first, {{"members", {user("ann")}}}).has_value());
+    ASSERT_TRUE(subscriber_.has(2));
+    EXPECT_EQ(subscriber_.heard[1].at("eventId"), "GM_GROUP_INFO_CHANGE")
+        << "only g1 was asked for, and the first change changed nothing";
+    EXPECT_EQ(subscriber_.heard[1].at("valGroupDocuments")[0].at("members"), json({user("ann")}));
+    ASSERT_TRUE(groups_->remove(services_, "company", first).has_value());
+    ASSERT_TRUE(subscriber_.has(3));
+    EXPECT_EQ(subscriber_.heard[2],
+              json({{"eventId", "GM_GROUP_DELETION"}, {"valGroupIds", {"g1"}}}));
+}
+
+TEST_F(SealEvents, NothingIsLostWhileEitherSideIsAway) {
+    subscriber_.away = true;
+    ASSERT_TRUE(events_->subscribe(services_, "company", wanted({{{"eventId", "GM_GROUP_CREATE"}}}))
+                    .has_value());
+    for (const char* id : {"g1", "g2", "g3", "g4"}) {
+        make(group(id));
+    }
+    start(); // the server restarts
+    {
+        const std::lock_guard lock(subscriber_.mutex);
+        EXPECT_TRUE(subscriber_.heard.empty());
+        subscriber_.away = false;
+    }
+    ASSERT_TRUE(subscriber_.has(3));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const std::lock_guard lock(subscriber_.mutex);
+    ASSERT_EQ(subscriber_.heard.size(), 3U) << "each once, and the oldest of four went";
+    EXPECT_EQ(subscriber_.heard[0].at("valGroupDocuments")[0].at("valGroupId"), "g2");
+    EXPECT_EQ(subscriber_.heard[2].at("valGroupDocuments")[0].at("valGroupId"), "g4");
+}
+
+TEST_F(SealEvents, AChangedProfileIsToldToWhoActsForTheService) {
+    const json event{{"eventId", "CM_USER_PROFILE_CHANGE"},
+                     {"identities", {{{"valTgtUes", {user("ann")}}}}}};
+    const auto made = events_->subscribe(services_, "company", wanted({event}, {{"immRep", true}}));
+    ASSERT_TRUE(made.has_value());
+    const auto& now = made->content.at("eventDetails")[0].at("profileDocs");
+    ASSERT_EQ(now.size(), 1U) << "not that of the trams";
+    EXPECT_EQ(now[0].at("profileInformation"), "driver");
+    auto setting = services_setting("company", "city");
+    setting[1]["users"][0]["profile"] = "chief inspector";
+    events_->profiles(services_, *seal::parse_val_services(setting));
+    setting[0]["users"][0]["profile"] = "trainer";
+    events_->profiles(services_, *seal::parse_val_services(setting));
+    ASSERT_TRUE(subscriber_.has(1));
+    EXPECT_EQ(subscriber_.heard[0].at("profileDocs"),
+              json({{{"profileInformation", "trainer"}, {"valTgtUe", user("ann")}}}));
+}
+
+TEST_F(SealEvents, AsMuchAsWasAskedFor) {
+    const auto made = events_->subscribe(
+        services_,
+        "company",
+        wanted({{{"eventId", "GM_GROUP_CREATE"}}}, {{"notifMethod", "ONE_TIME"}}));
+    ASSERT_TRUE(made.has_value());
+    make(group("g1"));
+    ASSERT_TRUE(subscriber_.has(1));
+    EXPECT_TRUE(nf_test::wait_until_ready(
+        [&] { return events_->end("company", made->id).error().status == 404; },
+        std::chrono::seconds(5)))
+        << "it has heard all that it asked for";
+}
+
+TEST_F(SealEvents, WhoAndWhatIsChecked) {
+    make(group("g1"));
+    const auto status = [&](const std::string& caller, const json& content) {
+        const auto made = events_->subscribe(services_, caller, content);
+        return made.has_value() ? 201 : made.error().status;
+    };
+    EXPECT_EQ(status("stranger", wanted({{{"eventId", "GM_GROUP_CREATE"}}})), 403);
+    EXPECT_EQ(status("company", wanted({{{"eventId", "LM_LOCATION_INFO_CHANGE"}}})), 400);
+    EXPECT_EQ(status("company", wanted({{{"eventId", "GM_GROUP_INFO_CHANGE"}}})), 400);
+    EXPECT_EQ(status("company", wanted({groups_named({"g9"})})), 404);
+    EXPECT_EQ(status("company", wanted({groups_named({"g1", "g9"})})), 404);
+    EXPECT_EQ(status("company", wanted({{{"eventId", "GM_GROUP_CREATE"}}}, {{"repPeriod", 5}})),
+              400);
+    auto partial = wanted({groups_named({"g1", "g9"})});
+    partial["suppFeat"] = "4008"; // GM_GroupInfoChange and PartialFailureSupport
+    const auto made = events_->subscribe(services_, "company", partial);
+    ASSERT_TRUE(made.has_value());
+    EXPECT_EQ(made->content.at("suppFeat"), "4008");
+    const auto& event = made->content.at("eventSubs")[0];
+    EXPECT_EQ(event.at("partialFailRep"), json({{"valGrpIds", {"g9"}}}));
+    EXPECT_EQ(event.at("valGroups")[0].at("valGrpIds"), json({"g1"}));
+    EXPECT_TRUE(made->content.at("eventReq").contains("monDur")) << "it hears when it ends";
+
+    EXPECT_EQ(events_->end("city", made->id).error().status, 403);
+    EXPECT_EQ(events_
+                  ->change(services_,
+                           "company",
+                           made->id,
+                           {{"eventSubs", {{{"eventId", "GM_GROUP_DELETION"}}}}})
+                  .value()
+                  .at("eventSubs"),
+              json({{{"eventId", "GM_GROUP_DELETION"}}}));
+    EXPECT_EQ(status("company", partial), 201);
+    EXPECT_EQ(status("company", partial), 500) << "two are the most";
+    EXPECT_TRUE(events_->end("company", made->id).has_value());
 }
 
 // A Valkey without groups of an earlier run; empty: there is none.
@@ -509,6 +699,14 @@ TEST(Seal, EachRequestIsCharged) {
             charged.push_back(json::parse(req.body));
             return http2::Response::json(201, json{{"invocationSequenceNumber", 1}}.dump());
         });
+    std::vector<json> news;
+    chf.add_route("POST", "/news", [&](const http2::Request& req) { // the application server
+        const std::lock_guard lock(mutex);
+        news.push_back(json::parse(req.body));
+        http2::Response taken;
+        taken.status = 204;
+        return taken;
+    });
     chf.start();
     const std::jthread serving([&ioc] { ioc.run(); });
     struct Stop {
@@ -521,7 +719,9 @@ TEST(Seal, EachRequestIsCharged) {
                      {{"exposure_charging",
                        {{"enabled", true},
                         {"chf_base_url", "https://127.0.0.1:" + std::to_string(chf.local_port())},
-                        {"rating_groups", {{"ss-gm", 23}}}}}});
+                        {"charge", {"INVOCATION", "NOTIFICATION"}},
+                        {"apis", {"ss-gm", "ss-events"}},
+                        {"rating_groups", {{"ss-gm", 23}, {"ss-events", 24}}}}}});
     nf_test::SpawnedProcess nrf(NRF_PATH);
     ASSERT_TRUE(nf_test::wait_tcp_listening(7777));
     ASSERT_TRUE(nf_test::register_chf());
@@ -530,21 +730,51 @@ TEST(Seal, EachRequestIsCharged) {
     ASSERT_TRUE(nf_test::wait_tcp_listening(7861));
     EXPECT_TRUE(nf_test::wait_registered("AF", "ss-gm"));
     Asker ask;
-    const auto made =
-        ask(token_of(nf_test::kTestAfInstanceId), "POST", "/ss-gm/v1/group-documents", group("g1"));
+    const auto token = token_of(nf_test::kTestAfInstanceId);
+    const auto subscribed =
+        ask(token,
+            "POST",
+            "/ss-events/v1/subscriptions",
+            {{"subscriberId", "me"},
+             {"eventSubs", {{{"eventId", "GM_GROUP_CREATE"}}}},
+             {"eventReq", json::object()},
+             {"notificationDestination",
+              "https://127.0.0.1:" + std::to_string(chf.local_port()) + "/news"}});
+    ASSERT_EQ(subscribed.status, 201) << subscribed.body;
+    const auto made = ask(token, "POST", "/ss-gm/v1/group-documents", group("g1"));
     ASSERT_EQ(made.status, 201) << made.body;
     ASSERT_TRUE(nf_test::wait_until_ready(
         [&] {
             const std::lock_guard lock(mutex);
-            return !charged.empty();
+            return charged.size() >= 3 && !news.empty();
         },
         std::chrono::seconds(10)));
+    const auto at = subscribed.headers.find("location")->second;
+    EXPECT_EQ(ask(token, "PATCH", at, {{"eventReq", {{"maxReportNbr", 5}}}}).status, 415);
+    EXPECT_EQ(ask(token,
+                  "PATCH",
+                  at,
+                  {{"eventReq", {{"maxReportNbr", 5}}}},
+                  "application/merge-patch+json")
+                  .status,
+              200);
+    EXPECT_EQ(ask(token, "DELETE", at).status, 204);
     const std::lock_guard lock(mutex);
-    EXPECT_EQ(charged[0].at("nEFChargingInformation").at("aPIName"), "ss-gm");
-    EXPECT_FALSE(charged[0].at("subscriberIdentifier").get<std::string>().empty());
-    const auto& usage = charged[0].at("multipleUnitUsage")[0];
-    EXPECT_EQ(usage.at("ratingGroup"), 23);
-    EXPECT_EQ(usage.at("usedUnitContainer")[0].at("serviceSpecificUnits"), 1);
+    EXPECT_TRUE(at.ends_with(news[0].at("subscriptionId").get<std::string>()));
+    EXPECT_EQ(news[0].at("eventDetails")[0].at("valGroupDocuments")[0].at("valGroupId"), "g1");
+    std::map<std::string, int> paid; // by API and direction
+    for (const auto& one : charged) {
+        EXPECT_FALSE(one.at("subscriberIdentifier").get<std::string>().empty());
+        const auto& info = one.at("nEFChargingInformation");
+        const auto& usage = one.at("multipleUnitUsage")[0];
+        EXPECT_EQ(usage.at("ratingGroup"), info.at("aPIName") == "ss-gm" ? 23 : 24);
+        paid[info.at("aPIName").get<std::string>() + " " +
+             info.at("aPIDirection").get<std::string>()] +=
+            usage.at("usedUnitContainer")[0].at("serviceSpecificUnits").get<int>();
+    }
+    EXPECT_EQ(paid.at("ss-gm INVOCATION"), 1);
+    EXPECT_GE(paid.at("ss-events INVOCATION"), 1);
+    EXPECT_EQ(paid.at("ss-events NOTIFICATION"), 1);
 }
 
 } // namespace

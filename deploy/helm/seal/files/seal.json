@@ -25,6 +25,8 @@
   "redis_pool_size": 4,
   "state_name": "seal",
   "max_groups": 10000,
+  "max_subscriptions": 1000,
+  "subscription_max_lifetime_seconds": 86400,
   "val_services": [],
   "seal_servers": [],
   "nef_base_url": "https://nef:7790",

@@ -981,6 +981,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1086](decisions/ADR-1086-nwdaf-e2e-data-vol-trans-time-how-long-a-volume-takes-to-or.md) NWDAF E2E_DATA_VOL_TRANS_TIME: how long a volume takes to or from a phone
 - [1087](decisions/ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md) Limits of slices and lists of who may do what follow the settings
 - [1088](decisions/ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md) Groups and profiles of vertical applications: the SEAL server
+- [1089](decisions/ADR-1089-seal-events-applications-hear-of-groups-and-profiles-and.md) SEAL events: applications hear of groups and profiles, and nothing is lost while either side is away
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 

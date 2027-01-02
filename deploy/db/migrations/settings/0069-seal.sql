@@ -23,6 +23,8 @@ CREATE TABLE seal.setting (
     redis_pool_size bigint,
     state_name text,
     max_groups bigint NOT NULL,
+    max_subscriptions bigint NOT NULL,
+    subscription_max_lifetime_seconds bigint NOT NULL,
     val_services_set boolean NOT NULL DEFAULT false,
     seal_servers_set boolean NOT NULL DEFAULT false,
     nef_base_url text NOT NULL,

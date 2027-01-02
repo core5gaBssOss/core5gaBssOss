@@ -327,7 +327,7 @@ Network exposure. 45 settings.
 
 ## SEAL
 
-Vertical applications. 24 settings.
+Vertical applications. 26 settings.
 
 | Setting | What it does | In the menu | Kind | Shipped with |
 |---|---|---|---|---|
@@ -335,7 +335,9 @@ Vertical applications. 24 settings.
 | `nef_af_id` | Name of this server as an application function at the NEF | Behaviour | text | `"seal"` |
 | `seal_servers` | Other SEAL servers that may ask for the users of every service; empty: nobody | Behaviour | list | `[]` |
 | `max_groups` | Most groups | Capacity and timers | whole number, 1 to any | `10000` |
+| `max_subscriptions` | Most subscriptions | Capacity and timers | whole number, 1 to any | `1000` |
 | `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `subscription_max_lifetime_seconds` | Longest time of a subscription (s) | Capacity and timers | whole number, 1 to any | `86400` |
 | `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
 | `exposure_charging` | Charge the API calls of application functions at the CHF (N44) | Charging and prices | group | see the screen |
 | `nef_base_url` | Address of the NEF, for 5G LAN groups (empty: none) | Connections to other functions | text | `"https://127.0.0.1:7790"` |

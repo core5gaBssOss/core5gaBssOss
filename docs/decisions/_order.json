@@ -978,7 +978,8 @@
   "ADR-1085-the-records-database-runs-on-three-servers-and-survives-one.md",
   "ADR-1086-nwdaf-e2e-data-vol-trans-time-how-long-a-volume-takes-to-or.md",
   "ADR-1087-limits-of-slices-and-lists-of-who-may-do-what-follow-the.md",
-  "ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md"
+  "ADR-1088-groups-and-profiles-of-vertical-applications-the-seal-server.md",
+  "ADR-1089-seal-events-applications-hear-of-groups-and-profiles-and.md"
  ],
  "split_commit": "0530e4f"
 }

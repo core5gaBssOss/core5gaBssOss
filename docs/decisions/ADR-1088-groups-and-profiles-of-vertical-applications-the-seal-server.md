@@ -21,11 +21,11 @@ The operator keeps services, servers, users, profiles and the 5G LAN of a servic
 
 **Limits.**
 
-- No SEAL client on phones (GM-UU, CM-UU). No events (step B) and no groups by place (step C): `locInfo`, `addLocInfo` and `valSvcAreaId` are refused.
+- No SEAL client on phones (GM-UU, CM-UU). Events came with step B (ADR-1089). No groups by place (step C): `locInfo`, `addLocInfo` and `valSvcAreaId` are refused.
 - The SMF takes every session of the data network and slice of a 5G LAN into the group (ADR-0929). It does not check the member list, and the members need the data network in their subscription: neither the NEF nor the UDM adds it.
 - Of a 5G LAN request the NEF does not pass on `cpParams`, `npConfigParams`, `lpiParams`, `acsParams`, `ecsAddrParams` and `dnnSnssaiParams`, and it sends no events to `notifUri`.
 - The NEF forgets its documents of 5G LAN groups when it restarts; the groups stay at the UDM, and the same application function may make them again.
 - When the settings take a user away, the user stays in existing groups until the group is changed.
 - One server: it reads the groups at its start only.
 
-**Verified.** 2027-01-02: `seal_tests`, 11 of 11: the rules, and with the real NRF, UDR, UDM and NEF that a 5G LAN group and its change are in the subscriber data, that another application function gets 403, that the group stays when the NEF cannot be reached, and that it ends after a restart of the NEF. The charge of a request reaches a scripted CHF. All 53 NEF and PATCH tests of `integration_tests` pass. `scripts/test/node-config-cluster.py`: @@NODE@@. Not tried: data between two phones of such a group.
+**Verified.** 2027-01-02: `seal_tests`, 11 of 11: the rules, and with the real NRF, UDR, UDM and NEF that a 5G LAN group and its change are in the subscriber data, that another application function gets 403, that the group stays when the NEF cannot be reached, and that it ends after a restart of the NEF. The charge of a request reaches a scripted CHF. All 53 NEF and PATCH tests of `integration_tests` pass. `scripts/test/node-config-cluster.py`: 89 of 89; a running SEAL server takes new services and refuses two users with one ID. Not tried: data between two phones of such a group.

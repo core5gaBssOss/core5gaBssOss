@@ -12,25 +12,16 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <tl/expected.hpp>
 
+#include "ue_tracking/report_rules.hpp"
 #include "ue_tracking/resources.hpp"
 
 namespace adaes {
 
-using Clock = std::chrono::system_clock;
+using ue_tracking::Clock;
 
-// When a subscription is told something: ReportingInformation (TS29523_Npcf_EventExposure.yaml),
-// which all analytics of TS 29.549 V19.9.0 7.10 take as their reporting requirements.
-struct Rules {
-    bool at_once = false; // immRep: in the answer to the subscription
-    enum class When { Change, Once, Period } when = When::Change;
-    std::chrono::seconds period{0};
-    std::int64_t most = 0; // notifications; 0: no end
-    std::optional<Clock::time_point> until;
-};
-// `reporting`: null, or a ReportingInformation. The error says what cannot be used.
-tl::expected<Rules, std::string> parse_rules(const nlohmann::json& reporting);
+using ue_tracking::parse_rules;
+using ue_tracking::Rules;
 
 // The ReportingInformation of a subscription: TS29549_SS_ADAE_EdgeLoadAnalytics.yaml calls it
 // reportReq, the other files repReq. Null: none.

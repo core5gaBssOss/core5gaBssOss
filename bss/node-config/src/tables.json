@@ -29146,6 +29146,8 @@
 "redis_pool_size":"bigint",
 "state_name":"text",
 "max_groups":"bigint",
+"max_subscriptions":"bigint",
+"subscription_max_lifetime_seconds":"bigint",
 "val_services_set":"boolean",
 "seal_servers_set":"boolean",
 "nef_base_url":"text",
@@ -29231,6 +29233,14 @@
 },
 "max_groups":{
 "column":"max_groups",
+"type":"bigint"
+},
+"max_subscriptions":{
+"column":"max_subscriptions",
+"type":"bigint"
+},
+"subscription_max_lifetime_seconds":{
+"column":"subscription_max_lifetime_seconds",
 "type":"bigint"
 },
 "val_services":{

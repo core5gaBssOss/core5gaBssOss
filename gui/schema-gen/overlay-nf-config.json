@@ -7660,6 +7660,22 @@
     "pattern": "^[^@ ]+$",
     "title": "Domain of the group names towards the network"
    }
+  },
+  "max_subscriptions": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions"
+   }
+  },
+  "subscription_max_lifetime_seconds": {
+   "source": "nfs/seal/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription (s)"
+   }
   }
  },
  "uae": {
