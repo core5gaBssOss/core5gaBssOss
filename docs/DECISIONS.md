@@ -976,6 +976,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1081](decisions/ADR-1081-every-picture-shows-its-version-in-the-centre-of-the-bottom.md) Every picture shows its version in the centre of the bottom
 - [1082](decisions/ADR-1082-provisioning-asks-the-product-catalogue-what-a-product-is.md) Provisioning asks the product catalogue what a product is
 - [1083](decisions/ADR-1083-purses-and-the-limits-of-a-company-belong-to-the-balance.md) Purses and the limits of a company belong to the balance management
+- [1084](decisions/ADR-1084-an-order-reaches-customers-and-balances-through-their-owners.md) An order reaches customers and balances through their owners
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
