@@ -556,13 +556,19 @@ TEST_F(Broadcast, AFileGoesToEachStation) {
                            {"mbsServiceArea", area({"000001", "000002"})},
                            {"mbsServInfo", service("radio")}});
     ASSERT_TRUE(told({"STARTED"}));
-    json session{
-        {"distSessionId", "film"},
-        {"distSessionState", "ACTIVE"},
-        {"mbUpfTunAddr", made_.at("ingressTunAddr").at(0)},
-        {"upTrafficFlowInfo", {{"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}}, {"portNumber", 5005}}},
-        {"objDistributionData",
-         {{"objDistributionOperatingMode", "SINGLE"}, {"objAcquisitionMethod", "PUSH"}}}};
+    json session{{"distSessionId", "film"},
+                 {"distSessionState", "ACTIVE"},
+                 {"mbUpfTunAddr", made_.at("ingressTunAddr").at(0)},
+                 {"upTrafficFlowInfo",
+                  {{"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}},
+                   {"srcIpAddr", {{"ipv4Addr", "10.1.1.1"}}},
+                   {"portNumber", 5005},
+                   {"transportSessionId", 7}}},
+                 {"mbr", "300 Kbps"},
+                 {"objDistributionData",
+                  {{"objDistributionOperatingMode", "SINGLE"},
+                   {"objAcquisitionMethod", "PUSH"},
+                   {"objAcquisitionIdPush", "news.txt"}}}};
     const std::string sessions = "https://127.0.0.1:7863/nmbstf-distsession/v1/dist-sessions";
     Answer made;
     ASSERT_TRUE(nf_test::wait_until_ready(

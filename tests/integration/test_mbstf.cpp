@@ -187,7 +187,11 @@ protected:
                   {"distSessionState", state},
                   {"mbUpfTunAddr", {{"ipv4Addr", "127.0.0.1"}, {"portNumber", upf_port_}}},
                   {"upTrafficFlowInfo",
-                   {{"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}}, {"portNumber", 5005}}},
+                   {{"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}},
+                    {"srcIpAddr", {{"ipv4Addr", "10.0.0.1"}}},
+                    {"portNumber", 5005},
+                    {"transportSessionId", 7}}},
+                  {"mbr", "20 Mbps"},
                   {"objDistributionData", data}}}};
     }
     // Whether a packet that ends with `content` comes to the UPF.
@@ -243,7 +247,9 @@ protected:
     std::optional<nf_test::SpawnedProcess> nrf_, mbstf_;
 };
 
-const json kPush{{"objDistributionOperatingMode", "CAROUSEL"}, {"objAcquisitionMethod", "PUSH"}};
+const json kPush{{"objDistributionOperatingMode", "CAROUSEL"},
+                 {"objAcquisitionMethod", "PUSH"},
+                 {"objAcquisitionIdPush", "a.txt"}};
 
 TEST_F(Mbstf, AProviderPushesIntoItsSessionUntilItIsOver) {
     auto wanted = session("ESTABLISHED", kPush);
