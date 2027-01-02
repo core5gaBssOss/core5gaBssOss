@@ -352,6 +352,44 @@ Broadcast and multicast sessions. 38 settings.
 | `tmgi_ranges` | Group identities (TMGI) that it can give out | its own entry in the menu | list | see the screen |
 | `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
 
+## MBSTF
+
+Files and streams of broadcasts. 31 settings.
+
+| Setting | What it does | In the menu | Kind | Shipped with |
+|---|---|---|---|---|
+| `content_hosts` | Servers that it may get files from; empty: none | Behaviour | list | `[]` |
+| `flute_packet_octets` | Data of a file in one packet, in octets | Behaviour | whole number, 64 to 1400 | `1300` |
+| `ingest_address` | IPv4 address where providers send their streams to; auto: the address of this function | Behaviour | text | `"auto"` |
+| `carousel_interval_ms` | How often a carousel sends its files when it does not say so itself, in milliseconds | Capacity and timers | whole number, 1 to any | `1000` |
+| `fetch_retry_seconds` | After how many seconds it asks again for a file that it did not get | Capacity and timers | whole number, 1 to any | `30` |
+| `fetch_timeout_seconds` | How long it waits for a file of a provider, in seconds | Capacity and timers | whole number, 1 to any | `30` |
+| `file_table_interval_ms` | How often the list of files is sent, in milliseconds | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_object_mbytes` | Largest file, in megabytes | Capacity and timers | whole number, 1 to 2000 | `64` |
+| `max_objects_per_session` | Most files in one session | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_sessions` | Most sessions at one time | Capacity and timers | whole number, 1 to any | `100` |
+| `max_subscription_seconds` | Longest time of a subscription, in seconds | Capacity and timers | whole number, 1 to any | `86400` |
+| `max_subscriptions` | Most subscriptions to news of sessions | Capacity and timers | whole number, 1 to any | `1000` |
+| `max_tps` | Most requests in a second; more are answered 503 (0: no limit) | Capacity and timers | number, 0 to any | `0` |
+| `max_waiting_notifications` | Most news that wait for one subscriber | Capacity and timers | whole number, 1 to any | `100` |
+| `notification_retry_ms` | Time until a notification is sent again, in milliseconds | Capacity and timers | whole number, 1 to any | `5000` |
+| `silent_provider_seconds` | After how many seconds without data it reports that a provider is silent | Capacity and timers | whole number, 1 to any | `30` |
+| `tps_burst` | So many at once above that (0: those of one second) | Capacity and timers | number, 0 to any | `0` |
+| `nrf_base_url` | Address of the NRF, where functions register and get tokens; several with commas | Connections to other functions | text | `"https://127.0.0.1:7777"` |
+| `redis_mode` | Valkey: one server or a cluster | Databases and state | one of `single`, `cluster` | `"single"` |
+| `redis_pool_size` | Valkey: connections kept open | Databases and state | whole number, 1 to any | `4` |
+| `redis_url` | Valkey that keeps the sessions | Databases and state | text | `"tcp://127.0.0.1:6379"` |
+| `state_name` | Name of the kept state; must begin with "mbstf" | Databases and state | text | `"mbstf"` |
+| `advertised_fqdn` | Name under which others reach this instance; its certificate must have it (empty: its IP address) | Identity and addresses | text | `""` |
+| `advertised_ipv4` | IPv4 address that the function registers at the NRF; "auto" takes the one that it uses towards the NRF | Identity and addresses | text | `"127.0.0.1"` |
+| `first_ingest_port` | First UDP port for streams of providers; each session needs one | Identity and addresses | whole number, 1 to 65535 | `31000` |
+| `managedNFProfile` | Profile at the repository (ManagedNFProfile of TS 28.541) | Identity and addresses | group | see the screen |
+| `metrics_bind_address` | Address and port for measurements of the function (Prometheus) | Identity and addresses | text | `"0.0.0.0:9569"` |
+| `port` | Port at which other functions reach this one | Identity and addresses | whole number | `7863` |
+| `sbi_bind_address` | Address at which the function listens for others; 0.0.0.0 is every address | Identity and addresses | text | `"0.0.0.0"` |
+| `oauth2_required` | A caller needs an access token of the NRF. Switch it off for tests only | Security and access | on or off | `true` |
+| `told_parameters` | Parameters that prices can depend on (ADR-1044) | its own entry in the menu | group | `{"chf_base_url": "https://127.0.0.1:7784", "rules": []}` |
+
 ## NRF
 
 Repository: knows every network function. 16 settings.

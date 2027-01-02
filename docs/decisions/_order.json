@@ -987,7 +987,8 @@
   "ADR-1094-mb-smf-group-identities-for-broadcast-and-multicast-services.md",
   "ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md",
   "ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md",
-  "ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its.md"
+  "ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its.md",
+  "ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md"
  ],
  "split_commit": "0530e4f"
 }

@@ -990,6 +990,7 @@ sentence of the decision: `docs/decisions/INDEX_DETAIL.md`. Do not edit by hand 
 - [1095](decisions/ADR-1095-mb-smf-broadcast-and-multicast-sessions-with-a-quality.md) MB-SMF: broadcast and multicast sessions with a quality
 - [1096](decisions/ADR-1096-broadcasts-start-change-and-end-at-the-base-stations.md) Broadcasts start, change and end at the base stations
 - [1097](decisions/ADR-1097-the-data-of-broadcasts-goes-to-the-base-stations-and-its.md) The data of broadcasts goes to the base stations, and its provider pays
+- [1098](decisions/ADR-1098-the-mbstf-takes-the-files-and-streams-of-a-provider-in-and.md) The MBSTF takes the files and streams of a provider in and sends them to all phones of a broadcast
 
 Non-ADR sections (verbatim, in `docs/decisions/_other/`):
 
