@@ -1,5 +1,5 @@
 // ADR-0987: a company's shared balance with a limit for each department and each employee. The
-// limits are set through the provisioning's store and enforced by the balance management's, both on
+// limits are set through the shared balances and enforced by the balance store, both on
 // the real charging database.
 
 #include <atomic>
@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "../../bss/balance-management/src/store.hpp"
-#include "provisioning_store.hpp"
+#include "shared_balances.hpp"
 
 #include <gtest/gtest.h>
 
@@ -57,7 +57,7 @@ protected:
         if (amount.has_value()) {
             body["amount"] = *amount;
         }
-        return provisioning_.set_company_limit(body).status;
+        return shared_.set_company_limit(body).status;
     }
     template <typename Request> Request request(const std::string& who, double amount) const {
         Request out{};
@@ -77,7 +77,7 @@ protected:
         EXPECT_TRUE(reserve(who, -held).succeeded);
         EXPECT_TRUE(balance_.adjust(request<bss_sid::AdjustBalance>(who, -cost)).succeeded);
     }
-    json state() { return provisioning_.company_limits(company_).value(); }
+    json state() { return shared_.company_limits(company_).value(); }
     double used(const std::string& party) {
         for (const auto& one : state().at("limits")) {
             if (one.at("party") == party) {
@@ -90,20 +90,7 @@ protected:
     std::string charging_ =
         env_or("TEST_BALANCE_POSTGRES_URL", "postgresql://postgres@127.0.0.1:5434/charging");
     std::string company_, first_, second_;
-    provisioning::UdrAdapter udr_{{}, {}};
-    provisioning::ProductCatalog catalog_{
-        [](const auto&) -> tl::expected<sbi_core::http2::ClientResponse, std::string> {
-            return tl::unexpected(std::string("not needed here"));
-        },
-        "",
-        std::chrono::seconds(0)};
-    provisioning::ProvisioningStore provisioning_{
-        env_or("PROVISIONING_ORCHESTRATION_DATABASE_URL",
-               "postgresql://postgres@127.0.0.1:5434/orchestration"),
-        charging_,
-        2,
-        udr_,
-        catalog_};
+    balance_management::SharedBalances shared_{charging_, 4};
     balance_management::BalanceStore balance_{"https://127.0.0.1", charging_, 8};
 };
 
@@ -178,13 +165,12 @@ TEST_F(CompanyLimits, WhatIsNotALimitIsRejected) {
     EXPECT_EQ(limit(first_, "sales", -1), "rejected");
     EXPECT_EQ(limit(first_, "sales", 1, "year"), "rejected");
     EXPECT_EQ(limit("", "", 1), "rejected");
-    EXPECT_EQ(provisioning_.set_company_limit({{"company", "nobody"}, {"party", "sales"}}).status,
+    EXPECT_EQ(shared_.set_company_limit({{"company", "nobody"}, {"party", "sales"}}).status,
               "notFound");
     EXPECT_EQ(
-        provisioning_.set_company_limit({{"company", company_}, {"party", "sales"}, {"limit", 5}})
-            .status,
+        shared_.set_company_limit({{"company", company_}, {"party", "sales"}, {"limit", 5}}).status,
         "rejected")
         << "a misspelt member would lift the limit";
-    EXPECT_FALSE(provisioning_.company_limits("nobody").has_value());
+    EXPECT_FALSE(shared_.company_limits("nobody").has_value());
     EXPECT_EQ(state().at("limits").size(), 3U);
 }

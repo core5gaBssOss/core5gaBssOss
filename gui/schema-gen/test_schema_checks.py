@@ -23,7 +23,7 @@ COPY = [
     "bss/provisioning/src/included_amounts.cpp",
     "libs/bss-sid/include/bss_sid/included_amount.hpp",
     "gui/web/src/schemas/provisioning-customer-change.schema.json",
-    "bss/provisioning/src/company_limits.cpp",
+    "bss/balance-management/src/company_limits.cpp",
     "gui/web/src/schemas/provisioning-company-limit.schema.json",
     "gui/web/src/schemas/provisioning-consent.schema.json",
     "bss/provisioning/src/consent.cpp",

@@ -5,6 +5,7 @@
   "metrics_bind_address": "0.0.0.0:9474",
   "self_base_url": "https://balance-management:7786",
   "database_url": "postgresql://balance_management@postgres-chf:5432,postgres-chf-2:5432/charging?target_session_attrs=read-write&connect_timeout=3&sslmode=verify-full&sslrootcert=/build/certs/ca/ca.crt&sslcert=/build/certs/balance-management/cert.pem&sslkey=/build/certs/balance-management/key.pem",
+  "purse_end_check_seconds": 5,
   "max_tps": 0,
   "tps_burst": 0,
   "node_config_base_url": "https://node-config:7857",

@@ -5,16 +5,16 @@
 #include <regex>
 #include <set>
 
-#include "provisioning_store.hpp"
+#include "shared_balances.hpp"
 
-namespace provisioning {
+namespace balance_management {
 
 using nlohmann::json;
 
 namespace {
 
-ProvisionResult answer(const char* status, std::string why = {}) {
-    ProvisionResult r;
+SharedOutcome answer(const char* status, std::string why = {}) {
+    SharedOutcome r;
     r.status = status;
     if (!why.empty()) {
         r.error = std::move(why);
@@ -93,7 +93,7 @@ void add_members(pqxx::work& t, const std::string& purse, const std::vector<std:
 
 } // namespace
 
-ProvisionResult ProvisioningStore::open_purse(const json& request) {
+SharedOutcome SharedBalances::open_purse(const json& request) {
     static const std::set<std::string> kKnown{"purse",
                                               "owner",
                                               "owners",
@@ -156,7 +156,7 @@ ProvisionResult ProvisioningStore::open_purse(const json& request) {
     const auto repaid_by = optional_name("repaidBy");
     const auto rest_to = optional_name("restTo").value_or("owners");
 
-    auto lease = charging_->acquire();
+    auto lease = pool_.acquire();
     pqxx::work t(lease.conn());
     try {
         if (until.has_value() &&
@@ -207,8 +207,7 @@ ProvisionResult ProvisioningStore::open_purse(const json& request) {
     return answer("completed");
 }
 
-ProvisionResult ProvisioningStore::change_purse_members(const std::string& purse,
-                                                        const json& request) {
+SharedOutcome SharedBalances::change_purse_members(const std::string& purse, const json& request) {
     const auto add =
         request.contains("add") ? names(request.at("add")) : std::vector<std::string>{};
     const auto remove =
@@ -217,7 +216,7 @@ ProvisionResult ProvisioningStore::change_purse_members(const std::string& purse
         request.size() != 1) {
         return answer("rejected", "either add or remove, a list of names");
     }
-    auto lease = charging_->acquire();
+    auto lease = pool_.acquire();
     pqxx::work t(lease.conn());
     if (t.exec("SELECT 1 FROM balance_mgmt.purse WHERE bucket_id = $1 AND NOT closing AND "
                "coalesce(ends_at > now(), true) FOR UPDATE",
@@ -234,9 +233,9 @@ ProvisionResult ProvisioningStore::change_purse_members(const std::string& purse
     return answer("completed");
 }
 
-ProvisionResult ProvisioningStore::close_purse(const std::string& purse) {
+SharedOutcome SharedBalances::close_purse(const std::string& purse) {
     {
-        auto lease = charging_->acquire();
+        auto lease = pool_.acquire();
         pqxx::work t(lease.conn());
         if (t.exec("UPDATE balance_mgmt.purse SET closing = true WHERE bucket_id = $1",
                    pqxx::params{purse})
@@ -249,13 +248,13 @@ ProvisionResult ProvisioningStore::close_purse(const std::string& purse) {
     return answer("completed");
 }
 
-ProvisionResult ProvisioningStore::confirm_purse(const std::string& purse, const json& request) {
+SharedOutcome SharedBalances::confirm_purse(const std::string& purse, const json& request) {
     if (request.size() != 1 || !is_name(request.value("party", json()))) {
         return answer("rejected", "party is required, and nothing else");
     }
     const auto party = request.at("party").get<std::string>();
     {
-        auto lease = charging_->acquire();
+        auto lease = pool_.acquire();
         pqxx::work t(lease.conn());
         const auto row = t.exec("SELECT $2 = ANY(confirm_by), $2 = ANY(confirmed), closing OR "
                                 "coalesce(ends_at <= now(), false) FROM balance_mgmt.purse WHERE "
@@ -282,8 +281,8 @@ ProvisionResult ProvisioningStore::confirm_purse(const std::string& purse, const
     return answer("completed");
 }
 
-std::size_t ProvisioningStore::end_purses() {
-    auto lease = charging_->acquire();
+std::size_t SharedBalances::end_purses() {
+    auto lease = pool_.acquire();
     std::vector<std::string> ended;
     {
         pqxx::nontransaction n(lease.conn());
@@ -354,8 +353,8 @@ std::size_t ProvisioningStore::end_purses() {
     return done;
 }
 
-std::optional<json> ProvisioningStore::purse(const std::string& purse) {
-    auto lease = charging_->acquire();
+std::optional<json> SharedBalances::purse(const std::string& purse) {
+    auto lease = pool_.acquire();
     pqxx::nontransaction n(lease.conn());
     const auto rows = n.exec(
         "SELECT json_strip_nulls(json_build_object('purse', p.bucket_id, 'owners', p.owners, "
@@ -378,4 +377,4 @@ std::optional<json> ProvisioningStore::purse(const std::string& purse) {
     return std::make_optional(json::parse(rows[0][0].as<std::string>()));
 }
 
-} // namespace provisioning
+} // namespace balance_management

@@ -4084,6 +4084,7 @@
 "metrics_bind_address":"text",
 "self_base_url":"text",
 "database_url":"text",
+"purse_end_check_seconds":"bigint",
 "max_tps":"numeric",
 "tps_burst":"numeric"
 },
@@ -4120,6 +4121,10 @@
 "column":"database_url",
 "type":"text",
 "secret":true
+},
+"purse_end_check_seconds":{
+"column":"purse_end_check_seconds",
+"type":"bigint"
 },
 "max_tps":{
 "column":"max_tps",
@@ -28116,6 +28121,7 @@
 "product_end_check_seconds":"bigint",
 "product_catalog_base_url":"text",
 "product_catalog_keep_seconds":"bigint",
+"balance_management_base_url":"text",
 "udr_base_url":"text",
 "serving_plmn_id":"text",
 "authentication_set":"boolean",
@@ -28182,6 +28188,10 @@
 "product_catalog_keep_seconds":{
 "column":"product_catalog_keep_seconds",
 "type":"bigint"
+},
+"balance_management_base_url":{
+"column":"balance_management_base_url",
+"type":"text"
 },
 "udr_base_url":{
 "column":"udr_base_url",

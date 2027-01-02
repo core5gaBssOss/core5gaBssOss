@@ -59,14 +59,20 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 
 #include "balance_errors.hpp"
 #include "bss_sid/balance.hpp"
+#include "shared_balances.hpp"
 #include "store.hpp"
 #include "tmf_core/error.hpp"
 
@@ -121,6 +127,8 @@ int main() {
     const auto db_pool_size = static_cast<std::size_t>(
         nf_config::require<int>(config, "db_pool_size", "BALANCE_MANAGEMENT_DB_POOL_SIZE"));
     balance_management::BalanceStore store(self_base + kApiRoot, conninfo, db_pool_size);
+    // Connections of their own, so that changes of purses cannot take those of the charging.
+    balance_management::SharedBalances shared(conninfo, std::min<std::size_t>(db_pool_size, 8));
     spdlog::info("balance-management: connected to PostgreSQL");
 
     auto meter = sbi_core::get_meter("balance-management");
@@ -395,6 +403,29 @@ int main() {
                              200,
                              json(store.payers_of(body.get<std::vector<std::string>>())).dump());
                      }));
+
+    balance_management::add_shared_balance_routes(server, shared);
+
+    // ADR-1002: a purse ends by itself, and its rest goes back.
+    const std::chrono::seconds end_check(
+        nf_config::require<int>(config, "purse_end_check_seconds"));
+    const std::jthread ending([&shared, end_check](const std::stop_token& stop) {
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!wake.wait_for(lock, stop, end_check, [&] { return stop.stop_requested(); })) {
+            if (stop.stop_requested()) {
+                return;
+            }
+            try {
+                if (const auto ended = shared.end_purses(); ended > 0) {
+                    spdlog::info("balance-management: {} purse(s) ended", ended);
+                }
+            } catch (const std::exception& e) {
+                spdlog::warn("balance-management: ended purses are looked for again: {}", e.what());
+            }
+        }
+    });
 
     const auto live_common_settings =
         nf_config::on_change(sbi_core::kCommonSettings, [&server](const auto& settings) {

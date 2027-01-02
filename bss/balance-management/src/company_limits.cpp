@@ -5,16 +5,16 @@
 #include <regex>
 #include <set>
 
-#include "provisioning_store.hpp"
+#include "shared_balances.hpp"
 
-namespace provisioning {
+namespace balance_management {
 
 using nlohmann::json;
 
 namespace {
 
-ProvisionResult answer(const char* status, std::string why = {}) {
-    ProvisionResult r;
+SharedOutcome answer(const char* status, std::string why = {}) {
+    SharedOutcome r;
     r.status = status;
     if (!why.empty()) {
         r.error = std::move(why);
@@ -29,7 +29,7 @@ bool is_supi(const std::string& party) {
 
 } // namespace
 
-ProvisionResult ProvisioningStore::set_company_limit(const json& request) {
+SharedOutcome SharedBalances::set_company_limit(const json& request) {
     static const std::regex kName("^[A-Za-z0-9._-]{1,128}$");
     static const std::set<std::string> kKnown{"company", "party", "department", "amount", "period"};
     std::string company, party, department, period = "month";
@@ -66,7 +66,7 @@ ProvisionResult ProvisioningStore::set_company_limit(const json& request) {
         return answer("rejected", "period must be month, day or none");
     }
 
-    auto lease = charging_->acquire();
+    auto lease = pool_.acquire();
     pqxx::work t(lease.conn());
     // The reservations of this balance wait, so that none sees half of the change.
     if (t.exec("SELECT 1 FROM balance_mgmt.bucket WHERE id = $1 AND is_shared FOR UPDATE",
@@ -100,8 +100,8 @@ ProvisionResult ProvisioningStore::set_company_limit(const json& request) {
     return answer("completed");
 }
 
-std::optional<json> ProvisioningStore::company_limits(const std::string& company) {
-    auto lease = charging_->acquire();
+std::optional<json> SharedBalances::company_limits(const std::string& company) {
+    auto lease = pool_.acquire();
     pqxx::nontransaction n(lease.conn());
     const auto balance =
         n.exec("SELECT remaining_value_amount::float8, coalesce(reserved_value_amount, 0)::float8, "
@@ -136,4 +136,4 @@ std::optional<json> ProvisioningStore::company_limits(const std::string& company
     return std::make_optional(std::move(out));
 }
 
-} // namespace provisioning
+} // namespace balance_management

@@ -78,36 +78,6 @@ public:
     // the others are tried again at the next call. ADR-1072: renewals first.
     std::size_t end_expired_products();
 
-    // ADR-0987: how much of a company's shared balance a department or an employee may spend. Our
-    // own API; writes the whole of it, so a repeat changes nothing:
-    //   { "company": the shared balance, "party": a SUPI or the name of a department,
-    //     "department"? (of an employee), "amount"? (absent: no limit of its own),
-    //     "period"?: month|day|none }
-    // An employee also becomes a member of the balance. status: completed | rejected | notFound.
-    ProvisionResult set_company_limit(const nlohmann::json& request);
-    // Every department and employee with a row, and what each has used in its period; nullopt: no
-    // such shared balance.
-    std::optional<nlohmann::json> company_limits(const std::string& company);
-
-    // ADR-1002: a purse, a shared balance with a purpose, filled from its owner's balance. Our own
-    // API:
-    //   { "purse": its name, "owner": the balance that pays (or "owners": [..], in equal parts),
-    //     "amount", "members": [who uses it: a SUPI, or the name under which a partner is charged],
-    //     "until"?: a time, "restTo"?: owners | members | a balance: who gets the rest,
-    //     "repaidBy"?: a balance that pays back what was used (a loan),
-    //     "payTo"? + "confirmBy"?: [..]: when all of them have confirmed, the rest goes to payTo }
-    // Departments and limits are those of a company's balance (set_company_limit with "company" =
-    // the purse). status: completed | rejected | notFound | conflict.
-    ProvisionResult open_purse(const nlohmann::json& request);
-    // No new use from now on; the rest goes back when the running sessions have paid.
-    ProvisionResult close_purse(const std::string& purse);
-    ProvisionResult confirm_purse(const std::string& purse, const nlohmann::json& request);
-    // {"add": [names]} or {"remove": [names]}
-    ProvisionResult change_purse_members(const std::string& purse, const nlohmann::json& request);
-    std::optional<nlohmann::json> purse(const std::string& purse);
-    // Gives back the rest of every purse that has ended and of which nothing is held.
-    std::size_t end_purses();
-
     // Order + its provisioning tasks (status), for GET.
     std::optional<nlohmann::json> get_order(const std::string& order_id);
 

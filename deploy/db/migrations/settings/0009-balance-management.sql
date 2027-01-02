@@ -12,6 +12,7 @@ CREATE TABLE balance_management.setting (
     metrics_bind_address text NOT NULL,
     self_base_url text NOT NULL,
     database_url text NOT NULL,
+    purse_end_check_seconds bigint NOT NULL,
     max_tps numeric,
     tps_burst numeric
 );

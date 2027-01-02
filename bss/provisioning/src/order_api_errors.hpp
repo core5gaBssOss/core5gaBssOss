@@ -27,16 +27,10 @@ sbi_core::http2::Response customer_not_found();
 // GET /provisioning/v1/customerOrder/{id} for an unknown id.
 sbi_core::http2::Response order_not_found();
 
-// No shared balance of that name (ADR-0987).
-sbi_core::http2::Response company_not_found();
-
 // The UDR does not take or show it (ADR-1065).
 sbi_core::http2::Response udr_unavailable();
 
-// Nothing was done; the same order may be sent again (ADR-1082).
+// Another service does not answer; the same request may be sent again (ADR-1082, ADR-1083).
 sbi_core::http2::Response unavailable(const std::string& detail);
-
-// No purse of that name (ADR-1002).
-sbi_core::http2::Response purse_not_found();
 
 } // namespace provisioning::order_api

@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "consent.hpp"
+#include "forwarded_routes.hpp"
 #include "order_api_errors.hpp"
 #include "provisioning_store.hpp"
 #include "slice_service.hpp"
@@ -233,30 +234,17 @@ int main() {
                          return order_answer(store.change_customer(body), 200);
                      });
 
-    // ADR-0987: the limits of a company's departments and employees.
-    server.add_route(
-        "POST", "/provisioning/v1/companyLimit", [&store](const sbi_core::http2::Request& req) {
-            const auto body = json::parse(req.body, nullptr, false);
-            if (!body.is_object()) {
-                return provisioning::order_api::malformed_body();
-            }
-            const auto result = store.set_company_limit(body);
-            if (result.status == "completed") {
-                return sbi_core::http2::Response::json(
-                    200, store.company_limits(body.at("company"))->dump());
-            }
-            return result.status == "notFound"
-                       ? provisioning::order_api::company_not_found()
-                       : provisioning::order_api::order_rejected(*result.error);
-        });
-    server.add_route("GET",
-                     "/provisioning/v1/companyLimit/{company}",
-                     [&store](const sbi_core::http2::Request& req) {
-                         const auto limits = store.company_limits(req.path_params.at("company"));
-                         return limits.has_value()
-                                    ? sbi_core::http2::Response::json(200, limits->dump())
-                                    : provisioning::order_api::company_not_found();
-                     });
+    // ADR-1083: the limits of a company (ADR-0987) and purses (ADR-1002) belong to the balance
+    // management, which checks the request and answers.
+    sbi_core::http2::Client balance_client({.cert_path = CERTS_DIR "/provisioning/cert.pem",
+                                            .key_path = CERTS_DIR "/provisioning/key.pem",
+                                            .ca_path = CERTS_DIR "/ca/ca.crt",
+                                            .verify = {}});
+    provisioning::add_forwarded_routes(
+        server,
+        [&balance_client](const auto& req) { return balance_client.send(req); },
+        nf_config::require<std::string>(
+            config, "balance_management_base_url", "PROVISIONING_BALANCE_MANAGEMENT_BASE_URL"));
 
     // ADR-1065: what a customer agrees to. It is kept in the UDR, where the core reads it.
     const auto consent_answer = [&udr](const std::string& supi, const json& change) {
@@ -290,64 +278,6 @@ int main() {
             return sbi_core::http2::Response::json(
                 200, store.included(req.path_params.at("supi")).dump());
         });
-
-    // ADR-1002: purses.
-    const auto purse_answer = [&store](const provisioning::ProvisionResult& result,
-                                       const std::string& purse,
-                                       int status) {
-        namespace api = provisioning::order_api;
-        if (result.status == "completed") {
-            return sbi_core::http2::Response::json(status, store.purse(purse)->dump());
-        }
-        return result.status == "conflict"   ? api::order_conflict(*result.error)
-               : result.status == "notFound" ? api::purse_not_found()
-                                             : api::order_rejected(*result.error);
-    };
-    server.add_route("POST",
-                     "/provisioning/v1/purse",
-                     [&store, purse_answer](const sbi_core::http2::Request& req) {
-                         const auto body = json::parse(req.body, nullptr, false);
-                         if (!body.is_object()) {
-                             return provisioning::order_api::malformed_body();
-                         }
-                         const auto result = store.open_purse(body);
-                         if (result.status == "notFound") { // the owner's balance, not the purse
-                             return provisioning::order_api::order_rejected(*result.error);
-                         }
-                         const auto name = result.status == "completed"
-                                               ? body.at("purse").get<std::string>()
-                                               : std::string();
-                         return purse_answer(result, name, 201);
-                     });
-    server.add_route(
-        "GET", "/provisioning/v1/purse/{purse}", [&store](const sbi_core::http2::Request& req) {
-            const auto purse = store.purse(req.path_params.at("purse"));
-            return purse.has_value() ? sbi_core::http2::Response::json(200, purse->dump())
-                                     : provisioning::order_api::purse_not_found();
-        });
-    server.add_route("POST",
-                     "/provisioning/v1/purse/{purse}/close",
-                     [&store, purse_answer](const sbi_core::http2::Request& req) {
-                         const auto& purse = req.path_params.at("purse");
-                         return purse_answer(store.close_purse(purse), purse, 200);
-                     });
-    using PurseChange = provisioning::ProvisionResult (provisioning::ProvisioningStore::*)(
-        const std::string&, const json&);
-    for (const auto& [what, change] :
-         {std::pair<const char*, PurseChange>{"confirm",
-                                              &provisioning::ProvisioningStore::confirm_purse},
-          {"members", &provisioning::ProvisioningStore::change_purse_members}}) {
-        server.add_route("POST",
-                         std::string("/provisioning/v1/purse/{purse}/") + what,
-                         [&store, purse_answer, change](const sbi_core::http2::Request& req) {
-                             const auto body = json::parse(req.body, nullptr, false);
-                             if (!body.is_object()) {
-                                 return provisioning::order_api::malformed_body();
-                             }
-                             const auto& purse = req.path_params.at("purse");
-                             return purse_answer((store.*change)(purse, body), purse, 200);
-                         });
-    }
 
     server.add_route("GET",
                      "/provisioning/v1/customerOrder/{id}",
@@ -550,9 +480,6 @@ int main() {
                         spdlog::info("provisioning: {} step(s) for products whose time is over",
                                      ended);
                     }
-                }
-                if (const auto ended = store.end_purses(); ended > 0) { // ADR-1002
-                    spdlog::info("provisioning: {} purse(s) ended", ended);
                 }
             } catch (const std::exception& e) {
                 spdlog::warn("provisioning: ended products are looked for again: {}", e.what());

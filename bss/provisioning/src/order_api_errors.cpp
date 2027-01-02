@@ -29,11 +29,6 @@ sbi_core::http2::Response order_not_found() {
     return sbi_core::http2::problem_response(404, "Not Found", "order not found", std::nullopt);
 }
 
-sbi_core::http2::Response company_not_found() {
-    return sbi_core::http2::problem_response(
-        404, "Not Found", "no such shared balance", std::nullopt);
-}
-
 sbi_core::http2::Response udr_unavailable() {
     return sbi_core::http2::problem_response(
         502, "Bad Gateway", "the customer database gave no usable answer", std::nullopt);
@@ -41,10 +36,6 @@ sbi_core::http2::Response udr_unavailable() {
 
 sbi_core::http2::Response unavailable(const std::string& detail) {
     return sbi_core::http2::problem_response(503, "Service Unavailable", detail, std::nullopt);
-}
-
-sbi_core::http2::Response purse_not_found() {
-    return sbi_core::http2::problem_response(404, "Not Found", "no such purse", std::nullopt);
 }
 
 } // namespace provisioning::order_api

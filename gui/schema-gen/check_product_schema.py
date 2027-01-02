@@ -40,7 +40,7 @@ def main():
     known = set(re.findall(r'name == "(\w+)"', (repo / "nfs/chf/src/charging_condition.cpp").read_text()))
     problems += [f"the CHF knows the test {name}, and products.cpp does not" for name in sorted(known) if f'"{name}"' not in source]
 
-    known = re.search(r"kKnown\{([^}]*)\}", (repo / "bss/provisioning/src/purse.cpp").read_text())
+    known = re.search(r"kKnown\{([^}]*)\}", (repo / "bss/balance-management/src/purse.cpp").read_text())
     purse = set(re.findall(r'"(\w+)"', known.group(1)))
     shown = set(json.loads((schemas / "provisioning-purse.schema.json").read_text())["properties"])
     problems += [f"a purse has {name} on one side only (service, form)" for name in sorted(purse ^ shown)]

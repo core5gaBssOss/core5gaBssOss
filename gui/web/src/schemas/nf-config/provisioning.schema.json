@@ -68,6 +68,12 @@
       "title": "How long an answer of the product catalogue is used again; a new price counts for orders after this time (0: asked each time)",
       "x-parsed-by": "bss/provisioning/src/main.cpp"
     },
+    "balance_management_base_url": {
+      "type": "string",
+      "x-env-override": "PROVISIONING_BALANCE_MANAGEMENT_BASE_URL",
+      "x-cpp-type": "std::string",
+      "title": "Address of the balance management"
+    },
     "udr_base_url": {
       "type": "string",
       "title": "Address of the UDR"
@@ -229,6 +235,7 @@
     }
   },
   "required": [
+    "balance_management_base_url",
     "charging_database_url",
     "db_pool_size",
     "metrics_bind_address",

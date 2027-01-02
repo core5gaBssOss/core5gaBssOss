@@ -1,6 +1,6 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
- "$comment": "Request body of POST /provisioning/v1/purse (bss/provisioning/src/purse.cpp, ADR-1002). This project's own API. gui/schema-gen/check_provisioning_schema.py compares it with that source.",
+ "$comment": "Request body of POST /provisioning/v1/purse (bss/balance-management/src/purse.cpp, ADR-1002). This project's own API. gui/schema-gen/check_provisioning_schema.py compares it with that source.",
  "title": "Purse",
  "type": "object",
  "additionalProperties": false,

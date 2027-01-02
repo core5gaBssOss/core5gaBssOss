@@ -9,6 +9,7 @@
   "product_end_check_seconds": 5,
   "product_catalog_base_url": "https://product-catalog:7785",
   "product_catalog_keep_seconds": 5,
+  "balance_management_base_url": "https://balance-management:7786",
   "udr_base_url": "https://udr:7781",
   "serving_plmn_id": "99970",
   "authentication": {

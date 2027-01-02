@@ -4007,6 +4007,16 @@
    }
   }
  },
+ "balance-management": {
+  "purse_end_check_seconds": {
+   "source": "bss/balance-management/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often purses are looked for whose time is over, to give back what is left"
+   }
+  }
+ },
  "provisioning": {
   "product_catalog_keep_seconds": {
    "source": "bss/provisioning/src/main.cpp",

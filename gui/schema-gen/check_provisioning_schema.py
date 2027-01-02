@@ -107,7 +107,7 @@ def check_change(repo: Path) -> int:
 
 def check_company_limit(repo: Path) -> int:
     """ADR-0987: the keys and the periods the service takes."""
-    src = (repo / "bss/provisioning/src/company_limits.cpp").read_text()
+    src = (repo / "bss/balance-management/src/company_limits.cpp").read_text()
     schema = json.loads((repo / LIMIT_SCHEMA).read_text())
     known = re.search(r"kKnown\{([^}]*)\}", src)
     keys = re.findall(r'"(\w+)"', known.group(1)) if known else []

@@ -43,6 +43,12 @@
       "x-sensitivity": "credential",
       "title": "Address of the function's database, with login"
     },
+    "purse_end_check_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "title": "How often purses are looked for whose time is over, to give back what is left",
+      "x-parsed-by": "bss/balance-management/src/main.cpp"
+    },
     "max_tps": {
       "type": "number",
       "minimum": 0,
@@ -61,6 +67,7 @@
     "db_pool_size",
     "metrics_bind_address",
     "port",
+    "purse_end_check_seconds",
     "sbi_bind_address",
     "self_base_url"
   ],

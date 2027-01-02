@@ -67,9 +67,10 @@ REVOKE ALL ON SCHEMA product_catalog FROM provisioning;
 GRANT SELECT, INSERT ON party.individual, party.contact_medium, party.individual_identification,
     subscriber_mgmt.subscriber_lifecycle_event, balance_mgmt.adjust_balance TO provisioning;
 GRANT SELECT, INSERT, UPDATE ON subscriber_mgmt.account, subscriber_mgmt.subscriber,
-    subscriber_mgmt.product_subscription, subscriber_mgmt.resource, balance_mgmt.bucket, balance_mgmt.purse TO provisioning;
-GRANT SELECT, INSERT, UPDATE, DELETE ON balance_mgmt.bucket_related_party, balance_mgmt.bucket_logical_resource,
-    balance_mgmt.spending_limit TO provisioning;
+    subscriber_mgmt.product_subscription, subscriber_mgmt.resource, balance_mgmt.bucket TO provisioning;
+GRANT SELECT, INSERT, UPDATE, DELETE ON balance_mgmt.bucket_logical_resource, balance_mgmt.spending_limit TO provisioning;
+-- ADR-1083: purses and the members of a balance are written by the balance management alone.
+REVOKE ALL ON balance_mgmt.purse, balance_mgmt.bucket_related_party FROM provisioning;
 
 -- Who may insert into a table may also take the numbers that its columns count with.
 DO $$

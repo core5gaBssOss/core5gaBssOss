@@ -5,6 +5,7 @@
   "metrics_bind_address": "0.0.0.0:9474",
   "self_base_url": "https://balance-management:7786",
   "database_url": "postgresql://balance_management@postgres-chf:5432/charging",
+  "purse_end_check_seconds": 5,
   "max_tps": 0,
   "tps_burst": 0,
   "node_config_base_url": "https://node-config-1:7857,https://node-config-2:7857",
