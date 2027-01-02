@@ -680,15 +680,28 @@ gtest_discover_tests(mbsmf_tests PROPERTIES TIMEOUT 120)
 add_executable(broadcast_tests test_broadcast.cpp ngap_test_gnb.cpp)
 target_link_libraries(broadcast_tests PRIVATE
     mbsmf_core sbi_generated ngap_core ngap_generated OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
-add_dependencies(broadcast_tests nrf amf mbsmf upf)
+add_dependencies(broadcast_tests nrf amf mbsmf upf mbstf)
 target_compile_definitions(broadcast_tests PRIVATE
     CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
     CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
     NRF_PATH="$<TARGET_FILE:nrf>"
     AMF_PATH="$<TARGET_FILE:amf>"
     UPF_PATH="$<TARGET_FILE:upf>"
-    MBSMF_PATH="$<TARGET_FILE:mbsmf>")
+    MBSMF_PATH="$<TARGET_FILE:mbsmf>"
+    MBSTF_PATH="$<TARGET_FILE:mbstf>")
 gtest_discover_tests(broadcast_tests PROPERTIES TIMEOUT 120)
+
+# ADR-1098: the MBSTF, its packets read by a receiver of the test, and with the real nrf.
+add_executable(mbstf_tests test_mbstf_distribution.cpp test_mbstf.cpp)
+target_link_libraries(mbstf_tests PRIVATE
+    mbstf_core sbi_generated redis++::redis++_static OpenSSL::SSL OpenSSL::Crypto GTest::gtest GTest::gtest_main)
+add_dependencies(mbstf_tests nrf mbstf)
+target_compile_definitions(mbstf_tests PRIVATE
+    CERTS_DIR="${CMAKE_SOURCE_DIR}/certs"
+    CONFIG_TEMPLATES="${CMAKE_SOURCE_DIR}/config"
+    NRF_PATH="$<TARGET_FILE:nrf>"
+    MBSTF_PATH="$<TARGET_FILE:mbstf>")
+gtest_discover_tests(mbstf_tests PROPERTIES TIMEOUT 120)
 
 # ADR-1088: the SEAL server with the real nrf.
 add_executable(seal_tests test_seal.cpp test_seal_identity.cpp test_seal_places.cpp test_seal_quality.cpp)

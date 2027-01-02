@@ -127,7 +127,7 @@ extra_sans() {
 nf_type_of() {
     case "$1" in
     amf | smf | upf | udm | udr | udsf | ausf | pcf | nssf | bsf | nef | nrf | scp | nsacf | smsf | gmlc | lmf | chf | \
-        nwdaf | mfaf | dccf | adrf | aanf | tsctsf | hss | scscf | icscf | pcscf | n3iwf | easdf | nswof | cbcf | ucmf | \
+        nwdaf | mfaf | dccf | adrf | aanf | tsctsf | hss | scscf | icscf | pcscf | n3iwf | easdf | nswof | cbcf | ucmf | mbstf | \
         nssaaf | aiotf | adm | dcsf | sepp) echo "$1" | tr '[:lower:]' '[:upper:]' ;;
     sepp-b) echo SEPP ;;
     eir) echo 5G_EIR ;;
@@ -508,7 +508,7 @@ fi
 # users are confined to their own keys; every other user is kept to logical database 0 (no
 # SELECT, MOVE, COPY, SWAPDB) while the AAnF's contexts are in database 1 and the CCF's resources
 # in database 2 (ADR-0794), so no other NF can read them.
-VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf uae vae ddnmf nssms nsms aiotf)
+VALKEY_NFS=(amf ausf chf nwdaf dccf adrf li-mdf li-mdf3 mfaf aanf capif smf nrf ucmf cbcf ees ecs adaes seal mbsmf mbstf uae vae ddnmf nssms nsms aiotf)
 # users.acl is rewritten whole, so it lists every Valkey NF named in this run AND every one that
 # already has a password from an earlier run: `gen-lab-pki.sh aanf` must not drop the AMF's user.
 valkey_users=()

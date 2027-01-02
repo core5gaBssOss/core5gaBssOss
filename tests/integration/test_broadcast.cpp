@@ -18,6 +18,7 @@
 #include <mutex>
 #include <netinet/in.h>
 #include <optional>
+#include <set>
 #include <string>
 #include <sw/redis++/redis++.h>
 #include <sys/socket.h>
@@ -205,6 +206,18 @@ public:
         return out;
     }
 
+    // The TEID and the user data of the next packet of a UDP stream; 0 when none comes.
+    std::pair<std::uint32_t, std::string> next() const {
+        std::array<std::uint8_t, 2048> got{};
+        const auto size = ::recv(socket_, got.data(), got.size(), 0);
+        if (size < 20 + 28) {
+            return {0, ""};
+        }
+        return {(std::uint32_t{got[4]} << 24U) | (std::uint32_t{got[5]} << 16U) |
+                    (std::uint32_t{got[6]} << 8U) | got[7],
+                {got.begin() + 20 + 28, got.begin() + size}};
+    }
+
 private:
     int socket_;
 };
@@ -261,6 +274,7 @@ protected:
         thread_ = std::thread([this] { ioc_.run(); });
     }
     ~Broadcast() override {
+        mbstf_.reset();
         mbsmf_.reset();
         upf_.reset();
         amf_.reset(); // the stations end
@@ -275,7 +289,7 @@ protected:
         try {
             sw::redis::Redis redis(valkey_);
             std::vector<std::string> old;
-            for (const char* pattern : {"*mbsmf-air*", "*amf-air*"}) {
+            for (const char* pattern : {"*mbsmf-air*", "*amf-air*", "*mbstf-air*"}) {
                 long long cursor = 0;
                 do {
                     cursor = redis.scan(cursor, pattern, 1000, std::back_inserter(old));
@@ -313,6 +327,7 @@ protected:
     void TearDown() override {
         ::unsetenv("AMF_CONFIG_FILE");
         ::unsetenv("MBSMF_CONFIG_FILE");
+        ::unsetenv("MBSTF_CONFIG_FILE");
     }
     void start_amf() {
         amf_.emplace(AMF_PATH);
@@ -422,7 +437,7 @@ protected:
     http2::Server listener_;
     std::thread thread_;
     std::vector<std::unique_ptr<Station>> stations_;
-    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_;
+    std::optional<nf_test::SpawnedProcess> nrf_, amf_, mbsmf_, upf_, mbstf_;
 };
 
 TEST_F(Broadcast, StartsChangesAndEndsAtTheStationsOfItsArea) {
@@ -525,6 +540,64 @@ TEST_F(Broadcast, TheDataGoesToEachStation) {
     }
     air.send(tunnel);
     EXPECT_TRUE(air.hear(1).empty());
+}
+
+// ADR-1098: a provider gives a file to the MBSTF, and each base station gets it. TS 26.502 6.
+TEST_F(Broadcast, AFileGoesToEachStation) {
+    const Air air;
+    station(0x100, 1);
+    station(0x200, 2);
+    start_upf();
+    settings("mbstf", "MBSTF_CONFIG_FILE", {{"state_name", "mbstf-air"}, {"redis_url", valkey_}});
+    mbstf_.emplace(MBSTF_PATH);
+    nf_test::wait_tcp_listening(7863);
+    give_credit(100);
+    const auto at = start({{"ingressTunAddrReq", true},
+                           {"mbsServiceArea", area({"000001", "000002"})},
+                           {"mbsServInfo", service("radio")}});
+    ASSERT_TRUE(told({"STARTED"}));
+    json session{
+        {"distSessionId", "film"},
+        {"distSessionState", "ACTIVE"},
+        {"mbUpfTunAddr", made_.at("ingressTunAddr").at(0)},
+        {"upTrafficFlowInfo", {{"destIpAddr", {{"ipv4Addr", "232.0.0.1"}}}, {"portNumber", 5005}}},
+        {"objDistributionData",
+         {{"objDistributionOperatingMode", "SINGLE"}, {"objAcquisitionMethod", "PUSH"}}}};
+    const std::string sessions = "https://127.0.0.1:7863/nmbstf-distsession/v1/dist-sessions";
+    Answer made;
+    ASSERT_TRUE(nf_test::wait_until_ready(
+        [&] {
+            made = send("POST", sessions, {{"distSession", session}});
+            return made.status == 201;
+        },
+        15s))
+        << made.body;
+    const auto base = made.body.at("distSession")
+                          .at("objDistributionData")
+                          .at("objIngestBaseUrl")
+                          .get<std::string>();
+    http2::ClientRequest put;
+    put.method = "PUT";
+    put.url = base + "news.txt";
+    put.headers.emplace("content-type", "text/plain");
+    put.body = "the news of today";
+    const auto taken = client_.send(put);
+    ASSERT_TRUE(taken.has_value());
+    EXPECT_EQ(taken->status, 204);
+    std::set<std::uint32_t> files;
+    std::set<std::uint32_t> tables;
+    for (int packets = 0; packets < 200 && (files.size() < 2 || tables.size() < 2); ++packets) {
+        const auto [teid, data] = air.next();
+        if (data.ends_with("the news of today")) {
+            files.insert(teid);
+        } else if (data.contains("news.txt\"")) {
+            tables.insert(teid);
+        }
+    }
+    EXPECT_EQ(files, (std::set<std::uint32_t>{0x100, 0x200}));
+    EXPECT_EQ(tables, (std::set<std::uint32_t>{0x100, 0x200}));
+    EXPECT_EQ(send("DELETE", made.location).status, 204);
+    EXPECT_EQ(send("DELETE", at).status, 204);
 }
 
 // ADR-1097: TS 32.279 5.2.2.2.

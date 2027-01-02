@@ -10039,5 +10039,178 @@
     }
    }
   }
+ },
+ "mbstf": {
+  "redis_url": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(tcp|rediss?)://.+",
+    "title": "Valkey that keeps the sessions"
+   }
+  },
+  "redis_mode": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "title": "Valkey: one server or a cluster",
+    "enum": [
+     "single",
+     "cluster"
+    ]
+   }
+  },
+  "redis_pool_size": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Valkey: connections kept open"
+   }
+  },
+  "state_name": {
+   "source": "libs/nf-config/include/nf_config/valkey_state.hpp",
+   "schema": {
+    "type": "string",
+    "minLength": 1,
+    "title": "Name of the kept state; must begin with \"mbstf\""
+   }
+  },
+  "max_subscriptions": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most subscriptions to news of sessions"
+   }
+  },
+  "max_subscription_seconds": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Longest time of a subscription, in seconds"
+   }
+  },
+  "max_waiting_notifications": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most news that wait for one subscriber"
+   }
+  },
+  "notification_retry_ms": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Time until a notification is sent again, in milliseconds"
+   }
+  },
+  "content_hosts": {
+   "source": "nfs/mbstf/src/content_source.cpp",
+   "schema": {
+    "type": "array",
+    "uniqueItems": true,
+    "title": "Servers that it may get files from; empty: none",
+    "items": {
+     "type": "string",
+     "pattern": "^(\\*|(\\*\\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?|\\[[0-9a-f:]+\\])$",
+     "title": "Name of a server, in small letters; *.example.com for all below it; * for every server"
+    }
+   }
+  },
+  "max_object_mbytes": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 2000,
+    "title": "Largest file, in megabytes"
+   }
+  },
+  "fetch_timeout_seconds": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How long it waits for a file of a provider, in seconds"
+   }
+  },
+  "fetch_retry_seconds": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "After how many seconds it asks again for a file that it did not get"
+   }
+  },
+  "silent_provider_seconds": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "After how many seconds without data it reports that a provider is silent"
+   }
+  },
+  "ingest_address": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "string",
+    "pattern": "^(auto|[0-9]{1,3}(\\.[0-9]{1,3}){3})$",
+    "title": "IPv4 address where providers send their streams to; auto: the address of this function"
+   }
+  },
+  "first_ingest_port": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 65535,
+    "title": "First UDP port for streams of providers; each session needs one"
+   }
+  },
+  "flute_packet_octets": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 64,
+    "maximum": 1400,
+    "title": "Data of a file in one packet, in octets"
+   }
+  },
+  "file_table_interval_ms": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often the list of files is sent, in milliseconds"
+   }
+  },
+  "carousel_interval_ms": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "How often a carousel sends its files when it does not say so itself, in milliseconds"
+   }
+  },
+  "max_objects_per_session": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most files in one session"
+   }
+  },
+  "max_sessions": {
+   "source": "nfs/mbstf/src/main.cpp",
+   "schema": {
+    "type": "integer",
+    "minimum": 1,
+    "title": "Most sessions at one time"
+   }
+  }
  }
 }
